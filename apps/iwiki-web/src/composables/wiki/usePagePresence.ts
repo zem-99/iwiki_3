@@ -28,10 +28,8 @@ export function usePagePresence(opts: {
   let handle: CollabHandle | null = null;
   let startedPageId = '';
 
-  /** 是否有人正在编辑（供「他人正在编辑」提示条） */
-  const someoneEditing = computed(() =>
-    peers.value.some((p) => p.role === 'editor' && p.state === 'editing')
-  );
+  /** 是否有人正在编辑（光标在编辑区，供「他人正在编辑」提示条） */
+  const someoneEditing = computed(() => peers.value.some((p) => p.state === 'editing'));
 
   function refresh() {
     if (!handle) {
@@ -60,7 +58,7 @@ export function usePagePresence(opts: {
         color: state.user.color || '#3b82f6',
         avatarUrl: state.user.avatarUrl,
         role: state.user.role === 'viewer' ? 'viewer' : 'editor',
-        state: state.user.state === 'viewing' ? 'viewing' : 'editing',
+        state: state.user.state === 'editing' ? 'editing' : 'viewing',
       });
     });
     peers.value = list;

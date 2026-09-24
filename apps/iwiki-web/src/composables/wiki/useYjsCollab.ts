@@ -93,7 +93,7 @@ export function useYjsCollab(opts: {
         color: state.user.color || '#3b82f6',
         avatarUrl: state.user.avatarUrl,
         role: state.user.role === 'viewer' ? 'viewer' : 'editor',
-        state: state.user.state === 'viewing' ? 'viewing' : 'editing',
+        state: state.user.state === 'editing' ? 'editing' : 'viewing',
         cursor: state.cursor,
       });
     });
@@ -124,9 +124,10 @@ export function useYjsCollab(opts: {
     startedPageId = pageId;
 
     const user = opts.user();
+    // 进入编辑页面 ≠ 正在编辑：光标落入编辑区（focusin）后才置为 editing
     handle = createCollab(pageId, { id: user.id, name: user.name, avatarUrl: user.avatarUrl }, {
       role: 'editor',
-      state: 'editing',
+      state: 'viewing',
     });
     const collab = handle;
 
@@ -173,6 +174,19 @@ export function useYjsCollab(opts: {
     });
   }
 
+  /** 焦点进入/离开编辑区时更新在线状态（awareness user.state） */
+  function setEditorActive(active: boolean): void {
+    if (!handle) return;
+    const local = handle.provider.awareness.getLocalState() as {
+      user?: { id?: string; name?: string; avatarUrl?: string; role?: string; state?: string } | null;
+    } | null;
+    const user = local?.user;
+    if (!user) return;
+    const next = active ? 'editing' : 'viewing';
+    if (user.state === next) return;
+    handle.provider.awareness.setLocalStateField('user', { ...user, state: next });
+  }
+
   function setLocalCursor(anchor: number, head: number): void {
     if (!handle) return;
     handle.provider.awareness.setLocalStateField('cursor', { anchor, head });
@@ -195,6 +209,7 @@ export function useYjsCollab(opts: {
     awarenessTick,
     setLocalCursor,
     clearLocalCursor,
+    setEditorActive,
     getYText: () => handle?.text ?? null,
     getAwareness: () => handle?.provider.awareness ?? null,
   };

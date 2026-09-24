@@ -80,7 +80,8 @@ export function hasActiveCollabRoom(pageId: string): boolean {
 
 /**
  * 在线状态（供 REST GET /pages/:pageId/presence 与成员面板使用）：
- * 读当前房间 awareness 里的用户状态，区分 editor（编辑中）/ viewer（浏览中）。
+ * 读当前房间 awareness 里的用户状态：state === 'editing' 表示光标在编辑区（正在编辑），
+ * 其余（含缺省）一律视为 viewing（正在查看，在线的人含编辑者）。
  */
 export function getRoomPresence(pageId: string): {
   id: string;
@@ -111,7 +112,7 @@ export function getRoomPresence(pageId: string): {
       id: state.user.id,
       name: state.user.name || '匿名用户',
       role: state.user.role === 'viewer' ? 'viewer' : 'editor',
-      state: state.user.state === 'viewing' ? 'viewing' : 'editing',
+      state: state.user.state === 'editing' ? 'editing' : 'viewing',
       color: state.user.color,
       avatarUrl: state.user.avatarUrl,
       clientId,

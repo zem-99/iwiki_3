@@ -30,8 +30,10 @@ const livePeers = computed(() => {
   }
   return [...map.values()];
 });
+/** 正在编辑 = 光标落入编辑区（focusin）的在线用户 */
 const liveEditing = computed(() => livePeers.value.filter((p) => p.state === 'editing'));
-const liveViewing = computed(() => livePeers.value.filter((p) => p.state !== 'editing'));
+/** 正在查看 = 全部在线用户（含正在编辑者） */
+const liveViewing = computed(() => livePeers.value);
 
 async function load() {
   if (!props.pageId) return;
@@ -117,7 +119,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
             <div v-for="u in liveViewing" :key="u.id" class="doc-members__row">
               <SlAvatar :name="u.name" :src="u.avatarUrl" size="sm" />
               <span class="doc-members__name">{{ u.name }}</span>
-              <span class="doc-members__role">查看中</span>
+              <span
+                class="doc-members__role"
+                :class="{ 'doc-members__role--edit': u.state === 'editing' }"
+              >{{ u.state === 'editing' ? '编辑中' : '查看中' }}</span>
             </div>
             <p v-if="!liveViewing.length" class="doc-members__empty">暂无</p>
           </section>

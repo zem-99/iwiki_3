@@ -9,12 +9,12 @@ const props = defineProps<{
 
 defineEmits<{ openMembers: [] }>();
 
-/** 编辑中（editor）排前面；每个人只保留一个头像 */
+/** 按用户去重：编辑态（光标在编辑区）排前；每个人只保留一个头像 */
 const shown = computed(() => {
   const byUser = new Map<string, PagePresencePeer>();
   for (const p of props.peers) {
     const prev = byUser.get(p.id);
-    if (!prev || p.role === 'editor') byUser.set(p.id, p);
+    if (!prev || (p.state === 'editing' && prev.state !== 'editing')) byUser.set(p.id, p);
   }
   return [...byUser.values()].slice(0, 8);
 });
@@ -39,9 +39,9 @@ function initial(name: string): string {
         v-for="p in shown"
         :key="p.id"
         class="online-avatars__avatar"
-        :class="{ 'online-avatars__avatar--editing': p.role === 'editor' }"
+        :class="{ 'online-avatars__avatar--editing': p.state === 'editing' }"
         :style="{ background: p.color }"
-        :title="`${p.name}${p.role === 'editor' ? ' · 正在编辑' : ' · 正在查看'}`"
+        :title="`${p.name}${p.state === 'editing' ? ' · 正在编辑' : ' · 正在查看'}`"
       >
         <span v-if="p.avatarUrl" class="online-avatars__img-wrap">
           <img :src="p.avatarUrl" :alt="p.name" class="online-avatars__img" />

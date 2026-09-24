@@ -850,5 +850,6 @@ watch(
     collabTick: collab.awarenessTick,
     setLocalCursor: collab.setLocalCursor,
     clearLocalCursor: collab.clearLocalCursor,
+    setEditorActive: collab.setEditorActive,
   };
 }

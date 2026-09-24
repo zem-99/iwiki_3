@@ -30,7 +30,28 @@ const {
   collabPeers,
   collabTick,
   setLocalCursor,
+  setEditorActive,
 } = props.editor;
+
+const rootRef = ref<HTMLElement | null>(null);
+
+/** 焦点离开编辑页面（含切走浏览器标签页）→ 状态回落为「正在查看」 */
+function onFocusOut(e: FocusEvent) {
+  const root = e.currentTarget as HTMLElement;
+  const next = e.relatedTarget instanceof Node ? e.relatedTarget : null;
+  if (next && root.contains(next)) return;
+  setEditorActive(false);
+}
+function onVisibilityChange() {
+  if (document.hidden) {
+    setEditorActive(false);
+    return;
+  }
+  const active = document.activeElement;
+  setEditorActive(Boolean(active && rootRef.value?.contains(active)));
+}
+onMounted(() => document.addEventListener('visibilitychange', onVisibilityChange));
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibilityChange));
 
 /* ---- 文档级字体（仅文字型文档） ---- */
 const DOC_FONT_TYPES = ['doc', 'md'];
@@ -110,7 +131,13 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
 </script>
 
 <template>
-  <div class="page-editor" :data-doc-font="supportsDocFont ? docFont || undefined : undefined">
+  <div
+    ref="rootRef"
+    class="page-editor"
+    :data-doc-font="supportsDocFont ? docFont || undefined : undefined"
+    @focusin="setEditorActive(true)"
+    @focusout="onFocusOut"
+  >
     <div class="page-editor__head">
       <input
         v-model="title"
