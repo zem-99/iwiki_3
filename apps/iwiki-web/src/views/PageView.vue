@@ -5,6 +5,7 @@ import { applyGlossaryHighlight, type GlossaryHighlightTerm } from '@sse/ui';
 import PermissionGate from '@/components/PermissionGate.vue';
 import PageStaleBanner from '@/components/PageStaleBanner.vue';
 import { usePageReader } from '@/composables/wiki/usePageReader';
+import { isPersonalSpace } from '@/composables/wiki/permission';
 import { usePagePresence } from '@/composables/wiki/usePagePresence';
 import { usePageEditor } from '@/composables/wiki/usePageEditor';
 import OnlineAvatars from '@/components/OnlineAvatars.vue';
@@ -42,6 +43,10 @@ import PageExportMenu from '@/components/PageExportMenu.vue';
 import { useDiagramGrid } from '@/composables/wiki/useDiagramGrid';
 import { PAGE_TYPE_OPTIONS } from '@/types/page-type';
 
+// 必须在任何 watch/函数之前初始化（setup 顺序执行，后面的 immediate watch 会立即读取 route）
+const router = useRouter();
+const route = useRoute();
+
 const {
   wiki,
   space,
@@ -77,10 +82,17 @@ const pageFavorited = computed(() => (page.value ? favoriteStore.isFavorited(pag
 const pagePinned = computed(() => (page.value ? favoriteStore.isPinned(page.value.id) : false));
 
 /* ---------- 在线状态：谁在线看 / 谁在线编辑（viewer 只读 awareness） ---------- */
+/** 共享文档（所有人可查看/可编辑）：仅这类文档显示「在线」头像栏并建立在线连接 */
+const isSharedPage = computed(() => page.value?.visibility === 'public');
+/** 共享在线文档（collab）：阅读页直接编辑；普通文档（normal）走独立编辑页 */
+const isCollabDoc = computed(() => page.value?.collabMode !== 'normal');
+/** 个人空间文档：只有我可编辑查看，不显示协作类入口 */
+const isPersonalDoc = computed(() => (space.value ? isPersonalSpace(space.value) : false));
 const pageIdForPresence = computed(() => page.value?.id ?? '');
 const pagePresence = usePagePresence({
   pageId: pageIdForPresence,
-  enabled: computed(() => Boolean(page.value?.id) && canView.value),
+  // 仅共享在线文档（collab）建立在线通道；普通（normal）文档/私密/指定人文档不暴露在线状态
+  enabled: computed(() => Boolean(page.value?.id) && canView.value && isSharedPage.value && isCollabDoc.value),
   user: () => ({
     id: wiki.currentUser.id,
     name: wiki.currentUser.name,
@@ -88,9 +100,10 @@ const pagePresence = usePagePresence({
   }),
 });
 watch(
-  () => page.value?.id,
-  (id) => {
-    if (id) pagePresence.start();
+  [() => page.value?.id, isSharedPage, isCollabDoc],
+  ([id]) => {
+    if (id && isSharedPage.value && isCollabDoc.value) pagePresence.start();
+    else pagePresence.stop();
   },
   { immediate: true }
 );
@@ -114,9 +127,9 @@ const pageLevelAnnotations = computed(() =>
   docAnnotations.value.filter((item) => !item.commentId)
 );
 
-/** 评论区只在「已发布 + 公开」的文档出现 */
+/** 评论区：每个可查看的已发布文档都有一个（私密/指定人文档也显示；发言门槛由后端控制） */
 const commentsVisible = computed(
-  () => Boolean(page.value) && page.value!.published !== false && page.value!.visibility === 'public'
+  () => Boolean(page.value) && page.value!.published !== false
 );
 
 async function loadAnnotations() {
@@ -357,8 +370,6 @@ async function onRetryLoad() {
   }
 }
 
-const router = useRouter();
-const route = useRoute();
 const staleDismissed = ref(false);
 const showStaleBanner = computed(() => staleUpdate.value && !staleDismissed.value);
 
@@ -698,6 +709,20 @@ function openChild(child: { spaceId: string; id: string }) {
   router.push({ name: 'page', params: { spaceId: child.spaceId, pageId: child.id } });
 }
 
+/** 阅读页左上角「返回」：有父文档回父文档，否则回所在空间 */
+function goBackToParent() {
+  const p = page.value;
+  if (!p) return;
+  if (p.parentId) {
+    const parent = wiki.getPage(p.parentId);
+    if (parent) {
+      router.push({ name: 'page', params: { spaceId: parent.spaceId, pageId: parent.id } });
+      return;
+    }
+  }
+  router.push({ name: 'space', params: { spaceId: p.spaceId } });
+}
+
 function onMarkdownNavigate(path: string) {
   const clean = path.split('?')[0].split('#')[0];
   // 附件/上传文件下载链接：直接走浏览器下载，不走 SPA 路由
@@ -853,13 +878,17 @@ function formatReadTime(readAt: string): string {
     </ResourceNotFound>
   </div>
   <div v-else-if="page" class="doc-page">
+    <div class="doc-page__topbar">
+      <button type="button" class="doc-page__back" @click="goBackToParent">← 返回</button>
+    </div>
     <div class="doc-page__scroll">
       <PermissionGate v-if="!canView" :page="page" />
       <article v-else-if="space" class="doc-article iwiki-animate-in" :class="{ 'doc-article--nocopy': disableCopyOn }">
         <header class="doc-article__header">
           <div class="doc-article__header-main">
-            <!-- 编辑态：标题由编辑器区统一展示；阅读态显示 h1 -->
-            <h1 v-if="!canEdit" class="doc-article__title">{{ page.title }}</h1>
+            <!-- 标题：协同文档编辑态由编辑器区统一展示；阅读态显示 h1。
+                 普通（normal）文档没有内嵌编辑器，即使可编辑也始终显示 h1，避免标题凭空消失 -->
+            <h1 v-if="!canEdit || !isCollabDoc" class="doc-article__title">{{ page.title }}</h1>
             <div class="doc-article__meta">
               <PageTypeBadge :type="page.pageType" />
               <button
@@ -875,7 +904,7 @@ function formatReadTime(readAt: string): string {
               <span class="doc-article__dot" />
               <span>{{ page.viewCount }} 次阅读</span>
               <button
-                v-if="page && wiki.canViewReaders(page)"
+                v-if="page && !isPersonalDoc && wiki.canViewReaders(page)"
                 type="button"
                 class="doc-article__readers"
                 @click="openReadersModal"
@@ -886,18 +915,30 @@ function formatReadTime(readAt: string): string {
             </div>
           </div>
           <div class="doc-article__fav">
-            <!-- 编辑/查看合一：有权限时正文即编辑器，无权限显示「申请编辑」 -->
-            <EditRequestButton v-if="!canEdit && page" :page="page" />
-            <!-- 在线状态：谁在看 / 谁在编辑；点击打开成员面板 -->
+            <!-- 普通文档：进入独立编辑页（发布/暂存）；无权限显示「申请编辑」 -->
+            <button
+              v-if="canEdit && !isCollabDoc"
+              type="button"
+              class="doc-article__fav-btn doc-article__fav-btn--edit"
+              title="编辑文档"
+              @click="goEdit"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z" />
+              </svg>
+              编辑
+            </button>
+            <EditRequestButton v-else-if="!canEdit && page" :page="page" />
+            <!-- 在线状态：仅共享在线文档显示谁在看 / 谁在编辑；点击打开成员面板 -->
             <OnlineAvatars
-              v-if="page"
+              v-if="page && isSharedPage && isCollabDoc && !isPersonalDoc"
               :peers="pagePresence.peers.value"
               :connected="pagePresence.connected.value"
               @open-members="membersPanelOpen = true"
             />
-            <!-- 文档成员：所有能查看的人都能看到所有者/可编辑/可查看成员 -->
+            <!-- 文档成员：非个人空间文档可见 -->
             <button
-              v-if="page"
+              v-if="page && !isPersonalDoc"
               type="button"
               class="doc-article__fav-btn"
               :class="{ 'doc-article__fav-btn--on': membersPanelOpen }"
@@ -908,14 +949,15 @@ function formatReadTime(readAt: string): string {
               成员
             </button>
             <DocMembersPanel
+              v-if="!isPersonalDoc"
               :page-id="page?.id ?? ''"
               :open="membersPanelOpen"
               @update:open="membersPanelOpen = $event"
               @close="membersPanelOpen = false"
             />
-            <!-- 分享：弹窗（复制链接 + 权限四档 + 指定成员） -->
+            <!-- 分享：弹窗（复制链接 + 权限四档 + 指定成员），个人空间文档不显示 -->
             <button
-              v-if="page"
+              v-if="page && !isPersonalDoc"
               type="button"
               class="doc-article__fav-btn"
               :class="{ 'doc-article__fav-btn--on': shareModalOpen }"
@@ -926,14 +968,14 @@ function formatReadTime(readAt: string): string {
               分享
             </button>
             <ShareModal
-              v-if="page"
+              v-if="page && !isPersonalDoc"
               :open="shareModalOpen"
               :page-id="page.id"
               @update:open="shareModalOpen = $event"
               @changed="onShareChanged"
             />
             <button
-              v-if="canEdit"
+              v-if="canEdit && !isPersonalDoc"
               type="button"
               class="doc-article__fav-btn"
               :class="{ 'doc-article__fav-btn--on': permModalOpen }"
@@ -1000,16 +1042,9 @@ function formatReadTime(readAt: string): string {
           <span v-for="n in 24" :key="n" class="doc-article__watermark-line">{{ watermarkText }}</span>
         </div>
 
-        <!-- 编辑/查看合一：有权限时正文即编辑器 -->
-        <div v-if="canEdit" class="doc-article__editor-host">
+        <!-- 共享在线文档（collab）：有权限时正文即编辑器；普通文档走独立编辑页 -->
+        <div v-if="canEdit && isCollabDoc" class="doc-article__editor-host">
           <PageEditorSurface :editor="pageEditor" />
-          <PageComments
-            v-if="commentsVisible"
-            ref="commentsRef"
-            :page-id="page.id"
-            :publisher-id="page.editorId"
-            @annotations-loaded="onCommentsAnnotationsLoaded"
-          />
         </div>
 
         <div v-else class="doc-article__body-wrap" :class="{ 'doc-article__body-wrap--single': !hasToc }">
@@ -1354,6 +1389,27 @@ function formatReadTime(readAt: string): string {
   border-bottom: 1px solid var(--iwiki-border-subtle);
 }
 .doc-article__header-main { min-width: 0; }
+.doc-page__topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  background: var(--iwiki-bg, #fff);
+}
+.doc-page__back {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  color: var(--iwiki-fg, #111827);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.doc-page__back:hover { background: var(--iwiki-muted, #f3f4f6); }
 .doc-article__fav {
   display: flex;
   gap: 0.4rem;
@@ -1949,6 +2005,7 @@ function formatReadTime(readAt: string): string {
   .doc-article__body { overflow-x: visible; }
 }
 @media (max-width: 640px) {
+  .doc-page__topbar { padding: 10px 12px; }
   .doc-page__scroll { padding: 1.25rem 0.875rem 4rem; }
   .doc-article__title { font-size: 1.375rem; }
   .doc-article__header { margin-bottom: 1.25rem; padding-bottom: 1rem; }

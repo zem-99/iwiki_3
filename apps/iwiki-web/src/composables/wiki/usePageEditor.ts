@@ -156,7 +156,8 @@ export function usePageEditor() {
 
   /** 打开权限弹窗前刷新一次成员：避免本地快照过旧，保存时误删刚被加入的协同者 */
   async function refreshMembers() {
-    if (!pageId.value) return;
+    // 新建草稿尚未入库：没有 pageId 可刷新，避免误请求 /pages/new
+    if (!pageId.value || isDraftNew.value) return;
     try {
       const p = await wiki.loadPageContent(pageId.value, { force: true });
       if (p) editorMembers.value = toMembers([p.editorId, ...(p.editorUserIds ?? [])]);
@@ -167,7 +168,7 @@ export function usePageEditor() {
 
   /** 保存成员管理（覆盖式，允许移除）：创建者与操作者由后端始终保留 */
   async function saveMembers() {
-    if (!pageId.value) return;
+    if (!pageId.value || isDraftNew.value) return;
     savingMembers.value = true;
     try {
       const updated = await wiki.setPageMembers(pageId.value, editorMemberIds());
@@ -201,11 +202,13 @@ export function usePageEditor() {
       const local = loadLocalDraft('new', wiki.currentUser.id);
       const queryMode: EditorMode =
         route.query.mode === 'markdown' ? 'markdown' : route.query.mode === 'block' ? 'block' : 'rich';
-      const queryCollab: CollabMode = route.query.collab === 'normal' ? 'normal' : 'collab';
+      const sp = wiki.getSpace(spaceId.value);
+      // 个人空间一律 normal（不连协同）；团队空间按路由参数
+      const queryCollab: CollabMode =
+        sp?.isPersonal || route.query.collab === 'normal' ? 'normal' : 'collab';
       const queryType = ['doc', 'md', 'diagram', 'table', 'slides', 'canvas', 'resume'].includes(String(route.query.type))
         ? (String(route.query.type) as 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume')
         : queryMode === 'markdown' ? 'md' : 'doc';
-      const sp = wiki.getSpace(spaceId.value);
       const defaultVis: PageVisibility = sp?.isPersonal ? 'private' : 'public';
       // 创建菜单带过来的权限（?perm=&allowAllEdit=&editors=）
       const queryVis: PageVisibility | null =
@@ -218,12 +221,18 @@ export function usePageEditor() {
         .map((s) => s.trim())
         .filter(Boolean);
 
-      if (local && recoverableDraft(local)) {
+      const draftTitleTouched = Boolean(
+        local &&
+        (local.title ?? '').trim() !== '' &&
+        local.title.trim() !== '未命名文档' &&
+        local.title.trim() !== '无标题文档'
+      );
+      if (local && (recoverableDraft(local) || draftTitleTouched)) {
         title.value = local.title || '未命名文档';
         content.value = local.content;
         visibility.value = (local.visibility as PageVisibility) || defaultVis;
         editorMode.value = (local.editorMode as EditorMode) || queryMode;
-        collabMode.value = (local.collabMode as CollabMode) || queryCollab;
+        collabMode.value = sp?.isPersonal ? 'normal' : (local.collabMode as CollabMode) || queryCollab;
         pageType.value = (local.pageType as typeof pageType.value) || queryType;
         pageConfig.value = local.pageConfig ?? {};
         viewerMembers.value = toMembers(local.allowedUserIds ?? []);
@@ -249,6 +258,8 @@ export function usePageEditor() {
         hasLocalDraft.value = false;
         localDraftSavedAt.value = null;
       }
+      // 兜底：任何路径下新建草稿都不应出现空标题
+      if (!title.value.trim()) title.value = '未命名文档';
       editorMembers.value = toMembers([wiki.currentUser.id, ...queryEditors]);
       baseRevNo.value = 0;
       published.value = false;
@@ -465,12 +476,21 @@ export function usePageEditor() {
   }
 
   /** 自动保存：只写本地（localStorage），零请求。点「暂存」才进服务端云草稿 */
-  async function persistDraft() {
+  async function persistDraft(opts?: { force?: boolean }) {
     if (suppressDraftSave) {
       return { updatedAt: localDraftSavedAt.value ?? new Date().toISOString() };
     }
+    // 新建草稿：改过标题也算「有内容」，离开后应能恢复（对标朋友圈草稿保留）。
+    const titleTouched =
+      isDraftNew.value &&
+      title.value.trim() !== '' &&
+      title.value.trim() !== '未命名文档' &&
+      title.value.trim() !== '无标题文档';
     // 结构化页面的恢复价值在 pageConfig，不能只按 Markdown 是否为空判断。
-    if (!content.value.trim() && !isStructured.value) return { updatedAt: localDraftSavedAt.value ?? new Date().toISOString() };
+    // 新建草稿（pageId='new'）即使正文为空也允许暂存标题/上下文，否则「暂存」点了没反应。
+    if (!content.value.trim() && !isStructured.value && !(isDraftNew.value && (opts?.force || titleTouched))) {
+      return { updatedAt: localDraftSavedAt.value ?? new Date().toISOString() };
+    }
     const entry = saveLocalDraft(pageId.value, wiki.currentUser.id, {
       title: title.value,
       content: content.value,
@@ -493,7 +513,7 @@ export function usePageEditor() {
   /** 暂存：仅保存本地草稿，不提交正文/不改版本号（发布才提交正文） */
   async function saveDraftNow() {
     try {
-      await persistDraft();
+      await persistDraft({ force: true });
     } catch {
       /* ignore */
     }
@@ -511,27 +531,41 @@ export function usePageEditor() {
     }, 800);
   }
 
-  /* ---- 去发布化：标题等元数据自动保存（防抖 1s，仅真实页面） ---- */
+  /* ---- 协同（collab）文档的标题/配置自动保存（防抖 1s）。
+   *  仅共享在线文档走自动保存；普通（normal）文档回退为独立编辑页「发布/暂存」手动保存。 ---- */
   let metaTimer: ReturnType<typeof setTimeout> | null = null;
   let metaDirty = false;
-  function scheduleMetaSave() {
+  let metaPageConfigChanged = false;
+  function scheduleMetaSave(opts?: { fromPageConfig?: boolean }) {
     if (!editorReady || suppressDraftSave || isDraftNew.value || !pageId.value) return;
-    // 加载态赋值不触发保存：与 store 里已存的标题一致说明是初始化而非用户改动
-    if (title.value === (page.value?.title ?? '') || title.value === '无标题文档') return;
+    // 只有协同文档自动保存元数据；普通文档由发布动作统一提交
+    if (collabMode.value !== 'collab') return;
+    // 加载态赋值不触发保存：与 store 里已存的标题一致说明是初始化而非用户改动。
+    // 仅标题驱动的调用才检查标题守卫；pageConfig 驱动的调用直接放行。
+    if (!opts?.fromPageConfig && (title.value === (page.value?.title ?? '') || title.value === '无标题文档')) {
+      return;
+    }
     metaDirty = true;
+    if (opts?.fromPageConfig) metaPageConfigChanged = true;
     if (metaTimer) clearTimeout(metaTimer);
     metaTimer = setTimeout(async () => {
       metaTimer = null;
       if (!metaDirty) return;
       metaDirty = false;
+      const savePageConfig = metaPageConfigChanged;
+      metaPageConfigChanged = false;
       try {
         const updated = await wiki.updatePageMeta(pageId.value, {
           title: title.value.trim() || '无标题文档',
+          ...(savePageConfig ? { pageConfig: pageConfig.value } : {}),
         });
         if (updated) {
           title.value = updated.title;
           visibility.value = updated.visibility;
           allowAllEdit.value = Boolean(updated.allowAllEdit);
+          if (savePageConfig && updated.pageConfig) {
+            pageConfig.value = JSON.parse(JSON.stringify(updated.pageConfig));
+          }
         }
       } catch {
         /* 自动保存失败静默，下次改动再触发 */
@@ -544,64 +578,16 @@ export function usePageEditor() {
       metaTimer = null;
       if (metaDirty) {
         metaDirty = false;
-        void wiki.updatePageMeta(pageId.value, { title: title.value.trim() || '无标题文档' }).catch(() => {});
+        const savePageConfig = metaPageConfigChanged;
+        metaPageConfigChanged = false;
+        void wiki
+          .updatePageMeta(pageId.value, {
+            title: title.value.trim() || '无标题文档',
+            ...(savePageConfig ? { pageConfig: pageConfig.value } : {}),
+          })
+          .catch(() => {});
       }
     }
-  }
-
-  /* ---- 去发布化：普通（normal）文档正文也自动保存（防抖 2s）；协同文档正文由 Yjs 自动落盘 ---- */
-  let contentTimer: ReturnType<typeof setTimeout> | null = null;
-  function scheduleContentAutosave() {
-    if (!editorReady || suppressDraftSave || isDraftNew.value || !pageId.value) return;
-    if (collabMode.value === 'collab') return;
-    if (contentTimer) clearTimeout(contentTimer);
-    contentTimer = setTimeout(async () => {
-      contentTimer = null;
-      try {
-        const result = await wiki.saveWikiPageCollab(
-          pageId.value,
-          baseRevNo.value,
-          content.value,
-          {
-            title: title.value.trim() || '无标题文档',
-            visibility: visibility.value,
-            allowAllEdit: allowAllEdit.value,
-            allowedUserIds: parseAllowedIds(),
-            allowedTeams: parseAllowedTeams(),
-            editorUserIds: editorMemberIds(),
-            editorMode: editorMode.value,
-            pageType: pageType.value,
-            pageConfig: pageConfig.value,
-          }
-        );
-        if (!result.conflict) {
-          baseRevNo.value = result.newRevNo;
-          hasDraft.value = false;
-        }
-      } catch {
-        /* 自动保存失败静默，下次改动再触发 */
-      }
-    }, 2000);
-  }
-  function flushContentAutosave() {
-    if (!contentTimer) return;
-    clearTimeout(contentTimer);
-    contentTimer = null;
-    if (!editorReady || suppressDraftSave || isDraftNew.value || !pageId.value) return;
-    if (collabMode.value === 'collab') return;
-    void wiki
-      .saveWikiPageCollab(pageId.value, baseRevNo.value, content.value, {
-        title: title.value.trim() || '无标题文档',
-        visibility: visibility.value,
-        allowAllEdit: allowAllEdit.value,
-        allowedUserIds: parseAllowedIds(),
-        allowedTeams: parseAllowedTeams(),
-        editorUserIds: editorMemberIds(),
-        editorMode: editorMode.value,
-        pageType: pageType.value,
-        pageConfig: pageConfig.value,
-      })
-      .catch(() => {});
   }
 
   /** 新建草稿发布：先落库创建页面，再正式保存正文，最后跳到阅读页 */
@@ -783,24 +769,36 @@ watch(
     deep: true,
   }
 );
-// 去发布化：标题改动自动保存到服务端
-watch(title, scheduleMetaSave);
-// 去发布化：普通文档正文改动自动保存（协同文档走 Yjs）
-watch([content, pageConfig], scheduleContentAutosave, { deep: true });
+// 协同文档：标题改动自动保存到服务端（普通文档由「发布」提交）
+watch(title, () => scheduleMetaSave());
+// 协同文档：pageConfig（块编辑器 JSON 等）经 PATCH /meta 自动保存
+watch(
+  pageConfig,
+  (next, prev) => {
+    if (JSON.stringify(next) === JSON.stringify(prev)) return;
+    if (collabMode.value !== 'collab') return;
+    scheduleMetaSave({ fromPageConfig: true });
+  },
+  { deep: true }
+);
 
   onBeforeUnmount(() => {
     if (draftTimer) {
       clearTimeout(draftTimer);
       draftTimer = null;
     }
-    // 卸载前兜底落一次本地草稿，避免防抖未触发导致内容丢失
-    if (editorReady && !suppressDraftSave && (content.value.trim() || isStructured.value)) {
+    // 卸载前兜底落一次本地草稿，避免防抖未触发导致内容丢失。
+    // 新建草稿即使只改了标题也要落，否则离开后标题就丢了。
+    const titleTouched =
+      isDraftNew.value &&
+      title.value.trim() !== '' &&
+      title.value.trim() !== '未命名文档' &&
+      title.value.trim() !== '无标题文档';
+    if (editorReady && !suppressDraftSave && (content.value.trim() || isStructured.value || titleTouched)) {
       void persistDraft();
     }
-    // 元数据自动保存兜底：标题未及触发也写入
+    // 协同文档元数据自动保存兜底：标题未及触发也写入
     flushMetaSave();
-    // 普通文档正文自动保存兜底
-    flushContentAutosave();
   });
 
   return {

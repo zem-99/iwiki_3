@@ -18,6 +18,7 @@ const props = defineProps<{ editor: PageEditorApi }>();
 
 const {
   ready,
+  isNew,
   title,
   content,
   editorMode,
@@ -25,6 +26,7 @@ const {
   pageType,
   pageConfig,
   collabConnected,
+  collabSynced,
   collabPeers,
   collabTick,
   setLocalCursor,
@@ -114,6 +116,7 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
         v-model="title"
         class="page-editor__title"
         placeholder="无标题文档"
+        :autofocus="isNew"
       />
       <label v-if="supportsDocFont" class="page-editor__font">
         <span class="page-editor__font-label">字体</span>
@@ -135,7 +138,7 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
           placeholder="输入 Markdown… 支持 # 标题、表格、```mermaid 流程图"
         />
         <SlBlockEditor
-          v-else-if="pageType === 'doc' && editorMode === 'block'"
+          v-else-if="pageType === 'doc' && (editorMode === 'block' || isNew)"
           ref="blockEditorRef"
           v-model="content"
           :doc-json="(pageConfig.doc as Record<string, unknown> | undefined) ?? null"
@@ -187,10 +190,16 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
     <footer class="page-editor__status">
       <span v-if="wordCount" class="page-editor__wordcount">{{ wordCount }} 字</span>
       <span v-else class="page-editor__wordcount">&nbsp;</span>
-      <span v-if="collabConnected && collabMode !== 'normal'" class="page-editor__saved-hint">
+      <span
+        v-if="collabMode !== 'normal' && (!collabConnected || !collabSynced)"
+        class="page-editor__saved-hint page-editor__saved-hint--warn"
+        title="实时协同通道未连接/未同步，此时输入不会自动保存到服务器，请检查网络后重试"
+      >
+        ⚠ 内容尚未同步到服务器
+      </span>
+      <span v-else-if="collabMode !== 'normal' && collabConnected" class="page-editor__saved-hint">
         内容已自动保存
       </span>
-      <span v-else class="page-editor__saved-hint">内容自动保存</span>
     </footer>
   </div>
 </template>
@@ -263,4 +272,8 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
 }
 .page-editor__wordcount { font-variant-numeric: tabular-nums; }
 .page-editor__saved-hint { margin-left: auto; }
+.page-editor__saved-hint--warn {
+  color: #b45309;
+  font-weight: 600;
+}
 </style>

@@ -92,12 +92,8 @@ const router = createRouter({
         {
           path: 'space/:spaceId/page/:pageId/edit',
           name: 'page-edit',
-          // 编辑/查看合一：编辑页重定向到阅读页（有权限时阅读页直接进入编辑态）
-          redirect: (to) => ({
-            name: 'page',
-            params: { spaceId: to.params.spaceId, pageId: to.params.pageId },
-            query: to.query,
-          }),
+          // 普通（normal）文档的独立编辑页：发布/暂存、手动保存
+          component: () => import('@/views/PageEditView.vue'),
         },
         {
           path: 'space/:spaceId/page/:pageId/conflict',

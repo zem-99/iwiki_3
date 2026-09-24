@@ -1,0 +1,464 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router';
+import { usePageEditor } from '@/composables/wiki/usePageEditor';
+import PageEditorSurface from '@/components/PageEditorSurface.vue';
+import PageTypeBadge from '@/components/PageTypeBadge.vue';
+import DocMembersPanel from '@/components/DocMembersPanel.vue';
+import UserMultiSelect from '@/components/UserMultiSelect.vue';
+import TeamAccessSelect from '@/components/TeamAccessSelect.vue';
+import { SlButton, SlModal } from '@sse/ui';
+import { removeLocalDraft } from '@/services/local-draft';
+import { isPersonalSpace } from '@/composables/wiki/permission';
+
+const router = useRouter();
+const route = useRoute();
+
+const editor = usePageEditor();
+const {
+  wiki,
+  page,
+  space,
+  spaceId,
+  pageId,
+  isNew,
+  isDraftNew,
+  ready,
+  hasDraft,
+  hasLocalDraft,
+  localDraftSavedAt,
+  formatLocalDraftTime,
+  draftSavedAt,
+  formatDraftTime,
+  published,
+  canEdit,
+  title,
+  content,
+  pageType,
+  pageConfig,
+  visibility,
+  allowAllEdit,
+  visibilityOptions,
+  viewerMembers,
+  editorMembers,
+  pageTeams,
+  savingMembers,
+  saveMembers,
+  refreshMembers,
+  creatorId,
+  baseRevNo,
+  saveDraftNow,
+  publish,
+  discardNewDraft,
+  goBack,
+  goToReader,
+} = editor;
+
+/** 个人空间文档：只有我可编辑查看，不显示协作类入口 */
+const isPersonalDoc = computed(() => (space.value ? isPersonalSpace(space.value) : false));
+
+/* ---- 权限四档（团队空间文档可见） ---- */
+const PERM_TIERS: { key: string; label: string }[] = [
+  { key: 'private', label: '私密' },
+  { key: 'public-view', label: '所有人可查看' },
+  { key: 'public-edit', label: '所有人可编辑' },
+  { key: 'restricted', label: '指定人可编辑' },
+];
+const permTier = computed(() => {
+  if (visibility.value === 'public') return allowAllEdit.value ? 'public-edit' : 'public-view';
+  return visibility.value;
+});
+function applyPermTier(key: string) {
+  if (key === 'public-view') {
+    visibility.value = 'public';
+    allowAllEdit.value = false;
+  } else if (key === 'public-edit') {
+    visibility.value = 'public';
+    allowAllEdit.value = true;
+  } else {
+    visibility.value = key as 'private' | 'restricted';
+    allowAllEdit.value = false;
+  }
+}
+
+const showPermModal = ref(false);
+const membersPanelOpen = ref(false);
+const savingDraft = ref(false);
+const deleting = ref(false);
+
+async function openPermModal() {
+  // 新建草稿尚未入库：权限仅编辑本地状态，发布时随创建一并落地
+  if (!isDraftNew.value) await refreshMembers();
+  showPermModal.value = true;
+}
+
+async function confirmPermModal() {
+  if (!isDraftNew.value) {
+    try {
+      const current = page.value;
+      const vis: 'public' | 'private' | 'restricted' =
+        visibility.value === 'public' || visibility.value === 'private' || visibility.value === 'restricted'
+          ? visibility.value
+          : 'private';
+      if (current && (current.visibility !== vis || Boolean(current.allowAllEdit) !== allowAllEdit.value)) {
+        const updated = await wiki.updatePageVisibility(current.id, vis, vis === 'public' && allowAllEdit.value);
+        if (updated) wiki.upsertPage(updated);
+      }
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : '保存可见性失败');
+    }
+    await saveMembers();
+  }
+  showPermModal.value = false;
+}
+
+/**
+ * 需求7：从阅读页「分享 → 指定成员」跳转而来（?perm=1）。
+ * 文档载入后自动打开既有权限弹窗，并立即清掉 URL 参数（replace，不留历史记录，刷新不再重复弹出）。
+ */
+const permAutoOpened = ref(false);
+watch(
+  [() => route.query.perm, ready, () => Boolean(page.value)],
+  async ([perm, editorReady, hasPage]) => {
+    if (perm !== '1' || permAutoOpened.value || !editorReady || !hasPage) return;
+    permAutoOpened.value = true;
+    void router.replace({ query: { ...route.query, perm: undefined } });
+    await openPermModal();
+  },
+  { immediate: true }
+);
+
+/* ---- 简历：导出排版好的 A4 矢量 PDF ---- */
+const resumePdfBusy = ref(false);
+async function exportResume() {
+  resumePdfBusy.value = true;
+  try {
+    const { exportResumePdf } = await import('@/services/resume-pdf');
+    await exportResumePdf(pageConfig.value, title.value || '简历');
+  } catch (e) {
+    window.alert(e instanceof Error ? e.message : 'PDF 导出失败，请重试');
+  } finally {
+    resumePdfBusy.value = false;
+  }
+}
+
+/** 暂存：新建草稿只写本浏览器；已入库文档写云端草稿 */
+async function saveDraft() {
+  if (isDraftNew.value) {
+    await saveDraftNow();
+    draftSavedAt.value = localDraftSavedAt.value;
+    return;
+  }
+  savingDraft.value = true;
+  try {
+    await wiki.saveDraft(
+      page.value?.id || pageId.value,
+      title.value,
+      content.value,
+      visibility.value,
+      viewerMembers.value.map((u) => u.id),
+      pageTeams.value.map((t) => ({ teamId: t.teamId, role: t.role })),
+      { pageType: pageType.value, pageConfig: pageConfig.value, baseRevNo: baseRevNo.value }
+    );
+    draftSavedAt.value = new Date().toISOString();
+    hasDraft.value = true;
+    hasLocalDraft.value = false;
+  } catch (e) {
+    window.alert(e instanceof Error ? e.message : '暂存失败');
+  } finally {
+    savingDraft.value = false;
+  }
+}
+
+async function onDiscardNewDraft() {
+  if (!window.confirm('确认删除这篇未发布的草稿？删除后不可恢复。')) return;
+  await discardNewDraft();
+}
+
+async function deletePage() {
+  if (!page.value) return;
+  const name = page.value.title || '未命名文档';
+  if (!window.confirm(`确认将「${name}」及其子文档移入回收站？可在个人主页的「回收站」中恢复。`)) return;
+  deleting.value = true;
+  try {
+    const spId = spaceId.value || page.value.spaceId;
+    await wiki.deletePage(page.value.id);
+    await router.push({ name: 'space', params: { spaceId: spId } });
+  } catch (e) {
+    window.alert(e instanceof Error ? e.message : '删除失败');
+  } finally {
+    deleting.value = false;
+  }
+}
+
+/** 新建文档但未输入实质内容就离开时，自动清理；有内容则保留草稿 */
+async function discardEmptyPage() {
+  if (!isNew.value) return false;
+  const hasContent =
+    (content.value || '').trim() !== '' ||
+    !['doc', 'md'].includes(pageType.value) ||
+    Object.keys(pageConfig.value).length > 0;
+  const titleChanged =
+    (title.value || '').trim() !== '' &&
+    title.value.trim() !== '未命名文档' &&
+    title.value.trim() !== '未命名页面';
+
+  if (isDraftNew.value) {
+    if (!hasContent && !titleChanged) removeLocalDraft('new', wiki.currentUser.id);
+    return true;
+  }
+  if (!page.value) return false;
+  if (!hasContent && !titleChanged && !hasDraft.value && !hasLocalDraft.value && !published.value) {
+    try {
+      await wiki.deletePage(page.value.id);
+      return true;
+    } catch {
+      /* ignore */
+    }
+  }
+  return false;
+}
+
+async function goBackOrDeleteEmpty() {
+  await discardEmptyPage();
+  goBack();
+}
+
+// 浏览器回退/路由离开时也自动清理空文档
+onBeforeRouteLeave(async (_to, _from, next) => {
+  await discardEmptyPage();
+  next();
+});
+</script>
+
+<template>
+  <div v-if="(page || isDraftNew) && canEdit" class="doc-edit iwiki-animate-in">
+    <header class="doc-edit__top">
+      <div class="doc-edit__top-left">
+        <button type="button" class="doc-edit__back" @click="goBackOrDeleteEmpty">← 返回</button>
+        <span v-if="space" class="doc-edit__space">{{ space.name }}</span>
+        <span v-if="published" class="doc-edit__tag doc-edit__tag--ok">已发布</span>
+        <span v-else-if="hasDraft" class="doc-edit__tag">已暂存 {{ formatDraftTime(draftSavedAt) }}</span>
+        <span v-else-if="hasLocalDraft" class="doc-edit__tag" title="自动保存在本浏览器，点「暂存」可同步到云端">
+          本地草稿 {{ formatLocalDraftTime(localDraftSavedAt ?? '') }}
+        </span>
+        <span v-else-if="isNew" class="doc-edit__tag doc-edit__tag--new">未发布</span>
+      </div>
+      <div class="doc-edit__actions">
+        <PageTypeBadge v-if="pageType !== 'doc'" :type="pageType" />
+        <SlButton v-if="!isPersonalDoc" variant="secondary" size="sm" @click="openPermModal">
+          权限 · {{ wiki.visibilityLabel(visibility) }}
+        </SlButton>
+        <SlButton v-if="!isPersonalDoc" variant="secondary" size="sm" @click="membersPanelOpen = true">成员</SlButton>
+        <SlButton variant="secondary" size="sm" :loading="savingDraft" @click="saveDraft">暂存</SlButton>
+        <SlButton size="sm" :disabled="!ready" @click="publish">发布</SlButton>
+        <details class="doc-edit__more">
+          <summary>⋯ 更多</summary>
+          <div class="doc-edit__more-menu">
+            <button v-if="pageType === 'resume'" type="button" :disabled="resumePdfBusy" @click="exportResume">
+              {{ resumePdfBusy ? '正在生成 PDF…' : '导出 A4 PDF' }}
+            </button>
+            <button v-if="isDraftNew" type="button" @click="onDiscardNewDraft">删除草稿</button>
+            <button v-else-if="!isNew" type="button" class="doc-edit__more-danger" :disabled="deleting" @click="deletePage">
+              {{ deleting ? '删除中…' : '删除文档' }}
+            </button>
+          </div>
+        </details>
+      </div>
+    </header>
+
+    <div class="doc-edit__paper">
+      <PageEditorSurface :editor="editor" />
+    </div>
+
+    <SlModal v-model="showPermModal" title="文档权限" width="480px">
+      <div class="doc-edit__perm-body">
+        <div class="doc-edit__perm-group">
+          <h3 class="doc-edit__perm-label">可见性</h3>
+          <div class="doc-edit__perm-row">
+            <label v-for="opt in PERM_TIERS" :key="opt.key" class="doc-edit__radio">
+              <input type="radio" name="edit-perm" :checked="permTier === opt.key" @change="applyPermTier(opt.key)" />
+              <span>{{ opt.label }}</span>
+            </label>
+          </div>
+          <UserMultiSelect
+            v-if="visibility !== 'public'"
+            v-model="viewerMembers"
+            label="可查看成员"
+            placeholder="搜索用户名，添加可查看的成员…"
+          />
+        </div>
+        <div class="doc-edit__perm-group">
+          <h3 class="doc-edit__perm-label">可编辑成员</h3>
+          <p class="doc-edit__perm-hint">当前 {{ editorMembers.length }} 人可编辑</p>
+          <UserMultiSelect
+            v-model="editorMembers"
+            :locked-ids="[creatorId]"
+            placeholder="搜索用户名，添加可编辑的成员…"
+          />
+        </div>
+        <div class="doc-edit__perm-group">
+          <h3 class="doc-edit__perm-label">用户组批量授权</h3>
+          <p class="doc-edit__perm-hint">
+            整组授权：组成员动态生效，后续新入组成员也会自动获得对应权限
+          </p>
+          <TeamAccessSelect v-model="pageTeams" />
+        </div>
+      </div>
+      <template #footer>
+        <SlButton size="sm" :loading="savingMembers" @click="confirmPermModal">完成</SlButton>
+      </template>
+    </SlModal>
+
+    <DocMembersPanel
+      v-if="!isDraftNew"
+      :page-id="pageId"
+      :open="membersPanelOpen"
+      @update:open="membersPanelOpen = $event"
+      @close="membersPanelOpen = false"
+    />
+  </div>
+  <div v-else-if="page" class="doc-edit__denied">
+    <div class="doc-edit__denied-inner">
+      <h2>无编辑权限</h2>
+      <p>您没有权限编辑此文档，请联系文档所有者或管理员获取权限。</p>
+      <SlButton size="sm" @click="goToReader">查看文档</SlButton>
+    </div>
+  </div>
+  <div v-else class="doc-edit__not-found">
+    <div class="doc-edit__not-found-inner">
+      <h2>文档不存在</h2>
+      <p>您访问的文档不存在，请检查文档ID或返回首页。</p>
+      <SlButton size="sm" @click="goBack">返回</SlButton>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.doc-edit {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - var(--iwiki-header-h, 3.25rem));
+  min-height: calc(100dvh - var(--iwiki-header-h, 3.25rem));
+  background: var(--iwiki-card, #fff);
+}
+.doc-edit__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  background: var(--iwiki-bg, #fff);
+  flex-wrap: wrap;
+}
+.doc-edit__top-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.doc-edit__back {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  color: var(--iwiki-fg, #111827);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.doc-edit__back:hover { background: var(--iwiki-muted, #f3f4f6); }
+.doc-edit__space { color: var(--iwiki-muted-fg, #6b7280); font-size: 14px; }
+.doc-edit__tag {
+  padding: 0 0.4rem;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  line-height: 1.6;
+  color: var(--iwiki-muted-fg, #6b7280);
+}
+.doc-edit__tag--ok { color: #16a34a; border-color: #86efac; }
+.doc-edit__tag--new { color: #b45309; border-color: #fcd34d; }
+.doc-edit__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.doc-edit__more { position: relative; }
+.doc-edit__more > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 8px;
+  font-size: 0.8125rem;
+}
+.doc-edit__more > summary::-webkit-details-marker { display: none; }
+.doc-edit__more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  min-width: 140px;
+  padding: 0.25rem;
+  background: var(--iwiki-card, #fff);
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 12%);
+}
+.doc-edit__more-menu button {
+  display: block;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: none;
+  background: none;
+  text-align: left;
+  font: inherit;
+  font-size: 0.8125rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.doc-edit__more-menu button:hover { background: var(--iwiki-muted, #f3f4f6); }
+.doc-edit__more-danger { color: var(--iwiki-danger, #f54a45); }
+.doc-edit__paper {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--iwiki-prose-width, 820px);
+  margin: 0 auto;
+  padding: 0.5rem 1rem 2rem;
+  box-sizing: border-box;
+}
+.doc-edit__perm-body { display: flex; flex-direction: column; gap: 24px; }
+.doc-edit__perm-group { display: flex; flex-direction: column; gap: 12px; }
+.doc-edit__perm-label { font-size: 14px; font-weight: 500; color: var(--sl-color-text, #111827); }
+.doc-edit__perm-row { display: flex; flex-direction: column; gap: 8px; }
+.doc-edit__radio {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--sl-color-gray-300, #d1d5db);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.doc-edit__radio:hover { background: var(--sl-color-gray-100, #f3f4f6); }
+.doc-edit__radio input { margin-right: 8px; }
+.doc-edit__perm-hint { font-size: 12px; color: var(--iwiki-muted-fg, #6b7280); }
+.doc-edit__denied,
+.doc-edit__not-found {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100vh - var(--iwiki-header-h, 3.25rem));
+  min-height: calc(100dvh - var(--iwiki-header-h, 3.25rem));
+}
+.doc-edit__denied-inner,
+.doc-edit__not-found-inner { text-align: center; }
+</style>

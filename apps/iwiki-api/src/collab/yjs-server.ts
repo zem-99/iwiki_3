@@ -168,6 +168,15 @@ function persistRoom(room: CollabRoom): void {
   // 双向皆空不必产生新版本
   if (!text.trim() && !prev.trim()) return;
 
+  // 数据安全闸：正文原本非空、本次同步却变空 → 极可能是「空播种/同步失败」把内容清空。
+  // 拒绝自动覆盖，保留原正文并告警；真正的清空请走显式操作（删除/手动清空）。
+  if (prev.trim() && !text.trim()) {
+    console.warn(
+      `[collab] 已拦截一次「非空→空」的自动落盘：pageId=${room.pageId}（保留原正文，避免内容被异常清空）`
+    );
+    return;
+  }
+
   const editorUid = room.lastEditorUid || 'system';
   void enqueueWrite(() => {
     if (room.discarded || !isPageActive(room.pageId)) return;

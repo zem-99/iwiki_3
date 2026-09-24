@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '@/services/api';
 import { useWikiStore } from '@/stores/wiki';
 
@@ -19,6 +19,7 @@ const data = ref<{
 } | null>(null);
 
 async function load() {
+  if (!props.pageId) return;
   loading.value = true;
   error.value = null;
   try {
@@ -30,14 +31,24 @@ async function load() {
   }
 }
 
-onMounted(() => {
-  if (props.open) void load();
-});
+// 打开时加载（组件常驻挂载，onMounted 时 open 通常为 false，必须监听变化）
+watch(
+  () => props.open,
+  (open) => {
+    if (open) void load();
+  }
+);
 
 function close() {
   emit('update:open', false);
   emit('close');
 }
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && props.open) close();
+}
+onMounted(() => document.addEventListener('keydown', onKeydown));
+onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 </script>
 
 <template>
@@ -106,15 +117,16 @@ function close() {
   inset: 0;
   z-index: 1000;
   display: flex;
-  align-items: flex-start;
-  justify-content: flex-end;
-  background: rgb(15 23 42 / 18%);
+  align-items: center;
+  justify-content: center;
+  background: rgb(15 23 42 / 35%);
 }
 .doc-members {
-  width: min(360px, 100vw);
-  height: 100%;
+  width: min(400px, calc(100vw - 24px));
+  max-height: min(70vh, 560px);
   background: var(--iwiki-card, #fff);
-  box-shadow: -8px 0 28px rgb(15 23 42 / 12%);
+  border-radius: 12px;
+  box-shadow: 0 16px 48px rgb(15 23 42 / 22%);
   display: flex;
   flex-direction: column;
   padding: 1rem;
