@@ -14,10 +14,9 @@ export function normalizePersonName(raw: string | null | undefined, fallback = '
   return text;
 }
 
-/** 文档阅读页编辑人摘要文案 */
+/** 文档阅读页编辑人摘要文案：始终给出真实姓名，不折叠成「全体成员」 */
 export function formatPageEditorsSummary(
-  editors: PageEditorProfile[],
-  totalMemberCount?: number
+  editors: PageEditorProfile[]
 ): { label: string; expandable: boolean } {
   const named = editors
     .map((e) => ({ id: e.id, name: normalizePersonName(e.name) }))
@@ -27,23 +26,16 @@ export function formatPageEditorsSummary(
     return { label: '未知', expandable: false };
   }
 
-  if (totalMemberCount && totalMemberCount > 1 && named.length >= totalMemberCount) {
-    return { label: '全体成员', expandable: true };
-  }
-
-  if (named.length >= 6) {
-    return { label: '全体成员', expandable: true };
-  }
-
-  if (named.length <= 2) {
+  const names = named.map((e) => e.name);
+  if (names.length <= 2) {
     return {
-      label: named.map((e) => e.name).join('、'),
-      expandable: named.length > 1,
+      label: names.join('、'),
+      expandable: names.length > 1,
     };
   }
 
   return {
-    label: `${named.slice(0, 2).map((e) => e.name).join('、')}…`,
+    label: `${names.slice(0, 2).join('、')}等 ${names.length} 人`,
     expandable: true,
   };
 }

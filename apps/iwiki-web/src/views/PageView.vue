@@ -109,6 +109,10 @@ watch(
 );
 /** 「他人正在编辑」提示条（阅读页）：有人编辑中 → 顶部提示 + 一键刷新 */
 const someoneEditingBanner = computed(() => pagePresence.someoneEditing.value);
+/** 成员面板实时在线数据：仅共享协同文档有 awareness 通道；其余文档传 undefined 隐藏实时分块 */
+const peersForMembers = computed(() =>
+  isSharedPage.value && isCollabDoc.value && canView.value ? pagePresence.peers.value : undefined
+);
 
 /* ---------- 阅读安全（pageConfig 开关）：水印 / 禁止复制 ---------- */
 const watermarkOn = computed(() => Boolean(page.value?.pageConfig?.watermark));
@@ -409,9 +413,7 @@ const pageEditors = computed(() => {
     .map((e) => ({ id: e.id, name: normalizePersonName(e.name) }));
 });
 
-const editorsSummary = computed(() =>
-  formatPageEditorsSummary(pageEditors.value, wiki.allUsers.length || undefined)
-);
+const editorsSummary = computed(() => formatPageEditorsSummary(pageEditors.value));
 
 /** 当前页的直接子文档（已加载部分，可能需按需补拉） */
 const childPages = computed(() => {
@@ -668,18 +670,18 @@ async function onRolledBack(restoredPage: import('@/stores/wiki').WikiPage) {
   await hydrateEditors();
 }
 
-/** 打开「文档编辑人」时补全编辑人列表（目录元数据里只有创建者，没有协作者） */
+/** 打开「文档编辑人」时总是刷新一次 meta：保证新出现的协同编辑者（编辑过的人）即时入列 */
 async function hydrateEditors() {
   const p = page.value;
   if (!p) return;
   loadingHistory.value = true;
   try {
     const [metaResult, historyResult] = await Promise.all([
-      p.editors?.length ? Promise.resolve(null) : api.getPageMeta(p.id),
+      api.getPageMeta(p.id),
       api.getPageHistory(p.id),
     ]);
     if (page.value?.id !== p.id) return;
-    if (metaResult?.page.editors?.length) editorsDetail.value = metaResult.page.editors;
+    if (metaResult.page.editors?.length) editorsDetail.value = metaResult.page.editors;
     pageHistory.value = historyResult.revisions;
   } catch {
     /* 补全失败不阻塞弹窗，已有创建者兜底 */
@@ -951,6 +953,7 @@ function formatReadTime(readAt: string): string {
             <DocMembersPanel
               v-if="!isPersonalDoc"
               :page-id="page?.id ?? ''"
+              :peers="peersForMembers"
               :open="membersPanelOpen"
               @update:open="membersPanelOpen = $event"
               @close="membersPanelOpen = false"

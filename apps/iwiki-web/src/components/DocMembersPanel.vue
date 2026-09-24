@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '@/services/api';
 import { useWikiStore } from '@/stores/wiki';
+import type { PagePresencePeer } from '@/composables/wiki/usePagePresence';
 
-const props = defineProps<{ pageId: string; open: boolean }>();
+const props = defineProps<{ pageId: string; open: boolean; peers?: PagePresencePeer[] }>();
 const emit = defineEmits<{ 'update:open': [v: boolean]; close: [] }>();
 
 const wiki = useWikiStore();
@@ -17,6 +18,20 @@ const data = ref<{
   editors: { id: string; name: string }[];
   viewers: { id: string; name: string; avatarUrl?: string }[];
 } | null>(null);
+
+/** 是否接入了实时在线通道（共享协同文档）；无通道时隐藏「正在编辑/正在查看」分块 */
+const hasPresence = computed(() => props.peers !== undefined);
+/** 按用户去重：同一人同时有查看/编辑连接时，编辑态优先 */
+const livePeers = computed(() => {
+  const map = new Map<string, PagePresencePeer>();
+  for (const p of props.peers ?? []) {
+    const prev = map.get(p.id);
+    if (!prev || (p.state === 'editing' && prev.state !== 'editing')) map.set(p.id, p);
+  }
+  return [...map.values()];
+});
+const liveEditing = computed(() => livePeers.value.filter((p) => p.state === 'editing'));
+const liveViewing = computed(() => livePeers.value.filter((p) => p.state !== 'editing'));
 
 async function load() {
   if (!props.pageId) return;
@@ -75,35 +90,36 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
             }}
           </p>
 
-          <section class="doc-members__section">
-            <h4 class="doc-members__section-title">所有者</h4>
-            <div class="doc-members__row">
-              <SlAvatar :name="data.owner.name" :src="data.owner.avatarUrl" size="sm" />
-              <span class="doc-members__name">{{ data.owner.name }}</span>
-              <span class="doc-members__role">所有者</span>
+          <section v-if="hasPresence" class="doc-members__section">
+            <h4 class="doc-members__section-title">正在编辑 {{ liveEditing.length }}</h4>
+            <div v-for="u in liveEditing" :key="u.id" class="doc-members__row">
+              <SlAvatar :name="u.name" :src="u.avatarUrl" size="sm" />
+              <span class="doc-members__name">{{ u.name }}</span>
+              <span class="doc-members__role doc-members__role--edit">编辑中</span>
             </div>
+            <p v-if="!liveEditing.length" class="doc-members__empty">暂无</p>
           </section>
 
           <section class="doc-members__section">
             <h4 class="doc-members__section-title">
-              可编辑 {{ data.editors.length }}
+              编辑过 {{ data.editors.length }}
             </h4>
             <div v-for="user in data.editors" :key="user.id" class="doc-members__row">
               <SlAvatar :name="user.name" size="sm" />
               <span class="doc-members__name">{{ user.name }}</span>
-              <span class="doc-members__role doc-members__role--edit">可编辑</span>
+              <span v-if="user.id === data.owner.id" class="doc-members__role">创建者</span>
+              <span v-else class="doc-members__role doc-members__role--edit">编辑过</span>
             </div>
           </section>
 
-          <section v-if="data.viewers.length" class="doc-members__section">
-            <h4 class="doc-members__section-title">
-              可查看 {{ data.viewers.length }}
-            </h4>
-            <div v-for="user in data.viewers" :key="user.id" class="doc-members__row">
-              <SlAvatar :name="user.name" :src="user.avatarUrl" size="sm" />
-              <span class="doc-members__name">{{ user.name }}</span>
-              <span class="doc-members__role">可查看</span>
+          <section v-if="hasPresence" class="doc-members__section">
+            <h4 class="doc-members__section-title">正在查看 {{ liveViewing.length }}</h4>
+            <div v-for="u in liveViewing" :key="u.id" class="doc-members__row">
+              <SlAvatar :name="u.name" :src="u.avatarUrl" size="sm" />
+              <span class="doc-members__name">{{ u.name }}</span>
+              <span class="doc-members__role">查看中</span>
             </div>
+            <p v-if="!liveViewing.length" class="doc-members__empty">暂无</p>
           </section>
         </template>
       </div>
@@ -167,6 +183,12 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
   line-height: 1.5;
 }
 .doc-members__section { margin-bottom: 1rem; }
+.doc-members__empty {
+  margin: 0;
+  padding: 0.25rem 0;
+  font-size: 0.75rem;
+  color: var(--iwiki-muted-fg, #9ca3af);
+}
 .doc-members__section-title {
   margin: 0 0 0.35rem;
   font-size: 0.6875rem;
