@@ -86,8 +86,13 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 
           <section class="doc-members__section">
             <h4 class="doc-members__section-title">
-              可编辑 {{ data.editors.length }}
+              可编辑 {{ data.editors.length + (data.allowAllEdit ? 1 : 0) }}
             </h4>
+            <div v-if="data.allowAllEdit" class="doc-members__row">
+              <span class="doc-members__avatar doc-members__avatar--all">全</span>
+              <span class="doc-members__name">全体成员</span>
+              <span class="doc-members__role doc-members__role--edit">可编辑</span>
+            </div>
             <div v-for="user in data.editors" :key="user.id" class="doc-members__row">
               <SlAvatar :name="user.name" size="sm" />
               <span class="doc-members__name">{{ user.name }}</span>
@@ -180,6 +185,22 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
   align-items: center;
   gap: 0.5rem;
   padding: 0.35rem 0;
+}
+.doc-members__avatar {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.6875rem;
+  background: var(--iwiki-muted, #f3f4f6);
+  color: var(--iwiki-fg-secondary, #374151);
+}
+.doc-members__avatar--all {
+  background: rgb(37 99 235 / 12%);
+  color: var(--iwiki-primary, #2563eb);
 }
 .doc-members__name {
   flex: 1;

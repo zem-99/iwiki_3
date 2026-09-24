@@ -461,6 +461,7 @@ export function mapPageForList(
     editor_mode?: string | null;
     published?: number | null;
     allow_all_edit?: number | null;
+    collab_mode?: string | null;
     page_type?: string | null;
     page_config?: string | null;
     deleted_at?: string | null;
@@ -478,6 +479,7 @@ export function mapPageForList(
     content: row.content,
     visibility: row.visibility,
     allowAllEdit: Boolean(row.allow_all_edit),
+    collabMode: row.collab_mode === 'normal' ? 'normal' : 'collab',
     editorId: row.editor_id,
     editor: sanitizeUserName(ctx.userNames.get(row.editor_id)),
     viewCount: row.view_count,

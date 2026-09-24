@@ -98,7 +98,7 @@ function accessiblePages(user: { id: string; role: string }) {
 function pageMetaRows() {
   return db
     .prepare(
-      `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, deleted_at, editor_mode, published, page_type, page_config
+      `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, deleted_at, editor_mode, published, collab_mode, allow_all_edit, page_type, page_config
        FROM pages`
     )
     .all() as Parameters<typeof mapPageMetaForList>[0][];
@@ -352,7 +352,7 @@ router.get('/picker', authMiddleware, (req, res) => {
   // 带上 published：未发布草稿要据此判定仅创建者/协同编辑者可见
   const metaRows = db
     .prepare(
-      `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, deleted_at, editor_mode, published
+      `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, deleted_at, editor_mode, published, collab_mode, allow_all_edit
        FROM pages ORDER BY updated_at DESC`
     )
     .all() as Parameters<typeof mapPageTreeMeta>[0][];
@@ -412,7 +412,7 @@ router.get('/:pageId/path', authMiddleware, (req, res) => {
   while (cursor && guard++ < 100) {
     const row = db
       .prepare(
-        `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, deleted_at, editor_mode, published
+        `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, deleted_at, editor_mode, published, collab_mode, allow_all_edit
          FROM pages WHERE id = ?`
       )
       .get(cursor) as Parameters<typeof mapPageTreeMeta>[0] | undefined;
@@ -479,7 +479,7 @@ router.get('/recent', authMiddleware, (req, res) => {
     const pageRows = db
       .prepare(
         `SELECT id, space_id, parent_id, title, substr(content, 1, 800) AS content,
-                visibility, editor_id, view_count, updated_at, deleted_at, editor_mode, published
+                visibility, editor_id, view_count, updated_at, deleted_at, editor_mode, published, collab_mode, allow_all_edit
          FROM pages WHERE id IN (${placeholders})`
       )
       .all(...pageIds) as Parameters<typeof mapPageForList>[0][];
@@ -729,6 +729,8 @@ router.get('/:pageId/meta', authMiddleware, (req, res) => {
       title: page.title,
       updatedAt: page.updatedAt,
       visibility: page.visibility,
+      allowAllEdit: page.allowAllEdit ?? false,
+      collabMode: page.collabMode,
       // 轻量详情：目录元数据只有创建者、没有协作者，弹窗（编辑人/权限）按需补全
       editorId: page.editorId,
       editor: page.editor,
@@ -782,7 +784,7 @@ router.get('/favorites', authMiddleware, (req, res) => {
     const pageRows = db
       .prepare(
         `SELECT id, space_id, parent_id, title, substr(content, 1, 800) AS content,
-                visibility, editor_id, view_count, updated_at, deleted_at, editor_mode, published
+                visibility, editor_id, view_count, updated_at, deleted_at, editor_mode, published, collab_mode, allow_all_edit
          FROM pages WHERE id IN (${placeholders})`
       )
       .all(...pageIds) as Parameters<typeof mapPageForList>[0][];

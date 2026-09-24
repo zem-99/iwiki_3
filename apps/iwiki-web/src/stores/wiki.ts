@@ -795,7 +795,11 @@ export const useWikiStore = defineStore('wiki', () => {
     );
 
     const existing = getPage(pageId);
-    if (!opts?.force && existing) {
+    // 元数据不完整（旧缓存/列表对象缺权限字段）时不能走快路径，否则 allowAllEdit 丢失
+    const metaIncomplete =
+      existing !== undefined &&
+      (existing.allowAllEdit === undefined || existing.collabMode === undefined);
+    if (!opts?.force && existing && !metaIncomplete) {
       const cached = await getCachedPageContent(pageId, existing.updatedAt);
       if (cached != null) {
         if (cached !== existing.content) upsertPage({ ...existing, content: cached });
@@ -903,6 +907,16 @@ export const useWikiStore = defineStore('wiki', () => {
     if (!local) return { stale: false };
     try {
       const { page } = await api.getPageMeta(pageId);
+      // 权限类元数据变化（改可见性/全体可编辑不 bump updatedAt）：静默纠正 store，
+      // 让 canEdit 自动生效，避免「申请编辑」一直卡到手动刷新
+      if (
+        page.visibility !== local.visibility ||
+        page.allowAllEdit !== local.allowAllEdit ||
+        (page.collabMode !== undefined && page.collabMode !== local.collabMode) ||
+        (page.title !== undefined && page.title !== local.title)
+      ) {
+        upsertPage({ ...local, ...page });
+      }
       if (page.updatedAt !== local.updatedAt) {
         return { stale: true, updatedAt: page.updatedAt };
       }

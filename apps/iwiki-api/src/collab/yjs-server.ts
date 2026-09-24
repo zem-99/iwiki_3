@@ -22,7 +22,7 @@ import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import { db } from '../db/init.js';
 import { resolveUser } from '../middleware/auth.js';
-import { canEditPage, canViewPage, getGrantedPageIds, getSpaceRow, mapPage, mapSpace } from '../services/permission.js';
+import { addPageEditor, canEditPage, canViewPage, getGrantedPageIds, getSpaceRow, mapPage, mapSpace } from '../services/permission.js';
 import { enqueueWrite } from '../services/collab/write-queue.js';
 import { appendRevision } from '../services/collab/revision-writer.js';
 import { getLatestPageText } from '../services/collab/revision-loader.js';
@@ -182,6 +182,8 @@ function persistRoom(room: CollabRoom): void {
     if (room.discarded || !isPageActive(room.pageId)) return;
     try {
       appendRevision(room.pageId, editorUid, text);
+      // 协同编辑不走 REST 保存：把实际编辑者记入 page_editors，否则成员面板「可编辑」永远看不到他
+      if (editorUid !== 'system') addPageEditor(room.pageId, editorUid);
     } catch (e) {
       console.warn('[collab] 快照写入版本失败:', e instanceof Error ? e.message : e);
     }

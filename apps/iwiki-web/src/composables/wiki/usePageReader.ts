@@ -110,6 +110,8 @@ export function usePageReader() {
         return;
       }
       await refreshContent(false);
+      // 进页面立即做一次元数据校验（不等 45s 轮询）：权限变更秒级自愈，无需手动刷新
+      void checkVersion();
     },
     { immediate: true }
   );
