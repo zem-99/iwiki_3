@@ -26,6 +26,7 @@ import { addPageEditor, canEditPage, canViewPage, getGrantedPageIds, getSpaceRow
 import { enqueueWrite } from '../services/collab/write-queue.js';
 import { appendRevision } from '../services/collab/revision-writer.js';
 import { getLatestPageText } from '../services/collab/revision-loader.js';
+import { normalizeMarkdownContent } from '../services/markdown-normalize.js';
 
 /** y-websocket 消息类型 */
 const messageSync = 0;
@@ -151,6 +152,24 @@ function loadState(pageId: string): Uint8Array | null {
 /** Y.Doc 二进制状态 + 正文快照落盘（版本历史与阅读页保持一致） */
 function persistRoom(room: CollabRoom): void {
   if (!isPageActive(room.pageId)) return;
+  const text = room.doc.getText('content').toString();
+  const normalized = normalizeMarkdownContent(text);
+  const page = db.prepare('SELECT content FROM pages WHERE id = ?').get(room.pageId) as
+    | { content: string }
+    | undefined;
+  if (!page) return;
+  const prev = page.content ?? '';
+
+  // 数据安全闸：正文原本非空、本次同步却变空 → 极可能是「空播种/同步失败」把内容清空。
+  // 拒绝自动覆盖且 yjs 状态也一并不落盘（否则重载后 Y 是空、pages.content 非空，两边永远分叉），
+  // 保留原正文并告警；真正的清空请走显式操作（删除/手动清空）。
+  if (prev.trim() && !normalized.trim()) {
+    console.warn(
+      `[collab] 已拦截一次「非空→空」的自动落盘：pageId=${room.pageId}（保留原正文，避免内容被异常清空）`
+    );
+    return;
+  }
+
   const update = Y.encodeStateAsUpdate(room.doc);
   const now = Date.now();
   db.prepare(
@@ -159,30 +178,16 @@ function persistRoom(room: CollabRoom): void {
      ON CONFLICT(page_id) DO UPDATE SET ydoc_state = excluded.ydoc_state, updated_at = excluded.updated_at`
   ).run(room.pageId, Buffer.from(update), now);
 
-  const text = room.doc.getText('content').toString();
-  const page = db.prepare('SELECT content FROM pages WHERE id = ?').get(room.pageId) as
-    | { content: string }
-    | undefined;
-  if (!page) return;
-  const prev = page.content ?? '';
-  if (text === prev) return;
+  // 比较前先规范化：Y 文本与入库正文同口径，避免「仅规范化差异」每次都造新版本
+  if (normalized === prev) return;
   // 双向皆空不必产生新版本
-  if (!text.trim() && !prev.trim()) return;
-
-  // 数据安全闸：正文原本非空、本次同步却变空 → 极可能是「空播种/同步失败」把内容清空。
-  // 拒绝自动覆盖，保留原正文并告警；真正的清空请走显式操作（删除/手动清空）。
-  if (prev.trim() && !text.trim()) {
-    console.warn(
-      `[collab] 已拦截一次「非空→空」的自动落盘：pageId=${room.pageId}（保留原正文，避免内容被异常清空）`
-    );
-    return;
-  }
+  if (!normalized.trim() && !prev.trim()) return;
 
   const editorUid = room.lastEditorUid || 'system';
   void enqueueWrite(() => {
     if (room.discarded || !isPageActive(room.pageId)) return;
     try {
-      appendRevision(room.pageId, editorUid, text);
+      appendRevision(room.pageId, editorUid, normalized);
       // 协同编辑不走 REST 保存：把实际编辑者记入 page_editors，否则成员面板「可编辑」永远看不到他
       if (editorUid !== 'system') addPageEditor(room.pageId, editorUid);
     } catch (e) {

@@ -12,6 +12,7 @@ import {
   formatLocalDraftTime,
 } from '@/services/local-draft';
 import { useYjsCollab } from './useYjsCollab';
+import { onPageMetaChange } from '@/services/websocket-client';
 
 const VISIBILITY_OPTIONS: PageVisibility[] = ['public', 'private', 'restricted'];
 
@@ -58,19 +59,10 @@ export function usePageEditor() {
       || hasStructuredConfig(draft.pageConfig);
   }
   /**
-   * 文档字体实时同步：他人改字体 → 客户端收 page_meta_change → store 更新 →
-   * 这里把 font 键并进编辑器本地 pageConfig（其余键不动，正文/结构由协同链路负责）。
+   * 文档字体实时同步：见下方 collab 声明之后的字体同步区块（awareness 即时 + meta 兜底）。
+   * applyingRemoteFont 标记「由远端应用而来」：只改本地呈现，不回声 PATCH、不回声广播。
    */
-  watch(
-    () => page.value?.pageConfig?.font,
-    (font) => {
-      if (isDraftNew.value) return;
-      const next = typeof font === 'string' ? font : '';
-      const local = pageConfig.value.font;
-      if ((typeof local === 'string' ? local : '') === next) return;
-      pageConfig.value = { ...pageConfig.value, font: next };
-    }
-  );
+  let applyingRemoteFont = false;
   /** 草稿合并：font 键以服务端 pageConfig 为准（草稿只保留内容键），服务端没字体则清掉 */
   function withServerFont(
     draftConfig: Record<string, unknown>,
@@ -123,6 +115,66 @@ export function usePageEditor() {
       name: wiki.currentUser.name,
       avatarUrl: wiki.currentUser.avatarUrl,
     }),
+  });
+
+  /* ---- 文档字体实时同步：awareness 即时链路 + page_meta_change 兜底链路 ----
+   * 谁先到谁生效，值相同自然收敛；applyingRemoteFont=true 期间只改本地呈现，
+   * 不回声 PATCH（持久化由变更方负责）、不回声 awareness 广播（防回环）。 */
+  /** store 里的字体更新（page_meta_change 兜底链路）→ 并进本地 pageConfig */
+  watch(
+    () => page.value?.pageConfig?.font,
+    (font) => {
+      if (isDraftNew.value) return;
+      const next = typeof font === 'string' ? font : '';
+      const local = pageConfig.value.font;
+      if ((typeof local === 'string' ? local : '') === next) return;
+      applyingRemoteFont = true;
+      pageConfig.value = { ...pageConfig.value, font: next };
+    }
+  );
+  /** 本地改字体 → awareness 即时广播对端（<100ms 到达） */
+  watch(
+    () => (typeof pageConfig.value.font === 'string' ? pageConfig.value.font : ''),
+    (font) => {
+      if (applyingRemoteFont || isDraftNew.value) return;
+      collab.setViewPrefs({ font: font || '' });
+    }
+  );
+  /** 对端 awareness 广播的字体 → 立即应用到本地编辑器 */
+  watch(
+    () => collab.remoteViewPrefs.value,
+    (prefs) => {
+      if (isDraftNew.value || applyingRemoteFont) return;
+      if (!prefs || typeof prefs.ts !== 'number') return;
+      const next = typeof prefs.font === 'string' ? prefs.font : '';
+      const local = typeof pageConfig.value.font === 'string' ? pageConfig.value.font : '';
+      if (local === next) return;
+      applyingRemoteFont = true;
+      pageConfig.value = { ...pageConfig.value, font: next };
+    }
+  );
+  /** page_meta_change → 防抖拉 meta → 只把 pageConfig.font 并进 store（原 PageView 专属，下沉后 PageEditView 同样生效） */
+  let pageMetaSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  const offPageMetaSync = onPageMetaChange((changedId) => {
+    if (changedId !== pageId.value) return;
+    if (pageMetaSyncTimer) clearTimeout(pageMetaSyncTimer);
+    pageMetaSyncTimer = setTimeout(() => {
+      pageMetaSyncTimer = null;
+      void (async () => {
+        try {
+          const { page: meta } = await api.getPageMeta(changedId);
+          const current = wiki.getPage(meta.id);
+          if (!current) return;
+          const nextConfig = { ...(current.pageConfig ?? {}) };
+          const font = meta.pageConfig?.font;
+          if (typeof font === 'string' && font) nextConfig.font = font;
+          else delete nextConfig.font;
+          wiki.upsertPage({ ...current, pageConfig: nextConfig });
+        } catch {
+          /* 元信息同步失败不打断编辑，等下一次推送重试 */
+        }
+      })();
+    }, 200);
   });
 
   function nameForUser(id: string): string {
@@ -220,6 +272,9 @@ export function usePageEditor() {
     editorReady = false;
     ready.value = false;
     suppressDraftSave = false;
+    // 先停上一篇的协同句柄：watch(pageId) 期间旧 Y.Text 仍在监听 content，
+    // 新正文会写进旧文档（跨文档污染）；stop 内部会把最后一拍改动 flush 进旧 Y.Text。
+    collab.stop();
     if (!pageId.value) return;
 
     // 新建未发布草稿：页面尚未入库，全部状态来自本地草稿 / 路由参数，不请求服务端
@@ -804,6 +859,11 @@ watch(
   (next, prev) => {
     if (JSON.stringify(next) === JSON.stringify(prev)) return;
     if (collabMode.value !== 'collab') return;
+    // 远端广播应用的字体：不回声 PATCH（持久化由变更方负责），消费标记
+    if (applyingRemoteFont) {
+      applyingRemoteFont = false;
+      return;
+    }
     scheduleMetaSave({ fromPageConfig: true });
   },
   { deep: true }
@@ -826,6 +886,12 @@ watch(
     }
     // 协同文档元数据自动保存兜底：标题未及触发也写入
     flushMetaSave();
+    // 字体等元信息订阅与防抖定时器
+    if (pageMetaSyncTimer) {
+      clearTimeout(pageMetaSyncTimer);
+      pageMetaSyncTimer = null;
+    }
+    offPageMetaSync();
   });
 
   return {

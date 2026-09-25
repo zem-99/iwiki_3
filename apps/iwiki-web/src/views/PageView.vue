@@ -14,7 +14,6 @@ import UserMultiSelect from '@/components/UserMultiSelect.vue';
 import TeamAccessSelect from '@/components/TeamAccessSelect.vue';
 import { useGlossary } from '@/composables/wiki/useGlossary';
 import { api } from '@/services/api';
-import { onPageMetaChange } from '@/services/websocket-client';
 import { formatPageEditorsSummary, normalizePersonName } from '@/utils/page-editors';
 import { normalizeAppRoute } from '@/config/app-base';
 import { appPath } from '@/utils/app-path';
@@ -539,36 +538,9 @@ const docFont = computed(() => {
 });
 
 /**
- * 字体等元信息实时同步：page_meta_change → 防抖拉 /pages/:id/meta →
- * 只把 pageConfig.font 并进 store（正文/结构由协同或正文刷新链路负责，不被覆盖）。
+ * 字体等元信息实时同步已下沉到 usePageEditor（page_meta_change → 拉 meta → 并进 store 的 font），
+ * PageView 与 PageEditView 共用同一条链路，这里不再重复订阅。
  */
-let pageMetaSyncTimer: number | null = null;
-const offPageMetaSync = onPageMetaChange((changedId) => {
-  if (changedId !== page.value?.id) return;
-  if (pageMetaSyncTimer) window.clearTimeout(pageMetaSyncTimer);
-  pageMetaSyncTimer = window.setTimeout(() => {
-    pageMetaSyncTimer = null;
-    void (async () => {
-      try {
-        const { page: meta } = await api.getPageMeta(changedId);
-        const current = wiki.getPage(meta.id);
-        if (!current) return;
-        const nextConfig = { ...(current.pageConfig ?? {}) };
-        const font = meta.pageConfig?.font;
-        if (typeof font === 'string' && font) nextConfig.font = font;
-        else delete nextConfig.font;
-        wiki.upsertPage({ ...current, pageConfig: nextConfig });
-      } catch {
-        /* 元信息同步失败不打断阅读，等下一次推送重试 */
-      }
-    })();
-  }, 200);
-});
-onUnmounted(() => {
-  if (pageMetaSyncTimer) window.clearTimeout(pageMetaSyncTimer);
-  offPageMetaSync();
-});
-
 let tocRaf = 0;
 
 function collectToc() {

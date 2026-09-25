@@ -15,9 +15,7 @@ import SlVideoInsertDialog from './SlVideoInsertDialog.vue';
 import {
   alignMarkdownToDom,
   collectDomText,
-  domIndexToMdOffset,
   isBlockElement,
-  mdOffsetToDomIndex,
   type DomTextMap,
   type MdDomAlignment,
 } from '../markdown/cursor-map';
@@ -57,6 +55,8 @@ function onWindowKeydown(e: KeyboardEvent) {
 let applyingLocal = false;
 let syncingDom = false;
 let emitTimer: ReturnType<typeof setTimeout> | null = null;
+/** 本地最后一次 emit 的 Markdown：识别父级回声（合并后的新正文 ≠ 它，必须继续应用） */
+let lastEmittedMd: string | null = null;
 /** 粘贴/写入期间抑制外部空值回写 */
 let suppressEmptyOverwriteUntil = 0;
 /** 是否曾把非空正文渲染进 DOM —— 用于区分「正文尚未到达的空 DOM」与「用户主动清空的 DOM」 */
@@ -177,12 +177,12 @@ function domRangeAt(alignment: AlignmentCache, index: number): Range | null {
   return range;
 }
 
-/** markdown 偏移 → 光标在视口中的像素矩形（供远端光标叠加层定位） */
+/** 可见文本偏移 → 光标在视口中的像素矩形（供远端光标叠加层定位） */
 function getMarkdownCaretRect(offset: number): DOMRect | null {
   const alignment = getAlignment();
   if (!alignment) return null;
-  const index = mdOffsetToDomIndex(alignment.mdToDom, offset);
-  if (index < 0) return null;
+  const len = alignment.dom.text.length;
+  const index = Math.max(0, Math.min(offset, len));
   const range = domRangeAt(alignment, index);
   return range ? range.getBoundingClientRect() : null;
 }
@@ -227,19 +227,37 @@ function domVisibleIndex(alignment: AlignmentCache, node: Node | null, offset: n
   return at < 0 ? len : at;
 }
 
-/** 当前选区换算成 markdown 偏移（供广播本地光标） */
-function getSelectionMarkdownOffsets(): { anchor: number; head: number } | null {
+/** 当前选区换算成「可见文本偏移」（协同光标同一空间） */
+function getSelectionTextOffsets(): { anchor: number; head: number } | null {
   const alignment = getAlignment();
   const sel = window.getSelection();
   if (!alignment || !sel || sel.rangeCount === 0) return null;
   if (!selectionInsideEditor(sel)) return null;
-  const a = domVisibleIndex(alignment, sel.anchorNode, sel.anchorOffset);
-  const h = domVisibleIndex(alignment, sel.focusNode, sel.focusOffset);
-  if (a < 0 || h < 0) return null;
-  const anchor = domIndexToMdOffset(alignment.domToMd, a);
-  const head = domIndexToMdOffset(alignment.domToMd, h);
+  const anchor = domVisibleIndex(alignment, sel.anchorNode, sel.anchorOffset);
+  const head = domVisibleIndex(alignment, sel.focusNode, sel.focusOffset);
   if (anchor < 0 || head < 0) return null;
   return { anchor, head };
+}
+
+/** 把「可见文本偏移」选区写回 DOM（远端整页重渲染后恢复光标） */
+function restoreSelectionTextOffsets(offsets: { anchor: number; head: number } | null) {
+  const alignment = getAlignment();
+  const sel = window.getSelection();
+  if (!alignment || !sel || !offsets) return;
+  const len = alignment.dom.text.length;
+  const ra = domRangeAt(alignment, Math.max(0, Math.min(offsets.anchor, len)));
+  const rh = domRangeAt(alignment, Math.max(0, Math.min(offsets.head, len)));
+  if (!ra || !rh) return;
+  try {
+    sel.setBaseAndExtent(ra.startContainer, ra.startOffset, rh.startContainer, rh.startOffset);
+  } catch {
+    /* DOM 刚重建、锚点瞬时无效时放弃恢复，不打断输入 */
+  }
+}
+
+/** 当前选区换算成 markdown 偏移（兼容旧调用方） */
+function getSelectionMarkdownOffsets(): { anchor: number; head: number } | null {
+  return getSelectionTextOffsets();
 }
 
 function selectionInsideEditor(sel: Selection): boolean {
@@ -271,6 +289,7 @@ function emitFromDom(immediate = false) {
     refreshCodeGutters(root);
     const md = editableHtmlToMarkdown(root);
     applyingLocal = true;
+    lastEmittedMd = md;
     emit('update:modelValue', md);
     // 多等一拍，避免父级异步赋值时 applyingLocal 已清掉被空值冲掉
     void nextTick(() => {
@@ -340,11 +359,17 @@ function onCompositionEnd() {
   void nextTick(() => {
     if (dirtyDuringComposition.value) {
       tryConvertInlineMarkers();
+      // 先把本地合成结果冲进 Y（父级 → useYjsCollab），再应用排队的远端，
+      // 避免排队远端先落 DOM 把本地刚确认的输入冲掉。
       emitFromDom(true);
     }
     const queued = queuedExternal;
     queuedExternal = null;
-    if (queued !== null && queued !== currentMarkdown()) setDomFromMarkdown(queued);
+    if (queued !== null && queued !== currentMarkdown()) {
+      const caret = getSelectionTextOffsets();
+      setDomFromMarkdown(queued);
+      restoreSelectionTextOffsets(caret);
+    }
   });
 }
 
@@ -1217,8 +1242,11 @@ function onKeydown(e: KeyboardEvent) {
 watch(
   () => props.modelValue,
   (v) => {
-    if (applyingLocal || syncingDom) return;
     const next = v ?? '';
+    if (syncingDom) return;
+    // 只跳过自己 emit 的回声；不能用 applyingLocal 当闸：flush 未决输入后
+    // Y 合并出的新正文（本地+远端）会在同一微任务窗口回来，误杀会停在过期 DOM 上。
+    if (next === lastEmittedMd) return;
     const el = editorEl.value;
     if (!el) return;
 
@@ -1237,7 +1265,12 @@ watch(
       return;
     }
 
+    // 未决的 120ms 本地输入先同步冲进 Y，否则下面整页替换 DOM 会把它冲掉；
+    // 冲进去后 Y.Text 合并出的新正文会经 modelValue 再回到本 watch（本回调不可重入，随后即达）。
+    if (emitTimer) emitFromDom(true);
+    const caret = getSelectionTextOffsets();
     setDomFromMarkdown(next);
+    restoreSelectionTextOffsets(caret);
   }
 );
 

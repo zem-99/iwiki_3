@@ -6,11 +6,16 @@
  *   与 Yjs Y.Text 双向绑定：本地输入 → 最小 diff 写入 Y.Text；
  *   Y.Text 远端变更 → 回写 content，编辑器照旧经 modelValue 渲染。
  *   因此富文本 / Markdown 两种编辑器都天然获得实时同步。
+ * - 同步回路是幂等的：content watch 以「值相等即跳过」判重（远端回写后
+ *   val 恒等于 text.toString()），不再使用 nextTick 竞态标志 —— 远端写入与
+ *   本地输入发生在同一拍时，本地输入不会被误跳过。
+ * - 首次同步（provider 'sync'）前的本地输入排队不写空 Y.Doc（避免与服务端
+ *   状态拼接），sync 时合并；服务端 Y.Text 为空则用排队值/当前正文播种。
+ *   首次同步后断线期间照常写本地 Y.Doc：y-websocket 缓存更新，重连 CRDT 合并。
+ * - stop() 会先把最后一拍本地改动落进 Y.Text（未同步过则由本地草稿兜底）。
  * - 用 LOCAL_ORIGIN 标记本地事务，避免「本地→Yjs→observer→本地」的回环。
- * - 首次同步（provider 'sync'）时：服务端 Y.Text 为空则用当前正文播种，
- *   否则以服务端为准 —— 保证已有正文不被空文档覆盖，也不会重复拼接。
  */
-import { nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue';
+import { onBeforeUnmount, ref, watch, type Ref } from 'vue';
 import type * as Y from 'yjs';
 import { createCollab, type CollabHandle } from '@/services/yjs-client';
 
@@ -35,7 +40,7 @@ export interface CollabUser {
 const LOCAL_ORIGIN = { source: 'iwiki-local' };
 
 /** 计算 prev → next 的最小单段差异并写入 Y.Text（前后缀相同的部分不动） */
-function applyTextDiff(ytext: Y.Text, prev: string, next: string): void {
+export function applyTextDiff(ytext: Y.Text, prev: string, next: string): void {
   if (prev === next) return;
   let start = 0;
   const minLen = Math.min(prev.length, next.length);
@@ -65,11 +70,18 @@ export function useYjsCollab(opts: {
   const peers = ref<CollabPeer[]>([]);
   /** awareness 变更计数：驱动光标层重算（awareness 本身非响应式） */
   const awarenessTick = ref(0);
+  /** 远端编辑者的视图偏好（字体等）：awareness 即时广播，ts 最新者生效；断连后保留最后值 */
+  const remoteViewPrefs = ref<Record<string, unknown> | null>(null);
 
   let handle: CollabHandle | null = null;
-  let applyingRemote = false;
   let stopWatch: (() => void) | null = null;
   let startedPageId = '';
+  /** 首次同步完成前排队的本地正文：不写空 Y.Doc（避免与服务端状态拼接），sync 时合并 */
+  let pendingLocal: string | null = null;
+  /** 是否完成过至少一次 sync：之后断线期间继续写本地 Y.Doc（y-websocket 缓存，重连自动合并） */
+  let hasSyncedOnce = false;
+  /** 已应用的远端 viewPrefs 时间戳：只前进，防止旧广播回跳 */
+  let lastViewPrefsTs = 0;
 
   function refreshPeers(): void {
     if (!handle) {
@@ -79,12 +91,20 @@ export function useYjsCollab(opts: {
     }
     const states = handle.provider.awareness.getStates();
     const list: CollabPeer[] = [];
+    let latestPrefs: Record<string, unknown> | null = null;
+    let latestTs = lastViewPrefsTs;
     states.forEach((raw, clientId) => {
       if (clientId === handle!.doc.clientID) return;
       const state = raw as {
         user?: { id?: string; name?: string; color?: string; avatarUrl?: string; role?: string; state?: string };
         cursor?: { anchor: number; head: number };
+        viewPrefs?: Record<string, unknown>;
       };
+      const prefs = state.viewPrefs;
+      if (prefs && typeof prefs.ts === 'number' && prefs.ts > latestTs) {
+        latestTs = prefs.ts;
+        latestPrefs = prefs;
+      }
       if (!state.user?.id) return;
       list.push({
         clientId,
@@ -97,11 +117,37 @@ export function useYjsCollab(opts: {
         cursor: state.cursor,
       });
     });
+    if (latestPrefs) {
+      lastViewPrefsTs = latestTs;
+      remoteViewPrefs.value = latestPrefs;
+    }
     peers.value = list;
     awarenessTick.value += 1;
   }
 
+  /** 广播本地视图偏好（字体等）：同一条已打开的 WS，亚百毫秒到达对端 */
+  function setViewPrefs(prefs: { font?: string } | null): void {
+    if (!handle) return;
+    const ts = Date.now();
+    // 自己的 ts 视为「已见过」：防止刚广播完又被对端更旧的 viewPrefs 覆盖
+    if (ts > lastViewPrefsTs) lastViewPrefsTs = ts;
+    handle.provider.awareness.setLocalStateField('viewPrefs', prefs ? { ...prefs, ts } : null);
+  }
+
+  /** 把本地正文并进 Y.Text（幂等：相等即跳过） */
+  function flushLocalToText(): void {
+    const h = handle;
+    if (!h) return;
+    const val = opts.content.value;
+    const current = h.text.toString();
+    if (val === current) return;
+    h.doc.transact(() => applyTextDiff(h.text, current, val), LOCAL_ORIGIN);
+  }
+
   function stop(): void {
+    // content watch 即将被移除：最后一拍本地改动必须落进 Y.Text。
+    // 从未同步过时不写（空 Y.Doc 会造成拼接），由退出时的本地草稿兜底。
+    if (handle && hasSyncedOnce) flushLocalToText();
     stopWatch?.();
     stopWatch = null;
     if (handle) {
@@ -113,6 +159,10 @@ export function useYjsCollab(opts: {
     synced.value = false;
     peers.value = [];
     startedPageId = '';
+    pendingLocal = null;
+    hasSyncedOnce = false;
+    lastViewPrefsTs = 0;
+    remoteViewPrefs.value = null;
   }
 
   function start(): void {
@@ -138,28 +188,32 @@ export function useYjsCollab(opts: {
     collab.provider.on('sync', (isSynced: boolean) => {
       synced.value = Boolean(isSynced);
       if (!isSynced) return;
+      hasSyncedOnce = true;
       const remote = collab.text.toString();
+      const queued = pendingLocal;
+      pendingLocal = null;
       if (collab.text.length === 0) {
-        // 服务端尚无内容：以当前正文作为初始 CRDT 状态播种
-        if (opts.content.value) {
-          collab.doc.transact(() => collab.text.insert(0, opts.content.value), LOCAL_ORIGIN);
+        // 服务端尚无内容：以排队值（优先）或当前正文作为初始 CRDT 状态播种
+        const seed = queued ?? opts.content.value;
+        if (seed) {
+          collab.doc.transact(() => collab.text.insert(0, seed), LOCAL_ORIGIN);
         }
-      } else if (remote !== opts.content.value) {
-        applyingRemote = true;
+        return;
+      }
+      // 首次同步前排队的本地输入：并进远端（仅当 content 仍是排队状态；窗口极短）
+      if (queued !== null && queued !== remote && opts.content.value === queued) {
+        collab.doc.transact(() => applyTextDiff(collab.text, remote, queued), LOCAL_ORIGIN);
+        return;
+      }
+      if (remote !== opts.content.value) {
         opts.content.value = remote;
-        void nextTick(() => {
-          applyingRemote = false;
-        });
       }
     });
 
     collab.text.observe((_event, transaction) => {
       if (transaction.origin === LOCAL_ORIGIN) return;
-      applyingRemote = true;
+      // 直接赋值即可：下方 content watch 按「值相等即跳过」幂等，无需竞态标志
       opts.content.value = collab.text.toString();
-      void nextTick(() => {
-        applyingRemote = false;
-      });
     });
 
     collab.provider.awareness.on('change', refreshPeers);
@@ -167,10 +221,17 @@ export function useYjsCollab(opts: {
 
     // 本地输入 → Y.Text
     stopWatch = watch(opts.content, (val) => {
-      if (!handle || applyingRemote || !synced.value) return;
-      const current = handle.text.toString();
+      const h = handle;
+      if (!h) return;
+      const current = h.text.toString();
       if (val === current) return;
-      handle.doc.transact(() => applyTextDiff(handle!.text, current, val), LOCAL_ORIGIN);
+      if (!hasSyncedOnce) {
+        // 首次同步前不写空 Y.Doc（会与服务端状态拼接）：排队，sync 时合并
+        pendingLocal = val;
+        return;
+      }
+      // 断线期间照常写本地 Y.Doc：y-websocket 缓存更新，重连后 CRDT 自动合并
+      h.doc.transact(() => applyTextDiff(h.text, current, val), LOCAL_ORIGIN);
     });
   }
 
@@ -207,6 +268,8 @@ export function useYjsCollab(opts: {
     synced,
     peers,
     awarenessTick,
+    remoteViewPrefs,
+    setViewPrefs,
     setLocalCursor,
     clearLocalCursor,
     setEditorActive,

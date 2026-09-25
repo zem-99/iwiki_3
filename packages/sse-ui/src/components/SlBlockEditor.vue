@@ -18,6 +18,7 @@ import {
   markdownToEditableHtml,
 } from '../markdown/md-html';
 import { VideoEmbed } from '../markdown/video-node';
+import { posAtTextOffset } from '../utils/pm-text-offset';
 import SlVideoInsertDialog from './SlVideoInsertDialog.vue';
 
 const props = withDefaults(
@@ -44,6 +45,8 @@ const composing = ref(false);
 const dirtyDuringComposition = ref(false);
 const pendingExternal = ref<string | null>(null);
 const applyingExternal = ref(false);
+/** 本地最后一次 emit 的 Markdown：用于识别父级把同一份内容写回的回声，避免覆盖更新的本地输入 */
+let lastEmitted: string | null = null;
 const toolbar = ref<HTMLElement | null>(null);
 const canvasRef = ref<HTMLElement | null>(null);
 const bubbleVisible = ref(false);
@@ -175,7 +178,9 @@ const editor = useEditor({
       dirtyDuringComposition.value = true;
       return;
     }
-    emit('update:modelValue', htmlToMarkdown());
+    const md = htmlToMarkdown();
+    lastEmitted = md;
+    emit('update:modelValue', md);
     updateBubble();
   },
   onSelectionUpdate: () => {
@@ -211,7 +216,9 @@ function emitCommitted() {
   dirtyDuringComposition.value = false;
   // 结构化正文是权威存储；Markdown 是同一份内容的检索/导出投影
   emit('update:docJson', editor.value.getJSON() as Record<string, unknown>);
-  emit('update:modelValue', htmlToMarkdown());
+  const md = htmlToMarkdown();
+  lastEmitted = md;
+  emit('update:modelValue', md);
   updateBubble();
 }
 
@@ -234,16 +241,30 @@ function onCompositionEnd() {
 
 function applyExternal(value: string) {
   const instance = editor.value;
-  if (!instance || value === htmlToMarkdown()) return;
+  if (!instance || instance.isDestroyed || value === htmlToMarkdown()) return;
   if (composing.value) {
     pendingExternal.value = value;
     return;
   }
+  // 远端回灌：把本地选区映射到「可见纯文本偏移」（协同光标同一空间），setContent 后恢复，
+  // 聚焦/输入中也不丢远端改动、不打飞光标。
+  const wasFocused = Boolean(instance.isFocused);
+  const sel = instance.state.selection;
+  const anchorLen = instance.state.doc.textBetween(0, sel.anchor, '\n').length;
+  const headLen = instance.state.doc.textBetween(0, sel.head, '\n').length;
   applyingExternal.value = true;
   try {
     instance.commands.setContent(markdownToHtml(value), { emitUpdate: false });
   } finally {
     applyingExternal.value = false;
+  }
+  // doc-json 跟随正文：否则 pageConfig.doc 永远落后于远端改动（退出重进会加载过期结构）
+  emit('update:docJson', instance.getJSON() as Record<string, unknown>);
+  if (wasFocused) {
+    const doc = instance.state.doc;
+    const anchor = posAtTextOffset(doc, anchorLen);
+    const head = posAtTextOffset(doc, headLen);
+    instance.commands.setTextSelection({ from: Math.min(anchor, head), to: Math.max(anchor, head) });
   }
 }
 
@@ -251,13 +272,28 @@ watch(
   () => props.modelValue,
   (value) => {
     const nextValue = value ?? '';
-    if (nextValue === htmlToMarkdown()) return;
-    // 有结构化正文时，Markdown 只是投影：本地正在编辑（聚焦/输入法合成）不打断；
-    // 未聚焦时允许远端 Markdown 回灌，保证协作方改动后编辑态与阅读态一致。
-    if (props.docJson && (composing.value || Boolean(editor.value?.isFocused))) return;
+    // 父级把本地最后一次 emit 原样写回＝回声，跳过（否则会覆盖回声到达前的新输入）
+    if (nextValue === lastEmitted || nextValue === htmlToMarkdown()) return;
+    // 不再因聚焦丢弃远端改动（会丢内容）：合成期间 applyExternal 排队，
+    // 聚焦时直接应用并按纯文本偏移恢复选区；doc-json 与 Markdown 分歧时以同步中的 Markdown 为准。
     applyExternal(nextValue);
   }
 );
+
+/**
+ * doc-json 与协同 Markdown 口径校验：round-trip 一致才信结构化正文，
+ * 不一致（服务端 doc 落后于正文、或初始化用了过期结构）以 Markdown 为准回灌，
+ * 并在 applyExternal 里回写 update:docJson 让父级收敛。
+ */
+function reconcileDocJson() {
+  const instance = editor.value;
+  if (!instance || instance.isDestroyed) return;
+  const md = props.modelValue ?? '';
+  if (md && htmlToMarkdown() !== md) applyExternal(md);
+}
+// useEditor 异步创建实例；实例就绪后校验一次，父级换 doc（如服务端 PATCH 回写）时再校验
+watch(editor, () => void nextTick(reconcileDocJson), { immediate: true });
+watch(() => props.docJson, () => void nextTick(reconcileDocJson));
 
 /** 当前段落的样式（供下拉回显） */
 const headingValue = computed(() => {
@@ -601,30 +637,7 @@ function getSelectionMarkdownOffsets() {
   return { anchor: before.length, head: before.length + selected.length };
 }
 
-/**
- * 把「纯文本偏移」（doc.textBetween(0, from, '\n').length）映射回真实 PM pos。
- * 直接 offset+1 只有单块文档才对：多块时每个前置块都会让 pos 比纯文本多计 1，
- * 不换算会把远端光标画到前面第 k 个块里（整段错位）。
- */
-function posAtTextOffset(
-  doc: {
-    childCount: number;
-    child(index: number): { nodeSize: number; textContent: string };
-    content: { size: number };
-  },
-  offset: number
-): number {
-  let pos = 0;
-  let rem = Math.max(0, offset);
-  for (let i = 0; i < doc.childCount; i += 1) {
-    const child = doc.child(i);
-    const len = child.textContent.length;
-    if (rem <= len) return pos + 1 + rem;
-    rem -= len + 1; // 块文本 + 块间分隔符 '\n'
-    pos += child.nodeSize;
-  }
-  return doc.content.size;
-}
+// 光标偏移 ↔ PM pos 的换算见 ../utils/pm-text-offset（严格逆 textBetween，含嵌套结构）
 
 defineExpose({
   getEditorElement: () => root.value?.querySelector<HTMLElement>('.ProseMirror') ?? null,

@@ -159,7 +159,7 @@ function renderCodeBlockHtml(lang: string, body: string): string {
 
 /** Markdown → 可 contenteditable 的 HTML */
 export function markdownToEditableHtml(src: string): string {
-  if (!src.trim()) return '<p><br></p>';
+  if (!src) return '<p><br></p>';
   const lines = src.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   const out: string[] = [];
   let inCode = false;
@@ -301,8 +301,8 @@ export function markdownToEditableHtml(src: string): string {
     }
     if (!line.trim()) {
       flushPara();
-      // 统计连续空行：每 2 个空行还原为 1 个空段落（与 blockToMd 的空 <p> → '\n\n' 互逆）。
-      // 末尾空行只是收尾，不算空段落。
+      // 统计连续空行：段间空行与前后段落共享分隔符，每 2 个空行还原为 1 个空段落
+      //（与 blockToMd 的空 <p> → '\n\n' 互逆）。
       let blanks = 1;
       while (i + 1 < lines.length && !lines[i + 1].trim()) {
         blanks += 1;
@@ -311,6 +311,11 @@ export function markdownToEditableHtml(src: string): string {
       if (i < lines.length - 1) {
         const emptyParas = Math.floor(blanks / 2);
         for (let k = 0; k < emptyParas; k += 1) out.push('<p><br></p>');
+      } else {
+        // 尾部空行 = 尾部空段落：末尾有 1 个基线换行（文档结束符），其后每多 1 个换行
+        // 对应 1 个空段落（与 editableHtmlToMarkdown 的 body + '\n'×(1+空段落数) 互逆）。
+        const trailingEmpties = Math.max(0, blanks - 1);
+        for (let k = 0; k < trailingEmpties; k += 1) out.push('<p><br></p>');
       }
       continue;
     }
@@ -476,10 +481,14 @@ export function editableHtmlToMarkdown(root: HTMLElement): string {
       if (t) md += `${t}\n\n`;
     }
   }
-  // 保留段间空行（空段落 = 额外的空行），只去掉末尾多余换行；
-  // 不能再把 \n{3,} 压成 \n\n，否则空段落会在往返中丢失。
+  if (!md) return '';
+  // 每个块（含空段落）都以 '\n\n' 收尾；尾部换行数 T 与尾部空段落数 M 互逆：
+  // T = 2 + 2M → M = floor((T-2)/2)。基线保留 1 个 '\n'（文档结束符，兼容旧数据），
+  // 空段落各补 1 个 '\n'——与 markdownToEditableHtml 的「尾部 blanks-1」规则互逆。
+  const trailing = md.match(/\n+$/)?.[0].length ?? 0;
+  const trailingEmpties = Math.max(0, Math.floor((trailing - 2) / 2));
   const body = md.replace(/\n+$/, '');
-  return body ? `${body}\n` : '';
+  return body + '\n'.repeat(1 + trailingEmpties);
 }
 
 /** 默认空代码块 */
