@@ -23,6 +23,7 @@ import { enqueueWrite } from './write-queue.js';
 import { setPublished } from '../page-state.js';
 import { MAX_LINES } from './types.js';
 import { hasStructuredConfig, normalizePageConfig, PAGE_TYPES, type PageType } from '../page-types.js';
+import { broadcastCatalogChange, broadcastPageMetaChange } from '../../websocket-server-new.js';
 
 function assertEditable(pageId: string, userId: string, userRole?: string) {
   const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(pageId) as
@@ -219,6 +220,17 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
     );
     indexPageAsync(updated.id, updated.title, updated.content);
 
+    // 标题/可见性随保存可能变化 → 目录实时刷新；pageConfig 变化 → 打开端实时应用（字体等）
+    if (
+      (input.title !== undefined || input.visibility !== undefined || input.allowedUserIds) &&
+      (updated.title !== page.title || updated.visibility !== page.visibility)
+    ) {
+      broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
+    }
+    if (input.pageType !== undefined || input.pageConfig !== undefined) {
+      broadcastPageMetaChange(input.pageId);
+    }
+
     return { code: 0, msg: '保存成功', newRevNo, page: updated };
   });
 }
@@ -273,6 +285,12 @@ export function resolveConflictSave(
       db.prepare('SELECT * FROM pages WHERE id = ?').get(pageId) as Parameters<typeof mapPage>[0]
     );
     indexPageAsync(updated.id, updated.title, updated.content);
+    // 冲突处理可能改标题/可见性 → 目录实时刷新
+    if (meta?.title !== undefined || meta?.visibility !== undefined || meta?.allowedUserIds) {
+      if (updated.title !== page.title || updated.visibility !== page.visibility) {
+        broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
+      }
+    }
     return { code: 0, msg: '冲突处理完成，保存成功', newRevNo, page: updated };
   });
 }

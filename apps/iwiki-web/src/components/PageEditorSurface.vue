@@ -19,6 +19,7 @@ const props = defineProps<{ editor: PageEditorApi }>();
 const {
   ready,
   isNew,
+  isDraftNew,
   title,
   content,
   editorMode,
@@ -30,21 +31,24 @@ const {
   collabPeers,
   collabTick,
   setLocalCursor,
+  clearLocalCursor,
   setEditorActive,
 } = props.editor;
 
 const rootRef = ref<HTMLElement | null>(null);
 
-/** 焦点离开编辑页面（含切走浏览器标签页）→ 状态回落为「正在查看」 */
+/** 焦点离开编辑页面（含切走浏览器标签页）→ 状态回落为「正在查看」并清掉自己的协同光标 */
 function onFocusOut(e: FocusEvent) {
   const root = e.currentTarget as HTMLElement;
   const next = e.relatedTarget instanceof Node ? e.relatedTarget : null;
   if (next && root.contains(next)) return;
   setEditorActive(false);
+  clearLocalCursor();
 }
 function onVisibilityChange() {
   if (document.hidden) {
     setEditorActive(false);
+    clearLocalCursor();
     return;
   }
   const active = document.activeElement;
@@ -118,6 +122,11 @@ function onSelectionChange() {
   }
 }
 
+/** 是否渲染分栏 textarea 编辑器：光标组件必须按同一条件选择，否则 textarea 版会去 CE 版拿不到元素 */
+const useTextareaCursors = computed(
+  () => pageType.value === 'md' || (pageType.value === 'doc' && editorMode.value === 'markdown')
+);
+
 onMounted(() => document.addEventListener('selectionchange', onSelectionChange));
 onBeforeUnmount(() => document.removeEventListener('selectionchange', onSelectionChange));
 
@@ -157,7 +166,7 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
     <div class="page-editor__body">
       <template v-if="ready">
         <SlMarkdownSplitEditor
-          v-if="pageType === 'md' || (pageType === 'doc' && editorMode === 'markdown')"
+          v-if="useTextareaCursors"
           ref="splitEditorRef"
           v-model="content"
           :upload-image="uploadImage"
@@ -165,7 +174,7 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
           placeholder="输入 Markdown… 支持 # 标题、表格、```mermaid 流程图"
         />
         <SlBlockEditor
-          v-else-if="pageType === 'doc' && (editorMode === 'block' || isNew)"
+          v-else-if="pageType === 'doc' && (editorMode === 'block' || isDraftNew)"
           ref="blockEditorRef"
           v-model="content"
           :doc-json="(pageConfig.doc as Record<string, unknown> | undefined) ?? null"
@@ -195,7 +204,7 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
           placeholder="开始输入，或粘贴 Markdown…"
         />
         <CollabCursors
-          v-if="collabConnected && editorMode === 'markdown'"
+          v-if="collabConnected && useTextareaCursors"
           :peers="collabPeers"
           :tick="collabTick"
           :get-textarea="getCollabTextarea"
@@ -237,6 +246,8 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  /* 协同光标 overlay 的定位基准：不再隐式依赖 PageView 的 .doc-article（page-edit 路径下会错位） */
+  position: relative;
 }
 .page-editor__head {
   display: flex;
@@ -276,7 +287,8 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0.5rem 1rem 1rem;
+  /* 横向内边距归零：正文起笔与阅读端 .doc-article__body（padding:0）对齐 */
+  padding: 0.5rem 0 1rem;
 }
 .page-editor__loading {
   display: flex;

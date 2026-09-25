@@ -398,70 +398,78 @@ html, body {
   max-width: var(--iwiki-prose-width);
   /* 行距/段距统一走 tokens.css 的 --sl-prose-*，与编辑器共用同一组值 */
   line-height: var(--sl-prose-line-height, 1.45);
-  font-size: 0.9375rem;
+  font-size: var(--sl-doc-font-size, 0.9375rem);
+  letter-spacing: var(--sl-doc-letter-spacing, -0.01em);
   color: var(--iwiki-fg);
 }
 
+/* 标题刻度与阅读端 SlMarkdownView / 块编辑器同一组 tokens（--sl-doc-*）：
+   结构化文档（SlDocViewer）走这里，编辑/阅读逐段等高，标题为正体 */
+.iwiki-prose h1,
+.iwiki-prose h2,
+.iwiki-prose h3,
+.iwiki-prose h4,
+.iwiki-prose h5,
+.iwiki-prose h6 {
+  font-weight: var(--sl-doc-heading-weight, 650);
+  letter-spacing: var(--sl-doc-heading-letter-spacing, -0.02em);
+  font-style: normal;
+  font-family: inherit;
+}
+
 .iwiki-prose h1 {
-  font-family: var(--iwiki-font-display);
-  font-size: 1.625rem;
-  font-weight: 700;
-  font-style: italic;
+  font-size: var(--sl-doc-h1, 1.75rem);
   margin: 0 0 1rem;
-  letter-spacing: -0.02em;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--sl-border-subtle, #eef2f7);
+  letter-spacing: var(--sl-doc-heading-letter-spacing, -0.02em);
+  color: var(--iwiki-fg);
+  line-height: 1.3;
+}
+
+.iwiki-prose h2 {
+  font-size: var(--sl-doc-h2, 1.35rem);
+  margin: 2rem 0 0.75rem;
   color: var(--iwiki-fg);
   line-height: 1.35;
 }
 
-.iwiki-prose h2 {
-  font-family: var(--iwiki-font-display);
-  font-style: italic;
-  font-synthesis: style;
-  font-size: 1.25rem;
-  font-weight: 600;
-  margin: 2rem 0 0.75rem;
-  color: var(--iwiki-fg);
-  line-height: 1.4;
-}
-
 .iwiki-prose h3 {
-  font-size: 1.0625rem;
-  font-weight: 600;
-  margin: 1.5rem 0 0.5rem;
+  font-size: var(--sl-doc-h3, 1.1rem);
+  margin: 1.5rem 0 0.55rem;
   color: var(--iwiki-fg);
 }
 
 .iwiki-prose h4 {
-  font-size: 0.9375rem;
-  font-weight: 600;
-  margin: 1.25rem 0 0.4rem;
-  color: var(--iwiki-fg);
+  font-size: var(--sl-doc-h4, 0.98rem);
+  margin: 1.25rem 0 0.45rem;
+  color: #334155;
 }
 
 .iwiki-prose h5 {
-  font-size: 0.875rem;
-  font-weight: 600;
+  font-size: var(--sl-doc-h5, 0.9rem);
   margin: 1.1rem 0 0.35rem;
-  color: var(--iwiki-fg-secondary);
+  color: #475569;
 }
 
 .iwiki-prose h6 {
-  font-size: 0.8125rem;
-  font-weight: 600;
+  font-size: var(--sl-doc-h6, 0.82rem);
   margin: 1rem 0 0.3rem;
-  color: var(--iwiki-muted-fg);
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .iwiki-prose p { margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
-.iwiki-prose ul { padding-left: 1.5rem; margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
-.iwiki-prose ol { padding-left: 1.5rem; margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
-.iwiki-prose li { margin-bottom: 0.2rem; }
+.iwiki-prose ul { padding-left: 1.35rem; margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
+.iwiki-prose ol { padding-left: 1.35rem; margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
+.iwiki-prose li { margin-bottom: 0.2rem; line-height: var(--sl-prose-line-height, 1.45); }
 
 .iwiki-prose code {
   font-family: var(--iwiki-mono);
-  font-size: 0.85em;
+  font-size: 0.88em;
   background: var(--iwiki-muted);
-  padding: 0.15em 0.35em;
+  padding: 0.1em 0.4em;
   border-radius: var(--iwiki-radius-sm);
   color: var(--iwiki-fg);
 }
@@ -477,10 +485,10 @@ html, body {
 .iwiki-prose pre {
   background: #f7f8fa;
   color: var(--iwiki-fg);
-  padding: 0.875rem 1rem;
+  padding: 0.95rem 1rem;
   border-radius: var(--iwiki-radius);
   overflow: auto;
-  margin: 0 0 1.125rem;
+  margin: 0 0 1rem;
   border: 1px solid var(--iwiki-border-subtle);
   font-family: var(--iwiki-mono);
   font-size: 0.8125rem;
@@ -507,15 +515,18 @@ html, body {
 }
 
 .iwiki-prose blockquote {
-  border-left: 3px solid var(--iwiki-border-strong);
-  padding: 0.25rem 0 0.25rem 1rem;
+  border-left: 3px solid #93c5fd;
+  padding: 0.75rem 1rem;
   margin: 0 0 1rem;
-  color: var(--iwiki-fg-secondary);
+  border-radius: 0 0.5rem 0.5rem 0;
+  background: linear-gradient(90deg, #f8fbff, #f8fafc);
+  color: #475569;
 }
+.iwiki-prose blockquote p:last-child { margin-bottom: 0; }
 
 .iwiki-prose table {
   border-collapse: collapse;
-  margin: 0 0 1.125rem;
+  margin: 0 0 1rem;
   font-size: 0.875rem;
 }
 .iwiki-prose th,
@@ -523,7 +534,7 @@ html, body {
   border: 1px solid var(--iwiki-border-subtle);
   /* 与编辑器一致：空单元格也保持单行内容的高度，不塌陷 */
   height: 2.5rem;
-  padding: 0.5rem 0.75rem;
+  padding: 0.6rem 0.85rem;
   text-align: left;
   vertical-align: top;
 }

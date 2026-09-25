@@ -57,6 +57,31 @@ export function usePageEditor() {
     return Boolean(draft.content?.trim()) || Boolean(draft.pageType && !['doc', 'md'].includes(draft.pageType))
       || hasStructuredConfig(draft.pageConfig);
   }
+  /**
+   * 文档字体实时同步：他人改字体 → 客户端收 page_meta_change → store 更新 →
+   * 这里把 font 键并进编辑器本地 pageConfig（其余键不动，正文/结构由协同链路负责）。
+   */
+  watch(
+    () => page.value?.pageConfig?.font,
+    (font) => {
+      if (isDraftNew.value) return;
+      const next = typeof font === 'string' ? font : '';
+      const local = pageConfig.value.font;
+      if ((typeof local === 'string' ? local : '') === next) return;
+      pageConfig.value = { ...pageConfig.value, font: next };
+    }
+  );
+  /** 草稿合并：font 键以服务端 pageConfig 为准（草稿只保留内容键），服务端没字体则清掉 */
+  function withServerFont(
+    draftConfig: Record<string, unknown>,
+    serverConfig: Record<string, unknown> | undefined
+  ): Record<string, unknown> {
+    const next = { ...draftConfig };
+    const font = serverConfig?.font;
+    if (typeof font === 'string' && font) next.font = font;
+    else delete next.font;
+    return next;
+  }
   const visibility = ref<PageVisibility>('public');
   const allowAllEdit = ref(false);
   const editorMembers = ref<{ id: string; name: string }[]>([]);
@@ -346,8 +371,10 @@ export function usePageEditor() {
     if (draft && recoverableDraft(draft)) {
       title.value = draft.title;
       content.value = draft.content;
-      pageType.value = draft.pageType ?? pageType.value;
-      pageConfig.value = draft.pageConfig ?? pageConfig.value;
+      // pageType / pageConfig.font 以服务端为准：字体走 meta 即时保存，草稿只是内容快照，
+      // 不允许把旧字体/旧类型带回编辑器（否则阅读端字体被草稿悄悄覆盖）。
+      pageType.value = p.pageType ?? draft.pageType ?? pageType.value;
+      pageConfig.value = withServerFont(draft.pageConfig ?? pageConfig.value, p.pageConfig);
       baseRevNo.value = draft.baseRevNo ?? (isStructured.value ? 0 : baseRevNo.value);
       visibility.value = draft.visibility;
       viewerMembers.value = toMembers(draft.allowedUserIds.filter((id) => id !== p.editorId));
@@ -366,8 +393,8 @@ export function usePageEditor() {
       if (localNewer) {
         title.value = local.title;
         content.value = local.content;
-        pageType.value = (local.pageType as typeof pageType.value) ?? pageType.value;
-        pageConfig.value = local.pageConfig ?? pageConfig.value;
+        pageType.value = p.pageType ?? (local.pageType as typeof pageType.value) ?? pageType.value;
+        pageConfig.value = withServerFont(local.pageConfig ?? pageConfig.value, p.pageConfig);
         baseRevNo.value = local.baseRevNo ?? (isStructured.value ? 0 : baseRevNo.value);
         visibility.value = (local.visibility as PageVisibility) || visibility.value;
         viewerMembers.value = toMembers(local.allowedUserIds.filter((id) => id !== p.editorId));

@@ -660,6 +660,15 @@ router.put('/:spaceId', authMiddleware, (req, res) => {
     new Date().toISOString().slice(0, 10),
     space.id
   );
+  // 权限相关字段变化 → 其他端目录/列表实时刷新（可见范围变了，列表内容会变）
+  if (
+    visibility !== undefined ||
+    allowedUserIds !== undefined ||
+    allowedTeams !== undefined ||
+    memberAccess !== undefined
+  ) {
+    broadcastCatalogChange(space.id, space.parentId ?? null);
+  }
   const updated = db.prepare('SELECT * FROM spaces WHERE id = ?').get(space.id);
   res.json({ space: mapSpace(updated as Parameters<typeof mapSpace>[0]) });
 });

@@ -250,10 +250,11 @@ function applyExternal(value: string) {
 watch(
   () => props.modelValue,
   (value) => {
-    // 有结构化正文时，Markdown 只是投影：外部 Markdown 变化不回灌编辑器
-    if (props.docJson) return;
     const nextValue = value ?? '';
     if (nextValue === htmlToMarkdown()) return;
+    // 有结构化正文时，Markdown 只是投影：本地正在编辑（聚焦/输入法合成）不打断；
+    // 未聚焦时允许远端 Markdown 回灌，保证协作方改动后编辑态与阅读态一致。
+    if (props.docJson && (composing.value || Boolean(editor.value?.isFocused))) return;
     applyExternal(nextValue);
   }
 );
@@ -600,6 +601,31 @@ function getSelectionMarkdownOffsets() {
   return { anchor: before.length, head: before.length + selected.length };
 }
 
+/**
+ * 把「纯文本偏移」（doc.textBetween(0, from, '\n').length）映射回真实 PM pos。
+ * 直接 offset+1 只有单块文档才对：多块时每个前置块都会让 pos 比纯文本多计 1，
+ * 不换算会把远端光标画到前面第 k 个块里（整段错位）。
+ */
+function posAtTextOffset(
+  doc: {
+    childCount: number;
+    child(index: number): { nodeSize: number; textContent: string };
+    content: { size: number };
+  },
+  offset: number
+): number {
+  let pos = 0;
+  let rem = Math.max(0, offset);
+  for (let i = 0; i < doc.childCount; i += 1) {
+    const child = doc.child(i);
+    const len = child.textContent.length;
+    if (rem <= len) return pos + 1 + rem;
+    rem -= len + 1; // 块文本 + 块间分隔符 '\n'
+    pos += child.nodeSize;
+  }
+  return doc.content.size;
+}
+
 defineExpose({
   getEditorElement: () => root.value?.querySelector<HTMLElement>('.ProseMirror') ?? null,
   isFocused: () => Boolean(editor.value?.isFocused),
@@ -607,7 +633,10 @@ defineExpose({
   getMarkdownCaretRect: (offset: number) => {
     const instance = editor.value;
     if (!instance || instance.isDestroyed || !root.value?.querySelector('.ProseMirror')) return null;
-    const pos = Math.min(instance.state.doc.content.size, Math.max(1, offset + 1));
+    const pos = Math.min(
+      instance.state.doc.content.size,
+      Math.max(1, posAtTextOffset(instance.state.doc, offset))
+    );
     return instance.view.coordsAtPos(pos) as unknown as DOMRect;
   },
 });
@@ -783,8 +812,8 @@ const headingLabel = computed(() => {
 .sl-block__fullscreen { margin-left: auto; }
 .sl-block__canvas {
   flex: 1; min-height: 0; overflow: auto;
-  /* 与协同编辑的富文本（SlMarkdownEditor）保持同一套边距：白底、整幅、不留居中窄栏 */
-  padding: 0.85rem 1.5rem 8rem;
+  /* 正文左右内边距归零：与阅读端 .doc-article__body（padding:0）同一起笔位置 */
+  padding: 0.85rem 0 8rem;
   background: #fff;
 }
 .sl-block__canvas :deep(.sl-block__paper),
@@ -844,15 +873,16 @@ const headingLabel = computed(() => {
  * 正文排版。ProseMirror 节点由 Tiptap 运行时创建，拿不到 scoped 的 data-v 属性，
  * 因此必须从模板里的 .sl-block__canvas 用 :deep() 往下选——直接写
  * .sl-block__content :deep(x) 是匹配不上的（这也是表格没边框、字号不对的原因）。
- * 这里与阅读端 .iwiki-prose 使用同一组值，保证「编辑所见 = 发布所见」。
+ * 这里与阅读端 SlMarkdownView 使用同一组 tokens（--sl-doc-*），保证「编辑所见 = 发布所见」。
  */
 .sl-block__canvas :deep(.sl-block__content) {
   min-height: 60vh;
   outline: none;
-  color: #1f2937;
-  font-size: 0.9375rem;
+  color: var(--sl-text-primary, #18181b);
+  font-size: var(--sl-doc-font-size, 15px);
   /* 行高/段距与阅读端共用 tokens.css 的 --sl-prose-*（原先 1.6 太松散，没有 Word 的手感） */
   line-height: var(--sl-prose-line-height, 1.45);
+  letter-spacing: var(--sl-doc-letter-spacing, -0.01em);
 }
 .sl-block__canvas :deep(.sl-block__content):empty::before,
 .sl-block__canvas :deep(.is-empty)::before {
@@ -861,40 +891,64 @@ const headingLabel = computed(() => {
   pointer-events: none;
 }
 
-/* 块级：段落与标题 */
+/* 块级：段落与标题（与阅读端 .sl-md-h 同刻度，标题为正体、无斜体） */
 .sl-block__canvas :deep(p) { margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
-.sl-block__canvas :deep(h1) { font-size: 1.625rem; font-weight: 700; font-style: italic; margin: 0 0 1rem; line-height: 1.35; letter-spacing: -0.02em; }
-.sl-block__canvas :deep(h2) { font-size: 1.25rem; font-weight: 600; font-style: italic; margin: 2rem 0 .75rem; line-height: 1.4; }
-.sl-block__canvas :deep(h3) { font-size: 1.0625rem; font-weight: 600; margin: 1.5rem 0 .5rem; }
-.sl-block__canvas :deep(h4) { font-size: .9375rem; font-weight: 600; margin: 1.25rem 0 .4rem; }
-.sl-block__canvas :deep(h5) { font-size: .875rem; font-weight: 600; margin: 1.1rem 0 .35rem; color: #4b5563; }
-.sl-block__canvas :deep(h6) { font-size: .8125rem; font-weight: 600; margin: 1rem 0 .3rem; color: #6b7280; }
-.sl-block__canvas :deep(ul), .sl-block__canvas :deep(ol) { padding-left: 1.5rem; margin: 0 0 0.6rem; }
-.sl-block__canvas :deep(li) { margin-bottom: .2rem; }
+.sl-block__canvas :deep(h1), .sl-block__canvas :deep(h2), .sl-block__canvas :deep(h3),
+.sl-block__canvas :deep(h4), .sl-block__canvas :deep(h5), .sl-block__canvas :deep(h6) {
+  font-weight: var(--sl-doc-heading-weight, 650);
+  letter-spacing: var(--sl-doc-heading-letter-spacing, -0.02em);
+  font-style: normal;
+  color: var(--sl-text-primary, #18181b);
+}
+.sl-block__canvas :deep(h1) { font-size: var(--sl-doc-h1, 1.75rem); margin: 0 0 1rem; line-height: 1.3; padding-bottom: 0.65rem; border-bottom: 1px solid var(--sl-border-subtle, #eef2f7); }
+.sl-block__canvas :deep(h2) { font-size: var(--sl-doc-h2, 1.35rem); margin: 2rem 0 .75rem; line-height: 1.35; }
+.sl-block__canvas :deep(h3) { font-size: var(--sl-doc-h3, 1.1rem); margin: 1.5rem 0 .55rem; }
+.sl-block__canvas :deep(h4) { font-size: var(--sl-doc-h4, 0.98rem); margin: 1.25rem 0 .45rem; color: #334155; }
+.sl-block__canvas :deep(h5) { font-size: var(--sl-doc-h5, 0.9rem); margin: 1.1rem 0 .35rem; color: #475569; }
+.sl-block__canvas :deep(h6) { font-size: var(--sl-doc-h6, 0.82rem); margin: 1rem 0 .3rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; }
+.sl-block__canvas :deep(ul), .sl-block__canvas :deep(ol) { padding-left: 1.35rem; margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
+.sl-block__canvas :deep(li) { margin-bottom: .2rem; line-height: var(--sl-prose-line-height, 1.45); }
+
+/* 引用 / 分隔线：与阅读端同一套几何，逐段等高 */
+.sl-block__canvas :deep(blockquote) {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid #93c5fd;
+  background: linear-gradient(90deg, #f8fbff, #f8fafc);
+  border-radius: 0 0.5rem 0.5rem 0;
+  color: #475569;
+}
+.sl-block__canvas :deep(blockquote p:last-child) { margin-bottom: 0; }
+.sl-block__canvas :deep(hr) {
+  border: none;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #e2e8f0 20%, #e2e8f0 80%, transparent);
+  margin: 1.75rem 0;
+}
 
 /* 代码 */
-.sl-block__canvas :deep(pre) { overflow: auto; max-height: 34rem; padding: 1rem; border-radius: 7px; background: #0f172a; color: #e2e8f0; }
-.sl-block__canvas :deep(code) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.sl-block__canvas :deep(:not(pre) > code) { padding: .1em .3em; border-radius: 3px; background: #eef2ff; }
+.sl-block__canvas :deep(pre) { overflow: auto; max-height: 34rem; padding: 0.95rem 1rem; border-radius: 0.7rem; background: #0f172a; color: #e2e8f0; margin: 0 0 1rem; border: 1px solid #1e293b; font-family: var(--sl-font-mono, ui-monospace, monospace); font-size: 0.8125rem; line-height: 1.65; }
+.sl-block__canvas :deep(code) { font-family: var(--sl-font-mono, ui-monospace, monospace); }
+.sl-block__canvas :deep(:not(pre) > code) { font-size: 0.88em; padding: .1em .4em; border-radius: 0.3rem; background: #f1f5f9; color: #0f172a; }
 
-/* 表格：边框、内边距、长文本换行与行高自适应 */
-.sl-block__canvas :deep(.tableWrapper) { overflow-x: auto; margin: .6rem 0; }
-.sl-block__canvas :deep(table) { width: 100%; border-collapse: collapse; table-layout: fixed; }
+/* 表格：边框、内边距、长文本换行与行高自适应（高度与阅读端一致） */
+.sl-block__canvas :deep(.tableWrapper) { overflow-x: auto; margin: 0 0 1rem; }
+.sl-block__canvas :deep(table) { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 0.875rem; }
 .sl-block__canvas :deep(td),
 .sl-block__canvas :deep(th) {
   position: relative;
   min-width: 3rem;
-  /* 空单元格也要保持和 Excel 一样的行高，不能塌成一条线 */
-  height: 2.6rem;
-  padding: .6rem .8rem;
+  /* 空单元格也要保持和 Excel 一样的行高，不能塌成一条线（与阅读端 2.5rem 一致） */
+  height: 2.5rem;
+  padding: .6rem .85rem;
   border: 1px solid #cbd5e1;
   vertical-align: top;
-  line-height: 1.5;
+  line-height: var(--sl-prose-line-height, 1.45);
   white-space: normal;
   word-break: break-word;
   overflow-wrap: anywhere;
 }
-.sl-block__canvas :deep(th) { background: #f4f5f7; font-weight: 600; text-align: left; }
+.sl-block__canvas :deep(th) { background: #f8fafc; font-weight: 600; text-align: left; color: #334155; white-space: nowrap; }
 .sl-block__canvas :deep(th p), .sl-block__canvas :deep(td p) { margin: 0; min-height: 1.5em; }
 .sl-block__canvas :deep(.selectedCell) { outline: none; }
 .sl-block__canvas :deep(.selectedCell)::after { border: 0; }
@@ -908,4 +962,19 @@ const headingLabel = computed(() => {
 .sl-block__tablebar button:hover { background: #eef2f7; border-color: #94a3b8; }
 .sl-block__tablebar-danger { color: #b91c1c !important; border-color: #fecaca !important; }
 .sl-block__tablebar-danger:hover { background: #fef2f2 !important; }
+
+/* 移动端（<=900px）：与阅读端 SlMarkdownView 的移动端刻度一致 */
+@media (max-width: 900px) {
+  .sl-block__canvas :deep(.sl-block__content) {
+    font-size: var(--sl-doc-font-size-mobile, 16px);
+    line-height: var(--sl-doc-line-height-mobile, 1.8);
+    letter-spacing: 0;
+  }
+  .sl-block__canvas :deep(h1) { font-size: var(--sl-doc-h1-mobile, 1.5rem); margin-bottom: 0.875rem; }
+  .sl-block__canvas :deep(h2) { font-size: var(--sl-doc-h2-mobile, 1.25rem); margin: 1.75rem 0 0.625rem; }
+  .sl-block__canvas :deep(h3) { font-size: var(--sl-doc-h3-mobile, 1.0625rem); margin: 1.35rem 0 0.5rem; }
+  .sl-block__canvas :deep(h4) { font-size: var(--sl-doc-h4-mobile, 1rem); }
+  .sl-block__canvas :deep(ul), .sl-block__canvas :deep(ol) { padding-left: 1.15rem; }
+  .sl-block__canvas :deep(blockquote) { padding: 0.625rem 0.75rem; }
+}
 </style>

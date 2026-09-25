@@ -255,7 +255,8 @@ let unsubCatalog: (() => void) | null = null;
 onMounted(() => {
   unsubCatalog = onCatalogChange(() => {
     const rootId = scopedRootId.value;
-    if (rootId && !isHome.value) void wiki.loadSpaceTree(rootId);
+    // force：loadSpaceTree 命中缓存会直接 return，不强制就永远不会刷新
+    if (rootId && !isHome.value) void wiki.loadSpaceTree(rootId, { force: true });
   });
 });
 onBeforeUnmount(() => {

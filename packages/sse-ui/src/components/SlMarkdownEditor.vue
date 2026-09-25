@@ -1565,15 +1565,16 @@ onBeforeUnmount(() => {
 
 .sl-live__editor {
   min-height: 100%;
-  padding: 0.85rem 1.5rem 8rem;
+  /* 横向内边距归零：与阅读端正文同一起笔位置（列宽由外层栅格统一） */
+  padding: 0.85rem 0 8rem;
   width: 100%;
   box-sizing: border-box;
   outline: none;
   color: var(--sl-text-primary, #18181b);
-  font-size: 15px;
+  font-size: var(--sl-doc-font-size, 15px);
   /* 与阅读端、块编辑器共用 tokens.css 的 --sl-prose-*（原先 1.75 太松散） */
   line-height: var(--sl-prose-line-height, 1.45);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--sl-doc-letter-spacing, -0.01em);
   caret-color: #2563eb;
 }
 
@@ -1587,49 +1588,56 @@ onBeforeUnmount(() => {
   height: 0;
 }
 
+/* 标题刻度与阅读端 .sl-md-h 完全一致（tokens.css 的 --sl-doc-*），编辑/阅读逐段等高 */
+.sl-live__editor :deep(h1),
+.sl-live__editor :deep(h2),
+.sl-live__editor :deep(h3),
+.sl-live__editor :deep(h4),
+.sl-live__editor :deep(h5),
+.sl-live__editor :deep(h6) {
+  font-weight: var(--sl-doc-heading-weight, 650);
+  letter-spacing: var(--sl-doc-heading-letter-spacing, -0.02em);
+  font-style: normal;
+  color: var(--sl-text-primary, #18181b);
+}
+
 .sl-live__editor :deep(h1) {
-  font-size: 1.85rem;
-  font-weight: 700;
-  margin: 0.2rem 0 1rem;
-  padding-bottom: 0.55rem;
-  border-bottom: 1px solid #eef2f7;
+  font-size: var(--sl-doc-h1, 1.75rem);
+  margin: 0 0 1rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--sl-border-subtle, #eef2f7);
   line-height: 1.3;
 }
 
 .sl-live__editor :deep(h2) {
-  font-size: 1.45rem;
-  font-weight: 680;
-  margin: 1.75rem 0 0.7rem;
+  font-size: var(--sl-doc-h2, 1.35rem);
+  margin: 2rem 0 0.75rem;
   line-height: 1.35;
 }
 
 .sl-live__editor :deep(h3) {
-  font-size: 1.18rem;
-  font-weight: 650;
-  margin: 1.4rem 0 0.55rem;
+  font-size: var(--sl-doc-h3, 1.1rem);
+  margin: 1.5rem 0 0.55rem;
 }
 
 .sl-live__editor :deep(h4) {
-  font-size: 1.05rem;
-  font-weight: 650;
-  margin: 1.2rem 0 0.45rem;
-  color: #1e293b;
-}
-
-.sl-live__editor :deep(h5) {
-  font-size: 0.98rem;
-  font-weight: 650;
-  margin: 1.05rem 0 0.4rem;
+  font-size: var(--sl-doc-h4, 0.98rem);
+  margin: 1.25rem 0 0.45rem;
   color: #334155;
 }
 
-.sl-live__editor :deep(h6) {
-  font-size: 0.9rem;
-  font-weight: 650;
-  margin: 0.95rem 0 0.35rem;
+.sl-live__editor :deep(h5) {
+  font-size: var(--sl-doc-h5, 0.9rem);
+  margin: 1.1rem 0 0.35rem;
   color: #475569;
-  text-transform: none;
-  letter-spacing: 0.01em;
+}
+
+.sl-live__editor :deep(h6) {
+  font-size: var(--sl-doc-h6, 0.82rem);
+  margin: 1rem 0 0.3rem;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .sl-live__editor :deep(p) {
@@ -1638,30 +1646,35 @@ onBeforeUnmount(() => {
 
 .sl-live__editor :deep(ul),
 .sl-live__editor :deep(ol) {
-  margin: 0 0 0.85rem;
-  padding-left: 1.4rem;
+  margin: 0 0 var(--sl-prose-para-gap, 0.4rem);
+  padding-left: 1.35rem;
 }
 
 .sl-live__editor :deep(li) {
   margin: 0.2rem 0;
+  line-height: var(--sl-prose-line-height, 1.45);
 }
 
 .sl-live__editor :deep(blockquote) {
-  margin: 0 0 0.85rem;
-  padding: 0.35rem 0 0.35rem 0.9rem;
-  border-left: 3px solid #cbd5e1;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid #93c5fd;
+  background: linear-gradient(90deg, #f8fbff, #f8fafc);
+  border-radius: 0 0.5rem 0.5rem 0;
   color: #475569;
 }
+.sl-live__editor :deep(blockquote p:last-child) {
+  margin-bottom: 0;
+}
 
-/* 行内代码：正文里 `code` 也是代码样式 */
+/* 行内代码：正文里 `code` 也是代码样式（与阅读端同一尺寸，行盒高度一致） */
 .sl-live__editor :deep(code) {
-  font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.86em;
+  font-family: var(--sl-font-mono, ui-monospace, monospace);
+  font-size: 0.88em;
   background: #f1f5f9;
   color: #0f172a;
-  padding: 0.12em 0.4em;
-  border-radius: 5px;
-  border: 1px solid #e2e8f0;
+  padding: 0.1em 0.4em;
+  border-radius: 0.3rem;
 }
 .sl-live__editor :deep(.sl-md-video-card) {
   display: grid;
@@ -1778,13 +1791,13 @@ onBeforeUnmount(() => {
 .sl-live__editor :deep(.sl-md-codeblock__gutter) {
   display: flex;
   flex-direction: column;
-  padding: 0.9rem 0.55rem 0.9rem 0.75rem;
+  padding: 0.95rem 0.55rem 0.95rem 0.75rem;
   background: #0b1220;
   border-right: 1px solid #1e293b;
   color: #64748b;
-  font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
-  font-size: 0.8rem;
-  line-height: 1.75;
+  font-family: var(--sl-font-mono, ui-monospace, Menlo, Consolas, monospace);
+  font-size: 0.8125rem;
+  line-height: 1.65;
   text-align: right;
   user-select: none;
   min-width: 2.1rem;
@@ -1792,22 +1805,21 @@ onBeforeUnmount(() => {
 
 .sl-live__editor :deep(.sl-md-codeblock__gutter span) {
   display: block;
-  height: 1.75em;
-  line-height: 1.75;
+  height: 1.65em;
+  line-height: 1.65;
 }
 
 .sl-live__editor :deep(.sl-md-codeblock pre) {
   margin: 0;
-  padding: 0.9rem 1rem 0.9rem 0.85rem;
+  padding: 0.95rem 1rem;
   background: transparent;
   color: #e2e8f0;
   border-radius: 0;
   overflow-x: auto;
-  font-size: 0.84rem;
-  line-height: 1.75;
+  font-size: 0.8125rem;
+  line-height: 1.65;
   tab-size: 2;
   white-space: pre;
-  min-height: 2.6rem;
 }
 
 .sl-live__editor :deep(.sl-md-codeblock pre code) {
@@ -1817,20 +1829,20 @@ onBeforeUnmount(() => {
   padding: 0;
   color: inherit;
   font-size: inherit;
-  line-height: 1.75;
+  line-height: 1.65;
   white-space: pre;
-  font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+  font-family: var(--sl-font-mono, ui-monospace, Menlo, Consolas, monospace);
 }
 
 .sl-live__editor :deep(pre:not(.sl-md-codeblock pre)) {
   margin: 0 0 0.85rem;
-  padding: 0.9rem 1rem;
+  padding: 0.95rem 1rem;
   background: #0b1220;
   color: #e2e8f0;
   border-radius: 10px;
   overflow-x: auto;
-  font-size: 0.84rem;
-  line-height: 1.75;
+  font-size: 0.8125rem;
+  line-height: 1.65;
   tab-size: 2;
   white-space: pre;
 }
@@ -1850,7 +1862,7 @@ onBeforeUnmount(() => {
   height: auto;
   border-radius: 8px;
   display: block;
-  margin: 0.5rem auto;
+  margin: 1rem auto;
 }
 
 .sl-live__editor :deep(a) {
@@ -1862,8 +1874,9 @@ onBeforeUnmount(() => {
 
 .sl-live__editor :deep(hr) {
   border: none;
-  border-top: 1px solid #e2e8f0;
-  margin: 1.25rem 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #e2e8f0 20%, #e2e8f0 80%, transparent);
+  margin: 1.75rem 0;
 }
 
 .sl-live__editor :deep(.sl-md-table-wrap) {
@@ -1876,15 +1889,15 @@ onBeforeUnmount(() => {
 .sl-live__editor :deep(.sl-md-table) {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.92rem;
+  font-size: 0.875rem;
 }
 
 .sl-live__editor :deep(.sl-md-table th),
 .sl-live__editor :deep(.sl-md-table td) {
   border: 1px solid #e2e8f0;
-  /* 固定最小行高：空单元格也要有和 Excel 一样的行高，不能塌成一条线 */
+  /* 与阅读端一致：空单元格也要有和 Excel 一样的行高，不能塌成一条线 */
   height: 2.5rem;
-  padding: 0.45rem 0.7rem;
+  padding: 0.6rem 0.85rem;
   text-align: left;
   vertical-align: top;
   min-width: 4rem;
@@ -1896,7 +1909,8 @@ onBeforeUnmount(() => {
 
 .sl-live__editor :deep(.sl-md-table th) {
   background: #f8fafc;
-  font-weight: 650;
+  font-weight: 600;
+  color: #334155;
 }
 
 .sl-live__tool--fullscreen {
@@ -1924,8 +1938,6 @@ onBeforeUnmount(() => {
     padding: 0.4rem 0.85rem;
   }
   .sl-live__editor {
-    font-size: 16px;
-    line-height: 1.65;
     -webkit-user-select: text;
     user-select: text;
     touch-action: manipulation;
@@ -1935,5 +1947,23 @@ onBeforeUnmount(() => {
   .sl-live__editor:focus {
     outline: none;
   }
+}
+/* 移动端（<=900px）：与阅读端 SlMarkdownView 的移动端刻度一致 */
+@media (max-width: 900px) {
+  .sl-live__editor {
+    font-size: var(--sl-doc-font-size-mobile, 16px);
+    line-height: var(--sl-doc-line-height-mobile, 1.8);
+    letter-spacing: 0;
+  }
+  .sl-live__editor :deep(h1) { font-size: var(--sl-doc-h1-mobile, 1.5rem); margin-bottom: 0.875rem; }
+  .sl-live__editor :deep(h2) { font-size: var(--sl-doc-h2-mobile, 1.25rem); margin: 1.75rem 0 0.625rem; }
+  .sl-live__editor :deep(h3) { font-size: var(--sl-doc-h3-mobile, 1.0625rem); margin: 1.35rem 0 0.5rem; }
+  .sl-live__editor :deep(h4) { font-size: var(--sl-doc-h4-mobile, 1rem); }
+  .sl-live__editor :deep(ul),
+  .sl-live__editor :deep(ol) { padding-left: 1.15rem; }
+  .sl-live__editor :deep(blockquote) { padding: 0.625rem 0.75rem; }
+  .sl-live__editor :deep(.sl-md-table) { font-size: 0.8125rem; }
+  .sl-live__editor :deep(.sl-md-table th),
+  .sl-live__editor :deep(.sl-md-table td) { padding: 0.5rem 0.625rem; }
 }
 </style>

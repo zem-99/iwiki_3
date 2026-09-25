@@ -23,6 +23,7 @@ import {
 import { consumeEmailActionToken } from '../services/email-action.js';
 import { mailConfig } from '../services/mailer.js';
 import { NotificationIntegration } from '../services/notification/notification-integration.js';
+import { broadcastCatalogChange } from '../websocket-server-new.js';
 import {
   applyCodeWikiQuotaDecision,
   getCodeWikiQuotaRequestRow,
@@ -338,6 +339,11 @@ function handleDecision(action: 'approve' | 'reject') {
         ? NotificationIntegration.sendAccessGrantedNotification(request.user_id, page.id, page.title, approver.id)
         : NotificationIntegration.sendAccessRejectedNotification(request.user_id, page.id, page.title, approver.id);
     notifyResult.catch((e) => console.error('[notify] 发送审批结果通知失败:', e));
+
+    // 通过申请 = 申请人可见范围变化 → 他在线端的列表实时刷新
+    if (action === 'approve') {
+      broadcastCatalogChange(page.spaceId, page.parentId ?? null);
+    }
 
     res.json({ request: mapAccessRequestDetail(updated) });
   };

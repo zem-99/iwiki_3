@@ -56,23 +56,28 @@ async function loadSpace() {
 
 watch(spaceId, loadSpace, { immediate: true });
 
-/* ---- 自动刷新：其他人在此空间增删文档时实时刷新；tab 切回时兜底刷新 ---- */
+/* ---- 自动刷新：其他人增删文档时实时刷新；列表含子空间文档，故不按 spaceId 过滤
+   （广播全平台低频、服务端按权限过滤，收到即防抖强刷）；tab 切回时兜底刷新 ---- */
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 function refreshCatalog() {
-  if (spaceId.value) void wiki.ensureCatalog(spaceId.value, null, { force: true });
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    if (spaceId.value) void wiki.ensureCatalog(spaceId.value, null, { force: true });
+  }, 400);
 }
 function onVisibilityChange() {
   if (document.visibilityState === 'visible') refreshCatalog();
 }
 let unsubCatalog: (() => void) | null = null;
 onMounted(() => {
-  unsubCatalog = onCatalogChange((changedSpaceId) => {
-    if (changedSpaceId === spaceId.value) refreshCatalog();
-  });
+  unsubCatalog = onCatalogChange(() => refreshCatalog());
   document.addEventListener('visibilitychange', onVisibilityChange);
 });
 onBeforeUnmount(() => {
   unsubCatalog?.();
   document.removeEventListener('visibilitychange', onVisibilityChange);
+  if (refreshTimer) clearTimeout(refreshTimer);
 });
 
 function goSpaces() {

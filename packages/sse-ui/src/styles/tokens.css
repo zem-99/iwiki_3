@@ -6,6 +6,27 @@
    */
   --sl-prose-line-height: 1.45;
   --sl-prose-para-gap: 0.4rem;
+  /*
+   * 文档正文排版刻度（唯一真源）：阅读端 SlMarkdownView、富文本编辑器、
+   * 块编辑器、iwiki-prose 四处共用同一组值，编辑/阅读逐段等高对齐。
+   */
+  --sl-doc-font-size: 15px;
+  --sl-doc-letter-spacing: -0.01em;
+  --sl-doc-heading-weight: 650;
+  --sl-doc-heading-letter-spacing: -0.02em;
+  --sl-doc-h1: 1.75rem;
+  --sl-doc-h2: 1.35rem;
+  --sl-doc-h3: 1.1rem;
+  --sl-doc-h4: 0.98rem;
+  --sl-doc-h5: 0.9rem;
+  --sl-doc-h6: 0.82rem;
+  /* 移动端（<=900px）与阅读端 SlMarkdownView 的移动端刻度一致 */
+  --sl-doc-font-size-mobile: 16px;
+  --sl-doc-line-height-mobile: 1.8;
+  --sl-doc-h1-mobile: 1.5rem;
+  --sl-doc-h2-mobile: 1.25rem;
+  --sl-doc-h3-mobile: 1.0625rem;
+  --sl-doc-h4-mobile: 1rem;
   /* 正文里图片的显示上限：全站统一按这两个值缩放（宽高比不变、小图不放大、不裁切） */
   --sl-content-img-max-width: 720px;
   --sl-content-img-max-height: 540px;

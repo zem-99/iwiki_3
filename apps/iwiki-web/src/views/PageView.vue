@@ -14,6 +14,7 @@ import UserMultiSelect from '@/components/UserMultiSelect.vue';
 import TeamAccessSelect from '@/components/TeamAccessSelect.vue';
 import { useGlossary } from '@/composables/wiki/useGlossary';
 import { api } from '@/services/api';
+import { onPageMetaChange } from '@/services/websocket-client';
 import { formatPageEditorsSummary, normalizePersonName } from '@/utils/page-editors';
 import { normalizeAppRoute } from '@/config/app-base';
 import { appPath } from '@/utils/app-path';
@@ -537,6 +538,37 @@ const docFont = computed(() => {
   return typeof value === 'string' ? value : '';
 });
 
+/**
+ * 字体等元信息实时同步：page_meta_change → 防抖拉 /pages/:id/meta →
+ * 只把 pageConfig.font 并进 store（正文/结构由协同或正文刷新链路负责，不被覆盖）。
+ */
+let pageMetaSyncTimer: number | null = null;
+const offPageMetaSync = onPageMetaChange((changedId) => {
+  if (changedId !== page.value?.id) return;
+  if (pageMetaSyncTimer) window.clearTimeout(pageMetaSyncTimer);
+  pageMetaSyncTimer = window.setTimeout(() => {
+    pageMetaSyncTimer = null;
+    void (async () => {
+      try {
+        const { page: meta } = await api.getPageMeta(changedId);
+        const current = wiki.getPage(meta.id);
+        if (!current) return;
+        const nextConfig = { ...(current.pageConfig ?? {}) };
+        const font = meta.pageConfig?.font;
+        if (typeof font === 'string' && font) nextConfig.font = font;
+        else delete nextConfig.font;
+        wiki.upsertPage({ ...current, pageConfig: nextConfig });
+      } catch {
+        /* 元信息同步失败不打断阅读，等下一次推送重试 */
+      }
+    })();
+  }, 200);
+});
+onUnmounted(() => {
+  if (pageMetaSyncTimer) window.clearTimeout(pageMetaSyncTimer);
+  offPageMetaSync();
+});
+
 let tocRaf = 0;
 
 function collectToc() {
@@ -1046,7 +1078,11 @@ function formatReadTime(readAt: string): string {
         </div>
 
         <!-- 共享在线文档（collab）：有权限时正文即编辑器；普通文档走独立编辑页 -->
-        <div v-if="canEdit && isCollabDoc" class="doc-article__editor-host">
+        <div
+          v-if="canEdit && isCollabDoc"
+          class="doc-article__editor-host"
+          :class="{ 'doc-article__editor-host--toc': hasToc }"
+        >
           <PageEditorSurface :editor="pageEditor" />
         </div>
 
@@ -1366,17 +1402,24 @@ function formatReadTime(readAt: string): string {
   width: 100%;
   max-width: var(--iwiki-prose-width);
 }
-/* 编辑/查看合一：正文区即编辑器 */
+/* 编辑/查看合一：正文区即编辑器。
+   有大纲时按阅读端同款栅格（minmax(0,1fr) 12rem + 2rem gap）占住右列，
+   保证编辑列宽 = 阅读列宽（正文左右内边距两侧均为 0）。 */
 .doc-article__editor-host {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 60vh;
+}
+.doc-article__editor-host--toc {
+  grid-template-columns: minmax(0, 1fr) 12rem;
+  gap: 2rem;
 }
 .doc-article__editor-host .page-editor {
   border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
   border-radius: 12px;
   background: var(--iwiki-card, #fff);
   overflow: hidden;
+  min-width: 0;
 }
 .doc-article__breadcrumb {
   display: none;
@@ -2003,6 +2046,9 @@ function formatReadTime(readAt: string): string {
      整篇文档跟着位移（表格/代码块已在各自容器内横滚）。
      之前这里是 overflow-x: auto，是"滑动不了/滑错方向"的直接原因。 */
   .doc-article__body-wrap { display: block; }
+  /* 编辑模式也收成单列（大纲在移动端改为顶部横排） */
+  .doc-article__editor-host,
+  .doc-article__editor-host--toc { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .doc-article__toc { position: static; margin: 0 0 1rem; border-left: 0; border-bottom: 1px solid var(--iwiki-border-subtle); }
   .doc-article__toc a { display: inline-block; margin-right: .4rem; }
   .doc-article__body { overflow-x: visible; }

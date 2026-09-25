@@ -34,7 +34,7 @@ import {
 import { isPlatformAdmin } from '../services/platform-admin.js';
 import type { SpaceAccessRole, Visibility } from '../types.js';
 import { deleteOwnPage, publishPageToSpace } from '../services/page-publish.js';
-import { broadcastCatalogChange } from '../websocket-server-new.js';
+import { broadcastCatalogChange, broadcastPageMetaChange } from '../websocket-server-new.js';
 import { indexPageAsync } from '../services/rag-index.js';
 import { setPublished } from '../services/page-state.js';
 import { ensureSpaceQuota } from '../services/space-quota.js';
@@ -731,6 +731,9 @@ router.get('/:pageId/meta', authMiddleware, (req, res) => {
       visibility: page.visibility,
       allowAllEdit: page.allowAllEdit ?? false,
       collabMode: page.collabMode,
+      // 字体实时同步：page_meta_change 后前端拉这份 meta，只取 pageConfig.font
+      pageType: page.pageType ?? 'doc',
+      pageConfig: page.pageConfig ?? {},
       // 轻量详情：目录元数据只有创建者、没有协作者，弹窗（编辑人/权限）按需补全
       editorId: page.editorId,
       editor: page.editor,
@@ -1320,8 +1323,17 @@ router.patch('/:pageId/meta', authMiddleware, (req, res) => {
   const updated = mapPage(
     db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]
   );
-  if (nextTitle !== page.title) {
+  // 标题/可见性/所有人可编辑变化 → 其他端列表实时刷新（谁能看到这篇是列表级信息）
+  if (
+    nextTitle !== page.title ||
+    vis !== page.visibility ||
+    nextAllowAllEdit !== Boolean(page.allowAllEdit)
+  ) {
     broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
+  }
+  // pageConfig（文档字体等）变化 → 打开该文档的端实时应用
+  if (pageConfig !== undefined) {
+    broadcastPageMetaChange(page.id);
   }
   res.json({ page: updated });
 });
@@ -1400,6 +1412,8 @@ router.put('/:pageId', authMiddleware, (req, res) => {
     db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]
   );
   indexPageAsync(updated.id, updated.title, updated.content);
+  // 正式保存可能改名/改可见性/改所有人可编辑 → 其他端目录实时刷新
+  broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
   res.json({ page: updated });
 });
 
@@ -1535,6 +1549,11 @@ router.post('/:pageId/publish-to-space', authMiddleware, (req, res) => {
     return;
   }
   try {
+    const beforeSpaceId = (
+      db.prepare('SELECT space_id FROM pages WHERE id = ?').get(req.params.pageId) as
+        | { space_id: string }
+        | undefined
+    )?.space_id;
     const page = publishPageToSpace(
       req.params.pageId,
       req.user!.id,
@@ -1544,6 +1563,11 @@ router.post('/:pageId/publish-to-space', authMiddleware, (req, res) => {
     );
     // 发布到空间 = 正式发布：未发布草稿同时转为已发布
     setPublished(req.params.pageId, true);
+    // 源空间与目标空间的列表都要实时刷新
+    broadcastCatalogChange(page.spaceId, page.parentId ?? null);
+    if (beforeSpaceId && beforeSpaceId !== page.spaceId) {
+      broadcastCatalogChange(beforeSpaceId, null);
+    }
     res.json({ page });
   } catch (e) {
     const message = e instanceof Error ? e.message : '发布失败';

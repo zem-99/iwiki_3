@@ -351,6 +351,8 @@ export const api = {
         visibility: import('@/stores/wiki').PageVisibility;
         allowAllEdit?: boolean;
         collabMode?: 'normal' | 'collab';
+        pageType?: import('@/stores/wiki').PageType;
+        pageConfig?: Record<string, unknown>;
         editorId?: string;
         editor?: string;
         editors?: { id: string; name: string }[];

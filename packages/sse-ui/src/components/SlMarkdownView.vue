@@ -154,10 +154,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .sl-markdown {
   color: var(--sl-text-primary, #18181b);
-  font-size: 15px;
+  font-size: var(--sl-doc-font-size, 15px);
   /* 与阅读端、编辑器共用 tokens.css 的 --sl-prose-*（原先 1.75 太松散） */
   line-height: var(--sl-prose-line-height, 1.45);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--sl-doc-letter-spacing, -0.01em);
 }
 .sl-markdown :deep(img) {
   /* 图片统一按上限缩放（与阅读端、编辑器一致），块级图片居中 */
@@ -181,39 +181,39 @@ onBeforeUnmount(() => {
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
 }
 .sl-markdown :deep(.sl-md-h) {
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  font-weight: var(--sl-doc-heading-weight, 650);
+  letter-spacing: var(--sl-doc-heading-letter-spacing, -0.02em);
   color: var(--sl-text-primary, #18181b);
   scroll-margin-top: 5rem;
 }
 .sl-markdown :deep(h1.sl-md-h) {
-  font-size: 1.75rem;
+  font-size: var(--sl-doc-h1, 1.75rem);
   margin: 0 0 1rem;
   padding-bottom: 0.65rem;
   border-bottom: 1px solid var(--sl-border-subtle, #eef2f7);
   line-height: 1.3;
 }
 .sl-markdown :deep(h2.sl-md-h) {
-  font-size: 1.35rem;
+  font-size: var(--sl-doc-h2, 1.35rem);
   margin: 2rem 0 0.75rem;
   line-height: 1.35;
 }
 .sl-markdown :deep(h3.sl-md-h) {
-  font-size: 1.1rem;
+  font-size: var(--sl-doc-h3, 1.1rem);
   margin: 1.5rem 0 0.55rem;
 }
 .sl-markdown :deep(h4.sl-md-h) {
-  font-size: 0.98rem;
+  font-size: var(--sl-doc-h4, 0.98rem);
   margin: 1.25rem 0 0.45rem;
   color: #334155;
 }
 .sl-markdown :deep(h5.sl-md-h) {
-  font-size: 0.9rem;
+  font-size: var(--sl-doc-h5, 0.9rem);
   margin: 1.1rem 0 0.35rem;
   color: #475569;
 }
 .sl-markdown :deep(h6.sl-md-h) {
-  font-size: 0.82rem;
+  font-size: var(--sl-doc-h6, 0.82rem);
   margin: 1rem 0 0.3rem;
   color: #64748b;
   text-transform: uppercase;
@@ -526,14 +526,14 @@ onBeforeUnmount(() => {
  * 宽表格/代码块由自身容器横向滚动，不把整篇文档变成横向滚动区域。 */
 @media (max-width: 900px) {
   .sl-markdown {
-    font-size: 16px;
-    line-height: 1.8;
+    font-size: var(--sl-doc-font-size-mobile, 16px);
+    line-height: var(--sl-doc-line-height-mobile, 1.8);
     letter-spacing: 0;
   }
-  .sl-markdown :deep(h1.sl-md-h) { font-size: 1.5rem; margin-bottom: 0.875rem; }
-  .sl-markdown :deep(h2.sl-md-h) { font-size: 1.25rem; margin: 1.75rem 0 0.625rem; }
-  .sl-markdown :deep(h3.sl-md-h) { font-size: 1.0625rem; margin: 1.35rem 0 0.5rem; }
-  .sl-markdown :deep(h4.sl-md-h) { font-size: 1rem; }
+  .sl-markdown :deep(h1.sl-md-h) { font-size: var(--sl-doc-h1-mobile, 1.5rem); margin-bottom: 0.875rem; }
+  .sl-markdown :deep(h2.sl-md-h) { font-size: var(--sl-doc-h2-mobile, 1.25rem); margin: 1.75rem 0 0.625rem; }
+  .sl-markdown :deep(h3.sl-md-h) { font-size: var(--sl-doc-h3-mobile, 1.0625rem); margin: 1.35rem 0 0.5rem; }
+  .sl-markdown :deep(h4.sl-md-h) { font-size: var(--sl-doc-h4-mobile, 1rem); }
   .sl-markdown :deep(p) { margin-bottom: var(--sl-prose-para-gap, 0.4rem); }
   .sl-markdown :deep(ul),
   .sl-markdown :deep(ol) { padding-left: 1.15rem; }
