@@ -527,7 +527,7 @@ export const useWikiStore = defineStore('wiki', () => {
       .filter((p) => p.editorId === currentUser.value.id)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     myDocumentsLoaded.value = true;
-    for (const page of myDocuments.value) upsertPage(page);
+    for (const page of myDocuments.value) upsertPage(page, { light: true });
     return myDocuments.value;
   }
 
@@ -570,15 +570,75 @@ export const useWikiStore = defineStore('wiki', () => {
     [...getAccessiblePages()].sort((a, b) => b.viewCount - a.viewCount).slice(0, 8)
   );
 
-  function upsertPage(page: WikiPage) {
-    pages.value.set(page.id, page);
+  /** 权限类字段：缺字段的写入（轻量列表/合成对象）不得抹掉本地已有值，否则「可编辑」会被误判成「申请编辑」 */
+  const PERMISSION_FIELDS: readonly (keyof WikiPage)[] = [
+    'allowAllEdit',
+    'visibility',
+    'collabMode',
+    'pageType',
+    'editorMode',
+    'editorId',
+    'editorUserIds',
+    'allowedUserIds',
+    'allowedTeams',
+  ];
+  /** 轻量列表响应不携带成员授权（恒为空数组，服务端创建者恒在列表里）：视为「未知」，本地已有授权时不清空 */
+  const MEMBER_FIELDS: readonly (keyof WikiPage)[] = [
+    'editorUserIds',
+    'allowedUserIds',
+    'allowedTeams',
+  ];
+
+  function fillMissingFields(target: WikiPage, fallback: WikiPage, keys: readonly (keyof WikiPage)[]) {
+    const t = target as unknown as Record<string, unknown>;
+    const f = fallback as unknown as Record<string, unknown>;
+    for (const key of keys) {
+      if (t[key] === undefined) t[key] = f[key];
+    }
+  }
+
+  function preserveUnknownMembers(target: WikiPage, fallback: WikiPage) {
+    const t = target as unknown as Record<string, unknown>;
+    const f = fallback as unknown as Record<string, unknown>;
+    for (const key of MEMBER_FIELDS) {
+      const incoming = t[key];
+      const prev = f[key];
+      if (Array.isArray(incoming) && incoming.length === 0 && Array.isArray(prev) && prev.length > 0) {
+        t[key] = prev;
+      }
+    }
+  }
+
+  function upsertPage(page: WikiPage, opts?: { light?: boolean }) {
+    const existing = pages.value.get(page.id);
+    let next = page;
+    if (existing) {
+      // 合成占位对象（面包屑祖先链 updatedAt=''）不允许覆盖真实文档
+      if (page.updatedAt === '' && existing.updatedAt !== '') {
+        if (import.meta.env.DEV && existing.allowAllEdit && page.allowAllEdit !== true) {
+          console.warn(`[wiki] upsertPage 忽略合成对象覆盖（保护 allowAllEdit）：${page.id}`, new Error('trace').stack);
+        }
+        return;
+      }
+      if (import.meta.env.DEV && existing.allowAllEdit && page.allowAllEdit === undefined) {
+        console.warn(
+          `[wiki] upsertPage 写入缺少 allowAllEdit 的对象（已保留本地值，请检查调用方）：${page.id}`,
+          new Error('trace').stack
+        );
+      }
+      // 合并语义：缺字段保留本地值；light 响应的空成员数组视为「未知」
+      next = { ...existing, ...page };
+      fillMissingFields(next, existing, PERMISSION_FIELDS);
+      if (opts?.light) preserveUnknownMembers(next, existing);
+    }
+    pages.value.set(page.id, next);
     pagesVersion.value++;
-    if (page.content) {
+    if (next.content) {
       void import('@/services/page-content-cache').then(({ putCachedPageContent }) =>
         putCachedPageContent({
-          id: page.id,
-          content: page.content,
-          updatedAt: page.updatedAt,
+          id: next.id,
+          content: next.content,
+          updatedAt: next.updatedAt,
         })
       );
     }
@@ -639,7 +699,7 @@ export const useWikiStore = defineStore('wiki', () => {
       for (const s of res.childSpaces) upsertSpace(s);
       for (const p of res.pages) {
         const existing = getPage(p.id);
-        upsertPage(existing?.content ? { ...p, content: existing.content } : p);
+        upsertPage(existing?.content ? { ...p, content: existing.content } : p, { light: true });
       }
       const nextLoaded = new Set(catalogLoaded.value);
       nextLoaded.add(key);
@@ -725,10 +785,13 @@ export const useWikiStore = defineStore('wiki', () => {
       for (const p of res.pages) {
         const existing = getPage(p.id);
         const hasChildren = (pagesByParent.get(p.id)?.length ?? 0) > 0;
-        upsertPage({
-          ...(existing?.content ? { ...p, content: existing.content } : p),
-          hasChildren,
-        });
+        upsertPage(
+          {
+            ...(existing?.content ? { ...p, content: existing.content } : p),
+            hasChildren,
+          },
+          { light: true }
+        );
       }
 
       const markLayer = (spaceId2: string, parentPageId: string | null, count: number) => {
@@ -1134,6 +1197,7 @@ export const useWikiStore = defineStore('wiki', () => {
     const { page: updated } = await api.updatePage(pageId, {
       title: title.trim(),
       visibility: page.visibility,
+      allowAllEdit: page.allowAllEdit,
       allowedUserIds: page.allowedUserIds,
     });
     // 保留本地已加载正文，避免被空 content 覆盖

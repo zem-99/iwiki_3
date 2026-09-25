@@ -1245,9 +1245,13 @@ router.put('/:pageId/visibility', authMiddleware, (req, res) => {
   }
   // 公开即对空间开放，不再保留成员白名单；私密/指定成员始终保留创建者
   if (visibility === 'public') {
+    // 不传即不动：缺省 allowAllEdit 时保留原值
+    const allowBody = (req.body as { allowAllEdit?: unknown }).allowAllEdit;
+    const nextAllowAllEdit =
+      allowBody === undefined ? Boolean(page.allowAllEdit) : Boolean(allowBody);
     db.prepare('UPDATE pages SET visibility = ?, allow_all_edit = ? WHERE id = ?').run(
       visibility,
-      (req.body as { allowAllEdit?: unknown }).allowAllEdit ? 1 : 0,
+      nextAllowAllEdit ? 1 : 0,
       page.id
     );
     setAllowedUsers('page', page.id, []);
@@ -1301,7 +1305,9 @@ router.patch('/:pageId/meta', authMiddleware, (req, res) => {
     visibility === 'public' || visibility === 'private' || visibility === 'restricted'
       ? visibility
       : page.visibility;
-  const nextAllowAllEdit = Boolean(allowAllEdit);
+  // 不传即不动：缺省时保留原值，避免局部更新把「全部人可编辑」清掉
+  const nextAllowAllEdit =
+    allowAllEdit === undefined ? Boolean(page.allowAllEdit) : Boolean(allowAllEdit);
   db.prepare(
     `UPDATE pages SET title = ?, visibility = ?,
        allow_all_edit = CASE WHEN ? = 'public' THEN ? ELSE 0 END
@@ -1369,6 +1375,9 @@ router.put('/:pageId', authMiddleware, (req, res) => {
     allowAllEdit?: boolean;
   };
   const vis = visibility ?? page.visibility;
+  // 不传即不动：改名等局部更新缺省 allowAllEdit 时保留原值，避免清掉「全部人可编辑」
+  const nextAllowAllEdit =
+    allowAllEdit === undefined ? Boolean(page.allowAllEdit) : Boolean(allowAllEdit);
   const allowed =
     vis === 'public'
       ? []
@@ -1397,7 +1406,7 @@ router.put('/:pageId', authMiddleware, (req, res) => {
     now,
     mode,
     vis,
-    allowAllEdit ? 1 : 0,
+    nextAllowAllEdit ? 1 : 0,
     page.id
   );
   setAllowedUsers('page', page.id, allowed);

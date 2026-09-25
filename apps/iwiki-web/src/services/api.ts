@@ -922,6 +922,7 @@ export const api = {
       title?: string;
       content?: string;
       visibility?: string;
+      allowAllEdit?: boolean;
       allowedUserIds?: string[];
       editorMode?: 'rich' | 'markdown' | 'block';
     }

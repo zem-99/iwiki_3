@@ -183,9 +183,14 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
         vis === 'public'
           ? []
           : withCreatorAllowed(page.editorId, input.allowedUserIds ?? page.allowedUserIds);
+      // 不传即不动：缺省 allowAllEdit 时保留原值
+      const nextAllowAllEdit =
+        input.allowAllEdit === undefined
+          ? Boolean(page.allowAllEdit)
+          : Boolean(input.allowAllEdit);
       db.prepare(
         'UPDATE pages SET title = ?, visibility = ?, allow_all_edit = CASE WHEN ? = ? THEN ? ELSE 0 END WHERE id = ?'
-      ).run(title, vis, vis, 'public', input.allowAllEdit ? 1 : 0, input.pageId);
+      ).run(title, vis, vis, 'public', nextAllowAllEdit ? 1 : 0, input.pageId);
       setAllowedUsers('page', input.pageId, allowed);
     }
 
