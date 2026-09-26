@@ -931,7 +931,7 @@ const headingLabel = computed(() => {
         title="文档字体（兜底）：只影响未被气泡覆盖的文字"
         @change="onDocFontSelect(($event.target as HTMLSelectElement).value)"
       >
-        <option value="">默认（兜底字体）</option>
+        <option value="">默认</option>
         <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>
       </select>
 
