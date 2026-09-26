@@ -346,14 +346,12 @@ function handleMessage(conn: WebSocket, room: CollabRoom, message: Uint8Array): 
   switch (messageType) {
     case messageSync: {
       encoding.writeVarUint(encoder, messageSync);
-      const syncMessageType = syncProtocol.readSyncMessage(decoder, encoder, room.doc, conn);
-      // 收到 SyncStep2（对方回全量）后，回一个 SyncStep1 让双方状态对齐
-      if (
-        syncMessageType === syncProtocol.messageYjsSyncStep2 &&
-        !(room.doc.store as unknown as { pendingStructs?: unknown }).pendingStructs
-      ) {
-        syncProtocol.writeSyncStep1(encoder, room.doc);
-      }
+      // 注意：客户端对 SyncStep1 总会回一个 SyncStep2（哪怕内容为空）。
+      // 这里绝不能在收到 SyncStep2 后再回发 SyncStep1「再对齐一次」——
+      // 那会形成 步1→步2→步1 的无限乒乓（实测每秒数百条消息），
+      // 协同通道被占满，远端光标/在线状态更新被饿死。
+      // 状态对齐由连接建立时的 SyncStep1 与 doc.on('update') 的增量推送保证。
+      syncProtocol.readSyncMessage(decoder, encoder, room.doc, conn);
       if (encoding.length(encoder) > 1) send(conn, encoding.toUint8Array(encoder));
       break;
     }
