@@ -182,7 +182,9 @@ function createMd(): Md {
     html: false,
     linkify: true,
     typographer: false,
-    breaks: false,
+    // 单个换行渲染为 <br>（GFM 语义）：编辑器内按 Enter 的所见与发布后一致，
+    // 否则换行渲染成空格，出现「编辑时换行、发布后变一行」的不一致
+    breaks: true,
   });
 
   applyTaskListPlugin(md);
