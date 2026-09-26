@@ -1413,9 +1413,9 @@ function formatReadTime(readAt: string): string {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--iwiki-border-subtle, #e5e7eb);
-  background: var(--iwiki-bg, #fff);
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--iwiki-border-subtle, #eef0f3);
+  background: var(--iwiki-card, #fff);
 }
 .doc-page__back {
   display: inline-flex;

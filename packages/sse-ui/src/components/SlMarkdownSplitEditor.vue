@@ -558,27 +558,27 @@ defineExpose({
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.45rem 0.65rem;
-  border-bottom: 1px solid var(--sl-border-subtle, #eef2f7);
-  background: #f8fafc;
+  gap: 2px;
+  padding: 0.35rem 0.25rem;
+  border-bottom: 1px solid var(--iwiki-border-subtle, #eef0f3);
+  background: #fff;
 }
 .sl-md-split__btn {
   appearance: none;
-  border: 1px solid #e2e8f0;
-  background: #fff;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: transparent;
   color: #334155;
-  font-size: 0.75rem;
+  font-size: 13px;
   font-weight: 600;
-  padding: 0.2rem 0.5rem;
-  border-radius: 0.4rem;
+  padding: 0 8px;
+  border-radius: 4px;
   cursor: pointer;
   line-height: 1.4;
 }
-.sl-md-split__btn:hover {
-  border-color: #93c5fd;
-  color: #1d4ed8;
-}
+.sl-md-split__btn:hover { background: var(--iwiki-muted, #f2f3f5); }
 .sl-md-split__hint {
   margin-left: auto;
   font-size: 0.72rem;
