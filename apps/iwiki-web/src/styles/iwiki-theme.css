@@ -108,7 +108,12 @@ html[data-font-pref='tencent'] {
 /* ---- 文档级字体（阅读端 .doc-article__body / 编辑端 .doc-edit__paper）----
  * 与浏览器偏好是同一批档位，但挂在文档容器上：定义在更近的祖先上，
  * 天然压过 html[data-font-pref] 继承下来的值，且只影响这一篇。
- * 文档没选字体时不挂这个属性，正文就用浏览器偏好。 */
+ * 「默认」档也挂 default：文档正文是协同内容，两端的呈现必须一致，
+ * 不能跟随读者个人偏好/系统回退，所以固定为微软雅黑优先的确定栈；
+ * 编辑区之外（标题、导航等 UI）不受影响，继续走个人偏好。 */
+[data-doc-font='default'] {
+  --iwiki-font: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Inter', sans-serif;
+}
 [data-doc-font='yahei'] {
   --iwiki-font: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Inter', sans-serif;
 }
@@ -134,6 +139,15 @@ html[data-font-pref='tencent'] {
 [data-doc-font] {
   font-family: var(--iwiki-font);
 }
+
+/* ---- 行内字体（选区级，编辑器 data-inline-font 标记 / Markdown 语法 %%font:x|…%%）----
+ * 与文档级字体同一批档位、同一组字栈；全局声明让编辑器与阅读端共用。
+ * 只改字族，不改变号/行高，避免破坏行盒对齐。 */
+[data-inline-font='yahei'] { font-family: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif; }
+[data-inline-font='kai'] { font-family: 'Kaiti SC', 'STKaiti', KaiTi, '楷体', 'Noto Serif CJK SC', serif; }
+[data-inline-font='song'] { font-family: 'Songti SC', 'STSong', SimSun, '宋体', 'Noto Serif CJK SC', Georgia, serif; }
+[data-inline-font='hei'] { font-family: 'Noto Sans SC', 'Source Han Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+[data-inline-font='tencent'] { font-family: 'Tencent Sans W7', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
 
 :root {
   /* 阴影：仅用于浮层 */

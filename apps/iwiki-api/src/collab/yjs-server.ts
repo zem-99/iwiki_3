@@ -27,6 +27,7 @@ import { enqueueWrite } from '../services/collab/write-queue.js';
 import { appendRevision } from '../services/collab/revision-writer.js';
 import { getLatestPageText } from '../services/collab/revision-loader.js';
 import { normalizeMarkdownContent } from '../services/markdown-normalize.js';
+import { broadcastPageMetaChange } from '../websocket-server-new.js';
 
 /** y-websocket 消息类型 */
 const messageSync = 0;
@@ -189,7 +190,11 @@ function persistRoom(room: CollabRoom): void {
     try {
       appendRevision(room.pageId, editorUid, normalized);
       // 协同编辑不走 REST 保存：把实际编辑者记入 page_editors，否则成员面板「可编辑」永远看不到他
-      if (editorUid !== 'system') addPageEditor(room.pageId, editorUid);
+      if (editorUid !== 'system') {
+        addPageEditor(room.pageId, editorUid);
+        // 编辑人变更广播：打开该文档的其他客户端重拉 meta，成员面板/「编辑人」保持实时一致
+        broadcastPageMetaChange(room.pageId);
+      }
     } catch (e) {
       console.warn('[collab] 快照写入版本失败:', e instanceof Error ? e.message : e);
     }

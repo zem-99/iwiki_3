@@ -734,6 +734,8 @@ router.get('/:pageId/meta', authMiddleware, (req, res) => {
       // 字体实时同步：page_meta_change 后前端拉这份 meta，只取 pageConfig.font
       pageType: page.pageType ?? 'doc',
       pageConfig: page.pageConfig ?? {},
+      // 阅读数实时同步：view 计数广播后，打开端通过本接口拿到最新值
+      viewCount: page.viewCount,
       // 轻量详情：目录元数据只有创建者、没有协作者，弹窗（编辑人/权限）按需补全
       editorId: page.editorId,
       editor: page.editor,
@@ -992,6 +994,8 @@ router.post('/:pageId/view', authMiddleware, (req, res) => {
   db.prepare(
     'INSERT INTO page_views (user_id, page_id, space_id, viewed_at) VALUES (?, ?, ?, ?)'
   ).run(req.user!.id, page.id, page.spaceId, now);
+  // 阅读数实际变化才广播：其他打开该文档的客户端通过 page_meta_change 重拉 meta，保证「次阅读」各端一致
+  if (shouldCount) broadcastPageMetaChange(page.id);
   res.json({ ok: true, viewCount: page.viewCount + (shouldCount ? 1 : 0) });
 });
 

@@ -153,7 +153,7 @@ export function usePageEditor() {
       pageConfig.value = { ...pageConfig.value, font: next };
     }
   );
-  /** page_meta_change → 防抖拉 meta → 只把 pageConfig.font 并进 store（原 PageView 专属，下沉后 PageEditView 同样生效） */
+  /** page_meta_change → 防抖拉 meta → 把字体/阅读数/编辑人并进 store（PageView 与 PageEditView 共用这条链路） */
   let pageMetaSyncTimer: ReturnType<typeof setTimeout> | null = null;
   const offPageMetaSync = onPageMetaChange((changedId) => {
     if (changedId !== pageId.value) return;
@@ -169,7 +169,16 @@ export function usePageEditor() {
           const font = meta.pageConfig?.font;
           if (typeof font === 'string' && font) nextConfig.font = font;
           else delete nextConfig.font;
-          wiki.upsertPage({ ...current, pageConfig: nextConfig });
+          // 只并入 meta 实际携带的字段：spread 会连 undefined 一起覆盖，缺字段直接带过去会抹掉本地值
+          const patch: Partial<typeof current> = { pageConfig: nextConfig };
+          if (typeof meta.viewCount === 'number') patch.viewCount = meta.viewCount;
+          if (Array.isArray(meta.editors)) patch.editors = meta.editors;
+          if (Array.isArray(meta.editorUserIds) && meta.editorUserIds.length > 0) {
+            patch.editorUserIds = meta.editorUserIds;
+          }
+          if (meta.editor !== undefined) patch.editor = meta.editor;
+          if (meta.editorId !== undefined) patch.editorId = meta.editorId;
+          wiki.upsertPage({ ...current, ...patch });
         } catch {
           /* 元信息同步失败不打断编辑，等下一次推送重试 */
         }
@@ -851,8 +860,8 @@ watch(
     deep: true,
   }
 );
-// 协同文档：标题改动自动保存到服务端（普通文档由「发布」提交）
-watch(title, () => scheduleMetaSave());
+  /** 协同文档：标题改动自动保存到服务端（普通文档由「发布」提交） */
+  watch(title, () => scheduleMetaSave());
 // 协同文档：pageConfig（块编辑器 JSON 等）经 PATCH /meta 自动保存
 watch(
   pageConfig,
@@ -893,6 +902,15 @@ watch(
     }
     offPageMetaSync();
   });
+
+  /** 结构化同步（块编辑器 y-prosemirror）：协同已连接且完成首次同步后才激活，激活前走 Markdown 往返的旧路径 */
+  const collabDocFragment = computed(() =>
+    collab.connected.value && collab.synced.value ? collab.docFragment.value : null
+  );
+  /** fragment 为空时，只有「播种客户端」（clientID 最小者）负责写入初始内容 */
+  const collabDocSeedAllowed = computed(
+    () => collab.connected.value && collab.synced.value && collab.docSeeder.value
+  );
 
   return {
     wiki,
@@ -941,6 +959,8 @@ watch(
     collabSynced: collab.synced,
     collabPeers: collab.peers,
     collabTick: collab.awarenessTick,
+    collabDocFragment,
+    collabDocSeedAllowed,
     setLocalCursor: collab.setLocalCursor,
     clearLocalCursor: collab.clearLocalCursor,
     setEditorActive: collab.setEditorActive,

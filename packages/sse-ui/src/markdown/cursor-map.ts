@@ -129,10 +129,11 @@ function hasInlineContentAfter(node: Node): boolean {
 /**
  * 采集 contenteditable 根节点下的可见文本及其 DOM 来源（document order）。
  *
- * 关键点：只有「有内容的块级叶子」才计入，块之间用一个 '\n' 分隔，空块
- * （如 `<p><br></p>`）不产出字符。这样 `markdownToEditableHtml` 与
- * `editableHtmlToMarkdown` 往返产生的不同 DOM 结构（相邻 `<p>` vs 夹空 `<p>`）
- * 会归一化成同一份可见文本，避免各端对齐结果不一致。
+ * 关键点：非空块之间用一个 '\n' 分隔；空块（如 `<p><br></p>`）不产出内容，
+ * 但保留一个锚在空块占位 br 上的 '\n'——空行在偏移空间里必须可见，
+ * 否则远端光标永远画不到空行上、只能吸附到邻近可见文本（错行）。
+ * 这样 `markdownToEditableHtml` 与 `editableHtmlToMarkdown` 往返产生的不同
+ * DOM 结构（相邻 `<p>` vs 夹空 `<p>`）仍会归一化成同一份可见文本。
  */
 export function collectDomText(root: HTMLElement): DomTextMap {
   const chars: string[] = [];
@@ -195,7 +196,7 @@ export function collectDomText(root: HTMLElement): DomTextMap {
       }
       return;
     }
-    // 块级叶子：先试产出，若为空则回撤（含边界），避免空块制造多余换行
+    // 块级叶子：先产出，若为空则回撤内容、但保留一个锚在空块上的 '\n'
     const mark = chars.length;
     if (prevLeaf) pushChar('\n', null, 0, prevLeaf);
     const contentStart = chars.length;
@@ -205,6 +206,9 @@ export function collectDomText(root: HTMLElement): DomTextMap {
       nodes.length = mark;
       offsets.length = mark;
       markers.length = mark;
+      // 空块：锚点挂在空块自身（domRangeAt 对块元素锚点折叠到块内容末尾），
+      // 光标因此能落在空行上，而不是吸附到上一行行尾/下一行行首。
+      pushChar('\n', null, 0, el);
     } else {
       prevLeaf = el;
     }

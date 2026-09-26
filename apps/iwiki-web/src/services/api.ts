@@ -353,6 +353,7 @@ export const api = {
         collabMode?: 'normal' | 'collab';
         pageType?: import('@/stores/wiki').PageType;
         pageConfig?: Record<string, unknown>;
+        viewCount?: number;
         editorId?: string;
         editor?: string;
         editors?: { id: string; name: string }[];

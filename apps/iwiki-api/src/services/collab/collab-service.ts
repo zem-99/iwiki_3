@@ -211,6 +211,8 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
     // 成员移除/管理走专门的 PUT /pages/:pageId/members 接口。
     recordPageEditors(input.pageId, page.editorId, input.userId);
     for (const uid of input.editorUserIds ?? []) addPageEditor(input.pageId, uid);
+    // 编辑人可能新增 → 打开该文档的其他客户端重拉 meta 保持「编辑人」一致
+    broadcastPageMetaChange(input.pageId);
     db.prepare('DELETE FROM page_drafts WHERE page_id = ? AND user_id = ?').run(
       input.pageId,
       input.userId
@@ -283,6 +285,7 @@ export function resolveConflictSave(
     }
 
     recordPageEditors(pageId, page.editorId, userId);
+    broadcastPageMetaChange(pageId);
     db.prepare('DELETE FROM page_drafts WHERE page_id = ? AND user_id = ?').run(pageId, userId);
     setPublished(pageId, true);
 

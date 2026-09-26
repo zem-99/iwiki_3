@@ -6,6 +6,7 @@ import MarkdownIt from 'markdown-it';
 import { normalizeMarkdownContent } from './normalize';
 import { codeCopyButtonHtml } from '../utils/code-copy';
 import { parseVideoReference, videoEmbedIframeHtml } from './video-embed';
+import { INLINE_FONT_SYNTAX } from './md-html';
 
 type Md = InstanceType<typeof MarkdownIt>;
 
@@ -96,6 +97,42 @@ function applyTaskListPlugin(md: Md) {
   });
 }
 
+/** 行内字体：%%font:<档位> <文字>%% → <span data-inline-font>（与编辑器序列化约定共用一条语法） */
+function applyInlineFontPlugin(md: Md) {
+  const parseChildren = (state: any, src: string) =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (md.parseInline(src, state.env)[0]?.children ?? []) as any[];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  md.core.ruler.after('inline', 'sl_inline_fonts', (state: any) => {
+    for (const token of state.tokens) {
+      if (token.type !== 'inline' || !token.children) continue;
+      if (!token.content.includes('%%font:')) continue;
+      // 不能按 children 逐个改写：粗体等行内标记会把语法拆散进多个 text token。
+      // token.content 始终是原始文本 —— 以它为准按语法切段，逐段重新行内解析。
+      const children: unknown[] = [];
+      let rest: string = token.content;
+      while (rest) {
+        const m = INLINE_FONT_SYNTAX.exec(rest);
+        if (!m) {
+          children.push(...parseChildren(state, rest));
+          break;
+        }
+        if (m.index > 0) children.push(...parseChildren(state, rest.slice(0, m.index)));
+        const open = new state.Token('html_inline', '', 0);
+        open.content = `<span data-inline-font="${escapeAttr(m[1])}">`;
+        children.push(open);
+        // 内部内容继续走行内解析：字体里的粗体/斜体等嵌套标记照常渲染
+        children.push(...parseChildren(state, m[2]));
+        const close = new state.Token('html_inline', '', 0);
+        close.content = '</span>';
+        children.push(close);
+        rest = rest.slice(m.index + m[0].length);
+      }
+      token.children = children as typeof token.children;
+    }
+  });
+}
+
 function applyVideoEmbedPlugin(md: Md) {
   md.core.ruler.push('sse_video_embeds', (state) => {
     for (const token of state.tokens) {
@@ -123,6 +160,7 @@ function createMd(): Md {
   });
 
   applyTaskListPlugin(md);
+  applyInlineFontPlugin(md);
   applyVideoEmbedPlugin(md);
 
   md.renderer.rules.heading_open = (tokens, idx) => {

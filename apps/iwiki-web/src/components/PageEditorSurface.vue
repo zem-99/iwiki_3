@@ -26,10 +26,13 @@ const {
   collabMode,
   pageType,
   pageConfig,
+  pageId,
   collabConnected,
   collabSynced,
   collabPeers,
   collabTick,
+  collabDocFragment,
+  collabDocSeedAllowed,
   setLocalCursor,
   clearLocalCursor,
   setEditorActive,
@@ -143,7 +146,6 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
   <div
     ref="rootRef"
     class="page-editor"
-    :data-doc-font="supportsDocFont ? docFont || undefined : undefined"
     @focusin="setEditorActive(true)"
     @focusout="onFocusOut"
   >
@@ -163,7 +165,10 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
       </label>
     </div>
 
-    <div class="page-editor__body">
+    <div
+      class="page-editor__body"
+      :data-doc-font="supportsDocFont ? docFont || 'default' : undefined"
+    >
       <template v-if="ready">
         <SlMarkdownSplitEditor
           v-if="useTextareaCursors"
@@ -175,9 +180,12 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
         />
         <SlBlockEditor
           v-else-if="pageType === 'doc' && (editorMode === 'block' || isDraftNew)"
+          :key="collabDocFragment ? `yjs-${pageId}` : `md-${pageId}`"
           ref="blockEditorRef"
           v-model="content"
           :doc-json="(pageConfig.doc as Record<string, unknown> | undefined) ?? null"
+          :collab-fragment="collabDocFragment"
+          :seed-allowed="collabDocSeedAllowed"
           placeholder="开始输入，或粘贴 Markdown…"
           :upload-image="uploadImage"
           @update:doc-json="pageConfig = { ...pageConfig, doc: $event }"

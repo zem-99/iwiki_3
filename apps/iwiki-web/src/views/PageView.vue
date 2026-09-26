@@ -528,13 +528,14 @@ const hasToc = computed(() => {
 });
 /**
  * 文档级字体（作者在编辑页选的）：挂在正文容器上，通过 [data-doc-font] 覆盖 --iwiki-font。
- * 只有文字型文档认这个设置；没选（空）就跟随读者自己的字体偏好。
+ * 只有文字型文档认这个设置；「默认」也固定为 default 档（微软雅黑优先）——
+ * 正文是协同内容，两端呈现必须一致，不能跟随读者个人偏好。
  */
 const docFont = computed(() => {
   const type = page.value?.pageType ?? '';
   if (type !== 'doc' && type !== 'md') return '';
   const value = page.value?.pageConfig?.font;
-  return typeof value === 'string' ? value : '';
+  return typeof value === 'string' && value ? value : 'default';
 });
 
 /**

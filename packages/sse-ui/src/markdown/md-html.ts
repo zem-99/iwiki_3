@@ -16,14 +16,29 @@ function escapeAttr(text: string) {
     .replace(/</g, '&lt;');
 }
 
+/**
+ * 行内字体（选区级字体标记）的自定义 Markdown 语法：%%font:<档位> <文字>%%
+ * Markdown 没有字体语法，两端（编辑器解析/阅读端 markdown-it）共用这一约定。
+ * 档位与文档级字体一致：yahei / kai / song / hei / tencent。
+ * 分隔符必须用空格不能用 `|`：带竖线的行会被表格解析器误判为表格行。
+ */
+export const INLINE_FONT_SYNTAX = /%%font:([a-zA-Z][a-zA-Z0-9]*) ((?:[^%]|%(?!%))*)%%/;
+
 function inlineMd(text: string): string {
-  let s = escapeHtml(text);
   const slots: string[] = [];
   const park = (html: string) => {
     const i = slots.length;
     slots.push(html);
     return `\u0000${i}\u0000`;
   };
+  // 行内字体必须在 HTML 转义之前切出：内部内容按「原始文本」递归解析，
+  // 否则会二次转义（& → &amp;amp;）；递归返回的是已解析完的 HTML，再整体 park。
+  // 每次调用新建全局正则：递归共享 /g 实例会互相踩 lastIndex。
+  let s = text.replace(
+    new RegExp(INLINE_FONT_SYNTAX.source, 'g'),
+    (_m, f: string, inner: string) => park(`<span data-inline-font="${f}">${inlineMd(inner)}</span>`)
+  );
+  s = escapeHtml(s);
   s = s.replace(/`([^`]+)`/g, (_m, c: string) => park(`<code>${c}</code>`));
   s = s.replace(/!\[(.*?)\]\(([^)\s]+)\)/g, (_m, alt: string, href: string) =>
     park(`<img src="${escapeAttr(href)}" alt="${escapeAttr(alt)}" />`)
@@ -350,6 +365,12 @@ function textOf(node: Node): string {
   if (tag === 'a') {
     const href = el.getAttribute('href') || '';
     return href ? `[${inlineChildren(el)}](${href})` : inlineChildren(el);
+  }
+  if (tag === 'span' && el.getAttribute('data-inline-font')) {
+    // 行内字体标记：序列化成自定义语法（见 INLINE_FONT_SYNTAX），跨编辑器/阅读端共用
+    const inner = inlineChildren(el);
+    const f = el.getAttribute('data-inline-font') ?? '';
+    return inner ? `%%font:${f} ${inner}%%` : '';
   }
   if (tag === 'del' || tag === 's') return `~~${inlineChildren(el)}~~`;
   return inlineChildren(el);

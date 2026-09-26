@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { EditorContent, useEditor } from '@tiptap/vue-3';
+import { Extension, Mark, mergeAttributes } from '@tiptap/core';
 import type { EditorEvents } from '@tiptap/core';
+import type * as Y from 'yjs';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -11,6 +13,14 @@ import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import Image from '@tiptap/extension-image';
+import {
+  redoCommand,
+  undoCommand,
+  ySyncPlugin,
+  ySyncPluginKey,
+  yUndoPlugin,
+  yXmlFragmentToProsemirrorJSON,
+} from 'y-prosemirror';
 import { common, createLowlight } from 'lowlight';
 import {
   defaultTableMarkdown,
@@ -18,7 +28,7 @@ import {
   markdownToEditableHtml,
 } from '../markdown/md-html';
 import { VideoEmbed } from '../markdown/video-node';
-import { posAtTextOffset } from '../utils/pm-text-offset';
+import { docPosToTextOffset, posAtTextOffset } from '../utils/pm-text-offset';
 import SlVideoInsertDialog from './SlVideoInsertDialog.vue';
 
 const props = withDefaults(
@@ -29,10 +39,18 @@ const props = withDefaults(
      * 从而避免 Markdown 往返造成「编辑时和发布后不一致」。
      */
     docJson?: Record<string, unknown> | null;
+    /**
+     * 结构化实时协同（y-prosemirror）：传入即以此 Y.XmlFragment 为权威文档，
+     * 双向实时同步；Markdown 降级为纯投影（本组件只发不收）。
+     * 为 null 时走旧的「docJson 权威 + Markdown 往返」路径（离线/普通模式）。
+     */
+    collabFragment?: Y.XmlFragment | null;
+    /** collabFragment 非空且 fragment 为空时，是否由本端负责播种初始内容 */
+    seedAllowed?: boolean;
     placeholder?: string;
     uploadImage?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; alt?: string }>;
   }>(),
-  { modelValue: '', docJson: null, placeholder: '开始输入，或粘贴 Markdown…' }
+  { modelValue: '', docJson: null, collabFragment: null, seedAllowed: false, placeholder: '开始输入，或粘贴 Markdown…' }
 );
 
 const emit = defineEmits<{
@@ -91,8 +109,46 @@ function markdownToHtml(value: string) {
   return markdownToEditableHtml(value || '');
 }
 
-/** 结构化正文 → 编辑器初始文档；没有结构化正文时退回 Markdown */
-function initialContent(): string | Record<string, unknown> {
+/** 行内字体档位（与阅读端/文档级字体同一批 key，CSS 见 iwiki-theme [data-inline-font]） */
+const INLINE_FONTS = [
+  { value: 'yahei', label: '微软雅黑' },
+  { value: 'kai', label: '楷体' },
+  { value: 'song', label: '宋体' },
+  { value: 'hei', label: '黑体' },
+  { value: 'tencent', label: '腾讯体' },
+] as const;
+
+/** 选区级字体标记：渲染为 span[data-inline-font]，序列化为 %%font:<档位>|<文字>%% */
+const InlineFontMark = Mark.create({
+  name: 'inlineFont',
+  addAttributes() {
+    return {
+      font: { default: null as string | null },
+    };
+  },
+  parseHTML() {
+    return [
+      {
+        tag: 'span[data-inline-font]',
+        getAttrs: (el) => ({ font: (el as HTMLElement).getAttribute('data-inline-font') }),
+      },
+    ];
+  },
+  renderHTML({ mark, HTMLAttributes }) {
+    return ['span', mergeAttributes(HTMLAttributes, { 'data-inline-font': mark.attrs.font }), 0];
+  },
+});
+
+/** 结构化正文 → 编辑器初始文档；协同模式优先取 fragment，没有结构化正文时退回 Markdown */
+function initialContent(): string | Record<string, unknown> | undefined {
+  if (props.collabFragment) {
+    // ySyncPlugin 不负责首帧渲染：fragment 已有内容时先转成 PM JSON 作为初始文档，
+    // 之后的增量由插件双向同步。空 fragment 返回 undefined（空编辑器），等待播种。
+    if (props.collabFragment.length > 0) {
+      return yXmlFragmentToProsemirrorJSON(props.collabFragment) as Record<string, unknown>;
+    }
+    return undefined;
+  }
   const doc = props.docJson;
   if (doc && typeof doc === 'object' && Array.isArray((doc as { content?: unknown }).content)) {
     // 深拷贝，避免直接持有父级响应式对象
@@ -100,6 +156,30 @@ function initialContent(): string | Record<string, unknown> {
   }
   return markdownToHtml(props.modelValue);
 }
+
+/** 结构化协同插件：PM 文档 ↔ Y.XmlFragment 双向绑定 */
+const ySyncExtension = Extension.create({
+  name: 'ySync',
+  addProseMirrorPlugins() {
+    // 组件以 fragment 出现/消失为 key 重建：setup 时 props.collabFragment 已定
+    return props.collabFragment ? [ySyncPlugin(props.collabFragment)] : [];
+  },
+});
+
+/** 结构化协同撤销/重做：基于 Yjs 操作历史，替代 StarterKit 的本地 undoRedo */
+const yUndoExtension = Extension.create({
+  name: 'yUndo',
+  addProseMirrorPlugins() {
+    return props.collabFragment ? [yUndoPlugin()] : [];
+  },
+  addKeyboardShortcuts() {
+    return {
+      'Mod-z': () => undoCommand(this.editor.view.state, this.editor.view.dispatch) as boolean,
+      'Shift-Mod-z': () => redoCommand(this.editor.view.state, this.editor.view.dispatch) as boolean,
+      'Mod-y': () => redoCommand(this.editor.view.state, this.editor.view.dispatch) as boolean,
+    };
+  },
+});
 
 function htmlToMarkdown() {
   const host = document.createElement('div');
@@ -110,9 +190,13 @@ function htmlToMarkdown() {
 const editor = useEditor({
   content: initialContent(),
   extensions: [
-    StarterKit.configure({ codeBlock: false }),
+    // 结构化协同模式下用 yUndoPlugin 管撤销，关闭本地 undoRedo（会跨远端操作误撤销）
+    StarterKit.configure({ codeBlock: false, undoRedo: props.collabFragment ? false : undefined }),
+    ySyncExtension,
+    yUndoExtension,
     Link.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
     Placeholder.configure({ placeholder: props.placeholder }),
+    InlineFontMark,
     VideoEmbed,
     // 图片：粘贴/拖入/选图后上传，节点里只存 URL；宽度交给样式约束
     Image.configure({ inline: false, allowBase64: false }),
@@ -171,8 +255,11 @@ const editor = useEditor({
       return true;
     },
   },
-  onUpdate({ editor: instance }: EditorEvents['update']) {
+  onUpdate({ editor: instance, transaction }: EditorEvents['update']) {
     refreshTableAdd();
+    // 结构化协同：远端 yjs op（isChangeOrigin）不投影 Markdown——由发起输入的那一端
+    // 投影一次即可，两端都投影会在 CRDT 里产生重复文本。
+    if (props.collabFragment && transaction.getMeta(ySyncPluginKey)?.isChangeOrigin) return;
     if (applyingExternal.value) return;
     if (composing.value) {
       dirtyDuringComposition.value = true;
@@ -214,8 +301,12 @@ function updateBubble() {
 function emitCommitted() {
   if (!editor.value) return;
   dirtyDuringComposition.value = false;
-  // 结构化正文是权威存储；Markdown 是同一份内容的检索/导出投影
-  emit('update:docJson', editor.value.getJSON() as Record<string, unknown>);
+  // 结构化正文是权威存储；Markdown 是同一份内容的检索/导出投影。
+  // 结构化协同模式下权威已在 Y.XmlFragment 里随 yjs_docs 落盘，
+  // 不再回写 pageConfig.doc（否则每次工具栏操作都要 PATCH meta）。
+  if (!props.collabFragment) {
+    emit('update:docJson', editor.value.getJSON() as Record<string, unknown>);
+  }
   const md = htmlToMarkdown();
   lastEmitted = md;
   emit('update:modelValue', md);
@@ -248,10 +339,12 @@ function applyExternal(value: string) {
   }
   // 远端回灌：把本地选区映射到「可见纯文本偏移」（协同光标同一空间），setContent 后恢复，
   // 聚焦/输入中也不丢远端改动、不打飞光标。
+  // 正向必须用 docPosToTextOffset：textBetween 对连续空块只补一个分隔符，空行会坍缩、
+  // 还原后光标会错 N-1 行（与 posAtTextOffset 不再互逆）。
   const wasFocused = Boolean(instance.isFocused);
   const sel = instance.state.selection;
-  const anchorLen = instance.state.doc.textBetween(0, sel.anchor, '\n').length;
-  const headLen = instance.state.doc.textBetween(0, sel.head, '\n').length;
+  const anchorLen = docPosToTextOffset(instance.state.doc, sel.anchor);
+  const headLen = docPosToTextOffset(instance.state.doc, sel.head);
   applyingExternal.value = true;
   try {
     instance.commands.setContent(markdownToHtml(value), { emitUpdate: false });
@@ -272,6 +365,9 @@ watch(
   () => props.modelValue,
   (value) => {
     const nextValue = value ?? '';
+    // 结构化协同：Markdown 是只发不收的投影，远端/回声的 Markdown 一律不回灌
+    //（权威文档由 ySyncPlugin 直接双向同步，回灌会与 fragment 打架）
+    if (props.collabFragment) return;
     // 父级把本地最后一次 emit 原样写回＝回声，跳过（否则会覆盖回声到达前的新输入）
     if (nextValue === lastEmitted || nextValue === htmlToMarkdown()) return;
     // 不再因聚焦丢弃远端改动（会丢内容）：合成期间 applyExternal 排队，
@@ -281,11 +377,13 @@ watch(
 );
 
 /**
- * doc-json 与协同 Markdown 口径校验：round-trip 一致才信结构化正文，
+ * doc-json 与协同 Markdown 口径校验（仅离线/普通模式）：round-trip 一致才信结构化正文，
  * 不一致（服务端 doc 落后于正文、或初始化用了过期结构）以 Markdown 为准回灌，
  * 并在 applyExternal 里回写 update:docJson 让父级收敛。
+ * 结构化协同模式下 fragment 是权威，Markdown 投影天然滞后，不参与校验。
  */
 function reconcileDocJson() {
+  if (props.collabFragment) return;
   const instance = editor.value;
   if (!instance || instance.isDestroyed) return;
   const md = props.modelValue ?? '';
@@ -294,6 +392,39 @@ function reconcileDocJson() {
 // useEditor 异步创建实例；实例就绪后校验一次，父级换 doc（如服务端 PATCH 回写）时再校验
 watch(editor, () => void nextTick(reconcileDocJson), { immediate: true });
 watch(() => props.docJson, () => void nextTick(reconcileDocJson));
+
+/**
+ * 结构化协同播种：fragment 为空且本端是「播种客户端」（clientID 最小者）时，
+ * 把 docJson / Markdown 写入编辑器，ySyncPlugin 会把 PM 文档同步进 fragment
+ * （随 yjs_docs 落盘、广播给对端）。setContent 用 emitUpdate:false——
+ * Markdown 投影（Y.Text）由 useYjsCollab 的 sync 播种链路负责，这里不重复投影。
+ */
+function maybeSeedStructured() {
+  const fragment = props.collabFragment;
+  const instance = editor.value;
+  if (!fragment || !instance || instance.isDestroyed || !props.seedAllowed) return;
+  if (fragment.length > 0) return;
+  const json = props.docJson;
+  if (
+    json &&
+    Array.isArray((json as { content?: unknown[] }).content) &&
+    (json as { content: unknown[] }).content.length > 0
+  ) {
+    instance.commands.setContent(JSON.parse(JSON.stringify(json)) as Record<string, unknown>, {
+      emitUpdate: false,
+    });
+    return;
+  }
+  const md = props.modelValue ?? '';
+  if (md.trim()) {
+    instance.commands.setContent(markdownToHtml(md), { emitUpdate: false });
+  }
+}
+watch(
+  [() => props.seedAllowed, () => props.modelValue, () => props.docJson],
+  () => void nextTick(maybeSeedStructured),
+  { immediate: true }
+);
 
 /** 当前段落的样式（供下拉回显） */
 const headingValue = computed(() => {
@@ -444,6 +575,21 @@ function toggleMark(mark: 'bold' | 'italic' | 'strike' | 'code') {
     if (mark === 'italic') return chain.toggleItalic().run();
     if (mark === 'strike') return chain.toggleStrike().run();
     return chain.toggleCode().run();
+  });
+}
+
+/** 光标处 / 选区的行内字体（供下拉回显） */
+const currentInlineFont = computed(
+  () => (editor.value?.getAttributes('inlineFont').font as string | undefined) ?? ''
+);
+
+/** 对选中文字设置字体；选「默认」（空值）清除字体标记 */
+function setInlineFont(font: string) {
+  run(() => {
+    const chain = editor.value?.chain().focus();
+    if (!chain) return false;
+    if (!font) return chain.unsetMark('inlineFont').run();
+    return chain.setMark('inlineFont', { font }).run();
   });
 }
 
@@ -632,12 +778,12 @@ function getSelectionMarkdownOffsets() {
   const instance = editor.value;
   if (!instance) return null;
   const { from, to } = instance.state.selection;
-  const before = instance.state.doc.textBetween(0, from, '\n');
-  const selected = instance.state.doc.textBetween(from, to, '\n');
-  return { anchor: before.length, head: before.length + selected.length };
+  const before = docPosToTextOffset(instance.state.doc, from);
+  const selected = docPosToTextOffset(instance.state.doc, to) - before;
+  return { anchor: before, head: before + selected };
 }
 
-// 光标偏移 ↔ PM pos 的换算见 ../utils/pm-text-offset（严格逆 textBetween，含嵌套结构）
+// 光标偏移 ↔ PM pos 的换算见 ../utils/pm-text-offset（docPosToTextOffset / posAtTextOffset 严格互逆，含空块与嵌套结构）
 
 defineExpose({
   getEditorElement: () => root.value?.querySelector<HTMLElement>('.ProseMirror') ?? null,
@@ -686,6 +832,16 @@ const headingLabel = computed(() => {
       <button type="button" class="sl-block__mark sl-block__mark--strike" :class="{ 'sl-block__on': isActive('strike') }" title="删除线" @click="toggleMark('strike')">S</button>
       <button type="button" class="sl-block__mark" :class="{ 'sl-block__on': isActive('code') }" title="行内代码 Ctrl+E" @click="toggleMark('code')">‹›</button>
       <button type="button" :class="{ 'sl-block__on': isActive('link') }" title="插入链接" @click="toggleLink">链接</button>
+      <select
+        class="sl-block__select"
+        :value="currentInlineFont"
+        aria-label="选中文字字体"
+        title="设置选中文字的字体"
+        @change="setInlineFont(($event.target as HTMLSelectElement).value)"
+      >
+        <option value="">字体</option>
+        <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>
+      </select>
 
       <span class="sl-block__sep" aria-hidden="true" />
       <button type="button" :class="{ 'sl-block__on': isActive('bulletList') }" title="无序列表" @click="toggleBlock('bulletList')">列表</button>

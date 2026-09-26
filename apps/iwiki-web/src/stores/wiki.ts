@@ -971,12 +971,18 @@ export const useWikiStore = defineStore('wiki', () => {
     try {
       const { page } = await api.getPageMeta(pageId);
       // 权限类元数据变化（改可见性/全体可编辑不 bump updatedAt）：静默纠正 store，
-      // 让 canEdit 自动生效，避免「申请编辑」一直卡到手动刷新
+      // 让 canEdit 自动生效，避免「申请编辑」一直卡到手动刷新。
+      // 阅读数/编辑人变化同样不 bump updatedAt，一并兜底（推送链路 page_meta_change 的 45s 轮询保险）
       if (
         page.visibility !== local.visibility ||
         page.allowAllEdit !== local.allowAllEdit ||
         (page.collabMode !== undefined && page.collabMode !== local.collabMode) ||
-        (page.title !== undefined && page.title !== local.title)
+        (page.title !== undefined && page.title !== local.title) ||
+        (typeof page.viewCount === 'number' && page.viewCount !== local.viewCount) ||
+        (Array.isArray(page.editors) &&
+          local.editors !== undefined &&
+          JSON.stringify(page.editors.map((e) => e.id)) !==
+            JSON.stringify(local.editors.map((e) => e.id)))
       ) {
         upsertPage({ ...local, ...page });
       }

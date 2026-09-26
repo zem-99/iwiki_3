@@ -67,8 +67,9 @@ let queuedExternal: string | null = null;
 
 type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
+/** 只归一化换行符风格；保留尾部换行——尾部空行是可见的空段落，不能参与「是否需要重渲染」的判断 */
 function normalizeMd(s: string) {
-  return (s || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n+$/g, '').trimEnd();
+  return (s || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 }
 
 function safeAlt(raw: string) {
@@ -168,13 +169,31 @@ function domRangeAt(alignment: AlignmentCache, index: number): Range | null {
     }
     return null;
   }
-  // 文档末尾：贴到最后一个文本节点之后
+  // 文档末尾：贴到最后一个文本节点之后；末字符是空块锚点（无文本节点）时退回其块标记
   const last = dom.nodes[dom.text.length - 1];
-  if (!last) return null;
-  const range = document.createRange();
-  range.setStart(last, last.data.length);
-  range.collapse(true);
-  return range;
+  if (last) {
+    const range = document.createRange();
+    range.setStart(last, last.data.length);
+    range.collapse(true);
+    return range;
+  }
+  const lastMarker = dom.markers[dom.text.length - 1];
+  if (lastMarker) {
+    const range = document.createRange();
+    try {
+      if (isBlockElement(lastMarker)) {
+        range.selectNodeContents(lastMarker);
+        range.collapse(false);
+      } else {
+        range.setStartAfter(lastMarker);
+        range.collapse(true);
+      }
+      return range;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 /** 可见文本偏移 → 光标在视口中的像素矩形（供远端光标叠加层定位） */
@@ -554,6 +573,57 @@ function refreshCurrentHeading() {
   const block = (node as HTMLElement | null)?.closest?.('h1,h2,h3,h4,h5,h6,p,div,li,blockquote');
   const tag = block?.tagName?.toLowerCase() ?? '';
   currentHeading.value = /^h[1-6]$/.test(tag) ? (tag.slice(1) as '1') : '0';
+  // 光标处的行内字体（供下拉回显）
+  const fontEl = (node as HTMLElement | null)?.closest?.('span[data-inline-font]') as HTMLElement | null;
+  currentInlineFont.value = fontEl?.getAttribute('data-inline-font') ?? '';
+}
+
+/** 行内字体档位（与块编辑器/阅读端共用同一组 key） */
+const INLINE_FONTS = [
+  { value: 'yahei', label: '微软雅黑' },
+  { value: 'kai', label: '楷体' },
+  { value: 'song', label: '宋体' },
+  { value: 'hei', label: '黑体' },
+  { value: 'tencent', label: '腾讯体' },
+] as const;
+const currentInlineFont = ref('');
+
+/**
+ * 对选中文字设置字体：包一层 span[data-inline-font]（序列化为 %%font:x|…%%）。
+ * 选「默认」（空值）且光标已在字体标记内时，解开该标记。
+ */
+function applyInlineFont(font: string) {
+  focusEditor();
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return;
+  const range = sel.getRangeAt(0);
+  if (!editorEl.value?.contains(range.commonAncestorContainer)) return;
+  if (isInsideCode(range.commonAncestorContainer)) return;
+  if (!font) {
+    // 清除：光标/选区所在的字体 span 整个解开（保留文字）
+    let node: Node | null = range.startContainer;
+    while (node && node.nodeType !== Node.ELEMENT_NODE) node = node.parentNode;
+    const span = (node as HTMLElement | null)?.closest?.('span[data-inline-font]') as HTMLElement | null;
+    if (!span || !editorEl.value.contains(span)) return;
+    const parent = span.parentNode;
+    if (!parent) return;
+    while (span.firstChild) parent.insertBefore(span.firstChild, span);
+    parent.removeChild(span);
+    emitFromDom();
+    return;
+  }
+  const text = range.toString() || '文字';
+  const span = document.createElement('span');
+  span.setAttribute('data-inline-font', font);
+  span.textContent = text;
+  range.deleteContents();
+  range.insertNode(span);
+  sel.removeAllRanges();
+  const after = document.createRange();
+  after.selectNodeContents(span);
+  after.collapse(false);
+  sel.addRange(after);
+  emitFromDom();
 }
 
 function formatHeading(level: HeadingLevel | 0) {
@@ -1250,6 +1320,8 @@ watch(
     const el = editorEl.value;
     if (!el) return;
 
+    // 归一化只折换行符风格，绝不剥尾部换行：尾部空行是可见的空段落，
+    // 若在这里被「视为相同」跳过重渲染，对端就会少画空行、后续文字整体上移。
     if (normalizeMd(next) === normalizeMd(currentMarkdown())) return;
     if (composing.value) {
       queuedExternal = next;
@@ -1335,6 +1407,16 @@ onBeforeUnmount(() => {
         <button type="button" class="sl-live__tool sl-live__tool--mark" title="行内代码 Ctrl+E" @click="wrapInline('code')">
           ‹›
         </button>
+        <select
+          class="sl-live__select"
+          :value="currentInlineFont"
+          aria-label="选中文字字体"
+          title="设置选中文字的字体"
+          @change="applyInlineFont(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">字体</option>
+          <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>
+        </select>
         <span class="sl-live__sep" aria-hidden="true" />
         <button
           type="button"

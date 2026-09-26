@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Schema, type Node as PMNode } from 'prosemirror-model';
-import { posAtTextOffset } from './pm-text-offset.js';
+import { docPosToTextOffset, posAtTextOffset } from './pm-text-offset.js';
 
 const schema = new Schema({
   nodes: {
@@ -13,17 +13,20 @@ const schema = new Schema({
     listItem: { content: 'paragraph (bulletList | orderedList)*' },
     blockquote: { group: 'block', content: 'block+' },
     text: { group: 'inline' },
-    hardBreak: { group: 'inline', inline: true, selectable: false },
   },
 });
 
-/** 遍历文档里所有 pos：offset = textBetween(0,pos) 必须能被 posAtTextOffset 精确还原 */
-function assertInverse(doc: PMNode, label: string) {
+/**
+ * 全 pos 扫描：pos → offset → back 必须稳定（back 的偏移与 offset 相同）。
+ * 空块（空段落）各自占一个 '\n' 分隔；块边界 token 位置的落点允许吸附到相邻行，
+ * 只要不跨过中间的可见内容（稳定性已保证偏移不坍缩）。
+ */
+function assertStableInverse(doc: PMNode, label: string) {
   const failures: string[] = [];
   for (let pos = 0; pos <= doc.content.size; pos += 1) {
-    const offset = doc.textBetween(0, pos, '\n').length;
+    const offset = docPosToTextOffset(doc, pos);
     const back = posAtTextOffset(doc, offset);
-    const backOffset = doc.textBetween(0, back, '\n').length;
+    const backOffset = docPosToTextOffset(doc, back);
     if (backOffset !== offset) {
       failures.push(`pos=${pos} offset=${offset} back=${back} backOffset=${backOffset}`);
     }
@@ -37,10 +40,29 @@ test('flat paragraphs incl. empty ones', () => {
     schema.node('paragraph'),
     schema.node('paragraph', null, schema.text('cd')),
   ]);
-  assertInverse(doc, 'flat');
-  // 空段落的纯文本偏移应落在该块内容起点（pos+1）
-  const emptyPara = doc.child(1);
-  assert.ok(emptyPara.isTextblock);
+  assertStableInverse(doc, 'flat');
+  // 第三行「cd」行首：偏移必须还原到 cd 块内容起点，不能被中间的空行吸回第二行
+  const cdStartOffset = docPosToTextOffset(doc, 7); // ab [0,4)、空段 [4,6)、cd 段内容起点 7
+  assert.equal(posAtTextOffset(doc, cdStartOffset), 7);
+});
+
+test('two consecutive empty paragraphs do not collapse', () => {
+  const doc = schema.node('doc', null, [
+    schema.node('paragraph', null, schema.text('甲')),
+    schema.node('paragraph'),
+    schema.node('paragraph'),
+    schema.node('paragraph', null, schema.text('文')),
+  ]);
+  assertStableInverse(doc, 'two-empties');
+  // textBetween 语义下「文」前行首的偏移会坍缩到第一个空行；本空间必须还原到「文」块内容起点
+  const offset = docPosToTextOffset(doc, 8); // 甲 [0,3)、空 [3,5)、空 [5,7)、文 段内容起点 8
+  assert.equal(posAtTextOffset(doc, offset), 8, '连续空行后的光标必须还原到「文」行首');
+  // 两个空行各自有独立偏移，且都能还原回各自的空块
+  const empty1 = docPosToTextOffset(doc, 4);
+  const empty2 = docPosToTextOffset(doc, 6);
+  assert.notEqual(empty1, empty2, '两个空行的偏移不得坍缩成同一个值');
+  assert.equal(posAtTextOffset(doc, empty1), 4);
+  assert.equal(posAtTextOffset(doc, empty2), 6);
 });
 
 test('nested bullet list', () => {
@@ -51,8 +73,23 @@ test('nested bullet list', () => {
     ]),
     schema.node('paragraph', null, schema.text('tail')),
   ]);
-  assertInverse(doc, 'nested-list');
+  assertStableInverse(doc, 'nested-list');
+  // 第二个列表项「yz」行首不能被第一个列表项吸走
+  const yzPos = textPosOf(doc, 'yz');
+  const back = posAtTextOffset(doc, docPosToTextOffset(doc, yzPos));
+  assert.ok(Math.abs(back - yzPos) <= 1, `yz 行首应还原到附近，实际 ${back} vs ${yzPos}`);
 });
+
+/** 找到文本 text 所在 text node 的起始 pos */
+function textPosOf(doc: PMNode, text: string): number {
+  let found = -1;
+  doc.descendants((node, pos) => {
+    if (node.isText && node.text === text && found < 0) found = pos;
+    return true;
+  });
+  if (found < 0) throw new Error(`text not found: ${text}`);
+  return found;
+}
 
 test('mixed heading / blockquote / ordered list', () => {
   const doc = schema.node('doc', null, [
@@ -64,7 +101,7 @@ test('mixed heading / blockquote / ordered list', () => {
     ]),
     schema.node('paragraph'),
   ]);
-  assertInverse(doc, 'mixed');
+  assertStableInverse(doc, 'mixed');
 });
 
 test('deeply nested list with empty paragraphs', () => {
@@ -81,5 +118,16 @@ test('deeply nested list with empty paragraphs', () => {
     schema.node('paragraph'),
     schema.node('paragraph'),
   ]);
-  assertInverse(doc, 'deep-nested');
+  assertStableInverse(doc, 'deep-nested');
+  // 空列表项内的空段落、以及文末两个空段落，偏移两两不同且都能还原回自身
+  const offsets = [
+    docPosToTextOffset(doc, textPosOf(doc, 'b') + 2),  // 空列表项段落内容起点（b 段之后隔 2 个 token）
+    docPosToTextOffset(doc, doc.content.size - 3),     // 文末第一个空段落内容起点
+    docPosToTextOffset(doc, doc.content.size - 1),     // 文末第二个空段落内容起点
+  ];
+  assert.equal(new Set(offsets).size, 3, `空段落偏移不得坍缩: ${offsets.join(',')}`);
+  for (const o of offsets) {
+    const back = posAtTextOffset(doc, o);
+    assert.equal(docPosToTextOffset(doc, back), o, `偏移 ${o} 还原后漂移到 ${back}`);
+  }
 });

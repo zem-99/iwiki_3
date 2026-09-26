@@ -15,7 +15,7 @@
  * - stop() 会先把最后一拍本地改动落进 Y.Text（未同步过则由本地草稿兜底）。
  * - 用 LOCAL_ORIGIN 标记本地事务，避免「本地→Yjs→observer→本地」的回环。
  */
-import { onBeforeUnmount, ref, watch, type Ref } from 'vue';
+import { onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue';
 import type * as Y from 'yjs';
 import { createCollab, type CollabHandle } from '@/services/yjs-client';
 
@@ -68,6 +68,17 @@ export function useYjsCollab(opts: {
   const connected = ref(false);
   const synced = ref(false);
   const peers = ref<CollabPeer[]>([]);
+  /**
+   * 结构化正文（块编辑器 Yjs 同步）：Y.Doc 上的 XmlFragment('doc')。
+   * 与 Y.Text('content')（Markdown 投影）共存于同一个 Y.Doc，
+   * 随 y-websocket 同一通道同步、随 yjs_docs 整体落盘，后端无需感知。
+   */
+  const docFragment = shallowRef<Y.XmlFragment | null>(null);
+  /**
+   * 是否为本房间「首 seeded 客户端」（clientID 最小者）：fragment 为空时
+   * 只有它执行初始播种，避免两端同时播种造成内容重复。
+   */
+  const docSeeder = ref(false);
   /** awareness 变更计数：驱动光标层重算（awareness 本身非响应式） */
   const awarenessTick = ref(0);
   /** 远端编辑者的视图偏好（字体等）：awareness 即时广播，ts 最新者生效；断连后保留最后值 */
@@ -86,10 +97,17 @@ export function useYjsCollab(opts: {
   function refreshPeers(): void {
     if (!handle) {
       peers.value = [];
+      docSeeder.value = false;
       awarenessTick.value += 1;
       return;
     }
     const states = handle.provider.awareness.getStates();
+    // 播种选举：clientID 最小的在线客户端负责把初始内容写进空 fragment
+    let minId = Infinity;
+    states.forEach((_raw, clientId) => {
+      if (clientId < minId) minId = clientId;
+    });
+    docSeeder.value = minId === handle.doc.clientID;
     const list: CollabPeer[] = [];
     let latestPrefs: Record<string, unknown> | null = null;
     let latestTs = lastViewPrefsTs;
@@ -158,6 +176,8 @@ export function useYjsCollab(opts: {
     connected.value = false;
     synced.value = false;
     peers.value = [];
+    docFragment.value = null;
+    docSeeder.value = false;
     startedPageId = '';
     pendingLocal = null;
     hasSyncedOnce = false;
@@ -180,6 +200,8 @@ export function useYjsCollab(opts: {
       state: 'viewing',
     });
     const collab = handle;
+    docFragment.value = collab.doc.getXmlFragment('doc');
+    refreshPeers();
 
     collab.provider.on('status', (event: { status: string }) => {
       connected.value = event.status === 'connected';
@@ -268,6 +290,8 @@ export function useYjsCollab(opts: {
     synced,
     peers,
     awarenessTick,
+    docFragment,
+    docSeeder,
     remoteViewPrefs,
     setViewPrefs,
     setLocalCursor,
