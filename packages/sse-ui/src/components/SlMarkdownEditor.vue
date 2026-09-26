@@ -22,6 +22,8 @@ import {
 
 const props = defineProps<{
   modelValue?: string;
+  /** 文档兜底字体（pageConfig.font）：无选区时顶部下拉修改的就是它 */
+  docFont?: string;
   placeholder?: string;
   uploadImage?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; alt?: string }>;
   uploadFile?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; filename: string; name: string; type: string }>;
@@ -29,6 +31,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [v: string];
+  'update:docFont': [value: string];
 }>();
 
 const editorEl = ref<HTMLElement | null>(null);
@@ -576,9 +579,9 @@ function refreshCurrentHeading() {
   const block = (node as HTMLElement | null)?.closest?.('h1,h2,h3,h4,h5,h6,p,div,li,blockquote');
   const tag = block?.tagName?.toLowerCase() ?? '';
   currentHeading.value = /^h[1-6]$/.test(tag) ? (tag.slice(1) as '1') : '0';
-  // 光标处的行内字体（供下拉回显）
+  // 光标处的行内字体（供下拉回显）：覆盖档位优先，否则文档兜底字体
   const fontEl = (node as HTMLElement | null)?.closest?.('span[data-inline-font]') as HTMLElement | null;
-  currentInlineFont.value = fontEl?.getAttribute('data-inline-font') ?? '';
+  currentInlineFont.value = fontEl?.getAttribute('data-inline-font') ?? props.docFont ?? '';
 }
 
 /** 行内字体档位（与块编辑器/阅读端共用同一组 key） */
@@ -592,8 +595,28 @@ const INLINE_FONTS = [
 const currentInlineFont = ref('');
 
 /**
- * 设置字体，统一「选中什么改什么，没选中就全改」：
- * 有选区 → 逐文本节点包 span（保留粗体等嵌套标记）；无选区（折叠光标）→ 全文档。
+ * 统一「选中什么改什么，没选中就改兜底」：
+ * 有选区 → 行内覆盖 span（applyInlineFont）；无选区 → 设置文档兜底字体
+ * （pageConfig.font，经 data-doc-font 生效于全部未覆盖文字与阅读端）。
+ */
+function onFontSelect(font: string) {
+  const sel = window.getSelection();
+  const hasSelection = Boolean(
+    sel &&
+      !sel.isCollapsed &&
+      sel.rangeCount > 0 &&
+      editorEl.value &&
+      editorEl.value.contains(sel.anchorNode)
+  );
+  if (hasSelection) {
+    applyInlineFont(font);
+    return;
+  }
+  emit('update:docFont', font);
+}
+
+/**
+ * 对选中文字设置字体（行内覆盖）：逐文本节点包 span（保留粗体等嵌套标记）。
  * font 为空＝清除（解开范围内所有字体 span）。
  */
 function applyInlineFont(font: string) {
@@ -1451,8 +1474,8 @@ onBeforeUnmount(() => {
           class="sl-live__select"
           :value="currentInlineFont"
           aria-label="选中文字字体"
-          title="设置选中文字的字体"
-          @change="applyInlineFont(($event.target as HTMLSelectElement).value)"
+          title="字体：有选中改选中，无选中改全文（兜底）"
+          @change="onFontSelect(($event.target as HTMLSelectElement).value)"
         >
           <option value="">字体</option>
           <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>

@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { EditorContent, useEditor } from '@tiptap/vue-3';
 import { Extension, Mark, mergeAttributes } from '@tiptap/core';
+import { Plugin } from '@tiptap/pm/state';
 import type { EditorEvents } from '@tiptap/core';
 import type * as Y from 'yjs';
 import StarterKit from '@tiptap/starter-kit';
@@ -47,15 +48,18 @@ const props = withDefaults(
     collabFragment?: Y.XmlFragment | null;
     /** collabFragment 非空且 fragment 为空时，是否由本端负责播种初始内容 */
     seedAllowed?: boolean;
+    /** 文档兜底字体（pageConfig.font）：无选区时顶部下拉修改的就是它 */
+    docFont?: string;
     placeholder?: string;
     uploadImage?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; alt?: string }>;
   }>(),
-  { modelValue: '', docJson: null, collabFragment: null, seedAllowed: false, placeholder: '开始输入，或粘贴 Markdown…' }
+  { modelValue: '', docJson: null, collabFragment: null, seedAllowed: false, docFont: '', placeholder: '开始输入，或粘贴 Markdown…' }
 );
 
 const emit = defineEmits<{
   'update:modelValue': [value: string];
   'update:docJson': [value: Record<string, unknown>];
+  'update:docFont': [value: string];
 }>();
 const lowlight = createLowlight(common);
 const root = ref<HTMLElement | null>(null);
@@ -158,6 +162,36 @@ function initialContent(): string | Record<string, unknown> | undefined {
 }
 
 /**
+ * 新输入回落到文档兜底字体：清除贴边残留的行内字体 stored mark。
+ * 仅当光标严格处于覆盖区间内部（两侧都是同档位覆盖）时保留跟随覆盖；
+ * 在覆盖段末尾/边缘继续输入时回落到兜底（pageConfig.font 经 CSS 生效）。
+ */
+const fallbackDocFontExtension = Extension.create({
+  name: 'fallbackDocFont',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        appendTransaction: (transactions, _oldState, newState) => {
+          if (!transactions.some((t) => t.selectionSet || t.docChanged)) return null;
+          if (!newState.selection.empty) return null;
+          const posMarks = newState.selection.$from.marks();
+          const inline = posMarks.find((m) => m.type.name === 'inlineFont');
+          if (!inline) return null;
+          const same = (node: { marks: readonly { type: { name: string }; attrs: { font?: unknown } }[] } | null) =>
+            Boolean(node?.marks.some((m) => m.type.name === 'inlineFont' && m.attrs.font === inline.attrs.font));
+          const before = newState.selection.$from.nodeBefore;
+          const after = newState.selection.$from.nodeAfter;
+          if (same(before) && same(after)) return null; // 覆盖区间内部：跟随覆盖字体
+          const tr = newState.tr;
+          tr.storedMarks = posMarks.filter((m) => m.type.name !== 'inlineFont');
+          return tr;
+        },
+      }),
+    ];
+  },
+});
+
+/**
  * 结构化协同插件：PM 文档 ↔ Y.XmlFragment 双向绑定 + Yjs 撤销/重做。
  * ySync 与 yUndo 必须在同一个扩展里、且 ySync 在前：
  * Tiptap 会对扩展数组做 reverse 再排序（同优先级保持反转后顺序），
@@ -191,6 +225,7 @@ const editor = useEditor({
   extensions: [
     // 结构化协同模式下用 yUndoPlugin 管撤销，关闭本地 undoRedo（会跨远端操作误撤销）
     StarterKit.configure({ codeBlock: false, undoRedo: props.collabFragment ? false : undefined }),
+    fallbackDocFontExtension,
     yCollabExtension,
     Link.configure({ openOnClick: true, autolink: true, linkOnPaste: true }),
     Placeholder.configure({ placeholder: props.placeholder }),
@@ -576,25 +611,25 @@ function toggleMark(mark: 'bold' | 'italic' | 'strike' | 'code') {
   });
 }
 
-/** 光标处 / 选区的行内字体（供下拉回显） */
+/** 气泡回显：光标处的覆盖档位（无则空＝跟随兜底） */
 const currentInlineFont = computed(
   () => (editor.value?.getAttributes('inlineFont').font as string | undefined) ?? ''
 );
 
 /**
- * 设置字体，行为与「选中什么改什么，没选中就全改」统一：
- * 有选区 → 只改选区；无选区（光标）→ 全文档应用/清除。
+ * 顶部工具栏字体下拉 = 文档兜底字体（pageConfig.font）：
+ * 改它只影响「没有被气泡覆盖过的文字」和以后的新输入，
+ * 已被气泡覆盖的段落保持不动（两层模型的核心语义）。
  */
-function setInlineFont(font: string) {
+function onDocFontSelect(font: string) {
+  emit('update:docFont', font);
+}
+
+/** 气泡字体下拉 = 行内覆盖：只改选中的那一段，font 为空＝清除覆盖（回落兜底） */
+function onBubbleFontSelect(font: string) {
   run(() => {
-    const instance = editor.value;
-    if (!instance) return false;
-    const chain = instance.chain().focus();
-    const empty = instance.state.selection.empty;
-    if (empty) {
-      if (!font) return chain.selectAll().unsetMark('inlineFont').run();
-      return chain.selectAll().setMark('inlineFont', { font }).run();
-    }
+    const chain = editor.value?.chain().focus();
+    if (!chain) return false;
     if (!font) return chain.unsetMark('inlineFont').run();
     return chain.setMark('inlineFont', { font }).run();
   });
@@ -891,12 +926,12 @@ const headingLabel = computed(() => {
       <button type="button" :class="{ 'sl-block__on': isActive('link') }" title="插入链接" @click="openLinkDialog">链接</button>
       <select
         class="sl-block__select"
-        :value="currentInlineFont"
-        aria-label="选中文字字体"
-        title="字体：有选中改选中，无选中改全文"
-        @change="setInlineFont(($event.target as HTMLSelectElement).value)"
+        :value="docFont"
+        aria-label="文档字体"
+        title="文档字体（兜底）：只影响未被气泡覆盖的文字"
+        @change="onDocFontSelect(($event.target as HTMLSelectElement).value)"
       >
-        <option value="">字体</option>
+        <option value="">默认</option>
         <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>
       </select>
 
@@ -948,8 +983,8 @@ const headingLabel = computed(() => {
         class="sl-block__bubble-font"
         :value="currentInlineFont"
         aria-label="选中文字字体"
-        title="字体：有选中改选中，无选中改全文"
-        @change="setInlineFont(($event.target as HTMLSelectElement).value)"
+        title="设置选中文字的字体（覆盖兜底）"
+        @change="onBubbleFontSelect(($event.target as HTMLSelectElement).value)"
       >
         <option value="">字体</option>
         <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>

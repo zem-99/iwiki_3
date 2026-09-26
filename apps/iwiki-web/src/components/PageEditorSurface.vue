@@ -189,17 +189,21 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
           :doc-json="(pageConfig.doc as Record<string, unknown> | undefined) ?? null"
           :collab-fragment="collabDocFragment"
           :seed-allowed="collabDocSeedAllowed"
+          :doc-font="supportsDocFont ? docFont : ''"
           placeholder="开始输入，或粘贴 Markdown…"
           :upload-image="uploadImage"
           @update:doc-json="pageConfig = { ...pageConfig, doc: $event }"
+          @update:doc-font="setDocFont($event)"
         />
         <SlMarkdownEditor
           v-else-if="pageType === 'doc'"
           ref="richEditorRef"
           v-model="content"
+          :doc-font="supportsDocFont ? docFont : ''"
           :upload-image="uploadImage"
           :upload-file="uploadFile"
           placeholder="开始输入，或粘贴 Markdown…"
+          @update:doc-font="setDocFont($event)"
         />
         <CanvasEditor v-else-if="pageType === 'canvas'" v-model="pageConfig" />
         <DiagramEditor v-else-if="pageType === 'diagram'" v-model="pageConfig" v-model:content="content" />
@@ -210,9 +214,11 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
           v-else
           ref="richEditorRef"
           v-model="content"
+          :doc-font="supportsDocFont ? docFont : ''"
           :upload-image="uploadImage"
           :upload-file="uploadFile"
           placeholder="开始输入，或粘贴 Markdown…"
+          @update:doc-font="setDocFont($event)"
         />
         <CollabCursors
           v-if="collabConnected && useTextareaCursors"
