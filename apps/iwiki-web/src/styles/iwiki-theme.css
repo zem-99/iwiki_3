@@ -97,8 +97,7 @@ html[data-font-pref='song'] {
   --iwiki-font-sidebar: var(--iwiki-font);
 }
 html[data-font-pref='hei'] {
-  --iwiki-font: 'Noto Sans SC', 'Source Han Sans SC', 'PingFang SC', 'Microsoft YaHei',
-    'Inter', sans-serif;
+  --iwiki-font: 'SimHei', 'Heiti SC', 'Noto Sans SC', 'Source Han Sans SC', 'Inter', sans-serif;
 }
 html[data-font-pref='tencent'] {
   --iwiki-font: 'Tencent Sans W7', 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
@@ -124,8 +123,7 @@ html[data-font-pref='tencent'] {
   --iwiki-font: 'Songti SC', 'STSong', SimSun, '宋体', 'Noto Serif CJK SC', Georgia, serif;
 }
 [data-doc-font='hei'] {
-  --iwiki-font: 'Noto Sans SC', 'Source Han Sans SC', 'PingFang SC', 'Microsoft YaHei',
-    'Inter', sans-serif;
+  --iwiki-font: 'SimHei', 'Heiti SC', 'Noto Sans SC', 'Source Han Sans SC', 'Inter', sans-serif;
 }
 [data-doc-font='tencent'] {
   --iwiki-font: 'Tencent Sans W7', 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
@@ -146,7 +144,7 @@ html[data-font-pref='tencent'] {
 [data-inline-font='yahei'] { font-family: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif; }
 [data-inline-font='kai'] { font-family: 'Kaiti SC', 'STKaiti', KaiTi, '楷体', 'Noto Serif CJK SC', serif; }
 [data-inline-font='song'] { font-family: 'Songti SC', 'STSong', SimSun, '宋体', 'Noto Serif CJK SC', Georgia, serif; }
-[data-inline-font='hei'] { font-family: 'Noto Sans SC', 'Source Han Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+[data-inline-font='hei'] { font-family: 'SimHei', 'Heiti SC', 'Noto Sans SC', sans-serif; }
 [data-inline-font='tencent'] { font-family: 'Tencent Sans W7', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
 
 :root {

@@ -282,7 +282,15 @@ function createRoom(pageId: string, user: CollabUser): CollabRoom {
         awarenessProtocol.encodeAwarenessUpdate(awareness, changed)
       );
       const buff = encoding.toUint8Array(encoder);
-      room.conns.forEach((_ids, conn) => send(conn, buff));
+      room.conns.forEach((_ids, conn) => {
+        // 不回传给发起连接：y-websocket 收到远端 awareness 会再次广播
+        // （_awarenessUpdateHandler 不区分来源），回传会与「同页双连接
+        // （编辑协同 + 在线状态）」叠加成 awareness 回声风暴（每秒数百条），
+        // 光标状态反复抖动，远端光标因此停滞在旧行。参考 y-websocket 官方
+        // 服务端同样对发起者豁免。
+        if (origin instanceof WebSocket && conn === origin) return;
+        send(conn, buff);
+      });
     }
   );
 

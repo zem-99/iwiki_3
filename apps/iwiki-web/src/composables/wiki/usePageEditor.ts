@@ -120,6 +120,14 @@ export function usePageEditor() {
   /* ---- 文档字体实时同步：awareness 即时链路 + page_meta_change 兜底链路 ----
    * 谁先到谁生效，值相同自然收敛；applyingRemoteFont=true 期间只改本地呈现，
    * 不回声 PATCH（持久化由变更方负责）、不回声 awareness 广播（防回环）。 */
+  /** 上一次广播出去的字体值：相同值不重复广播。
+   * 同一页面会有两个 usePageEditor 实例（编辑视图 + 阅读视图各一），
+   * 各自的 awareness 都能收到对方的 viewPrefs；若「应用远端 → 写本地 → 触发本地 watch
+   * → 再广播」这条链在 applyingRemoteFont 标志的竞态下漏拦，两端就会以 Date.now()
+   * 的 ts 无限乒乓（awareness 回声风暴，每秒数百条消息，光标渲染被饿死）。 */
+  let lastBroadcastFont: string | null = null;
+  /** 上一次从远端应用的字体值：值未变化的远端广播不再写本地（避免无谓触发本地链路） */
+  let lastRemoteAppliedFont: string | null = null;
   /** store 里的字体更新（page_meta_change 兜底链路）→ 并进本地 pageConfig */
   watch(
     () => page.value?.pageConfig?.font,
@@ -132,24 +140,31 @@ export function usePageEditor() {
       pageConfig.value = { ...pageConfig.value, font: next };
     }
   );
-  /** 本地改字体 → awareness 即时广播对端（<100ms 到达） */
+  /** 本地改字体 → awareness 即时广播对端（<100ms 到达）；与上次广播值相同则跳过 */
   watch(
     () => (typeof pageConfig.value.font === 'string' ? pageConfig.value.font : ''),
     (font) => {
       if (applyingRemoteFont || isDraftNew.value) return;
+      if (font === lastBroadcastFont) return;
+      lastBroadcastFont = font;
       collab.setViewPrefs({ font: font || '' });
     }
   );
-  /** 对端 awareness 广播的字体 → 立即应用到本地编辑器 */
+  /** 对端 awareness 广播的字体 → 立即应用到本地编辑器；值未变化时不应用（防乒乓） */
   watch(
     () => collab.remoteViewPrefs.value,
     (prefs) => {
       if (isDraftNew.value || applyingRemoteFont) return;
       if (!prefs || typeof prefs.ts !== 'number') return;
       const next = typeof prefs.font === 'string' ? prefs.font : '';
+      if (next === lastRemoteAppliedFont) return;
       const local = typeof pageConfig.value.font === 'string' ? pageConfig.value.font : '';
-      if (local === next) return;
+      if (local === next) {
+        lastRemoteAppliedFont = next;
+        return;
+      }
       applyingRemoteFont = true;
+      lastRemoteAppliedFont = next;
       pageConfig.value = { ...pageConfig.value, font: next };
     }
   );

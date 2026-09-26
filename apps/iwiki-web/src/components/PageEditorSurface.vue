@@ -149,7 +149,10 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
     @focusin="setEditorActive(true)"
     @focusout="onFocusOut"
   >
-    <div class="page-editor__head">
+    <div
+      class="page-editor__head"
+      :data-doc-font="supportsDocFont ? docFont || 'default' : undefined"
+    >
       <input
         v-model="title"
         class="page-editor__title"

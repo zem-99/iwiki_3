@@ -591,13 +591,35 @@ function setInlineFont(font: string) {
   });
 }
 
-function toggleLink() {
+/**
+ * 链接弹层状态：顶栏「链接」＝光标处直接插入链接（无选区）或把选中文字转为链接；
+ * 选区气泡「链接」＝把选中文字转为链接。href 留空提交＝移除链接。
+ */
+const linkPopover = ref<{ text: string; href: string; hasSelection: boolean } | null>(null);
+
+function openLinkDialog() {
   const instance = editor.value;
   if (!instance) return;
-  const previous = instance.getAttributes('link').href as string | undefined;
-  const href = window.prompt('链接地址', previous ?? 'https://');
-  if (href === null) return;
-  run(() => instance.chain().focus().extendMarkRange('link').setLink({ href }).run());
+  const { from, to } = instance.state.selection;
+  const hasSelection = to > from;
+  const selectedText = hasSelection ? instance.state.doc.textBetween(from, to, ' ') : '';
+  const existing = instance.getAttributes('link').href as string | undefined;
+  linkPopover.value = { text: selectedText, href: existing ?? 'https://', hasSelection };
+}
+
+function confirmLink() {
+  const pop = linkPopover.value;
+  linkPopover.value = null;
+  if (!pop) return;
+  const href = pop.href.trim();
+  run(() => {
+    const chain = editor.value?.chain().focus();
+    if (!chain) return false;
+    if (!href) return chain.unsetLink().run();
+    if (pop.hasSelection) return chain.setLink({ href }).run();
+    const text = pop.text.trim() || href;
+    return chain.insertContent([{ type: 'text', text, marks: [{ type: 'link', attrs: { href } }] }]).run();
+  });
 }
 
 type TableOp =
@@ -772,12 +794,40 @@ function setFullscreen() {
   fullscreen.value = !fullscreen.value;
 }
 
+/**
+ * 光标落在段落边界 token 上（点击段落缝隙 / 空行边缘时 posAtCoords 常给出这种位置）
+ * 就吸附到其后第一个 textblock 的内容起点：本端渲染、广播值、远端解码三方指向同一行，
+ * 消除「点空白处两端差一行」的歧义。段落内部的位置不受影响。
+ */
+function snapIntoTextblock(instance: NonNullable<typeof editor.value>, pos: number): number {
+  const doc = instance.state.doc;
+  if (pos <= 0 || pos >= doc.content.size) return pos;
+  const $pos = doc.resolve(pos);
+  if ($pos.parent.isTextblock) return pos;
+  let target = -1;
+  doc.descendants((node, nodePos) => {
+    if (target >= 0) return false;
+    if (node.isTextblock && nodePos + 1 >= pos) {
+      target = nodePos + 1;
+      return false;
+    }
+    return true;
+  });
+  return target >= 0 ? target : pos;
+}
+
 function getSelectionMarkdownOffsets() {
   const instance = editor.value;
   if (!instance) return null;
   const { from, to } = instance.state.selection;
-  const before = docPosToTextOffset(instance.state.doc, from);
-  const selected = docPosToTextOffset(instance.state.doc, to) - before;
+  const fromSnapped = snapIntoTextblock(instance, from);
+  const toSnapped = snapIntoTextblock(instance, to);
+  // 吸附改变了位置时同步本端真实选区：本端所见与广播值永远一致
+  if (fromSnapped !== from || toSnapped !== to) {
+    instance.commands.setTextSelection({ from: Math.min(fromSnapped, toSnapped), to: Math.max(fromSnapped, toSnapped) });
+  }
+  const before = docPosToTextOffset(instance.state.doc, fromSnapped);
+  const selected = docPosToTextOffset(instance.state.doc, toSnapped) - before;
   return { anchor: before, head: before + selected };
 }
 
@@ -829,7 +879,7 @@ const headingLabel = computed(() => {
       <button type="button" class="sl-block__mark sl-block__mark--italic" :class="{ 'sl-block__on': isActive('italic') }" title="斜体 Ctrl+I" @click="toggleMark('italic')">I</button>
       <button type="button" class="sl-block__mark sl-block__mark--strike" :class="{ 'sl-block__on': isActive('strike') }" title="删除线" @click="toggleMark('strike')">S</button>
       <button type="button" class="sl-block__mark" :class="{ 'sl-block__on': isActive('code') }" title="行内代码 Ctrl+E" @click="toggleMark('code')">‹›</button>
-      <button type="button" :class="{ 'sl-block__on': isActive('link') }" title="插入链接" @click="toggleLink">链接</button>
+      <button type="button" :class="{ 'sl-block__on': isActive('link') }" title="插入链接" @click="openLinkDialog">链接</button>
       <select
         class="sl-block__select"
         :value="currentInlineFont"
@@ -884,7 +934,35 @@ const headingLabel = computed(() => {
       <button type="button" @click="toggleMark('bold')">粗体</button>
       <button type="button" @click="toggleMark('italic')">斜体</button>
       <button type="button" @click="toggleMark('code')">行内码</button>
-      <button type="button" @click="toggleLink">链接</button>
+      <button type="button" @click="openLinkDialog">链接</button>
+      <select
+        class="sl-block__bubble-font"
+        :value="currentInlineFont"
+        aria-label="选中文字字体"
+        title="设置选中文字的字体"
+        @change="setInlineFont(($event.target as HTMLSelectElement).value)"
+      >
+        <option value="">字体</option>
+        <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>
+      </select>
+    </div>
+    <!-- 链接弹层：顶栏＝插入/转换，气泡＝转换选中文本；地址留空提交＝移除链接 -->
+    <div v-if="linkPopover" class="sl-block__linkpop" @mousedown.prevent>
+      <input
+        v-model="linkPopover.text"
+        class="sl-block__linkpop-input"
+        placeholder="显示文字（留空用链接地址）"
+        :disabled="linkPopover.hasSelection"
+        @keydown.enter.prevent="confirmLink"
+      />
+      <input
+        v-model="linkPopover.href"
+        class="sl-block__linkpop-input"
+        placeholder="链接地址 https://…（留空＝移除链接）"
+        @keydown.enter.prevent="confirmLink"
+      />
+      <button type="button" class="sl-block__linkpop-ok" @click="confirmLink">确定</button>
+      <button type="button" @click="linkPopover = null">取消</button>
     </div>
     <div v-if="inTable" class="sl-block__tablebar">
       <span class="sl-block__tablebar-label">表格</span>
@@ -1123,6 +1201,15 @@ const headingLabel = computed(() => {
 .sl-block__bubble { position: absolute; z-index: 10; display: flex; gap: .2rem; padding: .25rem; border: 1px solid #cbd5e1; border-radius: 6px; background: #0f172a; box-shadow: 0 5px 18px rgb(15 23 42 / 22%); }
 .sl-block__bubble button { border: 0; border-radius: 4px; padding: .25rem .4rem; background: transparent; color: #fff; font: inherit; font-size: .72rem; cursor: pointer; }
 .sl-block__bubble button:hover { background: rgb(255 255 255 / 15%); }
+.sl-block__bubble-font { border: 0; border-radius: 4px; padding: .22rem .25rem; background: transparent; color: #fff; font: inherit; font-size: .72rem; cursor: pointer; max-width: 5.5rem; }
+.sl-block__bubble-font option { color: #0f172a; }
+/* 链接弹层：贴着工具栏下方的小输入条 */
+.sl-block__linkpop { position: absolute; z-index: 30; top: 3rem; left: 1.5rem; display: flex; gap: .35rem; align-items: center; padding: .4rem; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; box-shadow: 0 5px 18px rgb(15 23 42 / 18%); }
+.sl-block__linkpop-input { width: 11rem; padding: .28rem .45rem; border: 1px solid #dbe2ea; border-radius: 4px; font: inherit; font-size: .75rem; }
+.sl-block__linkpop-input:disabled { background: #f1f5f9; color: #94a3b8; }
+.sl-block__linkpop button { border: 1px solid #dbe2ea; border-radius: 4px; padding: .26rem .5rem; background: #fff; color: #334155; font: inherit; font-size: .72rem; cursor: pointer; }
+.sl-block__linkpop button:hover { background: #f8fafc; }
+.sl-block__linkpop-ok { background: var(--iwiki-primary-soft, #eef4ff) !important; border-color: #93b4ff !important; color: #1d4ed8 !important; }
 .sl-block__tablebar { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding: .35rem 1.5rem; border-bottom: 1px solid #e5e7eb; background: #f8fafc; }
 .sl-block__tablebar-label { color: #64748b; font-size: .72rem; font-weight: 600; margin-right: .15rem; }
 .sl-block__tablebar button { border: 1px solid #dbe2ea; border-radius: 5px; background: #fff; color: #334155; padding: .22rem .45rem; font: inherit; font-size: .7rem; cursor: pointer; }

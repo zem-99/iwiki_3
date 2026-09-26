@@ -894,8 +894,9 @@ function formatReadTime(readAt: string): string {
         <header class="doc-article__header">
           <div class="doc-article__header-main">
             <!-- 标题：协同文档编辑态由编辑器区统一展示；阅读态显示 h1。
-                 普通（normal）文档没有内嵌编辑器，即使可编辑也始终显示 h1，避免标题凭空消失 -->
-            <h1 v-if="!canEdit || !isCollabDoc" class="doc-article__title">{{ page.title }}</h1>
+                 普通（normal）文档没有内嵌编辑器，即使可编辑也始终显示 h1，避免标题凭空消失。
+                 标题与正文同用文档字体（含 default 档）：标题是文档内容，两端呈现必须一致 -->
+            <h1 v-if="!canEdit || !isCollabDoc" class="doc-article__title" :data-doc-font="docFont || undefined">{{ page.title }}</h1>
             <div class="doc-article__meta">
               <PageTypeBadge :type="page.pageType" />
               <button
@@ -1539,6 +1540,11 @@ function formatReadTime(readAt: string): string {
   line-height: 1.35;
   margin: 0 0 0.75rem;
   color: var(--iwiki-fg);
+}
+/* 标题跟随文档字体（含 default 档）：标题是文档内容，须与正文同字族、两端一致 */
+.doc-article__title[data-doc-font] {
+  font-family: var(--iwiki-font);
+  font-style: normal;
 }
 .doc-article__meta {
   display: flex;

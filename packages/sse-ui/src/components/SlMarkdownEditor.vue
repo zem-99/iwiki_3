@@ -406,7 +406,10 @@ function focusEditor() {
   editorEl.value?.focus();
 }
 
-function keepFocus(e: Event) {
+/** 点击工具栏按钮时不要抢走编辑器的焦点；select 必须保留原生 mousedown，否则下拉根本展不开 */
+function keepFocus(e: MouseEvent) {
+  const target = e.target as HTMLElement | null;
+  if (!target?.closest('button')) return;
   e.preventDefault();
 }
 
