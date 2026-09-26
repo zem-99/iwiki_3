@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { api } from '@/services/api';
-import { FONT_PREFS } from '@/services/font-pref';
 import { SlMarkdownSplitEditor, SlMarkdownEditor, SlBlockEditor, SlSpinner } from '@sse/ui';
 import CanvasEditor from '@/components/CanvasEditor.vue';
 import DiagramEditor from '@/components/DiagramEditor.vue';
@@ -63,7 +62,6 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 /* ---- 文档级字体（仅文字型文档） ---- */
 const DOC_FONT_TYPES = ['doc', 'md'];
 const supportsDocFont = computed(() => DOC_FONT_TYPES.includes(pageType.value));
-const docFontOptions = FONT_PREFS.filter((pref) => pref.value !== 'system');
 const docFont = computed(() => (typeof pageConfig.value.font === 'string' ? pageConfig.value.font : ''));
 function setDocFont(value: string) {
   const next = { ...pageConfig.value };
@@ -159,13 +157,7 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
         placeholder="无标题文档"
         :autofocus="isNew"
       />
-      <label v-if="supportsDocFont" class="page-editor__font">
-        <span class="page-editor__font-label">字体</span>
-        <select :value="docFont" aria-label="文档字体" @change="setDocFont(($event.target as HTMLSelectElement).value)">
-          <option value="">默认</option>
-          <option v-for="pref in docFontOptions" :key="pref.value" :value="pref.value">{{ pref.label }}</option>
-        </select>
-      </label>
+      <!-- 字体设置入口在编辑器上方工具栏的字体下拉（兜底），头部不再重复放置 -->
     </div>
 
     <div
