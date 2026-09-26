@@ -74,8 +74,23 @@ export function useAnnotationSelection(options: Options) {
     // 只能取消「自己的」批注（发布者的批注读者不能撤销）
     const mine = overlapping.find((a) => a.own);
     toolbar.visible = true;
-    toolbar.x = Math.min(event.clientX, window.innerWidth - 240);
-    toolbar.y = event.clientY + 12;
+    // 定位到选区上方（延续编辑器黑色气泡的位置语义）；贴近顶栏时翻到下方
+    const domSelection = window.getSelection();
+    const rect =
+      domSelection && domSelection.rangeCount > 0
+        ? domSelection.getRangeAt(0).getBoundingClientRect()
+        : null;
+    const TOOLBAR_H = 40;
+    if (rect && rect.width > 0) {
+      toolbar.x = Math.max(8, Math.min(rect.left + rect.width / 2 - 110, window.innerWidth - 232));
+      toolbar.y =
+        rect.top > TOOLBAR_H + 56
+          ? rect.top - TOOLBAR_H - 8
+          : Math.min(rect.bottom + 8, window.innerHeight - TOOLBAR_H - 12);
+    } else {
+      toolbar.x = Math.min(event.clientX, window.innerWidth - 240);
+      toolbar.y = event.clientY + 12;
+    }
     toolbar.canCut = options.canCut();
     toolbar.canComment = options.canComment ? options.canComment() : Boolean(options.onComment);
     toolbar.removableId = mine?.id ?? '';

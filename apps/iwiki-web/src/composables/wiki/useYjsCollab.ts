@@ -15,7 +15,7 @@
  * - stop() 会先把最后一拍本地改动落进 Y.Text（未同步过则由本地草稿兜底）。
  * - 用 LOCAL_ORIGIN 标记本地事务，避免「本地→Yjs→observer→本地」的回环。
  */
-import { onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue';
 import type * as Y from 'yjs';
 import { createCollab, type CollabHandle } from '@/services/yjs-client';
 
@@ -75,10 +75,19 @@ export function useYjsCollab(opts: {
    */
   const docFragment = shallowRef<Y.XmlFragment | null>(null);
   /**
-   * 是否为本房间「首 seeded 客户端」（clientID 最小者）：fragment 为空时
+   * 是否为本房间「首 seeded 客户端」（可写连接中 clientID 最小者）：fragment 为空时
    * 只有它执行初始播种，避免两端同时播种造成内容重复。
    */
-  const docSeeder = ref(false);
+  const docSeederElected = ref(false);
+  /**
+   * 播种兜底：选举赢家（幽灵连接 / 陈旧页面）迟迟不播种时，同步完成后超过
+   * SEED_FALLBACK_MS 且 fragment 仍为空，本端强制接管播种。与「永久死锁、
+   * 房间内容永远出不来」相比，极小概率的双重播种（内容重复、可手动修复）是可接受的。
+   */
+  const seedFallback = ref(false);
+  const docSeeder = computed(() => docSeederElected.value || seedFallback.value);
+  let seedFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+  const SEED_FALLBACK_MS = 8000;
   /** awareness 变更计数：驱动光标层重算（awareness 本身非响应式） */
   const awarenessTick = ref(0);
   /** 远端编辑者的视图偏好（字体等）：awareness 即时广播，ts 最新者生效；断连后保留最后值 */
@@ -97,17 +106,21 @@ export function useYjsCollab(opts: {
   function refreshPeers(): void {
     if (!handle) {
       peers.value = [];
-      docSeeder.value = false;
+      docSeederElected.value = false;
       awarenessTick.value += 1;
       return;
     }
     const states = handle.provider.awareness.getStates();
-    // 播种选举：clientID 最小的在线客户端负责把初始内容写进空 fragment
+    // 播种选举：clientID 最小的「可写」客户端负责把初始内容写进空 fragment。
+    // viewer 连接（只读在线状态，服务端丢弃其 sync）也占一个 clientID，
+    // 若它赢得选举而它永远无法播种，会让整个房间播种死锁——必须排除。
     let minId = Infinity;
-    states.forEach((_raw, clientId) => {
+    states.forEach((raw, clientId) => {
+      const state = raw as { user?: { role?: string } };
+      if (state?.user?.role === 'viewer') return;
       if (clientId < minId) minId = clientId;
     });
-    docSeeder.value = minId === handle.doc.clientID;
+    docSeederElected.value = minId === handle.doc.clientID;
     const list: CollabPeer[] = [];
     let latestPrefs: Record<string, unknown> | null = null;
     let latestTs = lastViewPrefsTs;
@@ -177,7 +190,12 @@ export function useYjsCollab(opts: {
     synced.value = false;
     peers.value = [];
     docFragment.value = null;
-    docSeeder.value = false;
+    docSeederElected.value = false;
+    seedFallback.value = false;
+    if (seedFallbackTimer) {
+      clearTimeout(seedFallbackTimer);
+      seedFallbackTimer = null;
+    }
     startedPageId = '';
     pendingLocal = null;
     hasSyncedOnce = false;
@@ -211,6 +229,12 @@ export function useYjsCollab(opts: {
       synced.value = Boolean(isSynced);
       if (!isSynced) return;
       hasSyncedOnce = true;
+      // 播种兜底计时：选举赢家若长时间不播种且 fragment 仍为空，由本端接管（见 seedFallback 注释）
+      if (seedFallbackTimer) clearTimeout(seedFallbackTimer);
+      seedFallbackTimer = setTimeout(() => {
+        seedFallbackTimer = null;
+        if (handle && handle.doc.getXmlFragment('doc').length === 0) seedFallback.value = true;
+      }, SEED_FALLBACK_MS);
       const remote = collab.text.toString();
       const queued = pendingLocal;
       pendingLocal = null;

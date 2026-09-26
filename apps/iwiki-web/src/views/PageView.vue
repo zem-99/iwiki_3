@@ -183,16 +183,6 @@ watch(
   { immediate: true }
 );
 
-/** 批注（含评论锚点）变化后重新渲染高亮并刷新右栏卡片定位 */
-watch(
-  () => docAnnotations.value,
-  () => {
-    scheduleToc();
-    scheduleSpy();
-  },
-  { deep: true }
-);
-
 async function removeDocAnnotation(annotationId: string) {
   try {
     await api.deletePageAnnotation(annotationId);
@@ -619,27 +609,21 @@ function refreshOutline() {
   }
   const items: OutlineItem[] = [];
   headingEls = [];
-  const selector = editorMode ? 'h1, h2, h3' : 'h1[id], h2[id], h3[id]';
+  const selector = 'h1, h2, h3';
   const headings = root.querySelectorAll<HTMLElement>(selector);
   for (const heading of headings) {
     const text = heading.textContent?.trim() ?? '';
     if (!text) continue;
-    if (editorMode) {
-      // 编辑态标题节点没有 id，用序号做稳定 key（与 scrollspy 同一顺序）
-      const level = Number(heading.tagName.slice(1));
-      if (level > 3) continue;
-      const key = `idx:${items.length}`;
-      items.push({ key, level, text });
-      headingEls.push({ key, el: heading });
-      continue;
+    if (!editorMode) {
+      // 只列当前文档：跳过拼进来的「子文档」索引及其余文档链接
+      if (text === CHILD_INDEX_HEADING || heading.querySelector('a[href*="/page/"]')) continue;
     }
-    if (!heading.id) continue;
-    // 只列当前文档：跳过拼进来的「子文档」索引及其余文档链接
-    if (text === CHILD_INDEX_HEADING || heading.querySelector('a[href*="/page/"]')) continue;
     const level = Number(heading.tagName.slice(1));
     if (level > 3) continue;
-    items.push({ key: heading.id, level, text });
-    headingEls.push({ key: heading.id, el: heading });
+    // 有 id（Markdown 渲染）用 id；无 id（SlDocViewer 结构化渲染）用序号 key
+    const key = heading.id || `idx:${items.length}`;
+    items.push({ key, level, text });
+    headingEls.push({ key, el: heading });
   }
   tocItems.value = items;
 }
@@ -990,6 +974,31 @@ onUnmounted(() => {
   document.removeEventListener('scroll', onDocScrollCapture, { capture: true } as EventListenerOptions);
   narrowMq?.removeEventListener('change', onNarrowChange);
   narrowMq = null;
+});
+
+/** 批注（含评论锚点）变化后重新渲染高亮并刷新右栏卡片定位 */
+watch(
+  () => docAnnotations.value,
+  () => {
+    scheduleToc();
+    scheduleSpy();
+  },
+  { deep: true }
+);
+
+/** 正文渲染是异步的（SlDocViewer/Markdown 挂载晚于批注加载）：正文变化后补一次高亮重绘 */
+watch(
+  [displayContent, () => page.value?.pageConfig?.doc, isEditorHost],
+  () => {
+    void nextTick(() => annotationLayer.repaint());
+  },
+  { flush: 'post' }
+);
+
+/** 协同编辑态：编辑器重挂载/映射表就绪晚于批注加载，延迟再补一次度量 */
+watch(editorCommentAnchors, () => {
+  scheduleSpy();
+  window.setTimeout(scheduleSpy, 900);
 });
 
 function openEditorsModal() {
@@ -1526,9 +1535,9 @@ function formatReadTime(readAt: string): string {
       </div>
       </div>
 
-      <!-- 右栏：评论（飞书式；含选中文本锚定评论） -->
+      <!-- 右栏：评论（飞书式；含选中文本锚定评论）。折叠后整列卸载，悬浮按钮负责重新打开 -->
       <aside
-        v-if="canView && space && commentsVisible"
+        v-if="canView && space && commentsVisible && !commentsCollapsed"
         ref="commentsColRef"
         class="doc-page__col doc-page__col--comments"
         :class="{ 'doc-page__col--comments--open': mobileCommentsOpen }"
@@ -1550,9 +1559,10 @@ function formatReadTime(readAt: string): string {
       </aside>
     </div>
 
-    <!-- 评论栏收起（桌面）/移动端：悬浮按钮重新打开 -->
+    <!-- 评论悬浮按钮：桌面收起时 / 移动端常驻 -->
     <button
-      v-if="canView && space && commentsFabVisible"
+      v-if="canView && space && commentsVisible"
+      v-show="commentsFabVisible"
       type="button"
       class="doc-page__comments-fab"
       :class="{ 'doc-page__comments-fab--active': mobileCommentsOpen }"
@@ -1677,8 +1687,9 @@ function formatReadTime(readAt: string): string {
     </ResourceNotFound>
   </div>
 
+  <!-- 查看页选区气泡：普通文档的编辑者阅读自己的文档时同样需要（协同编辑态用编辑器内气泡） -->
   <AnnotationToolbar
-    v-if="!canEdit"
+    v-if="page && canView && !(canEdit && isCollabDoc)"
     :state="annotationLayer.toolbar"
     @annotate="annotationLayer.annotateSelection"
     @comment="annotationLayer.commentSelection"
@@ -1737,13 +1748,13 @@ function formatReadTime(readAt: string): string {
   display: flex;
   justify-content: center;
 }
-/* 评论悬浮按钮：桌面收起时 / 移动端常驻（样式见下方媒体查询） */
+/* 评论悬浮按钮：桌面收起时 / 移动端常驻（显隐由 v-show 控制） */
 .doc-page__comments-fab {
   position: fixed;
   right: 1rem;
   bottom: 1.5rem;
   z-index: 70;
-  display: none;
+  display: inline-flex;
   align-items: center;
   gap: 0.3rem;
   padding: 0.45rem 0.85rem;
@@ -2437,10 +2448,6 @@ function formatReadTime(readAt: string): string {
   /* 编辑模式也收成单列 */
   .doc-article__editor-host { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .doc-article__body { overflow-x: visible; }
-}
-@media (min-width: 901px) {
-  /* 桌面端悬浮按钮仅在评论栏收起时出现 */
-  .doc-page__comments-fab--active { display: none; }
 }
 @media (max-width: 640px) {
   .doc-page__topbar { padding: 10px 12px; }

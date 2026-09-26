@@ -159,9 +159,15 @@ function onSelectionChange() {
   }
 }
 
-/** 是否渲染分栏 textarea 编辑器：光标组件必须按同一条件选择，否则 textarea 版会去 CE 版拿不到元素 */
+/**
+ * 是否渲染分栏 textarea 编辑器：光标组件必须按同一条件选择，否则 textarea 版会去 CE 版拿不到元素。
+ * 共享在线文档（collabMode=collab）的编辑态一律用块编辑器（富文档就富文档，与 Markdown 不混用）；
+ * 分栏只服务 Markdown 文档与普通（normal）富文档的 Markdown 模式。
+ */
 const useTextareaCursors = computed(
-  () => pageType.value === 'md' || (pageType.value === 'doc' && editorMode.value === 'markdown')
+  () =>
+    collabMode.value !== 'collab' &&
+    (pageType.value === 'md' || (pageType.value === 'doc' && editorMode.value === 'markdown'))
 );
 
 onMounted(() => document.addEventListener('selectionchange', onSelectionChange));
@@ -221,6 +227,7 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
           placeholder="开始输入，或粘贴 Markdown…"
           :comment-anchors="commentAnchors"
           :comments-enabled="commentsEnabled ?? false"
+          :collab-editor="collabMode === 'collab'"
           :upload-image="uploadImage"
           @update:doc-json="pageConfig = { ...pageConfig, doc: $event }"
           @update:doc-font="setDocFont($event)"

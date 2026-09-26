@@ -28,10 +28,16 @@ function mount() {
   const element = root.value;
   if (!element) return;
   editor?.destroy();
+  // 防御性归一化：缺顶层 type:doc 的 JSON 会被 Tiptap 静默渲染成空白
+  const doc = props.doc;
+  const normalized =
+    doc && typeof doc === 'object' && doc.type !== 'doc'
+      ? ({ type: 'doc', ...doc } as Record<string, unknown>)
+      : doc;
   editor = new Editor({
     element,
     editable: false,
-    content: props.doc as JSONContent,
+    content: normalized as JSONContent,
     extensions: [
       StarterKit.configure({ codeBlock: false }),
       Link.configure({ openOnClick: false, autolink: true }),

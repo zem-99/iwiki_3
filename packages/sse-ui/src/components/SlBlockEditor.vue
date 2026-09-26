@@ -62,9 +62,15 @@ const props = withDefaults(
     commentAnchors?: { id: string; quote: string; anchorJson: string }[];
     /** 评论栏是否可用（可用时选区气泡才显示「评论」按钮） */
     commentsEnabled?: boolean;
+    /**
+     * 协同块编辑器（共享在线文档）：结构化 doc 是权威、Markdown 只是投影。
+     * 同步完成前 collabFragment 仍为 null，此标记防止 reconcile 把 Markdown
+     * 回灌成权威、反向覆盖 pageConfig.doc（会毁掉已存的结构化正文）。
+     */
+    collabEditor?: boolean;
     uploadImage?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; alt?: string }>;
   }>(),
-  { modelValue: '', docJson: null, collabFragment: null, seedAllowed: false, docFont: '', placeholder: '开始输入，或粘贴 Markdown…', commentAnchors: () => [], commentsEnabled: false }
+  { modelValue: '', docJson: null, collabFragment: null, seedAllowed: false, docFont: '', placeholder: '开始输入，或粘贴 Markdown…', commentAnchors: () => [], commentsEnabled: false, collabEditor: false }
 );
 
 const emit = defineEmits<{
@@ -84,6 +90,13 @@ const pendingExternal = ref<string | null>(null);
 const applyingExternal = ref(false);
 /** 本地最后一次 emit 的 Markdown：用于识别父级把同一份内容写回的回声，避免覆盖更新的本地输入 */
 let lastEmitted: string | null = null;
+/** 本地最后一次回写给父级的 docJson 引用：识别父级回灌的回声（引用相同直接跳过 reconcile） */
+let lastEmittedDocJson: Record<string, unknown> | null = null;
+/** Markdown 往返比较忽略尾随空白：htmlToMarkdown 的输出以 \n 结尾而服务端正文往往没有，
+ * 严格相等比较会让「docJson 回灌 → reconcile → applyExternal → 再回灌」无限循环（页面冻结） */
+function sameMarkdown(a: string, b: string): boolean {
+  return a.replace(/\s+$/, '') === b.replace(/\s+$/, '');
+}
 const toolbar = ref<HTMLElement | null>(null);
 const canvasRef = ref<HTMLElement | null>(null);
 const bubbleVisible = ref(false);
@@ -142,8 +155,9 @@ function initialContent(): string | Record<string, unknown> | undefined {
   }
   const doc = props.docJson;
   if (doc && typeof doc === 'object' && Array.isArray((doc as { content?: unknown }).content)) {
-    // 深拷贝，避免直接持有父级响应式对象
-    return JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+    // 深拷贝，避免直接持有父级响应式对象；缺顶层 type:doc 时归一化（否则静默渲染成空白）
+    const copy = JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
+    return normalizeDocJson(copy);
   }
   return markdownToHtml(props.modelValue);
 }
@@ -272,7 +286,8 @@ const commentAnchorExtension = Extension.create({
             const ydoc = fragment?.doc ?? null;
             if (!fragment || !ydoc || !anchors.length) return DecorationSet.empty;
             const yState = ySyncPluginKey.getState(state);
-            if (!yState) return DecorationSet.empty;
+            const mapping = yState?.binding?.mapping ?? null;
+            if (!mapping) return DecorationSet.empty;
             const decos: Decoration[] = [];
             for (const anchor of anchors) {
               const payload = decodeAnchorPayload(anchor.anchorJson);
@@ -282,13 +297,13 @@ const commentAnchorExtension = Extension.create({
                   ydoc,
                   fragment,
                   Y.decodeRelativePosition(payload.a),
-                  yState.mapping
+                  mapping
                 );
                 const toRaw = relativePositionToAbsolutePosition(
                   ydoc,
                   fragment,
                   Y.decodeRelativePosition(payload.h),
-                  yState.mapping
+                  mapping
                 );
                 if (fromRaw == null || toRaw == null) continue;
                 const from = Math.min(fromRaw, toRaw);
@@ -432,21 +447,32 @@ watch(
   { immediate: true, deep: true }
 );
 
+/** 取 y-sync binding 的 PM↔Y 映射（y-prosemirror 1.3+ 的 state.mapping 在 binding 里） */
+type ProsemirrorMapping = Map<Y.AbstractType<unknown>, import('prosemirror-model').Node | import('prosemirror-model').Node[]>;
+function ySyncMapping(instance: NonNullable<typeof editor.value>): ProsemirrorMapping | null {
+  const yState = ySyncPluginKey.getState(instance.state);
+  return (yState?.binding?.mapping as ProsemirrorMapping | undefined) ?? null;
+}
+
 /** 把选区编码成评论锚点（Yjs 相对位置 base64 对）；非协同模式返回空串 */
 function encodeSelectionAnchor(instance: NonNullable<typeof editor.value>): string {
   const fragment = props.collabFragment;
   if (!fragment || !fragment.doc) return '';
-  const yState = ySyncPluginKey.getState(instance.state);
-  if (!yState) return '';
+  const mapping = ySyncMapping(instance);
+  if (!mapping) {
+    (window as unknown as { __encodeErr?: string }).__encodeErr = 'no mapping';
+    return '';
+  }
   try {
     const { from, to } = instance.state.selection;
-    const a = absolutePositionToRelativePosition(from, fragment, yState.mapping);
-    const h = absolutePositionToRelativePosition(to, fragment, yState.mapping);
+    const a = absolutePositionToRelativePosition(from, fragment, mapping);
+    const h = absolutePositionToRelativePosition(to, fragment, mapping);
     return JSON.stringify({
       a: anchorBytesToB64(Y.encodeRelativePosition(a)),
       h: anchorBytesToB64(Y.encodeRelativePosition(h)),
     });
-  } catch {
+  } catch (e) {
+    (window as unknown as { __encodeErr?: string }).__encodeErr = `throw: ${e instanceof Error ? e.message : String(e)}`;
     return '';
   }
 }
@@ -470,20 +496,20 @@ function resolveAnchor(anchorJson: string): { from: number; to: number; text: st
   if (!instance || instance.isDestroyed || !fragment || !fragment.doc) return null;
   const payload = decodeAnchorPayload(anchorJson);
   if (!payload) return null;
-  const yState = ySyncPluginKey.getState(instance.state);
-  if (!yState) return null;
+  const mapping = ySyncMapping(instance);
+  if (!mapping) return null;
   try {
     const fromRaw = relativePositionToAbsolutePosition(
       fragment.doc,
       fragment,
       Y.decodeRelativePosition(payload.a),
-      yState.mapping
+      mapping
     );
     const toRaw = relativePositionToAbsolutePosition(
       fragment.doc,
       fragment,
       Y.decodeRelativePosition(payload.h),
-      yState.mapping
+      mapping
     );
     if (fromRaw == null || toRaw == null) return null;
     const from = Math.min(fromRaw, toRaw);
@@ -591,7 +617,9 @@ function emitCommitted() {
   // 结构化协同模式下权威已在 Y.XmlFragment 里随 yjs_docs 落盘，
   // 不再回写 pageConfig.doc（否则每次工具栏操作都要 PATCH meta）。
   if (!props.collabFragment) {
-    emit('update:docJson', editor.value.getJSON() as Record<string, unknown>);
+    const json = editor.value.getJSON() as Record<string, unknown>;
+    lastEmittedDocJson = json;
+    emit('update:docJson', json);
   }
   const md = htmlToMarkdown();
   lastEmitted = md;
@@ -618,7 +646,7 @@ function onCompositionEnd() {
 
 function applyExternal(value: string) {
   const instance = editor.value;
-  if (!instance || instance.isDestroyed || value === htmlToMarkdown()) return;
+  if (!instance || instance.isDestroyed || sameMarkdown(value, htmlToMarkdown())) return;
   if (composing.value) {
     pendingExternal.value = value;
     return;
@@ -637,8 +665,11 @@ function applyExternal(value: string) {
   } finally {
     applyingExternal.value = false;
   }
-  // doc-json 跟随正文：否则 pageConfig.doc 永远落后于远端改动（退出重进会加载过期结构）
-  emit('update:docJson', instance.getJSON() as Record<string, unknown>);
+  // doc-json 跟随正文：否则 pageConfig.doc 永远落后于远端改动（退出重进会加载过期结构）。
+  // 记录本次 emit 的引用：父级把同一引用写回 props 时（防回声），reconcile 不再重复 applyExternal。
+  const json = instance.getJSON() as Record<string, unknown>;
+  lastEmittedDocJson = json;
+  emit('update:docJson', json);
   if (wasFocused) {
     const doc = instance.state.doc;
     const anchor = posAtTextOffset(doc, anchorLen);
@@ -652,10 +683,11 @@ watch(
   (value) => {
     const nextValue = value ?? '';
     // 结构化协同：Markdown 是只发不收的投影，远端/回声的 Markdown 一律不回灌
-    //（权威文档由 ySyncPlugin 直接双向同步，回灌会与 fragment 打架）
-    if (props.collabFragment) return;
+    //（权威文档由 ySyncPlugin 直接双向同步，回灌会与 fragment 打架）。
+    // collabEditor 覆盖同步完成前的窗口期（fragment 尚为 null）：此时 Markdown 投影同样不是权威。
+    if (props.collabFragment || props.collabEditor) return;
     // 父级把本地最后一次 emit 原样写回＝回声，跳过（否则会覆盖回声到达前的新输入）
-    if (nextValue === lastEmitted || nextValue === htmlToMarkdown()) return;
+    if (nextValue === lastEmitted || sameMarkdown(nextValue, htmlToMarkdown())) return;
     // 不再因聚焦丢弃远端改动（会丢内容）：合成期间 applyExternal 排队，
     // 聚焦时直接应用并按纯文本偏移恢复选区；doc-json 与 Markdown 分歧时以同步中的 Markdown 为准。
     applyExternal(nextValue);
@@ -667,17 +699,29 @@ watch(
  * 不一致（服务端 doc 落后于正文、或初始化用了过期结构）以 Markdown 为准回灌，
  * 并在 applyExternal 里回写 update:docJson 让父级收敛。
  * 结构化协同模式下 fragment 是权威，Markdown 投影天然滞后，不参与校验。
+ *
+ * 注意比较必须忽略尾随空白：htmlToMarkdown 的输出以 \n 结尾而服务端正文往往没有，
+ * 严格相等会让「docJson 回灌 → reconcile → applyExternal → 再回灌」变成无限循环
+ * （页面 CPU 打满 + 父级 pageConfig 深度 watch 触发草稿/meta 保存风暴）。
  */
 function reconcileDocJson() {
-  if (props.collabFragment) return;
+  // 协同块编辑器（含同步完成前的窗口期）：doc 是权威，Markdown 是投影，绝不反向回灌
+  if (props.collabFragment || props.collabEditor) return;
   const instance = editor.value;
   if (!instance || instance.isDestroyed) return;
   const md = props.modelValue ?? '';
-  if (md && htmlToMarkdown() !== md) applyExternal(md);
+  if (md && !sameMarkdown(htmlToMarkdown(), md)) applyExternal(md);
 }
-// useEditor 异步创建实例；实例就绪后校验一次，父级换 doc（如服务端 PATCH 回写）时再校验
+// useEditor 异步创建实例；实例就绪后校验一次，父级换 doc（如服务端 PATCH 回写）时再校验。
+// 父级回灌「本组件刚 emit 的同一引用」是回声，直接跳过（闭环防回声）。
 watch(editor, () => void nextTick(reconcileDocJson), { immediate: true });
-watch(() => props.docJson, () => void nextTick(reconcileDocJson));
+watch(
+  () => props.docJson,
+  (next) => {
+    if (next && next === lastEmittedDocJson) return;
+    void nextTick(reconcileDocJson);
+  }
+);
 
 /**
  * 结构化协同播种：fragment 为空且本端是「播种客户端」（clientID 最小者）时，
@@ -685,6 +729,14 @@ watch(() => props.docJson, () => void nextTick(reconcileDocJson));
  * （随 yjs_docs 落盘、广播给对端）。setContent 用 emitUpdate:false——
  * Markdown 投影（Y.Text）由 useYjsCollab 的 sync 播种链路负责，这里不重复投影。
  */
+/** docJson 防御性归一化：缺顶层 type:doc 时 Tiptap 会静默渲染成空白文档 */
+function normalizeDocJson(json: Record<string, unknown>): Record<string, unknown> {
+  if (json && typeof json === 'object' && json.type !== 'doc') {
+    return { type: 'doc', ...json } as Record<string, unknown>;
+  }
+  return json;
+}
+
 function maybeSeedStructured() {
   const fragment = props.collabFragment;
   const instance = editor.value;
@@ -696,7 +748,7 @@ function maybeSeedStructured() {
     Array.isArray((json as { content?: unknown[] }).content) &&
     (json as { content: unknown[] }).content.length > 0
   ) {
-    instance.commands.setContent(JSON.parse(JSON.stringify(json)) as Record<string, unknown>, {
+    instance.commands.setContent(normalizeDocJson(JSON.parse(JSON.stringify(json)) as Record<string, unknown>), {
       emitUpdate: false,
     });
     return;
@@ -711,6 +763,20 @@ watch(
   () => void nextTick(maybeSeedStructured),
   { immediate: true }
 );
+/** 编辑器实例就绪也可能晚于 seedAllowed / 锚点列表（本地网络下同步极快、组件重挂载）：
+ *  就绪后补一次播种判定与锚点 meta 派发，否则 decoration 永远为空。 */
+watch(editor, (instance) => {
+  if (!instance) return;
+  void nextTick(() => {
+    maybeSeedStructured();
+    const live = editor.value;
+    if (live && !live.isDestroyed) {
+      live.view.dispatch(
+        live.state.tr.setMeta(commentAnchorPluginKey, { anchors: props.commentAnchors ?? [] })
+      );
+    }
+  });
+});
 
 /** 当前段落的样式（供下拉回显） */
 const headingValue = computed(() => {

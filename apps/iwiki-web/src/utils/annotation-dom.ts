@@ -105,7 +105,9 @@ function rebuildIndexTail(
   while (node) {
     const start = offset;
     const end = offset + node.data.length;
-    if (end > cutOffset) tail.push({ node, start, end });
+    // >= 而非 >：跨切分点的文本节点（end == cutOffset，被包裹动作一分为二）偏移仍然有效，
+    // 丢弃它会让之后所有位于切分点之前的批注定位失败（切片为空、静默丢失高亮）
+    if (end >= cutOffset) tail.push({ node, start, end });
     fullText += node.data;
     offset = end;
     node = walker.nextNode() as Text | null;

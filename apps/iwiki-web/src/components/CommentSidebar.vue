@@ -126,26 +126,33 @@ function measureHeights() {
   cardHeights.value = heights;
 }
 
-/** 依据视口 top 与实测高度计算互不重叠的卡片位置 */
+/** 依据视口 top 与实测高度计算卡片位置：随锚点滚动、越界时钳制到列表可视区、互相避让 */
 function layout() {
   const list = listRef.value;
   if (!list) return;
   const tops = props.anchorTops ?? {};
+  const listTop = list.getBoundingClientRect().top;
   const entries: { id: string; top: number; height: number }[] = [];
   for (const [id, viewportTop] of Object.entries(tops)) {
-    const contentTop = viewportTop - list.getBoundingClientRect().top + list.scrollTop;
-    entries.push({ id, top: Math.max(0, contentTop), height: cardHeights.value[id] ?? 110 });
+    const contentTop = viewportTop - listTop + list.scrollTop;
+    entries.push({ id, top: contentTop, height: cardHeights.value[id] ?? 110 });
   }
   const pendingTop = props.pendingTop;
   if (pendingTop != null) {
-    const contentTop = pendingTop - list.getBoundingClientRect().top + list.scrollTop;
-    entries.push({ id: '__pending', top: Math.max(0, contentTop), height: pendingHeight.value });
+    const contentTop = pendingTop - listTop + list.scrollTop;
+    entries.push({ id: '__pending', top: contentTop, height: pendingHeight.value });
   }
   entries.sort((a, b) => a.top - b.top);
   const resolved: Record<string, number> = {};
   let prevBottom = -Infinity;
   for (const entry of entries) {
-    const top = Math.max(entry.top, prevBottom + CARD_GAP);
+    // 锚点滚出可视区时钳制到列表上/下缘（飞书语义：卡片贴边可见，不消失）
+    const visMin = list.scrollTop + 4;
+    const visMax = list.scrollTop + Math.max(4, list.clientHeight - entry.height - 8);
+    let top = Math.min(Math.max(entry.top, visMin), visMax);
+    // 与上一张卡避让
+    top = Math.max(top, prevBottom + CARD_GAP);
+    top = Math.max(top, visMin);
     resolved[entry.id] = top;
     prevBottom = top + entry.height;
   }
