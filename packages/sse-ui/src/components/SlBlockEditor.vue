@@ -157,20 +157,19 @@ function initialContent(): string | Record<string, unknown> | undefined {
   return markdownToHtml(props.modelValue);
 }
 
-/** 结构化协同插件：PM 文档 ↔ Y.XmlFragment 双向绑定 */
-const ySyncExtension = Extension.create({
-  name: 'ySync',
+/**
+ * 结构化协同插件：PM 文档 ↔ Y.XmlFragment 双向绑定 + Yjs 撤销/重做。
+ * ySync 与 yUndo 必须在同一个扩展里、且 ySync 在前：
+ * Tiptap 会对扩展数组做 reverse 再排序（同优先级保持反转后顺序），
+ * 拆成两个扩展会让 yUndo 先于 ySync 初始化，其 init 里
+ * ySyncPluginKey.getState(state) 拿到 undefined 而崩溃（编辑器无法创建）。
+ */
+const yCollabExtension = Extension.create({
+  name: 'yCollab',
   addProseMirrorPlugins() {
     // 组件以 fragment 出现/消失为 key 重建：setup 时 props.collabFragment 已定
-    return props.collabFragment ? [ySyncPlugin(props.collabFragment)] : [];
-  },
-});
-
-/** 结构化协同撤销/重做：基于 Yjs 操作历史，替代 StarterKit 的本地 undoRedo */
-const yUndoExtension = Extension.create({
-  name: 'yUndo',
-  addProseMirrorPlugins() {
-    return props.collabFragment ? [yUndoPlugin()] : [];
+    if (!props.collabFragment) return [];
+    return [ySyncPlugin(props.collabFragment), yUndoPlugin()];
   },
   addKeyboardShortcuts() {
     return {
@@ -192,8 +191,7 @@ const editor = useEditor({
   extensions: [
     // 结构化协同模式下用 yUndoPlugin 管撤销，关闭本地 undoRedo（会跨远端操作误撤销）
     StarterKit.configure({ codeBlock: false, undoRedo: props.collabFragment ? false : undefined }),
-    ySyncExtension,
-    yUndoExtension,
+    yCollabExtension,
     Link.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
     Placeholder.configure({ placeholder: props.placeholder }),
     InlineFontMark,
