@@ -13,7 +13,13 @@ import type { usePageEditor } from '@/composables/wiki/usePageEditor';
 
 /** 编辑器状态与动作全部来自父级（阅读页）调用一次的 usePageEditor()，本组件只负责渲染编辑器区 */
 type PageEditorApi = ReturnType<typeof usePageEditor>;
-const props = defineProps<{ editor: PageEditorApi }>();
+const props = defineProps<{
+  editor: PageEditorApi;
+  /** 评论锚点列表（协同块编辑器的红虚线标记） */
+  commentAnchors?: { id: string; quote: string; anchorJson: string }[];
+  /** 评论栏是否可用（气泡里是否显示「评论」） */
+  commentsEnabled?: boolean;
+}>();
 
 const {
   ready,
@@ -38,6 +44,31 @@ const {
 } = props.editor;
 
 const rootRef = ref<HTMLElement | null>(null);
+
+/** 评论锚点：气泡评论 / 正文锚点点击 / 锚点定位 都来自块编辑器实例，这里做中转 */
+const emit = defineEmits<{
+  /** 气泡「评论」：选区文本 + Yjs 锚点编码 */
+  'editor-comment': [payload: { text: string; anchorJson: string }];
+  /** 点击正文里的评论锚点标记 */
+  'anchor-click': [annotationId: string];
+}>();
+
+interface BlockEditorApi {
+  resolveAnchor: (anchorJson: string) => { from: number; to: number; text: string } | null;
+  scrollToAnchor: (anchorJson: string) => boolean;
+  flashAnchor: (annotationId: string) => void;
+  getAnchorRect: (anchorJson: string) => DOMRect | null;
+}
+function onEditorComment(payload: { text: string; anchorJson: string }) {
+  emit('editor-comment', payload);
+}
+function onAnchorClick(annotationId: string) {
+  emit('anchor-click', annotationId);
+}
+defineExpose({
+  /** 块编辑器锚点 API（非块编辑器模式为 null） */
+  getBlockEditor: (): BlockEditorApi | null => (blockEditorRef.value as BlockEditorApi | null) ?? null,
+});
 
 /** 焦点离开编辑页面（含切走浏览器标签页）→ 状态回落为「正在查看」并清掉自己的协同光标 */
 function onFocusOut(e: FocusEvent) {
@@ -86,6 +117,11 @@ interface RichEditorApi {
   isFocused: () => boolean;
   getMarkdownCaretRect: (mdOffset: number) => DOMRect | null;
   getSelectionMarkdownOffsets: () => { anchor: number; head: number } | null;
+  /** 评论锚点 API（仅块编辑器实现） */
+  resolveAnchor?: (anchorJson: string) => { from: number; to: number; text: string } | null;
+  scrollToAnchor?: (anchorJson: string) => boolean;
+  flashAnchor?: (annotationId: string) => void;
+  getAnchorRect?: (anchorJson: string) => DOMRect | null;
 }
 const richEditorRef = ref<RichEditorApi | null>(null);
 const blockEditorRef = ref<RichEditorApi | null>(null);
@@ -183,9 +219,13 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
           :seed-allowed="collabDocSeedAllowed"
           :doc-font="supportsDocFont ? docFont : ''"
           placeholder="开始输入，或粘贴 Markdown…"
+          :comment-anchors="commentAnchors"
+          :comments-enabled="commentsEnabled ?? false"
           :upload-image="uploadImage"
           @update:doc-json="pageConfig = { ...pageConfig, doc: $event }"
           @update:doc-font="setDocFont($event)"
+          @comment="onEditorComment"
+          @anchor-click="onAnchorClick"
         />
         <SlMarkdownEditor
           v-else-if="pageType === 'doc'"

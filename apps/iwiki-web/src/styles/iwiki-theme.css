@@ -624,6 +624,20 @@ html, body {
 .anno-mark--own:hover {
   background: rgba(250, 204, 21, 0.45);
 }
+/* 评论锚点：飞书式红虚线下划线，不铺底色（正文里只是「这段文字有评论」的标记） */
+.anno-mark--comment,
+.anno-mark--comment.anno-mark--own {
+  background: transparent;
+  border-bottom: 2px dashed rgba(224, 79, 79, 0.85);
+  border-radius: 0;
+}
+.anno-mark--comment:hover {
+  background: rgba(224, 79, 79, 0.08);
+}
+/* 定位到锚点时的短暂强调（点击评论卡跳转正文用） */
+.anno-mark--comment.anno-mark--flash {
+  background: rgba(224, 79, 79, 0.18);
+}
 
 /* ---- 打印 / 导出 PDF：只保留正文，隐藏应用外壳 ---- */
 @media print {
@@ -639,7 +653,8 @@ html, body {
   .iwiki-search-overlay,
   .doc-article__toolbar,
   .doc-article__aside,
-  .doc-article__toc,
+  .doc-page__col,
+  .doc-page__comments-fab,
   .doc-article__fav-btn,
   .doc-comments,
   .doc-annotations,

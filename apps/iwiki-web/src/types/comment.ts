@@ -25,6 +25,8 @@ export interface PageAnnotation {
   startOffset: number;
   endOffset: number;
   body: string;
+  /** 评论锚点（结构化锚点 JSON；协同文档存 Yjs 相对位置编码，普通批注为空串） */
+  anchorJson: string;
   scope: 'author' | 'mine';
   /** 是否当前用户自己的批注（决定能否编辑/删除） */
   own: boolean;

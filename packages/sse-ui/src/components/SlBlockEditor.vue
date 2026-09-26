@@ -2,9 +2,10 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { EditorContent, useEditor } from '@tiptap/vue-3';
 import { Extension } from '@tiptap/core';
-import { Plugin } from '@tiptap/pm/state';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorEvents } from '@tiptap/core';
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -15,7 +16,9 @@ import TableHeader from '@tiptap/extension-table-header';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import Image from '@tiptap/extension-image';
 import {
+  absolutePositionToRelativePosition,
   redoCommand,
+  relativePositionToAbsolutePosition,
   undoCommand,
   ySyncPlugin,
   ySyncPluginKey,
@@ -52,15 +55,26 @@ const props = withDefaults(
     /** 文档兜底字体（pageConfig.font）：无选区时顶部下拉修改的就是它 */
     docFont?: string;
     placeholder?: string;
+    /**
+     * 评论锚点列表（正文红虚线标记）。协同模式下存 Yjs 相对位置编码，
+     * 文本随协同编辑漂移时标记自动跟随。
+     */
+    commentAnchors?: { id: string; quote: string; anchorJson: string }[];
+    /** 评论栏是否可用（可用时选区气泡才显示「评论」按钮） */
+    commentsEnabled?: boolean;
     uploadImage?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; alt?: string }>;
   }>(),
-  { modelValue: '', docJson: null, collabFragment: null, seedAllowed: false, docFont: '', placeholder: '开始输入，或粘贴 Markdown…' }
+  { modelValue: '', docJson: null, collabFragment: null, seedAllowed: false, docFont: '', placeholder: '开始输入，或粘贴 Markdown…', commentAnchors: () => [], commentsEnabled: false }
 );
 
 const emit = defineEmits<{
   'update:modelValue': [value: string];
   'update:docJson': [value: Record<string, unknown>];
   'update:docFont': [value: string];
+  /** 气泡「评论」：把当前选区（文本 + Yjs 锚点编码）交给评论栏 */
+  comment: [payload: { text: string; anchorJson: string }];
+  /** 点击正文里的评论锚点标记 */
+  anchorClick: [annotationId: string];
 }>();
 const lowlight = createLowlight(common);
 const root = ref<HTMLElement | null>(null);
@@ -187,6 +201,126 @@ const yCollabExtension = Extension.create({
   },
 });
 
+/* ---------- 评论锚点：Yjs 相对位置编码 ↔ PM 位置，正文红虚线 decoration ---------- */
+
+interface CommentAnchorInput {
+  id: string;
+  quote: string;
+  anchorJson: string;
+}
+
+const commentAnchorPluginKey = new PluginKey<CommentAnchorPluginState>('commentAnchors');
+interface CommentAnchorPluginState {
+  anchors: CommentAnchorInput[];
+  /** 正在查看的锚点（点击评论卡跳转后短暂强调） */
+  activeId: string;
+}
+
+function anchorBytesToB64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]!);
+  return btoa(bin);
+}
+function anchorB64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+/** anchorJson（{a,h} base64 相对位置）→ 解码后的两端编码；坏数据返回 null */
+function decodeAnchorPayload(anchorJson: string): { a: Uint8Array; h: Uint8Array } | null {
+  try {
+    const parsed = JSON.parse(anchorJson) as { a?: unknown; h?: unknown };
+    if (typeof parsed.a !== 'string' || typeof parsed.h !== 'string') return null;
+    return { a: anchorB64ToBytes(parsed.a), h: anchorB64ToBytes(parsed.h) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 评论锚点 decoration：每次视图更新都从相对位置重新解析（协同编辑漂移自动跟随）。
+ * 引用文本对不上（内容被改）时切换为灰色点线并标记 drift，由评论卡展示「原文已修改」。
+ */
+const commentAnchorExtension = Extension.create({
+  name: 'commentAnchors',
+  addProseMirrorPlugins() {
+    if (!props.collabFragment) return [];
+    return [
+      new Plugin<CommentAnchorPluginState>({
+        key: commentAnchorPluginKey,
+        state: {
+          init: () => ({ anchors: [], activeId: '' }),
+          apply(tr, value) {
+            const meta = tr.getMeta(commentAnchorPluginKey) as
+              | { anchors?: CommentAnchorInput[]; activeId?: string }
+              | undefined;
+            if (meta) {
+              return {
+                anchors: meta.anchors ?? value.anchors,
+                activeId: meta.activeId ?? value.activeId,
+              };
+            }
+            return value;
+          },
+        },
+        props: {
+          decorations(state) {
+            const pluginState = commentAnchorPluginKey.getState(state);
+            const anchors = pluginState?.anchors ?? [];
+            const fragment = props.collabFragment;
+            const ydoc = fragment?.doc ?? null;
+            if (!fragment || !ydoc || !anchors.length) return DecorationSet.empty;
+            const yState = ySyncPluginKey.getState(state);
+            if (!yState) return DecorationSet.empty;
+            const decos: Decoration[] = [];
+            for (const anchor of anchors) {
+              const payload = decodeAnchorPayload(anchor.anchorJson);
+              if (!payload) continue;
+              try {
+                const fromRaw = relativePositionToAbsolutePosition(
+                  ydoc,
+                  fragment,
+                  Y.decodeRelativePosition(payload.a),
+                  yState.mapping
+                );
+                const toRaw = relativePositionToAbsolutePosition(
+                  ydoc,
+                  fragment,
+                  Y.decodeRelativePosition(payload.h),
+                  yState.mapping
+                );
+                if (fromRaw == null || toRaw == null) continue;
+                const from = Math.min(fromRaw, toRaw);
+                const to = Math.max(fromRaw, toRaw);
+                if (to <= from) continue;
+                const text = state.doc.textBetween(from, to, '\n');
+                const drift = text.replace(/\s+/g, '') !== anchor.quote.replace(/\s+/g, '');
+                decos.push(
+                  Decoration.inline(
+                    from,
+                    to,
+                    {
+                      class: `sl-anno-anchor${drift ? ' sl-anno-anchor--drift' : ''}${
+                        anchor.id === pluginState?.activeId ? ' sl-anno-anchor--active' : ''
+                      }`,
+                      'data-comment-anchor': anchor.id,
+                    },
+                    { id: anchor.id }
+                  )
+                );
+              } catch {
+                /* 相对位置失效（文档被重建等）：跳过该锚点 */
+              }
+            }
+            return decos.length ? DecorationSet.create(state.doc, decos) : DecorationSet.empty;
+          },
+        },
+      }),
+    ];
+  },
+});
+
 function htmlToMarkdown() {
   const host = document.createElement('div');
   host.innerHTML = editor.value?.getHTML() ?? '';
@@ -200,6 +334,7 @@ const editor = useEditor({
     StarterKit.configure({ codeBlock: false, undoRedo: props.collabFragment ? false : undefined }),
     fallbackDocFontExtension,
     yCollabExtension,
+    commentAnchorExtension,
     Link.configure({ openOnClick: true, autolink: true, linkOnPaste: true }),
     Placeholder.configure({ placeholder: props.placeholder }),
     InlineFontMark,
@@ -281,6 +416,151 @@ const editor = useEditor({
     refreshTableAdd();
   },
 });
+
+/* ---------- 评论锚点：编码 / 解析 / 滚动定位 ---------- */
+
+/** 锚点列表变化 → 推给插件重建 decoration */
+watch(
+  () => props.commentAnchors,
+  (list) => {
+    const instance = editor.value;
+    if (!instance || instance.isDestroyed) return;
+    instance.view.dispatch(
+      instance.state.tr.setMeta(commentAnchorPluginKey, { anchors: list ?? [] })
+    );
+  },
+  { immediate: true, deep: true }
+);
+
+/** 把选区编码成评论锚点（Yjs 相对位置 base64 对）；非协同模式返回空串 */
+function encodeSelectionAnchor(instance: NonNullable<typeof editor.value>): string {
+  const fragment = props.collabFragment;
+  if (!fragment || !fragment.doc) return '';
+  const yState = ySyncPluginKey.getState(instance.state);
+  if (!yState) return '';
+  try {
+    const { from, to } = instance.state.selection;
+    const a = absolutePositionToRelativePosition(from, fragment, yState.mapping);
+    const h = absolutePositionToRelativePosition(to, fragment, yState.mapping);
+    return JSON.stringify({
+      a: anchorBytesToB64(Y.encodeRelativePosition(a)),
+      h: anchorBytesToB64(Y.encodeRelativePosition(h)),
+    });
+  } catch {
+    return '';
+  }
+}
+
+/** 气泡「评论」：当前选区文本 + 锚点编码交给评论栏 */
+function emitCommentSelection() {
+  const instance = editor.value;
+  if (!instance || instance.isDestroyed) return;
+  const { from, to } = instance.state.selection;
+  if (to <= from) return;
+  const text = instance.state.doc.textBetween(from, to, '\n');
+  const anchorJson = encodeSelectionAnchor(instance);
+  bubbleVisible.value = false;
+  emit('comment', { text, anchorJson });
+}
+
+/** 解析锚点 → 当前文档位置与该处文本（text 与引用不符即「原文已修改」） */
+function resolveAnchor(anchorJson: string): { from: number; to: number; text: string } | null {
+  const instance = editor.value;
+  const fragment = props.collabFragment;
+  if (!instance || instance.isDestroyed || !fragment || !fragment.doc) return null;
+  const payload = decodeAnchorPayload(anchorJson);
+  if (!payload) return null;
+  const yState = ySyncPluginKey.getState(instance.state);
+  if (!yState) return null;
+  try {
+    const fromRaw = relativePositionToAbsolutePosition(
+      fragment.doc,
+      fragment,
+      Y.decodeRelativePosition(payload.a),
+      yState.mapping
+    );
+    const toRaw = relativePositionToAbsolutePosition(
+      fragment.doc,
+      fragment,
+      Y.decodeRelativePosition(payload.h),
+      yState.mapping
+    );
+    if (fromRaw == null || toRaw == null) return null;
+    const from = Math.min(fromRaw, toRaw);
+    const to = Math.max(fromRaw, toRaw);
+    if (to <= from) return null;
+    return { from, to, text: instance.state.doc.textBetween(from, to, '\n') };
+  } catch {
+    return null;
+  }
+}
+
+/** 滚动正文使锚点可见（编辑器内部滚动容器，不带动外层页面） */
+function scrollToAnchor(anchorJson: string): boolean {
+  const instance = editor.value;
+  const resolved = resolveAnchor(anchorJson);
+  const canvas = root.value?.querySelector('.sl-block__canvas');
+  if (!instance || !resolved || !canvas) return false;
+  try {
+    const domAt = instance.view.domAtPos(resolved.from);
+    const el =
+      domAt.node instanceof Element
+        ? domAt.node
+        : (domAt.node.parentElement ?? null);
+    if (!el) return false;
+    const hostRect = canvas.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const target = canvas.scrollTop + elRect.top - hostRect.top - hostRect.height / 2;
+    canvas.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 短暂强调某个锚点（点评论卡跳转后） */
+function flashAnchor(annotationId: string) {
+  const instance = editor.value;
+  if (!instance || instance.isDestroyed) return;
+  instance.view.dispatch(
+    instance.state.tr.setMeta(commentAnchorPluginKey, { activeId: annotationId })
+  );
+  window.setTimeout(() => {
+    const live = editor.value;
+    if (!live || live.isDestroyed) return;
+    live.view.dispatch(live.state.tr.setMeta(commentAnchorPluginKey, { activeId: '' }));
+  }, 2200);
+}
+
+/** 锚点当前的视口矩形（scrollspy 判断「评论锚点是否在屏幕中线附近」） */
+function getAnchorRect(anchorJson: string): DOMRect | null {
+  const instance = editor.value;
+  const resolved = resolveAnchor(anchorJson);
+  if (!instance || instance.isDestroyed || !resolved) return null;
+  try {
+    const a = instance.view.coordsAtPos(resolved.from);
+    const b = instance.view.coordsAtPos(resolved.to);
+    const left = Math.min(a.left, b.left);
+    const top = Math.min(a.top, b.top);
+    return new DOMRect(
+      left,
+      top,
+      Math.max(a.right, b.right) - left,
+      Math.max(a.bottom, b.bottom) - top
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** 点击正文里的锚点标记 → 通知父级定位评论卡 */
+function onCanvasClick(event: MouseEvent) {
+  const mark = (event.target as HTMLElement | null)?.closest?.('[data-comment-anchor]') as
+    | HTMLElement
+    | null;
+  const id = mark?.getAttribute('data-comment-anchor');
+  if (id) emit('anchorClick', id);
+}
 
 function updateBubble() {
   const instance = editor.value;
@@ -854,6 +1134,14 @@ defineExpose({
   getEditorElement: () => root.value?.querySelector<HTMLElement>('.ProseMirror') ?? null,
   isFocused: () => Boolean(editor.value?.isFocused),
   getSelectionMarkdownOffsets,
+  /** 解析评论锚点 → 当前文档位置与该处文本（null = 锚点已失效） */
+  resolveAnchor,
+  /** 滚动编辑器让锚点进入视口 */
+  scrollToAnchor,
+  /** 短暂强调锚点标记 */
+  flashAnchor,
+  /** 锚点当前视口矩形（scrollspy 用） */
+  getAnchorRect,
   getMarkdownCaretRect: (offset: number) => {
     const instance = editor.value;
     if (!instance || instance.isDestroyed || !root.value?.querySelector('.ProseMirror')) return null;
@@ -952,6 +1240,7 @@ const headingLabel = computed(() => {
       <button type="button" @click="toggleMark('italic')">斜体</button>
       <button type="button" @click="toggleMark('code')">行内码</button>
       <button type="button" @click="openLinkDialog">链接</button>
+      <button v-if="commentsEnabled" type="button" title="对选中文字发起评论" @click="emitCommentSelection">评论</button>
       <select
         class="sl-block__bubble-font"
         :value="currentInlineFont"
@@ -992,7 +1281,14 @@ const headingLabel = computed(() => {
       <button type="button" @click="tableOp('toggleHeaderRow')">表头行</button>
       <button type="button" class="sl-block__tablebar-danger" @click="tableOp('deleteTable')">删除表格</button>
     </div>
-    <div ref="canvasRef" class="sl-block__canvas" @keydown="onKeydown" @contextmenu="onTableContextMenu" @scroll.passive="refreshTableAdd">
+    <div
+      ref="canvasRef"
+      class="sl-block__canvas"
+      @keydown="onKeydown"
+      @contextmenu="onTableContextMenu"
+      @click="onCanvasClick"
+      @scroll.passive="refreshTableAdd"
+    >
       <div class="sl-block__paper">
         <EditorContent :editor="editor" class="sl-block__editor" />
       </div>
@@ -1134,6 +1430,19 @@ const headingLabel = computed(() => {
 }
 .sl-block__canvas :deep(.ProseMirror) { outline: none; }
 .sl-block__canvas :deep(.ProseMirror-focused) { outline: none; }
+/* 评论锚点：红虚线（与阅读端 .anno-mark--comment 同一观感），点击可定位评论卡 */
+.sl-block__canvas :deep(.sl-anno-anchor) {
+  border-bottom: 2px dashed rgba(224, 79, 79, 0.85);
+  background: rgba(224, 79, 79, 0.05);
+  cursor: pointer;
+}
+.sl-block__canvas :deep(.sl-anno-anchor:hover) { background: rgba(224, 79, 79, 0.1); }
+.sl-block__canvas :deep(.sl-anno-anchor--active) { background: rgba(224, 79, 79, 0.18); }
+/* 原文已被修改：锚点变灰点线（评论卡上会标注「原文已修改」） */
+.sl-block__canvas :deep(.sl-anno-anchor--drift) {
+  border-bottom: 2px dotted rgba(100, 116, 139, 0.7);
+  background: rgba(148, 163, 184, 0.1);
+}
 /*
  * 正文排版。ProseMirror 节点由 Tiptap 运行时创建，拿不到 scoped 的 data-v 属性，
  * 因此必须从模板里的 .sl-block__canvas 用 :deep() 往下选——直接写

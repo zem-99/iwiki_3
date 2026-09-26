@@ -202,6 +202,8 @@ export interface PageAnnotation {
   startOffset: number;
   endOffset: number;
   body: string;
+  /** 评论锚点的结构化锚点（协同文档存 Yjs 相对位置编码，JSON 字符串；普通批注为空） */
+  anchorJson: string;
   scope: 'author' | 'mine';
   /** 是否当前用户自己的批注（决定能否编辑/删除，与 scope 的可见性含义分开） */
   own: boolean;

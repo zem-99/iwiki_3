@@ -575,6 +575,8 @@ export const api = {
       endOffset?: number;
       body: string;
       commentId?: string | null;
+      /** 评论锚点（协同文档存 Yjs 相对位置编码 JSON） */
+      anchorJson?: string;
     }
   ) {
     return request<{ annotation: import('@/types/comment').PageAnnotation }>(

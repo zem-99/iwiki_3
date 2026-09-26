@@ -141,10 +141,13 @@ function wrapRange(
   range.setEnd(last.node, last.end);
 
   const mark = document.createElement('mark');
-  mark.className = `anno-mark anno-mark--${annotation.scope}${
+  // 评论锚点（挂在评论上的空批注）用红虚线样式，与普通批注的蓝/黄高亮区分
+  const anchorClass = annotation.commentId ? ' anno-mark--comment' : '';
+  mark.className = `anno-mark anno-mark--${annotation.scope}${anchorClass}${
     ownIds.has(annotation.id) ? ' anno-mark--own' : ''
   }`;
   mark.dataset.annoId = annotation.id;
+  if (annotation.commentId) mark.dataset.annoComment = annotation.commentId;
   mark.title = `【${annotation.userName || '匿名'}】${annotation.body.replace(/\s+/g, ' ').slice(0, 120)}`;
 
   try {

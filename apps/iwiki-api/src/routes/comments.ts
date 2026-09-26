@@ -295,6 +295,7 @@ router.post('/pages/:pageId/annotations', authMiddleware, (req, res) => {
     endOffset?: unknown;
     body?: unknown;
     commentId?: unknown;
+    anchorJson?: unknown;
   };
   const quote = String(body.quote ?? '').trim();
   if (!quote) {
@@ -316,15 +317,14 @@ router.post('/pages/:pageId/annotations', authMiddleware, (req, res) => {
     res.status(400).json({ error: `批注文本过长（上限 ${MAX_QUOTE_LENGTH} 字）` });
     return;
   }
+  // 锚点批注（body 为空）：内容在锚定的评论里，这里只负责「这段文字上有条评论」
   const annotationBody = String(body.body ?? '').trim();
-  if (!annotationBody) {
-    res.status(400).json({ error: '批注内容不能为空' });
-    return;
-  }
   if (annotationBody.length > MAX_ANNOTATION_BODY) {
     res.status(400).json({ error: `批注过长（上限 ${MAX_ANNOTATION_BODY} 字）` });
     return;
   }
+  const anchorJson =
+    typeof body.anchorJson === 'string' && body.anchorJson.trim() ? body.anchorJson : '';
 
   const commentId =
     typeof body.commentId === 'string' && body.commentId.trim() ? body.commentId.trim() : null;
@@ -334,6 +334,10 @@ router.post('/pages/:pageId/annotations', authMiddleware, (req, res) => {
       res.status(404).json({ error: '被批注的评论不存在' });
       return;
     }
+  } else if (!annotationBody) {
+    // 不锚定评论的批注必须带内容；锚点批注（body 为空）只允许挂在评论上
+    res.status(400).json({ error: '批注内容不能为空' });
+    return;
   }
 
   const viewerId = req.user!.id;
@@ -348,6 +352,7 @@ router.post('/pages/:pageId/annotations', authMiddleware, (req, res) => {
       startOffset: Number(body.startOffset ?? -1),
       endOffset: Number(body.endOffset ?? -1),
       body: annotationBody,
+      anchorJson,
     },
     page.editorId,
     viewerId

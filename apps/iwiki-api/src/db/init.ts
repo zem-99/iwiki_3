@@ -685,6 +685,11 @@ function ensureWikiCollabTables() {
   if (!revCols.some((c) => c.name === 'config_snapshot')) {
     db.exec(`ALTER TABLE wiki_revision ADD COLUMN config_snapshot TEXT NULL`);
   }
+  // 批注锚点：评论锚定正文时的结构化锚点（协同文档存 Yjs 相对位置，JSON 字符串）
+  const annotationCols = db.prepare('PRAGMA table_info(page_annotations)').all() as { name: string }[];
+  if (!annotationCols.some((c) => c.name === 'anchor_json')) {
+    db.exec(`ALTER TABLE page_annotations ADD COLUMN anchor_json TEXT NOT NULL DEFAULT ''`);
+  }
 }
 
 function ensurePageRagChunksTable() {

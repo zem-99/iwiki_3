@@ -13,6 +13,8 @@ export interface AnnotationToolbarState {
   y: number;
   /** 选区是否可剪切（文档需编辑权限、评论需本人） */
   canCut: boolean;
+  /** 是否可对选中文字发起评论（文档开放评论时才可用） */
+  canComment: boolean;
   /** 覆盖选区的本人批注 id（可取消批注），空串表示没有 */
   removableId: string;
 }
@@ -26,7 +28,16 @@ interface Options {
   onCut?: (selection: SelectionInfo) => Promise<void>;
   /** 打开批注编辑框（由调用方渲染弹窗） */
   onAnnotate: (selection: SelectionInfo) => void;
+  /** 发起评论（由调用方打开评论栏的锚点输入框）；不传则隐藏「评论」按钮 */
+  onComment?: (selection: SelectionInfo) => void;
+  /** 「评论」按钮的可用性（每次选区时判断；默认有 onComment 即可用） */
+  canComment?: () => boolean;
   onRemove: (annotationId: string) => Promise<void>;
+  /**
+   * 额外「只渲染、不参与选区交互」的批注（评论锚点红虚线）：
+   * 跟随主列表一起重绘高亮，但不出现在「取消批注」等交互判断里。
+   */
+  extraAnnotations?: Ref<PageAnnotation[]>;
 }
 
 /**
@@ -39,6 +50,7 @@ export function useAnnotationSelection(options: Options) {
     x: 0,
     y: 0,
     canCut: false,
+    canComment: false,
     removableId: '',
   });
   const pending = ref<SelectionInfo | null>(null);
@@ -65,6 +77,7 @@ export function useAnnotationSelection(options: Options) {
     toolbar.x = Math.min(event.clientX, window.innerWidth - 240);
     toolbar.y = event.clientY + 12;
     toolbar.canCut = options.canCut();
+    toolbar.canComment = options.canComment ? options.canComment() : Boolean(options.onComment);
     toolbar.removableId = mine?.id ?? '';
   }
 
@@ -89,6 +102,13 @@ export function useAnnotationSelection(options: Options) {
     if (selection) options.onAnnotate(selection);
   }
 
+  /** 对选中文字发起评论：交给调用方打开评论栏的锚点输入框 */
+  function commentSelection() {
+    const selection = pending.value;
+    hideToolbar();
+    if (selection && options.onComment) options.onComment(selection);
+  }
+
   async function removeAnnotation() {
     const id = toolbar.removableId;
     hideToolbar();
@@ -100,14 +120,15 @@ export function useAnnotationSelection(options: Options) {
   function repaint() {
     const element = options.container.value;
     if (!element) return;
-    const ownIds = new Set(
-      options.annotations.value.filter((a) => a.own).map((a) => a.id)
-    );
-    orphanIds.value = applyHighlights(element, options.annotations.value, ownIds);
+    const all = options.extraAnnotations?.value?.length
+      ? [...options.annotations.value, ...options.extraAnnotations.value]
+      : options.annotations.value;
+    const ownIds = new Set(all.filter((a) => a.own).map((a) => a.id));
+    orphanIds.value = applyHighlights(element, all, ownIds);
   }
 
   watch(
-    [options.annotations, options.container],
+    [options.annotations, options.container, () => options.extraAnnotations?.value],
     () => {
       void nextTick(repaint);
     },
@@ -141,6 +162,7 @@ export function useAnnotationSelection(options: Options) {
     copySelection,
     cutSelection,
     annotateSelection,
+    commentSelection,
     removeAnnotation,
     repaint,
   };

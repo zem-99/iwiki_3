@@ -4,6 +4,7 @@ import type { AnnotationToolbarState } from '@/composables/wiki/useAnnotationSel
 defineProps<{ state: AnnotationToolbarState }>();
 const emit = defineEmits<{
   annotate: [];
+  comment: [];
   copy: [];
   cut: [];
   remove: [];
@@ -20,6 +21,15 @@ const emit = defineEmits<{
     >
       <button type="button" class="anno-toolbar__btn" title="为选中文本添加批注" @click="emit('annotate')">
         批注
+      </button>
+      <button
+        v-if="state.canComment"
+        type="button"
+        class="anno-toolbar__btn"
+        title="对选中文本发起评论（评论区会锚定这段文字）"
+        @click="emit('comment')"
+      >
+        评论
       </button>
       <button type="button" class="anno-toolbar__btn" title="复制选中文本" @click="emit('copy')">
         复制

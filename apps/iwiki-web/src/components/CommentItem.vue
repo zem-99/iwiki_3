@@ -301,7 +301,7 @@ function formatTime(iso: string) {
   /* 从邮件链接跳进来时，避免被吸顶标题栏挡住 */
   scroll-margin-top: 5rem;
 }
-/* 定位到某条评论时的短暂高亮（由 PageComments 按 ?comment= 添加/移除） */
+/* 定位到某条评论时的短暂高亮（由 CommentSidebar 按 ?comment= 添加/移除） */
 .comment-item--highlight {
   border-color: var(--iwiki-primary-border);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
