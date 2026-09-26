@@ -50,8 +50,11 @@ function inlineMd(text: string): string {
   s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>');
   s = s.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
   s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
-  s = s.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => slots[Number(i)] ?? '');
-  return s;
+  // 槽位内容里可能还嵌着其他槽位标记（如字体 span 嵌在链接 label 里）：
+  // 递归解析，否则内层标记泄漏成「 0  1 」之类的乱码文字
+  const resolveSlots = (html: string, depth = 0): string =>
+    depth > 8 ? html : html.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => resolveSlots(slots[Number(i)] ?? '', depth + 1));
+  return resolveSlots(s);
 }
 
 function parseTableRow(line: string): string[] {

@@ -99,34 +99,60 @@ function applyTaskListPlugin(md: Md) {
 
 /** 行内字体：%%font:<档位> <文字>%% → <span data-inline-font>（与编辑器序列化约定共用一条语法） */
 function applyInlineFontPlugin(md: Md) {
-  const parseChildren = (state: any, src: string) =>
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (md.parseInline(src, state.env)[0]?.children ?? []) as any[];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   md.core.ruler.after('inline', 'sl_inline_fonts', (state: any) => {
+    const textToken = (src: string) => {
+      const t = new state.Token('text', '', 0);
+      t.content = src;
+      return t;
+    };
     for (const token of state.tokens) {
       if (token.type !== 'inline' || !token.children) continue;
       if (!token.content.includes('%%font:')) continue;
-      // 不能按 children 逐个改写：粗体等行内标记会把语法拆散进多个 text token。
-      // token.content 始终是原始文本 —— 以它为准按语法切段，逐段重新行内解析。
+
+      // 在 children 层改写（不能按 token.content 重建：会把 markdown-it
+      // 已解析好的链接等结构破坏成字面文本）。语法可能被粗体等行内
+      // 标记拆散进多个相邻 token —— 向后累积到闭合再整体重建。
       const children: unknown[] = [];
-      let rest: string = token.content;
-      while (rest) {
-        const m = INLINE_FONT_SYNTAX.exec(rest);
-        if (!m) {
-          children.push(...parseChildren(state, rest));
-          break;
+      for (let i = 0; i < token.children.length; i++) {
+        const child = token.children[i];
+        if (child.type !== 'text' || !child.content.includes('%%font:')) {
+          children.push(child);
+          continue;
         }
-        if (m.index > 0) children.push(...parseChildren(state, rest.slice(0, m.index)));
-        const open = new state.Token('html_inline', '', 0);
-        open.content = `<span data-inline-font="${escapeAttr(m[1])}">`;
-        children.push(open);
-        // 内部内容继续走行内解析：字体里的粗体/斜体等嵌套标记照常渲染
-        children.push(...parseChildren(state, m[2]));
-        const close = new state.Token('html_inline', '', 0);
-        close.content = '</span>';
-        children.push(close);
-        rest = rest.slice(m.index + m[0].length);
+        let acc = child.content;
+        let j = i;
+        let m = INLINE_FONT_SYNTAX.exec(acc);
+        while (!m && j + 1 < token.children.length) {
+          acc += token.children[++j].content ?? '';
+          m = INLINE_FONT_SYNTAX.exec(acc);
+        }
+        if (!m) {
+          children.push(child);
+          continue;
+        }
+        // 循环处理余量：相邻两个字体覆盖的 %%%% 连接会让第二段的
+        // 开头少一个 %（被第一段的闭合吃掉半个），必须继续扫描，
+        // 否则第二段会以字面文本直出
+        let rest = acc;
+        while (rest) {
+          const m2 = INLINE_FONT_SYNTAX.exec(rest);
+          if (!m2) {
+            children.push(textToken(rest));
+            break;
+          }
+          if (m2.index > 0) children.push(textToken(rest.slice(0, m2.index)));
+          const open = new state.Token('html_inline', '', 0);
+          open.content = `<span data-inline-font="${escapeAttr(m2[1])}">`;
+          children.push(open);
+          // 内部内容继续走行内解析：字体里的粗体/链接等照常渲染
+          children.push(...(md.parseInline(m2[2], state.env)[0]?.children ?? []));
+          const close = new state.Token('html_inline', '', 0);
+          close.content = '</span>';
+          children.push(close);
+          rest = rest.slice(m2.index + m2[0].length);
+        }
+        i = j;
       }
       token.children = children as typeof token.children;
     }
