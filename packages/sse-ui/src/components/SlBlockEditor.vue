@@ -1062,13 +1062,16 @@ const headingLabel = computed(() => {
   display: block; margin: 1rem auto;
   border-radius: 4px;
 }
-.sl-block__chrome { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; padding: .45rem 1.5rem; border-bottom: 1px solid #e5e7eb; background: #fff; }
-.sl-block__chrome button, .sl-block__select, .sl-block__chrome select { border: 1px solid #dbe2ea; border-radius: 5px; background: #fff; color: #334155; padding: .3rem .5rem; font: inherit; font-size: .8125rem; cursor: pointer; }
-.sl-block__chrome .sl-block__select { min-width: 6.5rem; padding: .3rem .45rem; }
-.sl-block__chrome button:hover, .sl-block__chrome select:hover { background: #f8fafc; border-color: #94a3b8; }
-.sl-block__chrome .sl-block__on { background: #eef4ff; border-color: #93b4ff; color: #1d4ed8; }
+.sl-block__chrome { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: .35rem .25rem; border-bottom: 1px solid var(--iwiki-border-subtle, #eef0f3); background: #fff; }
+/* ghost 工具栏控件：无边框、统一 28px 高，hover 浮出浅灰底（飞书/腾讯文档样式） */
+.sl-block__chrome button, .sl-block__chrome .sl-block__select { height: 28px; border: none; border-radius: 4px; background: transparent; color: #334155; padding: 0 7px; font: inherit; font-size: .8125rem; cursor: pointer; }
+.sl-block__chrome button { min-width: 28px; display: inline-flex; align-items: center; justify-content: center; }
+.sl-block__chrome .sl-block__select { width: auto; min-width: 0; padding: 0 4px 0 7px; }
+.sl-block__chrome button:hover, .sl-block__chrome select:hover { background: var(--iwiki-muted, #f2f3f5); }
+.sl-block__chrome .sl-block__on, .sl-block__chrome .sl-block__on:hover { background: var(--iwiki-primary-soft, #eef4ff); color: var(--iwiki-primary, #1d4ed8); }
+.sl-block__sep { width: 1px; height: 16px; margin: 0 5px; background: var(--iwiki-border-subtle, #eef0f3); }
 .sl-block__sep { width: 1px; height: 1rem; margin: 0 .1rem; background: #e2e8f0; }
-.sl-block__mark { min-width: 1.7rem; padding: .28rem .35rem !important; font-weight: 600; }
+.sl-block__mark { min-width: 28px; font-weight: 600; }
 .sl-block__mark--italic { font-style: italic; }
 .sl-block__mark--strike { text-decoration: line-through; }
 .sl-block__fullscreen { margin-left: auto; }

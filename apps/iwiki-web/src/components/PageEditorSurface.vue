@@ -262,7 +262,8 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.75rem 1rem 0.5rem;
+  /* 与工具栏、正文同一列边缘起笔（列容器已无横向内边距） */
+  padding: 0.75rem 0 0.25rem;
 }
 .page-editor__title {
   flex: 1;
@@ -297,7 +298,7 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
   min-height: 0;
   overflow: auto;
   /* 横向内边距归零：正文起笔与阅读端 .doc-article__body（padding:0）对齐 */
-  padding: 0.5rem 0 1rem;
+  padding: 0 0 1rem;
 }
 .page-editor__loading {
   display: flex;

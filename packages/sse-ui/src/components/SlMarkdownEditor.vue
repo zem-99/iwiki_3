@@ -1616,8 +1616,9 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.28rem;
-  padding: 0.45rem 1.5rem;
+  gap: 2px;
+  padding: 0.35rem 0.25rem;
+  border-bottom: 1px solid var(--iwiki-border-subtle, #eef0f3);
 }
 
 /* 表格右键菜单：固定定位，点选后自行关闭 */
@@ -1646,34 +1647,39 @@ onBeforeUnmount(() => {
 }
 .sl-live__table-menu button:hover { background: var(--iwiki-primary-soft, #eef4ff); color: var(--iwiki-primary, #3370ff); }
 .sl-live__select {
-  padding: .2rem .35rem; border: 1px solid #dbe2ea; border-radius: 5px;
-  background: #fff; color: #334155; font: inherit; font-size: .75rem; cursor: pointer;
+  height: 28px;
+  border: none; border-radius: 4px;
+  background: transparent; color: #334155; font: inherit; font-size: 13px; cursor: pointer;
+  padding: 0 4px 0 7px; width: auto;
 }
-.sl-live__sep { width: 1px; height: 1rem; margin: 0 .15rem; background: #e2e8f0; }
-.sl-live__tool--mark { min-width: 1.7rem; padding: .2rem .35rem; font-weight: 600; }
+.sl-live__select:hover { background: var(--iwiki-muted, #f2f3f5); }
+.sl-live__sep { width: 1px; height: 16px; margin: 0 5px; background: var(--iwiki-border-subtle, #eef0f3); }
+.sl-live__tool--mark { min-width: 28px; justify-content: center; padding: 0; font-weight: 600; }
 .sl-live__tool--italic { font-style: italic; }
 .sl-live__tool--strike { text-decoration: line-through; }
+/* ghost 工具栏控件：与块编辑器同一套视觉 */
 .sl-live__tool {
-  border: 1px solid #e2e8f0;
-  background: #fff;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: transparent;
   font: inherit;
-  font-size: 0.72rem;
+  font-size: 13px;
   font-weight: 600;
   color: #334155;
-  padding: 0.26rem 0.48rem;
-  border-radius: 6px;
+  padding: 0 8px;
+  border-radius: 4px;
   cursor: pointer;
 }
 
 .sl-live__tool:hover {
-  background: #f8fafc;
-  border-color: #cbd5e1;
+  background: var(--iwiki-muted, #f2f3f5);
 }
 
 .sl-live__tool--accent {
-  color: #1d4ed8;
-  background: #eff6ff;
-  border-color: #bfdbfe;
+  color: var(--iwiki-primary, #1d4ed8);
+  background: var(--iwiki-primary-soft, #eff6ff);
 }
 
 .sl-live__tool:disabled {

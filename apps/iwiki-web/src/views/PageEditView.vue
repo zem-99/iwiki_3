@@ -347,9 +347,9 @@ onBeforeRouteLeave(async (_to, _from, next) => {
   justify-content: space-between;
   align-items: center;
   gap: 0.5rem;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--iwiki-border-subtle, #e5e7eb);
-  background: var(--iwiki-bg, #fff);
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--iwiki-border-subtle, #eef0f3);
+  background: var(--iwiki-card, #fff);
   flex-wrap: wrap;
 }
 .doc-edit__top-left {
@@ -433,7 +433,7 @@ onBeforeRouteLeave(async (_to, _from, next) => {
   width: 100%;
   max-width: var(--iwiki-prose-width, 820px);
   margin: 0 auto;
-  padding: 0.5rem 1rem 2rem;
+  padding: 0.5rem 0 2rem;
   box-sizing: border-box;
 }
 .doc-edit__perm-body { display: flex; flex-direction: column; gap: 24px; }
