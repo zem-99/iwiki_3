@@ -16,6 +16,7 @@ import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import Image from '@tiptap/extension-image';
 import { common, createLowlight } from 'lowlight';
 import { VideoEmbed } from '../markdown/video-node';
+import { InlineFontMark } from '../markdown/inline-font-mark';
 
 const props = defineProps<{ doc: Record<string, unknown> }>();
 
@@ -34,6 +35,9 @@ function mount() {
     extensions: [
       StarterKit.configure({ codeBlock: false }),
       Link.configure({ openOnClick: false, autolink: true }),
+      // 与编辑器同一套 schema：正文里的行内字体标记要能原样渲染，
+      // 否则含字体覆盖的文档 JSON 会让渲染器直接抛错（内容空白）
+      InlineFontMark,
       // 与编辑器同一套 schema：正文里的图片节点要能原样渲染出来
       Image.configure({ inline: false, allowBase64: false }),
       VideoEmbed.configure({ readonly: true }),

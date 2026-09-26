@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
 import { EditorContent, useEditor } from '@tiptap/vue-3';
-import { Extension, Mark, mergeAttributes } from '@tiptap/core';
+import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import type { EditorEvents } from '@tiptap/core';
 import type * as Y from 'yjs';
@@ -23,6 +23,7 @@ import {
   yXmlFragmentToProsemirrorJSON,
 } from 'y-prosemirror';
 import { common, createLowlight } from 'lowlight';
+import { InlineFontMark, INLINE_FONTS } from '../markdown/inline-font-mark';
 import {
   defaultTableMarkdown,
   editableHtmlToMarkdown,
@@ -113,35 +114,7 @@ function markdownToHtml(value: string) {
   return markdownToEditableHtml(value || '');
 }
 
-/** 行内字体档位（与阅读端/文档级字体同一批 key，CSS 见 iwiki-theme [data-inline-font]） */
-const INLINE_FONTS = [
-  { value: 'yahei', label: '微软雅黑' },
-  { value: 'kai', label: '楷体' },
-  { value: 'song', label: '宋体' },
-  { value: 'hei', label: '黑体' },
-  { value: 'tencent', label: '腾讯体' },
-] as const;
 
-/** 选区级字体标记：渲染为 span[data-inline-font]，序列化为 %%font:<档位>|<文字>%% */
-const InlineFontMark = Mark.create({
-  name: 'inlineFont',
-  addAttributes() {
-    return {
-      font: { default: null as string | null },
-    };
-  },
-  parseHTML() {
-    return [
-      {
-        tag: 'span[data-inline-font]',
-        getAttrs: (el) => ({ font: (el as HTMLElement).getAttribute('data-inline-font') }),
-      },
-    ];
-  },
-  renderHTML({ mark, HTMLAttributes }) {
-    return ['span', mergeAttributes(HTMLAttributes, { 'data-inline-font': mark.attrs.font }), 0];
-  },
-});
 
 /** 结构化正文 → 编辑器初始文档；协同模式优先取 fragment，没有结构化正文时退回 Markdown */
 function initialContent(): string | Record<string, unknown> | undefined {
