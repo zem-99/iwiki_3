@@ -592,8 +592,9 @@ const INLINE_FONTS = [
 const currentInlineFont = ref('');
 
 /**
- * 对选中文字设置字体：包一层 span[data-inline-font]（序列化为 %%font:x|…%%）。
- * 选「默认」（空值）且光标已在字体标记内时，解开该标记。
+ * 设置字体，统一「选中什么改什么，没选中就全改」：
+ * 有选区 → 逐文本节点包 span（保留粗体等嵌套标记）；无选区（折叠光标）→ 全文档。
+ * font 为空＝清除（解开范围内所有字体 span）。
  */
 function applyInlineFont(font: string) {
   focusEditor();
@@ -602,29 +603,59 @@ function applyInlineFont(font: string) {
   const range = sel.getRangeAt(0);
   if (!editorEl.value?.contains(range.commonAncestorContainer)) return;
   if (isInsideCode(range.commonAncestorContainer)) return;
+  // 统一口径：无选区（折叠光标）＝全文范围
+  const workRange = range.cloneRange();
+  if (workRange.collapsed) workRange.selectNodeContents(editorEl.value);
+
   if (!font) {
-    // 清除：光标/选区所在的字体 span 整个解开（保留文字）
-    let node: Node | null = range.startContainer;
-    while (node && node.nodeType !== Node.ELEMENT_NODE) node = node.parentNode;
-    const span = (node as HTMLElement | null)?.closest?.('span[data-inline-font]') as HTMLElement | null;
-    if (!span || !editorEl.value.contains(span)) return;
-    const parent = span.parentNode;
-    if (!parent) return;
-    while (span.firstChild) parent.insertBefore(span.firstChild, span);
-    parent.removeChild(span);
+    const spans = [...editorEl.value.querySelectorAll('span[data-inline-font]')].filter((el) =>
+      workRange.intersectsNode(el)
+    );
+    if (!spans.length) return;
+    for (const span of spans) {
+      const parent = span.parentNode;
+      if (!parent) continue;
+      while (span.firstChild) parent.insertBefore(span.firstChild, span);
+      parent.removeChild(span);
+    }
+    editorEl.value.normalize();
     emitFromDom();
     return;
   }
-  const text = range.toString() || '文字';
-  const span = document.createElement('span');
-  span.setAttribute('data-inline-font', font);
-  span.textContent = text;
-  range.deleteContents();
-  range.insertNode(span);
+  // 收集范围内的文本节点（跳过代码块/行内代码），逐个包 span
+  const walker = document.createTreeWalker(workRange.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  const targets: Text[] = [];
+  let node = walker.nextNode() as Text | null;
+  while (node) {
+    if (
+      workRange.intersectsNode(node) &&
+      node.textContent &&
+      editorEl.value.contains(node) &&
+      !node.parentElement?.closest('pre, code')
+    ) {
+      targets.push(node);
+    }
+    node = walker.nextNode() as Text | null;
+  }
+  if (!targets.length) return;
+  for (const tn of targets) {
+    // 已在字体标记内：直接改外层 span 的档位，不再嵌套包裹
+    //（嵌套的 %%font:a|%%font:b|…%% 会互相截断序列化语法）
+    const existing = tn.parentElement?.closest('span[data-inline-font]') as HTMLElement | null;
+    if (existing && editorEl.value.contains(existing)) {
+      existing.setAttribute('data-inline-font', font);
+      continue;
+    }
+    const span = document.createElement('span');
+    span.setAttribute('data-inline-font', font);
+    tn.parentNode?.insertBefore(span, tn);
+    span.appendChild(tn);
+  }
   sel.removeAllRanges();
+  const last = targets[targets.length - 1];
   const after = document.createRange();
-  after.selectNodeContents(span);
-  after.collapse(false);
+  after.setStartAfter(last);
+  after.collapse(true);
   sel.addRange(after);
   emitFromDom();
 }
@@ -1057,7 +1088,13 @@ function onEditorClick(e: MouseEvent) {
     return;
   }
   const a = t.closest('a');
-  if (a && editorEl.value?.contains(a)) e.preventDefault();
+  if (a && editorEl.value?.contains(a)) {
+    // 编辑态点击链接：新页面打开（与阅读端一致）
+    e.preventDefault();
+    e.stopPropagation();
+    const href = a.getAttribute('href');
+    if (href) window.open(a.href, '_blank', 'noopener,noreferrer');
+  }
 }
 
 /* ---------- 表格：回车换到下一行（不是拆表格），右键插入行/列 ---------- */

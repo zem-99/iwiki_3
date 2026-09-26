@@ -192,7 +192,7 @@ const editor = useEditor({
     // 结构化协同模式下用 yUndoPlugin 管撤销，关闭本地 undoRedo（会跨远端操作误撤销）
     StarterKit.configure({ codeBlock: false, undoRedo: props.collabFragment ? false : undefined }),
     yCollabExtension,
-    Link.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
+    Link.configure({ openOnClick: true, autolink: true, linkOnPaste: true }),
     Placeholder.configure({ placeholder: props.placeholder }),
     InlineFontMark,
     VideoEmbed,
@@ -581,11 +581,20 @@ const currentInlineFont = computed(
   () => (editor.value?.getAttributes('inlineFont').font as string | undefined) ?? ''
 );
 
-/** 对选中文字设置字体；选「默认」（空值）清除字体标记 */
+/**
+ * 设置字体，行为与「选中什么改什么，没选中就全改」统一：
+ * 有选区 → 只改选区；无选区（光标）→ 全文档应用/清除。
+ */
 function setInlineFont(font: string) {
   run(() => {
-    const chain = editor.value?.chain().focus();
-    if (!chain) return false;
+    const instance = editor.value;
+    if (!instance) return false;
+    const chain = instance.chain().focus();
+    const empty = instance.state.selection.empty;
+    if (empty) {
+      if (!font) return chain.selectAll().unsetMark('inlineFont').run();
+      return chain.selectAll().setMark('inlineFont', { font }).run();
+    }
     if (!font) return chain.unsetMark('inlineFont').run();
     return chain.setMark('inlineFont', { font }).run();
   });
@@ -884,7 +893,7 @@ const headingLabel = computed(() => {
         class="sl-block__select"
         :value="currentInlineFont"
         aria-label="选中文字字体"
-        title="设置选中文字的字体"
+        title="字体：有选中改选中，无选中改全文"
         @change="setInlineFont(($event.target as HTMLSelectElement).value)"
       >
         <option value="">字体</option>
@@ -939,7 +948,7 @@ const headingLabel = computed(() => {
         class="sl-block__bubble-font"
         :value="currentInlineFont"
         aria-label="选中文字字体"
-        title="设置选中文字的字体"
+        title="字体：有选中改选中，无选中改全文"
         @change="setInlineFont(($event.target as HTMLSelectElement).value)"
       >
         <option value="">字体</option>
