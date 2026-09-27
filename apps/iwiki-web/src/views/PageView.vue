@@ -679,6 +679,7 @@ function gotoHeading(key: string) {
   refreshOutline();
   const entry = headingEls.find((item) => item.key === key);
   if (!entry) return;
+  outlinePinnedKey = key;
   const docTop = entry.el.getBoundingClientRect().top + window.scrollY;
   // 吸顶总高：应用顶栏 + 返回栏（取真实元素高度；CSS 变量是 rem，parseFloat 会解析错）
   const headerH = document.querySelector<HTMLElement>('.wiki-header')?.offsetHeight ?? 52;
@@ -691,6 +692,11 @@ function gotoHeading(key: string) {
     window.history.replaceState(window.history.state, '', next);
   }
   scheduleSpy();
+}
+
+/** 用户主动滚动（滚轮/触摸/键盘翻页）解除跳转高亮锁定，恢复中线判定 */
+function unpinOutline() {
+  outlinePinnedKey = '';
 }
 
 /* ---------- scrollspy：以屏幕中线为基准同步大纲与评论高亮 ---------- */
@@ -715,24 +721,33 @@ const pendingAnchor = ref<{ draft: {
   anchorJson?: string;
 }; range?: Range | null } | null>(null);
 
+/** 点击大纲跳转后的高亮锁定：跳到的章节立即高亮，用户主动滚动后才恢复中线判定 */
+let outlinePinnedKey = '';
+
 function updateSpy() {
-  const centerLine = window.innerHeight / 2;
-  // 大纲：中线以上最近的标题即当前章节；页面顶部高亮第一个可见标题
-  let active = '';
-  let bestDist = Infinity;
-  for (const { key, el } of headingEls) {
-    const dist = centerLine - el.getBoundingClientRect().top;
-    if (dist >= 0 && dist < bestDist) {
-      bestDist = dist;
-      active = key;
+  // 跳转锁定：目标章节强制高亮（避免短章节时「中线以上最近」判到下一章）
+  if (outlinePinnedKey) {
+    activeTocKey.value = outlinePinnedKey;
+  } else {
+    const centerLine = window.innerHeight / 2;
+    // 大纲：中线以上最近的标题即当前章节；页面顶部高亮第一个可见标题
+    let active = '';
+    let bestDist = Infinity;
+    for (const { key, el } of headingEls) {
+      const dist = centerLine - el.getBoundingClientRect().top;
+      if (dist >= 0 && dist < bestDist) {
+        bestDist = dist;
+        active = key;
+      }
     }
+    if (!active && headingEls.length) {
+      const first = headingEls[0]!.el.getBoundingClientRect();
+      if (first.bottom > 0) active = headingEls[0]!.key;
+    }
+    activeTocKey.value = active;
   }
-  if (!active && headingEls.length) {
-    const first = headingEls[0]!.el.getBoundingClientRect();
-    if (first.bottom > 0) active = headingEls[0]!.key;
-  }
-  activeTocKey.value = active;
   // 评论：锚点视口位置 → 右栏卡片定位数据；离中线最近者高亮
+  const centerLine = window.innerHeight / 2;
   const blockApi = isEditorHost.value ? blockEditorApi() : null;
   const tops: Record<string, number> = {};
   let nearestId = '';
@@ -955,6 +970,9 @@ watch(
 onMounted(() => {
   scheduleToc();
   document.addEventListener('scroll', onDocScrollCapture, { capture: true, passive: true });
+  window.addEventListener('wheel', unpinOutline, { passive: true });
+  window.addEventListener('touchmove', unpinOutline, { passive: true });
+  window.addEventListener('keydown', onScrollKeydown);
   narrowMq = window.matchMedia('(max-width: 900px)');
   narrowViewport.value = narrowMq.matches;
   narrowMq.addEventListener('change', onNarrowChange);
@@ -964,9 +982,18 @@ onUnmounted(() => {
   cancelAnimationFrame(tocRaf);
   cancelAnimationFrame(spyRaf);
   document.removeEventListener('scroll', onDocScrollCapture, { capture: true } as EventListenerOptions);
+  window.removeEventListener('wheel', unpinOutline);
+  window.removeEventListener('touchmove', unpinOutline);
+  window.removeEventListener('keydown', onScrollKeydown);
   narrowMq?.removeEventListener('change', onNarrowChange);
   narrowMq = null;
 });
+
+/** 键盘翻页/方向键滚动也解除锁定（普通输入不打扰） */
+function onScrollKeydown(event: KeyboardEvent) {
+  const keys = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ', 'Spacebar'];
+  if (keys.includes(event.key)) unpinOutline();
+}
 
 /** 批注（含评论锚点）变化后重新渲染高亮并刷新右栏卡片定位 */
 watch(
