@@ -105,6 +105,8 @@ const groupKeyByComment = computed(() => {
   }
   return map;
 });
+const replyCount = (commentId: string) => repliesByParent.value.get(commentId)?.length ?? 0;
+
 const anchoredGroups = computed(() => {
   const groups = new Map<string, { key: string; anchor: PageAnnotation; comments: PageComment[] }>();
   for (const comment of topLevelComments.value) {
@@ -124,9 +126,17 @@ function toggleGroup(key: string) {
   else next.add(key);
   expandedGroups.value = next;
 }
-// 展开/收起改变卡片高度：补测一次再重排
+/** 回复折叠：按顶层评论 id 记录展开状态 */
+const expandedReplies = ref(new Set<string>());
+function toggleReplies(commentId: string) {
+  const next = new Set(expandedReplies.value);
+  if (next.has(commentId)) next.delete(commentId);
+  else next.add(commentId);
+  expandedReplies.value = next;
+}
+// 展开/收起（分组与回复）改变卡片高度：补测一次再重排
 watch(
-  expandedGroups,
+  [expandedGroups, expandedReplies],
   () => {
     void nextTick(() => {
       measureHeights();
@@ -284,18 +294,31 @@ function flashCard(id: string) {
   window.setTimeout(() => el.classList.remove('cmt-side__card--flash'), 2400);
 }
 
-/** 定位某条评论（正文锚点点击、评论创建后调用）：所在分组展开 + 栏内滚动 + 高亮 */
+/** 定位某条评论（正文锚点点击、评论创建后调用）：所在分组/回复展开 + 栏内滚动 + 高亮 */
 function focusComment(id: string) {
-  const key = groupKeyByComment.value.get(id);
+  // 该评论若是某条的回复：先展开那条评论的回复区
+  let replyParentId: string | null = null;
+  repliesByParent.value.forEach((replies, pid) => {
+    if (replies.some((r) => r.id === id)) replyParentId = pid;
+  });
+  if (replyParentId && !expandedReplies.value.has(replyParentId)) toggleReplies(replyParentId);
+  const key = groupKeyByComment.value.get(id) ?? groupKeyByComment.value.get(replyParentId ?? '');
   if (key && !expandedGroups.value.has(key)) toggleGroup(key);
-  const selector = key
-    ? `[data-float-group="${CSS.escape(key)}"]`
-    : `[data-comment-card="${id}"]`;
   void nextTick(() => {
-    const el = listRef.value?.querySelector<HTMLElement>(selector);
-    if (!el) return;
-    scrollCardIntoView(el, 'center');
-    flashCard(id);
+    // 优先精确高亮目标评论本身（回复在分组卡内），否则滚到所在卡片
+    const self = listRef.value?.querySelector<HTMLElement>(`#comment-${CSS.escape(id)}`);
+    const groupCard = key
+      ? listRef.value?.querySelector<HTMLElement>(`[data-float-group="${CSS.escape(key)}"]`)
+      : listRef.value?.querySelector<HTMLElement>(`[data-comment-card="${id}"]`);
+    const target = self?.offsetParent ? self : groupCard;
+    if (!target) return;
+    scrollCardIntoView(target, 'center');
+    if (self && self.offsetParent) {
+      self.classList.add('comment-item--highlight');
+      window.setTimeout(() => self.classList.remove('comment-item--highlight'), 2400);
+    } else {
+      flashCard(id);
+    }
   });
 }
 
@@ -390,7 +413,7 @@ defineExpose({ reload: load, focusComment });
 
     <div ref="listRef" class="cmt-side__list">
       <div ref="canvasRef" class="cmt-side__canvas">
-        <!-- 无锚点评论（旧数据）：顺序展示在顶部 -->
+        <!-- 无锚点评论（旧数据）：顺序展示在顶部，回复同样折叠 -->
         <div v-if="floatingComments.length" class="cmt-side__flow">
           <div
             v-for="comment in floatingComments"
@@ -404,11 +427,36 @@ defineExpose({ reload: load, focusComment });
               :page-id="pageId"
               :viewer-id="wiki.currentUser.id"
               :replies="repliesByParent.get(comment.id) ?? []"
+              hide-replies
               :can-moderate="wiki.isPlatformAdmin"
               @comment-updated="onCommentUpdated"
               @comment-deleted="onCommentDeleted"
               @reply-created="onReplyCreated"
             />
+            <template v-if="replyCount(comment.id) > 0">
+              <div class="cmt-side__toggles">
+                <button
+                  type="button"
+                  class="cmt-side__group-toggle"
+                  @click="toggleReplies(comment.id)"
+                >
+                  {{ expandedReplies.has(comment.id) ? '收起回复' : `查看回复 (${replyCount(comment.id)})` }}
+                </button>
+              </div>
+              <div v-show="expandedReplies.has(comment.id)" class="cmt-side__group-rest">
+                <CommentItem
+                  v-for="reply in repliesByParent.get(comment.id) ?? []"
+                  :key="reply.id"
+                  :comment="reply"
+                  :page-id="pageId"
+                  :viewer-id="wiki.currentUser.id"
+                  :can-moderate="wiki.isPlatformAdmin"
+                  is-reply
+                  @comment-updated="onCommentUpdated"
+                  @comment-deleted="onCommentDeleted"
+                />
+              </div>
+            </template>
           </div>
         </div>
 
@@ -419,7 +467,7 @@ defineExpose({ reload: load, focusComment });
         </p>
 
         <!-- 浮层卡片：与原文行高等高定位，随正文滚动同步（允许滑出屏幕）。
-             同一语句的多条评论折叠为一组，第一张卡底部「显示更多评论」展开 -->
+             同一语句的多条评论折叠为一组；回复折叠在「查看回复」里（与「显示更多评论」同行） -->
         <div class="cmt-side__floats" :style="{ minHeight: `${floatCanvasHeight}px` }">
           <div
             v-for="group in anchoredGroups"
@@ -440,33 +488,90 @@ defineExpose({ reload: load, focusComment });
               :page-id="pageId"
               :viewer-id="wiki.currentUser.id"
               :replies="repliesByParent.get(group.comments[0].id) ?? []"
+              hide-replies
               :can-moderate="wiki.isPlatformAdmin"
               @comment-updated="onCommentUpdated"
               @comment-deleted="onCommentDeleted"
               @reply-created="onReplyCreated"
             />
-            <template v-if="group.comments.length > 1">
-              <div v-show="expandedGroups.has(group.key)" class="cmt-side__group-rest">
-                <CommentItem
-                  v-for="comment in group.comments.slice(1)"
-                  :key="comment.id"
-                  :comment="comment"
-                  :page-id="pageId"
-                  :viewer-id="wiki.currentUser.id"
-                  :replies="repliesByParent.get(comment.id) ?? []"
-                  :can-moderate="wiki.isPlatformAdmin"
-                  @comment-updated="onCommentUpdated"
-                  @comment-deleted="onCommentDeleted"
-                  @reply-created="onReplyCreated"
-                />
-              </div>
+            <!-- 折叠开关行：查看回复（首条评论的回复）+ 显示更多评论（同句其余评论） -->
+            <div
+              v-if="replyCount(group.comments[0].id) > 0 || group.comments.length > 1"
+              class="cmt-side__toggles"
+            >
               <button
+                v-if="replyCount(group.comments[0].id) > 0"
+                type="button"
+                class="cmt-side__group-toggle"
+                @click="toggleReplies(group.comments[0].id)"
+              >
+                {{ expandedReplies.has(group.comments[0].id) ? '收起回复' : `查看回复 (${replyCount(group.comments[0].id)})` }}
+              </button>
+              <button
+                v-if="group.comments.length > 1"
                 type="button"
                 class="cmt-side__group-toggle"
                 @click="toggleGroup(group.key)"
               >
                 {{ expandedGroups.has(group.key) ? '收起评论' : `显示更多评论 (${group.comments.length - 1})` }}
               </button>
+            </div>
+            <div
+              v-show="expandedReplies.has(group.comments[0].id)"
+              class="cmt-side__group-rest"
+            >
+              <CommentItem
+                v-for="reply in repliesByParent.get(group.comments[0].id) ?? []"
+                :key="reply.id"
+                :comment="reply"
+                :page-id="pageId"
+                :viewer-id="wiki.currentUser.id"
+                :can-moderate="wiki.isPlatformAdmin"
+                is-reply
+                @comment-updated="onCommentUpdated"
+                @comment-deleted="onCommentDeleted"
+              />
+            </div>
+            <template v-if="group.comments.length > 1">
+              <div v-show="expandedGroups.has(group.key)" class="cmt-side__group-rest">
+                <template v-for="comment in group.comments.slice(1)" :key="comment.id">
+                  <CommentItem
+                    :comment="comment"
+                    :page-id="pageId"
+                    :viewer-id="wiki.currentUser.id"
+                    :replies="repliesByParent.get(comment.id) ?? []"
+                    hide-replies
+                    :can-moderate="wiki.isPlatformAdmin"
+                    @comment-updated="onCommentUpdated"
+                    @comment-deleted="onCommentDeleted"
+                    @reply-created="onReplyCreated"
+                  />
+                  <template v-if="replyCount(comment.id) > 0">
+                    <div class="cmt-side__toggles">
+                      <button
+                        type="button"
+                        class="cmt-side__group-toggle"
+                        @click="toggleReplies(comment.id)"
+                      >
+                        {{ expandedReplies.has(comment.id) ? '收起回复' : `查看回复 (${replyCount(comment.id)})` }}
+                      </button>
+                    </div>
+                    <div v-show="expandedReplies.has(comment.id)" class="cmt-side__group-rest">
+                      <CommentItem
+                        v-for="reply in repliesByParent.get(comment.id) ?? []"
+                        :key="reply.id"
+                        :comment="reply"
+                        :page-id="pageId"
+                        :viewer-id="wiki.currentUser.id"
+                        :can-moderate="wiki.isPlatformAdmin"
+                        is-reply
+                        @comment-updated="onCommentUpdated"
+                        @comment-deleted="onCommentDeleted"
+                      />
+                    </div>
+                  </template>
+                </template>
+              </div>
             </template>
           </div>
 
@@ -637,9 +742,15 @@ defineExpose({ reload: load, focusComment });
   display: grid;
   gap: 0.3rem;
 }
+/* 折叠开关行（查看回复 / 显示更多评论） */
+.cmt-side__toggles {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.3rem 0.7rem 0.35rem 0.9rem;
+}
 .cmt-side__group-toggle {
-  display: block;
-  margin: 0.3rem 0.9rem 0.35rem auto;
   padding: 0.12rem 0.55rem;
   border: 1px solid var(--iwiki-border-subtle);
   border-radius: 999px;

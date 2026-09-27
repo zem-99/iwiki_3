@@ -15,6 +15,8 @@ const props = defineProps<{
   isReply?: boolean;
   /** 平台管理员：可删除他人评论（编辑仍限本人） */
   canModerate?: boolean;
+  /** 回复区由外层（评论栏）折叠渲染时，本组件不再自带展开的回复列表 */
+  hideReplies?: boolean;
 }>();
 const emit = defineEmits<{
   'comment-updated': [PageComment];
@@ -145,7 +147,7 @@ function formatTime(iso: string) {
       </div>
     </div>
 
-    <div v-if="replies?.length" class="comment-item__replies">
+    <div v-if="replies?.length && !hideReplies" class="comment-item__replies">
       <CommentItem
         v-for="reply in replies"
         :key="reply.id"
