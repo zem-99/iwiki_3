@@ -198,6 +198,7 @@ function layout() {
   cardTops.value = resolved;
   pendingCardTop.value = pendingTop != null ? resolved['__pending'] ?? null : null;
   floatCanvasHeight.value = Math.max(0, prevBottom + 24);
+  updateEdgeBubbles();
 }
 
 watch(
@@ -220,6 +221,46 @@ onMounted(() => {
     layout();
   });
 });
+
+/* ---------- 边缘气泡（飞书式）：评论卡随语句滑出屏幕时的返回入口 ---------- */
+/** 滑出视口上/下缘的锚点（视口 top 由 PageView 每帧刷新） */
+const offAbove = ref<{ anchorId: string; commentId: string; top: number }[]>([]);
+const offBelow = ref<{ anchorId: string; commentId: string; top: number }[]>([]);
+/** 锚点批注 id → 所在组首条评论 id（跳转目标） */
+const commentIdByAnchor = computed(() => {
+  const map = new Map<string, string>();
+  for (const group of anchoredGroups.value) map.set(group.anchor.id, group.comments[0].id);
+  return map;
+});
+
+function updateEdgeBubbles() {
+  const list = listRef.value;
+  const listRect = list?.getBoundingClientRect();
+  if (!list || !listRect) {
+    offAbove.value = [];
+    offBelow.value = [];
+    return;
+  }
+  const tops = props.anchorTops ?? {};
+  const above: { anchorId: string; commentId: string; top: number }[] = [];
+  const below: { anchorId: string; commentId: string; top: number }[] = [];
+  for (const [anchorId, top] of Object.entries(tops)) {
+    const commentId = commentIdByAnchor.value.get(anchorId);
+    if (!commentId) continue;
+    if (top < listRect.top - 4) above.push({ anchorId, commentId, top });
+    else if (top > listRect.bottom + 4) below.push({ anchorId, commentId, top });
+  }
+  offAbove.value = above;
+  offBelow.value = below;
+}
+
+/** 点击边缘气泡：跳回最近的一个滑出评论（正文滚回锚点，卡片随之回来） */
+function jumpToEdge(direction: 'above' | 'below') {
+  const pool = direction === 'above' ? offAbove.value : offBelow.value;
+  if (!pool.length) return;
+  const nearest = pool.reduce((a, b) => (direction === 'above' ? (a.top > b.top ? a : b) : a.top < b.top ? a : b));
+  emit('locate-anchor', nearest.commentId);
+}
 
 async function load() {
   loading.value = true;
@@ -385,6 +426,38 @@ defineExpose({ reload: load, focusComment });
 
 <template>
   <section class="cmt-side">
+    <!-- 边缘气泡（飞书式）：评论卡随语句滑出屏幕上/下缘时的返回入口 -->
+    <button
+      v-if="offAbove.length"
+      type="button"
+      class="cmt-side__edge cmt-side__edge--top"
+      title="回到滑出屏幕上方的评论"
+      @click="jumpToEdge('above')"
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      </svg>
+      <span v-if="offAbove.length > 1" class="cmt-side__edge-count">{{ offAbove.length }}</span>
+      <svg class="cmt-side__edge-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+        <path d="M18 15l-6-6-6 6" />
+      </svg>
+    </button>
+    <button
+      v-if="offBelow.length"
+      type="button"
+      class="cmt-side__edge cmt-side__edge--bottom"
+      title="回到滑出屏幕下方的评论"
+      @click="jumpToEdge('below')"
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      </svg>
+      <span v-if="offBelow.length > 1" class="cmt-side__edge-count">{{ offBelow.length }}</span>
+      <svg class="cmt-side__edge-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+        <path d="M6 9l6 6 6-6" />
+      </svg>
+    </button>
+
     <header class="cmt-side__head">
       <span class="cmt-side__title">评论</span>
       <span v-if="count" class="cmt-side__count">({{ count }})</span>
@@ -626,7 +699,34 @@ defineExpose({ reload: load, focusComment });
   min-height: 0;
   background: var(--iwiki-card);
   font-size: 0.8rem;
+  position: relative;
 }
+/* 边缘气泡：贴评论栏上/下缘的小浮钮（飞书式），点击跳回滑出的评论 */
+.cmt-side__edge {
+  position: absolute;
+  right: 10px;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--iwiki-border);
+  border-radius: 999px;
+  background: var(--iwiki-card);
+  color: var(--iwiki-muted-fg);
+  font: inherit;
+  font-size: 0.68rem;
+  cursor: pointer;
+  box-shadow: var(--iwiki-shadow-md, 0 4px 14px rgba(15, 23, 42, 0.14));
+}
+.cmt-side__edge:hover {
+  border-color: var(--iwiki-primary-border);
+  color: var(--iwiki-primary);
+}
+.cmt-side__edge--top { top: 42px; }
+.cmt-side__edge--bottom { bottom: 10px; }
+.cmt-side__edge-count { font-weight: 600; color: var(--iwiki-fg); }
+.cmt-side__edge-arrow { color: var(--iwiki-fg-secondary); }
 .cmt-side__head {
   flex: none;
   display: flex;
