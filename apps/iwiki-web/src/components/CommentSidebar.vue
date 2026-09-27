@@ -36,6 +36,8 @@ const emit = defineEmits<{
   'annotations-loaded': [PageAnnotation[]];
   /** 用户收起评论栏（右上角 »） */
   collapse: [];
+  /** 评论总数变化（供收回后的边缘气泡角标使用：组件卸载后父级仍持有数值） */
+  'count-change': [number];
   /** 点击卡片顶部的原文引用：父级滚动正文到锚点位置 */
   'locate-anchor': [commentId: string];
   /** 输入卡 ✅：提交锚点评论 */
@@ -418,10 +420,11 @@ function cancelPending() {
 }
 
 const count = computed(() => comments.value.length);
+watch(count, (n) => emit('count-change', n), { immediate: true });
 
 watch(() => props.pageId, load, { immediate: true });
 
-defineExpose({ reload: load, focusComment });
+defineExpose({ reload: load, focusComment, count });
 </script>
 
 <template>

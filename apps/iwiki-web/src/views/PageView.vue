@@ -1567,10 +1567,29 @@ function formatReadTime(readAt: string): string {
       </aside>
     </div>
 
-    <!-- 评论悬浮按钮：桌面收起时 / 移动端常驻 -->
+    <!-- 评论栏收回后的展开入口（飞书式）：右侧边缘竖向小气泡，点击重新展开评论栏。
+         移动端仍用右下角悬浮按钮（评论栏是抽屉式，气泡会挡正文） -->
+    <button
+      v-if="canView && space && commentsVisible && !narrowViewport && commentsCollapsed"
+      type="button"
+      class="doc-page__comments-tab"
+      title="展开评论栏"
+      @click="onCommentsFab"
+    >
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      </svg>
+      <span class="doc-page__comments-tab-label">评论</span>
+      <span v-if="commentsSidebarRef?.count" class="doc-page__comments-tab-count">{{ commentsSidebarRef.count }}</span>
+      <svg class="doc-page__comments-tab-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M15 18l-6-6 6-6" />
+      </svg>
+    </button>
+
+    <!-- 评论悬浮按钮：移动端常驻（评论栏为抽屉式） -->
     <button
       v-if="canView && space && commentsVisible"
-      v-show="commentsFabVisible"
+      v-show="commentsFabVisible && narrowViewport"
       type="button"
       class="doc-page__comments-fab"
       :class="{ 'doc-page__comments-fab--active': mobileCommentsOpen }"
@@ -1747,7 +1766,51 @@ function formatReadTime(readAt: string): string {
   display: flex;
   justify-content: center;
 }
-/* 评论悬浮按钮：桌面收起时 / 移动端常驻（显隐由 v-show 控制） */
+/* 评论栏收回后的展开入口：贴屏幕右缘的竖向小气泡（飞书式） */
+.doc-page__comments-tab {
+  position: fixed;
+  right: 0;
+  top: 40%;
+  z-index: 75;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.7rem 0.4rem 0.7rem 0.5rem;
+  border: 1px solid var(--iwiki-border);
+  border-right: 0;
+  border-radius: 10px 0 0 10px;
+  background: var(--iwiki-card);
+  color: var(--iwiki-muted-fg);
+  font: inherit;
+  font-size: 0.7rem;
+  cursor: pointer;
+  box-shadow: -4px 4px 14px rgba(15, 23, 42, 0.12);
+  writing-mode: vertical-rl;
+  letter-spacing: 0.12em;
+}
+.doc-page__comments-tab:hover {
+  border-color: var(--iwiki-primary-border);
+  color: var(--iwiki-primary);
+}
+.doc-page__comments-tab-count {
+  display: inline-block;
+  min-width: 1.1rem;
+  padding: 0.05rem 0.25rem;
+  border-radius: 999px;
+  background: var(--iwiki-primary);
+  color: #fff;
+  font-size: 0.62rem;
+  letter-spacing: 0;
+  text-align: center;
+  writing-mode: horizontal-tb;
+}
+.doc-page__comments-tab-arrow {
+  writing-mode: horizontal-tb;
+  color: var(--iwiki-fg-secondary);
+}
+
+/* 评论悬浮按钮：移动端（评论栏为抽屉式） */
 .doc-page__comments-fab {
   position: fixed;
   right: 1rem;
