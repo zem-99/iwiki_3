@@ -28,8 +28,6 @@ import { useFavoriteStore } from '@/stores/wiki/useFavoriteStore';
 import CommentSidebar from '@/components/CommentSidebar.vue';
 import DocOutlinePanel, { type OutlineItem } from '@/components/DocOutlinePanel.vue';
 import AnnotationToolbar from '@/components/AnnotationToolbar.vue';
-import AnnotationNotes from '@/components/AnnotationNotes.vue';
-import AnnotationEditorModal from '@/components/AnnotationEditorModal.vue';
 import { useAnnotationSelection } from '@/composables/wiki/useAnnotationSelection';
 import { removeQuoteFromSource } from '@/utils/annotation-dom';
 import type { PageAnnotation, SelectionInfo } from '@/types/comment';
@@ -120,24 +118,23 @@ const watermarkOn = computed(() => Boolean(page.value?.pageConfig?.watermark));
 const disableCopyOn = computed(() => Boolean(page.value?.pageConfig?.disableCopy));
 const watermarkText = computed(() => wiki.currentUser.name || wiki.currentUser.id);
 
-/* ---------- 正文行内批注（评论上的批注由评论区自己渲染） ---------- */
+/* ---------- 正文评论锚点（红虚线）与选区气泡 ---------- */
 const docBodyRef = ref<HTMLElement | null>(null);
 const docAnnotations = ref<PageAnnotation[]>([]);
-const annotationEditorOpen = ref(false);
-const pendingSelection = ref<SelectionInfo | null>(null);
-const editingAnnotationId = ref('');
-const editingAnnotationBody = ref('');
 
 const pageLevelAnnotations = computed(() =>
   docAnnotations.value.filter((item) => !item.commentId)
 );
 /** 评论锚点批注（body 为空、挂在评论上）：正文里渲染红虚线，交互走评论栏 */
 const anchorAnnotations = computed(() => docAnnotations.value.filter((item) => item.commentId));
-/** 协同块编辑器（Tiptap）用的锚点列表：Yjs 相对位置编码驱动红虚线 decoration */
+/** 协同块编辑器（Tiptap）用的锚点列表：Yjs 相对位置编码驱动红虚线 decoration；
+ *  查看态创建的锚点没有 anchorJson，由编辑器用 quote 文本搜索兜底定位 */
 const editorCommentAnchors = computed(() =>
-  anchorAnnotations.value
-    .filter((item) => item.anchorJson)
-    .map((item) => ({ id: item.id, quote: item.quote, anchorJson: item.anchorJson }))
+  anchorAnnotations.value.map((item) => ({
+    id: item.id,
+    quote: item.quote,
+    anchorJson: item.anchorJson,
+  }))
 );
 
 /** 评论区（右栏）：已发布文档对读者开放；未发布文档作者/编辑者也可用（与后端口径一致） */
@@ -195,31 +192,40 @@ async function removeDocAnnotation(annotationId: string) {
 const annotationLayer = useAnnotationSelection({
   container: docBodyRef,
   annotations: pageLevelAnnotations,
-  // 评论锚点只负责「这里有条评论」的红虚线渲染；选区交互（取消批注等）仅限普通批注
+  // 评论锚点只负责「这里有条评论」的红虚线渲染
   extraAnnotations: anchorAnnotations,
   canCut: () => Boolean(page.value) && wiki.canEditPage(page.value!),
   onCut: cutDocSelection,
-  onAnnotate: (selection) => {
-    pendingSelection.value = selection;
-    editingAnnotationId.value = '';
-    editingAnnotationBody.value = '';
-    annotationEditorOpen.value = true;
-  },
   // 「评论」按钮是否可用在每次选区时判断（页面异步加载后 commentsVisible 才为 true）
   onComment: (selection) => onToolbarComment(selection),
   canComment: () => commentsVisible.value,
-  onRemove: removeDocAnnotation,
 });
 
-function openAnnotationEditor(annotation: PageAnnotation) {
-  pendingSelection.value = null;
-  editingAnnotationId.value = annotation.id;
-  editingAnnotationBody.value = annotation.body;
-  annotationEditorOpen.value = true;
+/** 由批注 mark 构造选区信息（用于在红虚线上冒气泡后发起评论/复制） */
+function selectionInfoFromMark(mark: HTMLElement): SelectionInfo | null {
+  const container = docBodyRef.value;
+  if (!container) return null;
+  const range = document.createRange();
+  range.selectNodeContents(mark);
+  const text = range.toString();
+  if (!text.trim()) return null;
+  const before = document.createRange();
+  before.selectNodeContents(container);
+  before.setEnd(range.startContainer, range.startOffset);
+  const startOffset = before.toString().length;
+  const endOffset = startOffset + text.length;
+  const full = container.textContent ?? '';
+  return {
+    text,
+    prefix: full.slice(Math.max(0, startOffset - 40), startOffset),
+    suffix: full.slice(endOffset, endOffset + 40),
+    startOffset,
+    endOffset,
+  };
 }
 
 function onClickDocBody(event: MouseEvent) {
-  // 术语高亮：先看是否点在高亮术语上（划选文字时不跳转，避免和批注选区抢事件）
+  // 术语高亮：先看是否点在高亮术语上（划选文字时不跳转，避免和选区抢事件）
   const glossaryEl = (event.target as HTMLElement | null)?.closest?.('.iwiki-glossary') as
     | HTMLElement
     | null;
@@ -231,44 +237,15 @@ function onClickDocBody(event: MouseEvent) {
     return;
   }
 
+  // 点击红虚线（或旧批注高亮）：在该段文字上冒气泡（评论/复制），不再直接跳评论栏
   const mark = (event.target as HTMLElement | null)?.closest?.('mark[data-anno-id]') as
     | HTMLElement
     | null;
-  const id = mark?.dataset.annoId;
-  if (!id) return;
-  const annotation = docAnnotations.value.find((item) => item.id === id);
-  if (!annotation) return;
-  // 评论锚点 → 定位评论栏里的评论；普通批注 → 打开批注编辑框
-  if (annotation.commentId) {
-    focusAnchorComment(annotation);
-    return;
-  }
-  openAnnotationEditor(annotation);
-}
-
-async function submitDocAnnotation(text: string) {
-  const current = page.value;
-  if (!current) return;
-  try {
-    if (editingAnnotationId.value) {
-      await api.updatePageAnnotation(editingAnnotationId.value, text);
-    } else {
-      const selection = pendingSelection.value;
-      if (!selection) return;
-      await api.createPageAnnotation(current.id, {
-        quote: selection.text,
-        prefix: selection.prefix,
-        suffix: selection.suffix,
-        startOffset: selection.startOffset,
-        endOffset: selection.endOffset,
-        body: text,
-      });
-    }
-    annotationEditorOpen.value = false;
-    await refreshAnnotations();
-  } catch (e) {
-    window.alert(e instanceof Error ? e.message : '保存批注失败');
-  }
+  if (!mark) return;
+  const range = document.createRange();
+  range.selectNodeContents(mark);
+  const info = selectionInfoFromMark(mark);
+  if (info) annotationLayer.showAtRange(range, info);
 }
 
 /** 剪切正文：从文档源文里删除选中文字并保存（需要编辑权限） */
@@ -580,28 +557,30 @@ const hasToc = computed(() => {
   return tocItems.value.length > 0 && (type === 'doc' || type === 'md');
 });
 
+/** 当前标题宿主：编辑态 = Tiptap / 分栏预览；阅读态 = 正文容器 */
+function headingHost(): { root: HTMLElement | null; editorMode: boolean } {
+  if (isEditorHost.value) {
+    // 块编辑器（Tiptap）优先；Markdown 分栏协同则读右侧预览的标题 DOM
+    const pm = editorHostRef.value?.querySelector<HTMLElement>('.ProseMirror');
+    if (pm) return { root: pm, editorMode: true };
+    return {
+      root:
+        editorHostRef.value?.querySelector<HTMLElement>(
+          '.sl-md-split__pane--preview .sl-markdown'
+        ) ?? null,
+      editorMode: false,
+    };
+  }
+  return { root: docBodyRef.value, editorMode: false };
+}
+
 /**
  * 大纲直接读渲染后的标题 DOM（阅读态 / Markdown 分栏预览）
  * 或 Tiptap 文档的标题节点（块编辑器协同态）。
  * 以真实 DOM 为准保证「目录里有的，正文里一定点得到」，并自动跟随渲染器规则。
  */
 function refreshOutline() {
-  let root: HTMLElement | null = null;
-  let editorMode = false;
-  if (isEditorHost.value) {
-    // 块编辑器（Tiptap）优先；Markdown 分栏协同则读右侧预览的标题 DOM
-    root = editorHostRef.value?.querySelector<HTMLElement>('.ProseMirror') ?? null;
-    if (root) {
-      editorMode = true;
-    } else {
-      root =
-        editorHostRef.value?.querySelector<HTMLElement>(
-          '.sl-md-split__pane--preview .sl-markdown'
-        ) ?? null;
-    }
-  } else {
-    root = docBodyRef.value;
-  }
+  const { root, editorMode } = headingHost();
   if (!root) {
     tocItems.value = [];
     headingEls = [];
@@ -690,16 +669,28 @@ const workbenchClass = computed(() => ({
  * 跳转到正文标题。
  * 不用 href="#id"：页面存在 <base href="/">，片段链接会被解析成 `/#id`，
  * 触发路由把 `/` 重定向到 `/spaces`，直接把用户带离文档。
+ *
+ * 定位必须**实时重查**标题元素（正文 v-html 重渲染后缓存元素会脱离文档树，
+ * 用缓存 scrollIntoView 会静默失败——「时好时坏」的根源）；滚动用 scrollTo
+ * 精确落到「标题顶部 = 吸顶总高」，不用 scrollIntoView（平滑滚动易被打断、
+ * 且会被 sticky 栏遮挡导致落点偏移）。
  */
 function gotoHeading(key: string) {
+  refreshOutline();
   const entry = headingEls.find((item) => item.key === key);
   if (!entry) return;
-  entry.el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const docTop = entry.el.getBoundingClientRect().top + window.scrollY;
+  // 吸顶总高：应用顶栏 + 返回栏（取真实元素高度；CSS 变量是 rem，parseFloat 会解析错）
+  const headerH = document.querySelector<HTMLElement>('.wiki-header')?.offsetHeight ?? 52;
+  const topbarH = document.querySelector<HTMLElement>('.doc-page__topbar')?.offsetHeight ?? 43;
+  const target = Math.max(0, docTop - headerH - topbarH - 12);
+  window.scrollTo({ top: target, behavior: 'auto' });
   if (!isEditorHost.value) {
     // 更新地址栏但不触发路由；replaceState 不受 <base> 影响
     const next = `${location.pathname}${location.search}#${encodeURIComponent(key)}`;
     window.history.replaceState(window.history.state, '', next);
   }
+  scheduleSpy();
 }
 
 /* ---------- scrollspy：以屏幕中线为基准同步大纲与评论高亮 ---------- */
@@ -749,7 +740,8 @@ function updateSpy() {
   for (const annotation of anchorAnnotations.value) {
     let top: number | null = null;
     if (blockApi) {
-      top = blockApi.getAnchorRect?.(annotation.anchorJson)?.top ?? null;
+      // 编辑态：Yjs 锚点优先；查看态创建的锚点（无 anchorJson）由 quote 文本搜索兜底
+      top = blockApi.getAnchorRect?.(annotation.anchorJson, annotation.quote)?.top ?? null;
     } else {
       const mark = docBodyRef.value?.querySelector<HTMLElement>(
         `mark[data-anno-id="${annotation.id}"]`
@@ -773,7 +765,7 @@ function updateSpy() {
   } else if (pending.range) {
     pendingTop.value = pending.range.getBoundingClientRect().top;
   } else if (pending.draft.anchorJson) {
-    pendingTop.value = blockApi?.getAnchorRect?.(pending.draft.anchorJson)?.top ?? null;
+    pendingTop.value = blockApi?.getAnchorRect?.(pending.draft.anchorJson, pending.draft.text)?.top ?? null;
   } else {
     pendingTop.value = null;
   }
@@ -863,7 +855,7 @@ function focusAnchorComment(annotation: PageAnnotation) {
   commentsSidebarRef.value?.focusComment(annotation.commentId);
   const blockApi = isEditorHost.value ? blockEditorApi() : null;
   if (blockApi) {
-    if (annotation.anchorJson && blockApi.scrollToAnchor?.(annotation.anchorJson)) {
+    if (blockApi.scrollToAnchor?.(annotation.anchorJson, annotation.quote)) {
       blockApi.flashAnchor?.(annotation.id);
     }
     return;
@@ -1427,7 +1419,6 @@ function formatReadTime(readAt: string): string {
             ref="docBodyRef"
             class="doc-article__body iwiki-prose anno-host"
             :data-doc-font="docFont || undefined"
-            @mouseup="annotationLayer.onMouseUp"
             @click="onClickDocBody"
             @mouseover="onDocBodyMouseOver"
             @mouseleave="glossaryTip = null"
@@ -1467,16 +1458,6 @@ function formatReadTime(readAt: string): string {
           </div>
           </div>
         </div>
-
-        <section v-if="pageLevelAnnotations.length" class="doc-annotations">
-          <h2 class="doc-annotations__title">本页批注</h2>
-          <AnnotationNotes
-            :annotations="pageLevelAnnotations"
-            :orphan-ids="annotationLayer.orphanIds.value"
-            @edit="openAnnotationEditor"
-            @remove="(annotation: PageAnnotation) => removeDocAnnotation(annotation.id)"
-          />
-        </section>
 
         <!-- 子文档：飞书式「本页目录」，按需加载、可续拉，不整屏罗列 -->
         <section
@@ -1691,18 +1672,9 @@ function formatReadTime(readAt: string): string {
   <AnnotationToolbar
     v-if="page && canView && !(canEdit && isCollabDoc)"
     :state="annotationLayer.toolbar"
-    @annotate="annotationLayer.annotateSelection"
     @comment="annotationLayer.commentSelection"
     @copy="annotationLayer.copySelection"
     @cut="annotationLayer.cutSelection"
-    @remove="annotationLayer.removeAnnotation"
-  />
-
-  <AnnotationEditorModal
-    v-model="annotationEditorOpen"
-    :selection="pendingSelection"
-    :initial-body="editingAnnotationId ? editingAnnotationBody : undefined"
-    @submit="submitDocAnnotation"
   />
 </template>
 
@@ -1781,17 +1753,6 @@ function formatReadTime(readAt: string): string {
   margin: 0;
   font-size: 0.875rem;
   color: var(--iwiki-muted-fg);
-}
-.doc-annotations {
-  margin-top: 1.5rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--iwiki-border-subtle);
-}
-.doc-annotations__title {
-  margin: 0;
-  font-size: 0.95rem;
-  font-weight: 650;
-  color: var(--iwiki-fg);
 }
 .doc-article {
   width: 100%;
@@ -2017,7 +1978,6 @@ function formatReadTime(readAt: string): string {
 .doc-article__type-placeholder p { margin: 0; font-size: .8125rem; }
 /* 大纲/评论已迁到页面左右两栏，正文永远是单列居中 */
 .doc-article__body-wrap { display: block; }
-.doc-article__body { min-width: 0; padding: 0; }
 
 /* 他人正在编辑提示条 */
 .doc-article__editing-banner {

@@ -1,12 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, toRef } from 'vue';
+import { computed, ref } from 'vue';
 import { api } from '@/services/api';
-import type { PageAnnotation, PageComment, SelectionInfo } from '@/types/comment';
-import { removeQuoteFromSource } from '@/utils/annotation-dom';
-import { useAnnotationSelection } from '@/composables/wiki/useAnnotationSelection';
-import AnnotationToolbar from '@/components/AnnotationToolbar.vue';
-import AnnotationNotes from '@/components/AnnotationNotes.vue';
-import AnnotationEditorModal from '@/components/AnnotationEditorModal.vue';
+import type { PageComment } from '@/types/comment';
 import MentionTextarea from '@/components/MentionTextarea.vue';
 import { normalizeAvatarUrl } from '@/utils/avatar';
 
@@ -14,119 +9,26 @@ const props = defineProps<{
   comment: PageComment;
   pageId: string;
   viewerId: string;
-  annotations: PageAnnotation[];
   /** 楼中楼回复（仅顶层评论有） */
   replies?: PageComment[];
-  /** 回复自己的批注分组（由评论区统一计算，避免逐条过滤） */
-  annotationsByComment?: Map<string, PageAnnotation[]>;
   /** 回复层级：true 时不再显示「回复」按钮（最多两级） */
   isReply?: boolean;
-  /** 平台管理员：可删除他人评论与批注（编辑仍限本人） */
+  /** 平台管理员：可删除他人评论（编辑仍限本人） */
   canModerate?: boolean;
 }>();
 const emit = defineEmits<{
   'comment-updated': [PageComment];
   'comment-deleted': [string];
-  'annotations-changed': [];
   'reply-created': [PageComment];
 }>();
 
-const bodyRef = ref<HTMLElement | null>(null);
 const editing = ref(false);
 const draft = ref('');
 const replying = ref(false);
 const replyDraft = ref('');
 const replySubmitting = ref(false);
-const editorOpen = ref(false);
-const pendingSelection = ref<SelectionInfo | null>(null);
-const editingAnnotationId = ref('');
-const editingBody = ref('');
-/** 共享空数组：回复没有批注时避免每次渲染新建数组，触发深度 watch 重绘 */
-const EMPTY_ANNOTATIONS: PageAnnotation[] = [];
 
 const isOwn = computed(() => props.comment.userId === props.viewerId);
-const annotationRef = toRef(props, 'annotations');
-
-async function removeAnnotationById(annotationId: string) {
-  try {
-    await api.deletePageAnnotation(annotationId);
-    emit('annotations-changed');
-  } catch (e) {
-    window.alert(e instanceof Error ? e.message : '取消批注失败');
-  }
-}
-
-const annotationLayer = useAnnotationSelection({
-  container: bodyRef,
-  annotations: annotationRef,
-  canCut: () => isOwn.value,
-  onCut: cutSelection,
-  onAnnotate: (selection) => {
-    pendingSelection.value = selection;
-    editingAnnotationId.value = '';
-    editingBody.value = '';
-    editorOpen.value = true;
-  },
-  onRemove: removeAnnotationById,
-});
-
-function openAnnotationEditor(annotation: PageAnnotation) {
-  pendingSelection.value = null;
-  editingAnnotationId.value = annotation.id;
-  editingBody.value = annotation.body;
-  editorOpen.value = true;
-}
-
-/** 点击正文里的高亮：打开对应批注 */
-function onClickBody(event: MouseEvent) {
-  const mark = (event.target as HTMLElement | null)?.closest?.('mark[data-anno-id]') as
-    | HTMLElement
-    | null;
-  const id = mark?.dataset.annoId;
-  if (!id) return;
-  const annotation = props.annotations.find((item) => item.id === id);
-  if (annotation) openAnnotationEditor(annotation);
-}
-
-async function submitAnnotation(text: string) {
-  try {
-    if (editingAnnotationId.value) {
-      await api.updatePageAnnotation(editingAnnotationId.value, text);
-    } else {
-      const selection = pendingSelection.value;
-      if (!selection) return;
-      await api.createPageAnnotation(props.pageId, {
-        quote: selection.text,
-        prefix: selection.prefix,
-        suffix: selection.suffix,
-        startOffset: selection.startOffset,
-        endOffset: selection.endOffset,
-        body: text,
-        commentId: props.comment.id,
-      });
-    }
-    editorOpen.value = false;
-    emit('annotations-changed');
-  } catch (e) {
-    window.alert(e instanceof Error ? e.message : '保存批注失败');
-  }
-}
-
-async function cutSelection(selection: SelectionInfo) {
-  const next = removeQuoteFromSource(props.comment.content, selection);
-  if (next === null) {
-    window.alert('剪切失败：选中文字与评论源文不完全一致，请改用「编辑」处理。');
-    return;
-  }
-  if (!window.confirm('剪切会从评论原文中删除这段文字，确定继续？')) return;
-  try {
-    const { comment } = await api.updatePageComment(props.comment.id, next);
-    emit('comment-updated', comment);
-    emit('annotations-changed');
-  } catch (e) {
-    window.alert(e instanceof Error ? e.message : '剪切失败');
-  }
-}
 
 function startEdit() {
   draft.value = props.comment.content;
@@ -146,7 +48,7 @@ async function saveEdit() {
 }
 
 async function removeComment() {
-  if (!window.confirm('删除这条评论？其上的批注也会一并删除。')) return;
+  if (!window.confirm('删除这条评论？')) return;
   try {
     await api.deletePageComment(props.comment.id);
     emit('comment-deleted', props.comment.id);
@@ -225,39 +127,9 @@ function formatTime(iso: string) {
       </div>
     </div>
 
-    <div
-      v-else
-      ref="bodyRef"
-      class="comment-item__body anno-host"
-      @mouseup="annotationLayer.onMouseUp"
-      @click="onClickBody"
-    >
+    <div v-else class="comment-item__body">
       <SlMarkdownView :content="comment.content" />
     </div>
-
-    <AnnotationNotes
-      :annotations="annotations"
-      :orphan-ids="annotationLayer.orphanIds.value"
-      :can-moderate="canModerate"
-      @edit="openAnnotationEditor"
-      @remove="(annotation: PageAnnotation) => removeAnnotationById(annotation.id)"
-    />
-
-    <AnnotationToolbar
-      :state="annotationLayer.toolbar"
-      @annotate="annotationLayer.annotateSelection"
-      @copy="annotationLayer.copySelection"
-      @cut="annotationLayer.cutSelection"
-      @remove="annotationLayer.removeAnnotation"
-    />
-
-    <AnnotationEditorModal
-      v-model="editorOpen"
-      :selection="pendingSelection"
-      :initial-body="editingAnnotationId ? editingBody : undefined"
-      :readonly="Boolean(editingAnnotationId) && !isOwn"
-      @submit="submitAnnotation"
-    />
 
     <div v-if="replying && !isReply" class="comment-item__reply-box">
       <MentionTextarea
@@ -280,13 +152,10 @@ function formatTime(iso: string) {
         :comment="reply"
         :page-id="pageId"
         :viewer-id="viewerId"
-        :annotations="annotationsByComment?.get(reply.id) ?? EMPTY_ANNOTATIONS"
-        :annotations-by-comment="annotationsByComment"
         :can-moderate="canModerate"
         is-reply
         @comment-updated="(updated: PageComment) => emit('comment-updated', updated)"
         @comment-deleted="(id: string) => emit('comment-deleted', id)"
-        @annotations-changed="emit('annotations-changed')"
       />
     </div>
   </article>
@@ -294,10 +163,9 @@ function formatTime(iso: string) {
 
 <style scoped>
 .comment-item {
-  padding: 0.85rem 0.9rem;
-  border: 1px solid var(--iwiki-border-subtle);
-  border-radius: 8px;
-  background: var(--iwiki-card);
+  padding: 0.5rem 0.4rem;
+  border-radius: 6px;
+  background: transparent;
   /* 从邮件链接跳进来时，避免被吸顶标题栏挡住 */
   scroll-margin-top: 5rem;
 }
@@ -310,28 +178,30 @@ function formatTime(iso: string) {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.4rem;
 }
 .comment-item__meta {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
-.comment-item__name { font-size: 0.84rem; font-weight: 600; color: var(--iwiki-fg); }
-.comment-item__time { font-size: 0.72rem; color: var(--iwiki-muted-fg); }
-.comment-item__actions { margin-left: auto; display: flex; gap: 0.4rem; }
+.comment-item__name { font-size: 0.8rem; font-weight: 600; color: var(--iwiki-fg); }
+.comment-item__time { font-size: 0.68rem; color: var(--iwiki-muted-fg); }
+.comment-item__actions { margin-left: auto; display: flex; gap: 0.25rem; opacity: 0; transition: opacity 0.12s ease; }
+/* 飞书式：悬停评论卡时才浮现操作按钮 */
+.comment-item:hover .comment-item__actions { opacity: 1; }
 .comment-item__btn {
-  padding: 0.15rem 0.5rem;
-  border: 1px solid var(--iwiki-border-subtle);
-  border-radius: 999px;
+  padding: 0.12rem 0.45rem;
+  border: 0;
+  border-radius: 4px;
   background: transparent;
   color: var(--iwiki-muted-fg);
   font: inherit;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   cursor: pointer;
 }
-.comment-item__btn:hover { border-color: var(--iwiki-primary-border); color: var(--iwiki-primary); }
-.comment-item__body { font-size: 0.86rem; }
+.comment-item__btn:hover { background: var(--iwiki-primary-soft); color: var(--iwiki-primary); }
+.comment-item__body { font-size: 0.8rem; color: var(--iwiki-fg); overflow-wrap: anywhere; }
 .comment-item__edit-actions {
   display: flex;
   justify-content: flex-end;
@@ -339,15 +209,15 @@ function formatTime(iso: string) {
   margin-top: 0.5rem;
 }
 .comment-item__reply-box {
-  margin-top: 0.6rem;
-  padding-top: 0.6rem;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
   border-top: 1px dashed var(--iwiki-border-subtle);
 }
 .comment-item__replies {
   display: grid;
-  gap: 0.5rem;
-  margin-top: 0.65rem;
-  padding-left: 0.9rem;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  padding-left: 0.7rem;
   border-left: 2px solid var(--iwiki-border-subtle);
 }
 </style>

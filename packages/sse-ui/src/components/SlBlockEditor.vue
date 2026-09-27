@@ -290,43 +290,54 @@ const commentAnchorExtension = Extension.create({
             if (!mapping) return DecorationSet.empty;
             const decos: Decoration[] = [];
             for (const anchor of anchors) {
+              let from = -1;
+              let to = -1;
               const payload = decodeAnchorPayload(anchor.anchorJson);
-              if (!payload) continue;
-              try {
-                const fromRaw = relativePositionToAbsolutePosition(
-                  ydoc,
-                  fragment,
-                  Y.decodeRelativePosition(payload.a),
-                  mapping
-                );
-                const toRaw = relativePositionToAbsolutePosition(
-                  ydoc,
-                  fragment,
-                  Y.decodeRelativePosition(payload.h),
-                  mapping
-                );
-                if (fromRaw == null || toRaw == null) continue;
-                const from = Math.min(fromRaw, toRaw);
-                const to = Math.max(fromRaw, toRaw);
-                if (to <= from) continue;
-                const text = state.doc.textBetween(from, to, '\n');
-                const drift = text.replace(/\s+/g, '') !== anchor.quote.replace(/\s+/g, '');
-                decos.push(
-                  Decoration.inline(
-                    from,
-                    to,
-                    {
-                      class: `sl-anno-anchor${drift ? ' sl-anno-anchor--drift' : ''}${
-                        anchor.id === pluginState?.activeId ? ' sl-anno-anchor--active' : ''
-                      }`,
-                      'data-comment-anchor': anchor.id,
-                    },
-                    { id: anchor.id }
-                  )
-                );
-              } catch {
-                /* 相对位置失效（文档被重建等）：跳过该锚点 */
+              if (payload) {
+                try {
+                  const fromRaw = relativePositionToAbsolutePosition(
+                    ydoc,
+                    fragment,
+                    Y.decodeRelativePosition(payload.a),
+                    mapping
+                  );
+                  const toRaw = relativePositionToAbsolutePosition(
+                    ydoc,
+                    fragment,
+                    Y.decodeRelativePosition(payload.h),
+                    mapping
+                  );
+                  if (fromRaw != null && toRaw != null) {
+                    from = Math.min(fromRaw, toRaw);
+                    to = Math.max(fromRaw, toRaw);
+                  }
+                } catch {
+                  /* 相对位置失效（文档被重建等）：回退到 quote 文本搜索 */
+                }
               }
+              // 查看态创建的锚点没有 anchorJson（或已失效）：用 quote 文本搜索兜底
+              if (from < 0) {
+                const located = locateQuote(state.doc, anchor.quote);
+                if (!located) continue;
+                from = located.from;
+                to = located.to;
+              }
+              if (to <= from) continue;
+              const text = state.doc.textBetween(from, to, '\n');
+              const drift = text.replace(/\s+/g, '') !== anchor.quote.replace(/\s+/g, '');
+              decos.push(
+                Decoration.inline(
+                  from,
+                  to,
+                  {
+                    class: `sl-anno-anchor${drift ? ' sl-anno-anchor--drift' : ''}${
+                      anchor.id === pluginState?.activeId ? ' sl-anno-anchor--active' : ''
+                    }`,
+                    'data-comment-anchor': anchor.id,
+                  },
+                  { id: anchor.id }
+                )
+              );
             }
             return decos.length ? DecorationSet.create(state.doc, decos) : DecorationSet.empty;
           },
@@ -489,42 +500,66 @@ function emitCommentSelection() {
   emit('comment', { text, anchorJson });
 }
 
-/** 解析锚点 → 当前文档位置与该处文本（text 与引用不符即「原文已修改」） */
-function resolveAnchor(anchorJson: string): { from: number; to: number; text: string } | null {
+/** 在文档文本里搜索 quote（查看态创建的锚点没有 Yjs 编码时的兜底定位）；单文本节点内匹配 */
+function locateQuote(doc: NonNullable<typeof editor.value>['state']['doc'], quote: string): { from: number; to: number } | null {
+  if (!quote) return null;
+  let result: { from: number; to: number } | null = null;
+  doc.descendants((node, pos) => {
+    if (result || !node.isText || !node.text) return;
+    const idx = node.text.indexOf(quote);
+    if (idx >= 0) result = { from: pos + idx, to: pos + idx + quote.length };
+  });
+  return result;
+}
+
+/** 解析锚点 → 当前文档位置与该处文本（text 与引用不符即「原文已修改」）。
+ *  anchorJson 缺失/失效时用 quote 文本搜索兜底。 */
+function resolveAnchor(anchorJson: string, quote?: string): { from: number; to: number; text: string } | null {
   const instance = editor.value;
   const fragment = props.collabFragment;
   if (!instance || instance.isDestroyed || !fragment || !fragment.doc) return null;
+  let from = -1;
+  let to = -1;
   const payload = decodeAnchorPayload(anchorJson);
-  if (!payload) return null;
-  const mapping = ySyncMapping(instance);
-  if (!mapping) return null;
-  try {
-    const fromRaw = relativePositionToAbsolutePosition(
-      fragment.doc,
-      fragment,
-      Y.decodeRelativePosition(payload.a),
-      mapping
-    );
-    const toRaw = relativePositionToAbsolutePosition(
-      fragment.doc,
-      fragment,
-      Y.decodeRelativePosition(payload.h),
-      mapping
-    );
-    if (fromRaw == null || toRaw == null) return null;
-    const from = Math.min(fromRaw, toRaw);
-    const to = Math.max(fromRaw, toRaw);
-    if (to <= from) return null;
-    return { from, to, text: instance.state.doc.textBetween(from, to, '\n') };
-  } catch {
-    return null;
+  if (payload) {
+    const mapping = ySyncMapping(instance);
+    if (mapping) {
+      try {
+        const fromRaw = relativePositionToAbsolutePosition(
+          fragment.doc,
+          fragment,
+          Y.decodeRelativePosition(payload.a),
+          mapping
+        );
+        const toRaw = relativePositionToAbsolutePosition(
+          fragment.doc,
+          fragment,
+          Y.decodeRelativePosition(payload.h),
+          mapping
+        );
+        if (fromRaw != null && toRaw != null) {
+          from = Math.min(fromRaw, toRaw);
+          to = Math.max(fromRaw, toRaw);
+        }
+      } catch {
+        /* 回退到 quote 搜索 */
+      }
+    }
   }
+  if (from < 0) {
+    const located = locateQuote(instance.state.doc, quote ?? '');
+    if (!located) return null;
+    from = located.from;
+    to = located.to;
+  }
+  if (to <= from) return null;
+  return { from, to, text: instance.state.doc.textBetween(from, to, '\n') };
 }
 
 /** 滚动正文使锚点可见（编辑器内部滚动容器，不带动外层页面） */
-function scrollToAnchor(anchorJson: string): boolean {
+function scrollToAnchor(anchorJson: string, quote?: string): boolean {
   const instance = editor.value;
-  const resolved = resolveAnchor(anchorJson);
+  const resolved = resolveAnchor(anchorJson, quote);
   const canvas = root.value?.querySelector('.sl-block__canvas');
   if (!instance || !resolved || !canvas) return false;
   try {
@@ -559,9 +594,9 @@ function flashAnchor(annotationId: string) {
 }
 
 /** 锚点当前的视口矩形（scrollspy 判断「评论锚点是否在屏幕中线附近」） */
-function getAnchorRect(anchorJson: string): DOMRect | null {
+function getAnchorRect(anchorJson: string, quote?: string): DOMRect | null {
   const instance = editor.value;
-  const resolved = resolveAnchor(anchorJson);
+  const resolved = resolveAnchor(anchorJson, quote);
   if (!instance || instance.isDestroyed || !resolved) return null;
   try {
     const a = instance.view.coordsAtPos(resolved.from);
@@ -579,13 +614,23 @@ function getAnchorRect(anchorJson: string): DOMRect | null {
   }
 }
 
-/** 点击正文里的锚点标记 → 通知父级定位评论卡 */
+/** 点击正文里的锚点标记 → 选中该段文字（冒出编辑器气泡）并通知父级定位评论卡 */
 function onCanvasClick(event: MouseEvent) {
   const mark = (event.target as HTMLElement | null)?.closest?.('[data-comment-anchor]') as
     | HTMLElement
     | null;
   const id = mark?.getAttribute('data-comment-anchor');
-  if (id) emit('anchorClick', id);
+  if (!id) return;
+  const instance = editor.value;
+  const anchor = (props.commentAnchors ?? []).find((item) => item.id === id);
+  if (instance && anchor) {
+    const resolved = resolveAnchor(anchor.anchorJson, anchor.quote);
+    if (resolved) {
+      // 选中该段：selectionchange 让编辑器气泡出现（气泡里可继续评论/加粗等）
+      instance.commands.setTextSelection({ from: resolved.from, to: resolved.to });
+    }
+  }
+  emit('anchorClick', id);
 }
 
 function updateBubble() {

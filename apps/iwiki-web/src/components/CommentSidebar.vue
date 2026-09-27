@@ -12,6 +12,7 @@ import { api } from '@/services/api';
 import type { PageAnnotation, PageComment } from '@/types/comment';
 import CommentItem from '@/components/CommentItem.vue';
 import CommentLimitDialog from '@/components/CommentLimitDialog.vue';
+import MentionTextarea from '@/components/MentionTextarea.vue';
 import { useWikiStore } from '@/stores/wiki';
 import type { PageCommentLimits } from '@/types/comment';
 
@@ -81,25 +82,59 @@ const anchorByComment = computed(() => {
   }
   return map;
 });
-/** 锚点评论（有位置度量，浮层展示） */
-const anchoredComments = computed(() =>
-  topLevelComments.value.filter((item) => anchorByComment.value.has(item.id))
-);
 /** 无锚点评论（旧数据/无锚点批注的评论）：列表底部顺序展示 */
 const floatingComments = computed(() =>
   topLevelComments.value.filter((item) => !anchorByComment.value.has(item.id))
 );
-/** 挂在评论正文上的批注（body 非空）：交给 CommentItem 原有批注层渲染 */
-const notesByComment = computed(() => {
-  const map = new Map<string, PageAnnotation[]>();
-  for (const item of annotations.value) {
-    if (!item.commentId || !item.body.trim()) continue;
-    const list = map.get(item.commentId) ?? [];
-    list.push(item);
-    map.set(item.commentId, list);
+
+/* ---------- 同句评论分组：同一语句的多条评论折叠在第一张卡下 ---------- */
+/**
+ * 组键 = 引用文本 + 位置族。编辑态/查看态创建的锚点编码不同、查看态各次会话的
+ * 偏移也不同，但「同一语句」的 quote 相同——用 quote + 位置族（编辑态锚点归 @e，
+ * 查看态锚点按偏移区间）保证跨创建方式能并组，同时不同位置的重复短句不误并。
+ */
+const groupKeyByComment = computed(() => {
+  const map = new Map<string, string>();
+  for (const [commentId, anchor] of anchorByComment.value) {
+    const base = anchor.quote.replace(/\s+/g, '');
+    const pos =
+      anchor.anchorJson || anchor.startOffset < 0
+        ? '@e'
+        : `@off:${anchor.startOffset}:${anchor.endOffset}`;
+    map.set(commentId, base + pos);
   }
   return map;
 });
+const anchoredGroups = computed(() => {
+  const groups = new Map<string, { key: string; anchor: PageAnnotation; comments: PageComment[] }>();
+  for (const comment of topLevelComments.value) {
+    const anchor = anchorByComment.value.get(comment.id);
+    if (!anchor) continue;
+    const key = groupKeyByComment.value.get(comment.id) ?? comment.id;
+    const group = groups.get(key);
+    if (group) group.comments.push(comment);
+    else groups.set(key, { key, anchor, comments: [comment] });
+  }
+  return [...groups.values()];
+});
+const expandedGroups = ref(new Set<string>());
+function toggleGroup(key: string) {
+  const next = new Set(expandedGroups.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  expandedGroups.value = next;
+}
+// 展开/收起改变卡片高度：补测一次再重排
+watch(
+  expandedGroups,
+  () => {
+    void nextTick(() => {
+      measureHeights();
+      void nextTick(layout);
+    });
+  },
+  { deep: true }
+);
 
 /* ---------- 浮层布局：视口 top → 列表内容坐标 + 简单避让 ---------- */
 const listRef = ref<HTMLElement | null>(null);
@@ -126,7 +161,7 @@ function measureHeights() {
   cardHeights.value = heights;
 }
 
-/** 依据视口 top 与实测高度计算卡片位置：随锚点滚动、越界时钳制到列表可视区、互相避让 */
+/** 依据视口 top 与实测高度计算卡片位置：随锚点滚动（允许滑出屏幕上/下缘）、互相避让 */
 function layout() {
   const list = listRef.value;
   if (!list) return;
@@ -146,13 +181,7 @@ function layout() {
   const resolved: Record<string, number> = {};
   let prevBottom = -Infinity;
   for (const entry of entries) {
-    // 锚点滚出可视区时钳制到列表上/下缘（飞书语义：卡片贴边可见，不消失）
-    const visMin = list.scrollTop + 4;
-    const visMax = list.scrollTop + Math.max(4, list.clientHeight - entry.height - 8);
-    let top = Math.min(Math.max(entry.top, visMin), visMax);
-    // 与上一张卡避让
-    top = Math.max(top, prevBottom + CARD_GAP);
-    top = Math.max(top, visMin);
+    const top = Math.max(entry.top, prevBottom + CARD_GAP);
     resolved[entry.id] = top;
     prevBottom = top + entry.height;
   }
@@ -162,12 +191,12 @@ function layout() {
 }
 
 watch(
-  () => [props.anchorTops, props.pendingTop, anchoredComments.value.length],
+  () => [props.anchorTops, props.pendingTop, anchoredGroups.value.length],
   () => layout()
 );
 // 卡片高度是渲染后才知道的：批注/待提交卡出现后补测一次再重排
 watch(
-  () => [anchoredComments.value.map((c) => c.id).join(','), Boolean(props.pendingTop)],
+  () => [anchoredGroups.value.map((g) => g.anchor.id).join(','), Boolean(props.pendingTop)],
   () => {
     void nextTick(() => {
       measureHeights();
@@ -208,17 +237,6 @@ async function focusCommentFromRoute() {
   if (!id) return;
   await nextTick();
   focusComment(id);
-}
-
-async function reloadAnnotations() {
-  try {
-    const data = await api.getPageAnnotations(props.pageId);
-    annotations.value = data.annotations;
-    truncatedAnnotations.value = data.truncated ?? false;
-    emit('annotations-loaded', data.annotations);
-  } catch {
-    /* 批注是附加能力：失败保留旧数据 */
-  }
 }
 
 function onLimitsSaved(next: PageCommentLimits) {
@@ -266,12 +284,19 @@ function flashCard(id: string) {
   window.setTimeout(() => el.classList.remove('cmt-side__card--flash'), 2400);
 }
 
-/** 定位某条评论（正文锚点点击、评论创建后调用）：栏内滚动 + 高亮 */
+/** 定位某条评论（正文锚点点击、评论创建后调用）：所在分组展开 + 栏内滚动 + 高亮 */
 function focusComment(id: string) {
-  const el = listRef.value?.querySelector<HTMLElement>(`[data-comment-card="${id}"]`);
-  if (!el) return;
-  scrollCardIntoView(el, 'center');
-  flashCard(id);
+  const key = groupKeyByComment.value.get(id);
+  if (key && !expandedGroups.value.has(key)) toggleGroup(key);
+  const selector = key
+    ? `[data-float-group="${CSS.escape(key)}"]`
+    : `[data-comment-card="${id}"]`;
+  void nextTick(() => {
+    const el = listRef.value?.querySelector<HTMLElement>(selector);
+    if (!el) return;
+    scrollCardIntoView(el, 'center');
+    flashCard(id);
+  });
 }
 
 /** scrollspy：正文滚动 → 高亮命中的评论卡（不抢滚动位置，只做 nearest） */
@@ -279,23 +304,42 @@ watch(
   () => props.activeCommentId,
   (id) => {
     if (!id) return;
-    const el = listRef.value?.querySelector<HTMLElement>(`[data-comment-card="${id}"]`);
+    const key = groupKeyByComment.value.get(id);
+    const selector = key
+      ? `[data-float-group="${CSS.escape(key)}"]`
+      : `[data-comment-card="${id}"]`;
+    const el = listRef.value?.querySelector<HTMLElement>(selector);
     if (el) scrollCardIntoView(el, 'nearest');
   }
 );
 
 /** 输入卡打开后聚焦输入框 */
-const pendingInputRef = ref<HTMLTextAreaElement | null>(null);
+const pendingBoxRef = ref<HTMLElement | null>(null);
 const pendingText = ref('');
 watch(
   () => props.pendingTop,
   (top, prev) => {
     if (top != null && prev == null) {
       pendingText.value = '';
-      void nextTick(() => pendingInputRef.value?.focus());
+      void nextTick(() => pendingBoxRef.value?.querySelector('textarea')?.focus());
     }
   }
 );
+
+/** 输入卡快捷键：Enter 发表（提及弹层打开时交给弹层）、Esc 取消 */
+function onPendingKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    cancelPending();
+    return;
+  }
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    // @ 提及候选弹层打开时 Enter 用于选人，不发表
+    if (pendingBoxRef.value?.querySelector('.mention-field__menu')) return;
+    event.preventDefault();
+    submitPending();
+  }
+}
 
 function submitPending() {
   const content = pendingText.value.trim();
@@ -359,13 +403,11 @@ defineExpose({ reload: load, focusComment });
               :comment="comment"
               :page-id="pageId"
               :viewer-id="wiki.currentUser.id"
-              :annotations="notesByComment.get(comment.id) ?? []"
               :replies="repliesByParent.get(comment.id) ?? []"
               :can-moderate="wiki.isPlatformAdmin"
               @comment-updated="onCommentUpdated"
               @comment-deleted="onCommentDeleted"
               @reply-created="onReplyCreated"
-              @annotations-changed="reloadAnnotations"
             />
           </div>
         </div>
@@ -376,38 +418,59 @@ defineExpose({ reload: load, focusComment });
           还没有评论。选中正文文字，点击气泡里的「评论」即可针对具体内容发起评论。
         </p>
 
-        <!-- 浮层卡片：与原文行高等高定位，随正文滚动同步 -->
+        <!-- 浮层卡片：与原文行高等高定位，随正文滚动同步（允许滑出屏幕）。
+             同一语句的多条评论折叠为一组，第一张卡底部「显示更多评论」展开 -->
         <div class="cmt-side__floats" :style="{ minHeight: `${floatCanvasHeight}px` }">
           <div
-            v-for="comment in anchoredComments"
-            :key="comment.id"
+            v-for="group in anchoredGroups"
+            :key="group.key"
             class="cmt-side__card cmt-side__card--float"
-            :data-comment-card="comment.id"
-            :data-float-card="anchorByComment.get(comment.id)?.id"
-            :style="{ top: `${cardTops[anchorByComment.get(comment.id)?.id ?? ''] ?? 0}px` }"
-            :class="{ 'cmt-side__card--active': comment.id === activeCommentId }"
+            :data-float-group="group.key"
+            :data-float-card="group.anchor.id"
+            :style="{ top: `${cardTops[group.anchor.id] ?? 0}px` }"
+            :class="{ 'cmt-side__card--active': group.comments.some((c) => c.id === activeCommentId) }"
           >
             <span
-              v-if="anchorByComment.get(comment.id)"
               class="cmt-side__card-quote"
-              :title="anchorByComment.get(comment.id)!.quote"
-              @click="emit('locate-anchor', comment.id)"
-            >{{ anchorByComment.get(comment.id)!.quote }}</span>
+              :title="group.anchor.quote"
+              @click="emit('locate-anchor', group.comments[0].id)"
+            >{{ group.anchor.quote }}</span>
             <CommentItem
-              :comment="comment"
+              :comment="group.comments[0]"
               :page-id="pageId"
               :viewer-id="wiki.currentUser.id"
-              :annotations="notesByComment.get(comment.id) ?? []"
-              :replies="repliesByParent.get(comment.id) ?? []"
+              :replies="repliesByParent.get(group.comments[0].id) ?? []"
               :can-moderate="wiki.isPlatformAdmin"
               @comment-updated="onCommentUpdated"
               @comment-deleted="onCommentDeleted"
               @reply-created="onReplyCreated"
-              @annotations-changed="reloadAnnotations"
             />
+            <template v-if="group.comments.length > 1">
+              <div v-show="expandedGroups.has(group.key)" class="cmt-side__group-rest">
+                <CommentItem
+                  v-for="comment in group.comments.slice(1)"
+                  :key="comment.id"
+                  :comment="comment"
+                  :page-id="pageId"
+                  :viewer-id="wiki.currentUser.id"
+                  :replies="repliesByParent.get(comment.id) ?? []"
+                  :can-moderate="wiki.isPlatformAdmin"
+                  @comment-updated="onCommentUpdated"
+                  @comment-deleted="onCommentDeleted"
+                  @reply-created="onReplyCreated"
+                />
+              </div>
+              <button
+                type="button"
+                class="cmt-side__group-toggle"
+                @click="toggleGroup(group.key)"
+              >
+                {{ expandedGroups.has(group.key) ? '收起评论' : `显示更多评论 (${group.comments.length - 1})` }}
+              </button>
+            </template>
           </div>
 
-          <!-- 待提交输入卡：出现在锚点文字等高的位置，✅ 发表 / ❌ 取消 -->
+          <!-- 待提交输入卡：出现在锚点文字等高的位置，✅ 发表 / ❌ 取消；@ 提及成员 -->
           <div
             v-if="pendingTop != null"
             class="cmt-side__pending"
@@ -415,15 +478,13 @@ defineExpose({ reload: load, focusComment });
             :style="{ top: `${pendingCardTop ?? 0}px` }"
           >
             <p class="cmt-side__pending-quote" :title="pendingQuote">{{ pendingQuote }}</p>
-            <textarea
-              ref="pendingInputRef"
-              v-model="pendingText"
-              class="cmt-side__pending-input"
-              rows="3"
-              placeholder="写下你的评论（支持 Markdown；输入 @ 提及成员）"
-              @keydown.enter.exact.prevent="submitPending"
-              @keydown.esc.prevent="cancelPending"
-            />
+            <div ref="pendingBoxRef" class="cmt-side__pending-box" @keydown="onPendingKeydown">
+              <MentionTextarea
+                v-model="pendingText"
+                :rows="3"
+                placeholder="写下你的评论（支持 Markdown；输入 @ 提及成员）"
+              />
+            </div>
             <div class="cmt-side__pending-actions">
               <button
                 type="button"
@@ -568,6 +629,28 @@ defineExpose({ reload: load, focusComment });
 }
 .cmt-side__card-quote:hover { color: var(--iwiki-fg); }
 
+/* 同句分组：展开区与「显示更多评论」入口 */
+.cmt-side__group-rest {
+  margin-top: 0.4rem;
+  padding-top: 0.3rem;
+  border-top: 1px dashed var(--iwiki-border-subtle);
+  display: grid;
+  gap: 0.3rem;
+}
+.cmt-side__group-toggle {
+  display: block;
+  margin: 0.3rem 0.9rem 0.35rem auto;
+  padding: 0.12rem 0.55rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--iwiki-muted-fg);
+  font: inherit;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+.cmt-side__group-toggle:hover { border-color: var(--iwiki-primary-border); color: var(--iwiki-primary); }
+
 /* 待提交输入卡（✅/❌） */
 .cmt-side__pending {
   position: absolute;
@@ -591,21 +674,6 @@ defineExpose({ reload: load, focusComment });
   -webkit-box-orient: vertical;
   overflow-wrap: anywhere;
 }
-.cmt-side__pending-input {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 0.35rem 0.45rem;
-  border: 1px solid var(--iwiki-border-subtle);
-  border-radius: 6px;
-  background: var(--iwiki-bg, #fff);
-  font: inherit;
-  font-size: 0.76rem;
-  line-height: 1.5;
-  color: var(--iwiki-fg);
-  resize: none;
-  outline: none;
-}
-.cmt-side__pending-input:focus { border-color: var(--iwiki-primary-border); }
 .cmt-side__pending-actions {
   display: flex;
   justify-content: flex-end;

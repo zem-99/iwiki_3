@@ -54,10 +54,10 @@ const emit = defineEmits<{
 }>();
 
 interface BlockEditorApi {
-  resolveAnchor: (anchorJson: string) => { from: number; to: number; text: string } | null;
-  scrollToAnchor: (anchorJson: string) => boolean;
+  resolveAnchor: (anchorJson: string, quote?: string) => { from: number; to: number; text: string } | null;
+  scrollToAnchor: (anchorJson: string, quote?: string) => boolean;
   flashAnchor: (annotationId: string) => void;
-  getAnchorRect: (anchorJson: string) => DOMRect | null;
+  getAnchorRect: (anchorJson: string, quote?: string) => DOMRect | null;
 }
 function onEditorComment(payload: { text: string; anchorJson: string }) {
   emit('editor-comment', payload);
@@ -118,10 +118,10 @@ interface RichEditorApi {
   getMarkdownCaretRect: (mdOffset: number) => DOMRect | null;
   getSelectionMarkdownOffsets: () => { anchor: number; head: number } | null;
   /** 评论锚点 API（仅块编辑器实现） */
-  resolveAnchor?: (anchorJson: string) => { from: number; to: number; text: string } | null;
-  scrollToAnchor?: (anchorJson: string) => boolean;
+  resolveAnchor?: (anchorJson: string, quote?: string) => { from: number; to: number; text: string } | null;
+  scrollToAnchor?: (anchorJson: string, quote?: string) => boolean;
   flashAnchor?: (annotationId: string) => void;
-  getAnchorRect?: (anchorJson: string) => DOMRect | null;
+  getAnchorRect?: (anchorJson: string, quote?: string) => DOMRect | null;
 }
 const richEditorRef = ref<RichEditorApi | null>(null);
 const blockEditorRef = ref<RichEditorApi | null>(null);

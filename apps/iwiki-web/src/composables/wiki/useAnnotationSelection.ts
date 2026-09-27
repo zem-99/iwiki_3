@@ -3,7 +3,6 @@ import type { PageAnnotation, SelectionInfo } from '@/types/comment';
 import {
   applyHighlights,
   copyText,
-  findOverlappingAnnotations,
   readSelection,
 } from '@/utils/annotation-dom';
 
@@ -11,38 +10,36 @@ export interface AnnotationToolbarState {
   visible: boolean;
   x: number;
   y: number;
-  /** 选区是否可剪切（文档需编辑权限、评论需本人） */
+  /** 选区是否可剪切（需文档编辑权限） */
   canCut: boolean;
   /** 是否可对选中文字发起评论（文档开放评论时才可用） */
   canComment: boolean;
-  /** 覆盖选区的本人批注 id（可取消批注），空串表示没有 */
-  removableId: string;
 }
 
 interface Options {
   /** 批注与选区所在的渲染容器 */
   container: Ref<HTMLElement | null>;
-  /** 该容器上生效的批注（文档正文或某条评论） */
+  /** 该容器上生效的批注（评论锚点只渲染不交互，见 extraAnnotations） */
   annotations: Ref<PageAnnotation[]>;
   canCut: () => boolean;
   onCut?: (selection: SelectionInfo) => Promise<void>;
-  /** 打开批注编辑框（由调用方渲染弹窗） */
-  onAnnotate: (selection: SelectionInfo) => void;
   /** 发起评论（由调用方打开评论栏的锚点输入框）；不传则隐藏「评论」按钮 */
   onComment?: (selection: SelectionInfo) => void;
   /** 「评论」按钮的可用性（每次选区时判断；默认有 onComment 即可用） */
   canComment?: () => boolean;
-  onRemove: (annotationId: string) => Promise<void>;
   /**
    * 额外「只渲染、不参与选区交互」的批注（评论锚点红虚线）：
-   * 跟随主列表一起重绘高亮，但不出现在「取消批注」等交互判断里。
+   * 跟随主列表一起重绘高亮，但不出现在选区交互判断里。
    */
   extraAnnotations?: Ref<PageAnnotation[]>;
 }
 
+const TOOLBAR_H = 40;
+
 /**
- * 文本选区 → 浮动工具条（批注 / 复制 / 剪切 / 取消批注）+ 高亮渲染。
- * 文档正文与评论条目各用一份实例。
+ * 文本选区 → 浮动气泡（评论 / 复制 / 剪切）+ 高亮渲染。
+ * 显示时机跟随 selectionchange（防抖），比只听 mouseup 更可靠：
+ * 双击选词、拖选越界松开、键盘选区都能触发。
  */
 export function useAnnotationSelection(options: Options) {
   const toolbar = reactive<AnnotationToolbarState>({
@@ -51,49 +48,75 @@ export function useAnnotationSelection(options: Options) {
     y: 0,
     canCut: false,
     canComment: false,
-    removableId: '',
   });
   const pending = ref<SelectionInfo | null>(null);
-  const orphanIds = ref<string[]>([]);
 
   function hideToolbar() {
     toolbar.visible = false;
-    toolbar.removableId = '';
   }
 
-  function onMouseUp(event: MouseEvent) {
+  /** 当前选区落在容器内且非空 → 在选区上方显示气泡 */
+  function showForCurrentSelection() {
     const element = options.container.value;
-    if (!element) return;
+    if (!element) {
+      hideToolbar();
+      return;
+    }
     const selection = readSelection(element);
     if (!selection) {
       hideToolbar();
       return;
     }
     pending.value = selection;
-    const overlapping = findOverlappingAnnotations(options.annotations.value, selection);
-    // 只能取消「自己的」批注（发布者的批注读者不能撤销）
-    const mine = overlapping.find((a) => a.own);
-    toolbar.visible = true;
-    // 定位到选区上方（延续编辑器黑色气泡的位置语义）；贴近顶栏时翻到下方
     const domSelection = window.getSelection();
     const rect =
       domSelection && domSelection.rangeCount > 0
         ? domSelection.getRangeAt(0).getBoundingClientRect()
         : null;
-    const TOOLBAR_H = 40;
     if (rect && rect.width > 0) {
+      // 定位到选区上方（延续编辑器黑色气泡的位置语义）；贴近顶栏时翻到下方
       toolbar.x = Math.max(8, Math.min(rect.left + rect.width / 2 - 110, window.innerWidth - 232));
       toolbar.y =
         rect.top > TOOLBAR_H + 56
           ? rect.top - TOOLBAR_H - 8
           : Math.min(rect.bottom + 8, window.innerHeight - TOOLBAR_H - 12);
     } else {
-      toolbar.x = Math.min(event.clientX, window.innerWidth - 240);
-      toolbar.y = event.clientY + 12;
+      toolbar.x = Math.max(8, window.innerWidth / 2 - 110);
+      toolbar.y = 96;
     }
     toolbar.canCut = options.canCut();
     toolbar.canComment = options.canComment ? options.canComment() : Boolean(options.onComment);
-    toolbar.removableId = mine?.id ?? '';
+    toolbar.visible = true;
+  }
+
+  let selectionRaf = 0;
+  function onSelectionChange() {
+    cancelAnimationFrame(selectionRaf);
+    selectionRaf = requestAnimationFrame(() => {
+      // 气泡已显示且选区未变化时不重复定位；选区消失（点击别处）则收起
+      if (!toolbar.visible) {
+        const element = options.container.value;
+        if (!element) return;
+        const domSelection = window.getSelection();
+        if (!domSelection || domSelection.isCollapsed || domSelection.rangeCount === 0) return;
+        if (!element.contains(domSelection.anchorNode)) return;
+      }
+      showForCurrentSelection();
+    });
+  }
+
+  /** 在指定矩形处强制显示气泡（点击正文里的评论锚点红虚线时用），并预置该段文字为待操作选区 */
+  function showAtRange(range: Range, selection: SelectionInfo) {
+    pending.value = selection;
+    const rect = range.getBoundingClientRect();
+    toolbar.x = Math.max(8, Math.min(rect.left + rect.width / 2 - 110, window.innerWidth - 232));
+    toolbar.y =
+      rect.top > TOOLBAR_H + 56
+        ? rect.top - TOOLBAR_H - 8
+        : Math.min(rect.bottom + 8, window.innerHeight - TOOLBAR_H - 12);
+    toolbar.canCut = options.canCut();
+    toolbar.canComment = options.canComment ? options.canComment() : Boolean(options.onComment);
+    toolbar.visible = true;
   }
 
   async function copySelection() {
@@ -111,24 +134,11 @@ export function useAnnotationSelection(options: Options) {
     await options.onCut(selection);
   }
 
-  function annotateSelection() {
-    const selection = pending.value;
-    hideToolbar();
-    if (selection) options.onAnnotate(selection);
-  }
-
   /** 对选中文字发起评论：交给调用方打开评论栏的锚点输入框 */
   function commentSelection() {
     const selection = pending.value;
     hideToolbar();
     if (selection && options.onComment) options.onComment(selection);
-  }
-
-  async function removeAnnotation() {
-    const id = toolbar.removableId;
-    hideToolbar();
-    if (!id) return;
-    await options.onRemove(id);
   }
 
   /** 重新渲染高亮：批注变化、容器出现/内容变化都要跑一遍 */
@@ -139,7 +149,7 @@ export function useAnnotationSelection(options: Options) {
       ? [...options.annotations.value, ...options.extraAnnotations.value]
       : options.annotations.value;
     const ownIds = new Set(all.filter((a) => a.own).map((a) => a.id));
-    orphanIds.value = applyHighlights(element, all, ownIds);
+    applyHighlights(element, all, ownIds);
   }
 
   watch(
@@ -163,22 +173,23 @@ export function useAnnotationSelection(options: Options) {
   onMounted(() => {
     document.addEventListener('mousedown', onDocumentMouseDown);
     document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('selectionchange', onSelectionChange);
     void nextTick(repaint);
   });
   onBeforeUnmount(() => {
     document.removeEventListener('mousedown', onDocumentMouseDown);
     document.removeEventListener('keydown', onKeyDown);
+    document.removeEventListener('selectionchange', onSelectionChange);
+    cancelAnimationFrame(selectionRaf);
   });
 
   return {
     toolbar,
-    orphanIds,
-    onMouseUp,
+    onMouseUp: showForCurrentSelection,
     copySelection,
     cutSelection,
-    annotateSelection,
     commentSelection,
-    removeAnnotation,
+    showAtRange,
     repaint,
   };
 }

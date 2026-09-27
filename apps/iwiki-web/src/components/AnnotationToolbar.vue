@@ -3,11 +3,9 @@ import type { AnnotationToolbarState } from '@/composables/wiki/useAnnotationSel
 
 defineProps<{ state: AnnotationToolbarState }>();
 const emit = defineEmits<{
-  annotate: [];
   comment: [];
   copy: [];
   cut: [];
-  remove: [];
 }>();
 </script>
 
@@ -19,9 +17,6 @@ const emit = defineEmits<{
       :style="{ left: `${state.x}px`, top: `${state.y}px` }"
       @mousedown.prevent
     >
-      <button type="button" class="anno-toolbar__btn" title="为选中文本添加批注" @click="emit('annotate')">
-        批注
-      </button>
       <button
         v-if="state.canComment"
         type="button"
@@ -42,15 +37,6 @@ const emit = defineEmits<{
         @click="emit('cut')"
       >
         剪切
-      </button>
-      <button
-        type="button"
-        class="anno-toolbar__btn anno-toolbar__btn--danger"
-        :disabled="!state.removableId"
-        :title="state.removableId ? '取消这段文本上的批注' : '选中范围内没有你自己的批注'"
-        @click="emit('remove')"
-      >
-        取消批注
       </button>
     </div>
   </Teleport>
@@ -88,9 +74,5 @@ const emit = defineEmits<{
   color: #94a3b8;
   opacity: 0.6;
   cursor: not-allowed;
-}
-.anno-toolbar__btn--danger:hover:not(:disabled) {
-  background: rgba(248, 113, 113, 0.25);
-  color: #fecaca;
 }
 </style>
