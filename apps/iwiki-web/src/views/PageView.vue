@@ -1780,8 +1780,25 @@ function formatReadTime(readAt: string): string {
      之前这里是 overflow-x: auto，是"滑动不了/滑错方向"的直接原因。 */
   .doc-article__body-wrap { display: block; }
   .doc-article__toc { position: static; margin: 0 0 1rem; border-left: 0; border-bottom: 1px solid var(--iwiki-border-subtle); }
-  .doc-article__toc a { display: inline-block; margin-right: .4rem; }
+  /*
+   * 小屏大纲改成「chip 横条」：原先这条写的是 `.doc-article__toc a`，
+   * 但大纲项其实是 button（doc-article__toc-item），这条规则从来没有命中过——
+   * 于是小屏上大纲是一整列竖向按钮（width:100%），把正文顶出第一屏。
+   * 顺带把 toc-list 从纵向改成可换行的横向排列。
+   */
+  .doc-article__toc-list { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+  .doc-article__toc-item {
+    width: auto;
+    padding: 0.25rem 0.55rem;
+    border: 1px solid var(--iwiki-border-subtle);
+    border-radius: 999px;
+  }
+  .doc-article__toc-item--l2,
+  .doc-article__toc-item--l3 { padding-left: 0.55rem; }
   .doc-article__body { overflow-x: visible; }
+  /* 六个操作按钮（分享/可见性/收藏/置顶/网格/导出）放不下时换行，
+     而不是把整页拖出横向滚动条 */
+  .doc-article__fav { flex-wrap: wrap; }
 }
 @media (max-width: 640px) {
   .doc-page__scroll { padding: 1.25rem 0.875rem 4rem; }

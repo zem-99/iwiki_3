@@ -62,7 +62,8 @@ export { normalizeMarkdownContent } from './markdown/normalize';
 export { renderMarkdownToHtml } from './markdown/render-markdown';
 export { fitContentImages } from './utils/content-image-fit';
 export { CaptionImage, captionOf } from './markdown/caption-image';
-export { CaptionTable, attachTableCaptions } from './markdown/caption-table';
+export { CaptionTable } from './markdown/caption-table';
+export { CaptionWidgets } from './markdown/caption-widgets';
 export {
   applyGlossaryHighlight,
   highlightGlossaryHtml,

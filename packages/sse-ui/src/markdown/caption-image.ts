@@ -1,18 +1,23 @@
 import Image from '@tiptap/extension-image';
-import { mergeAttributes, type Node } from '@tiptap/core';
+import { mergeAttributes } from '@tiptap/core';
 import type { DOMOutputSpec } from '@tiptap/pm/model';
 
 /**
  * 带图注的图片。
  *
- * 官方 `@tiptap/extension-image` 只有 src / alt / title，存不下「这张图是讲什么的」。
- * 这里补一个 `caption` 属性，渲染成 `<figure><img><figcaption></figure>`，
- * 图注显示在图片下方、居中——与 Markdown 链路 `![alt](src "图注")` 的观感一致。
+ * 官方 `@tiptap/extension-image` 只有 src / alt / title，存不下「这张图是讲什么的」，
+ * 这里补一个 `caption` 属性（存成 img 元素上的 data-caption）。
  *
- * 图注本身不可直接编辑（contenteditable="false"）：改它通过编辑器上的「图注」输入框，
- * 否则 ProseMirror 会把 figcaption 里的自由文本当成正文的一部分，序列化就乱了。
+ * **renderHTML 必须只输出纯 `<img>`**——不要在这里把
+ * `<figure><figcaption contenteditable="false">` 渲染进节点 DOM：
+ * ProseMirror 会把 figcaption 当成 schema 之外的意外内容，点击图片的选中行为
+ * 会被干扰（实测：保存后再次打开就选不中图片、编辑不了图注），从 DOM 反序列化时
+ * 图注文字还有被当成正文段落的隐患。
+ *
+ * 图注的显示统一交给 `caption-widgets.ts` 的 widget 装饰（编辑器与只读端同一套）：
+ * 纯视觉、不进文档、不参与序列化、不拦点击。
  */
-export const CaptionImage: Node = Image.extend({
+export const CaptionImage = Image.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -25,16 +30,8 @@ export const CaptionImage: Node = Image.extend({
     };
   },
 
-  renderHTML({ node, HTMLAttributes }): DOMOutputSpec {
-    const caption = String(node.attrs.caption ?? '').trim();
-    const img: DOMOutputSpec = ['img', mergeAttributes(HTMLAttributes, { class: 'sl-md-img' })];
-    if (!caption) return img;
-    return [
-      'figure',
-      { class: 'sl-md-figure' },
-      img,
-      ['figcaption', { class: 'sl-md-figure__cap', contenteditable: 'false' }, caption],
-    ];
+  renderHTML({ HTMLAttributes }): DOMOutputSpec {
+    return ['img', mergeAttributes(HTMLAttributes, { class: 'sl-md-img' })];
   },
 });
 

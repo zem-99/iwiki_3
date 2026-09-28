@@ -7,6 +7,7 @@ import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
 import { CaptionTable } from '../markdown/caption-table';
+import { CaptionWidgets } from '../markdown/caption-widgets';
 import TableRow from '@tiptap/extension-table-row';
 import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
@@ -131,6 +132,8 @@ const editor = useEditor({
     TableHeader,
     TableCell,
     CodeBlockLowlight.configure({ lowlight, defaultLanguage: 'plaintext' }),
+    // 图注 / 表注 / 视频注的编辑器内显示（widget 装饰，见 caption-widgets.ts 的说明）
+    CaptionWidgets,
   ],
   editorProps: {
     attributes: {
@@ -1090,6 +1093,20 @@ const headingLabel = computed(() => {
 .sl-block__canvas :deep(h4) { font-size: 1.0625rem; font-weight: 700; margin: 1.25rem 0 .4rem; color: #0f172a; }
 .sl-block__canvas :deep(h5) { font-size: 1rem; font-weight: 700; margin: 1.1rem 0 .35rem; color: #0f172a; }
 .sl-block__canvas :deep(h6) { font-size: .9375rem; font-weight: 700; margin: 1rem 0 .3rem; color: #1f2937; }
+/*
+ * 图注 / 表注 / 视频注在编辑器内的显示（widget 装饰，见 caption-widgets.ts）。
+ * pointer-events: none 是关键——点击会直接穿过它落到文档上，
+ * 不影响图片 / 表格的选中；user-select: none 避免拖选时把图注文字裹进去。
+ */
+.sl-block__canvas :deep(.sl-caption-widget) {
+  pointer-events: none;
+  user-select: none;
+  margin: -0.35rem 0 0.6rem;
+  color: #64748b;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  text-align: center;
+}
 .sl-block__canvas :deep(ul), .sl-block__canvas :deep(ol) { padding-left: 1.5rem; margin: 0 0 0.6rem; }
 .sl-block__canvas :deep(li) { margin-bottom: .2rem; }
 
