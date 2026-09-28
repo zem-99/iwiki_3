@@ -17,9 +17,8 @@ const props = defineProps<{
   items: OutlineItem[];
   /** 当前屏幕中线命中的章节 key（scrollspy 实时同步） */
   activeKey: string;
-  collapsed: boolean;
 }>();
-const emit = defineEmits<{ jump: [item: OutlineItem]; toggle: [] }>();
+const emit = defineEmits<{ jump: [item: OutlineItem]; collapse: [] }>();
 
 function onJump(item: OutlineItem) {
   emit('jump', item);
@@ -48,31 +47,23 @@ watch(
 </script>
 
 <template>
-  <div class="doc-outline" :class="{ 'doc-outline--collapsed': collapsed }">
-    <button
-      type="button"
-      class="doc-outline__head"
-      :aria-expanded="!collapsed"
-      :title="collapsed ? '展开大纲' : '收起大纲'"
-      @click="emit('toggle')"
-    >
-      <svg
-        class="doc-outline__chev"
-        :class="{ 'doc-outline__chev--closed': collapsed }"
-        width="11"
-        height="11"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        aria-hidden="true"
+  <div class="doc-outline">
+    <div class="doc-outline__head">
+      <span class="doc-outline__title">大纲</span>
+      <span class="doc-outline__count">{{ items.length }}</span>
+      <button
+        type="button"
+        class="doc-outline__collapse"
+        title="隐藏大纲"
+        aria-label="隐藏大纲"
+        @click="emit('collapse')"
       >
-        <path d="M6 9l6 6 6-6" />
-      </svg>
-      <span>大纲</span>
-      <span v-if="!collapsed" class="doc-outline__count">{{ items.length }}</span>
-    </button>
-    <nav v-show="!collapsed" ref="listRef" class="doc-outline__list" aria-label="文档大纲">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M15 18l-6-6 6-6" />
+        </svg>
+      </button>
+    </div>
+    <nav ref="listRef" class="doc-outline__list" aria-label="文档大纲">
       <button
         v-for="item in items"
         :key="item.key"
@@ -90,8 +81,6 @@ watch(
       </button>
       <p v-if="!items.length" class="doc-outline__empty">暂无标题</p>
     </nav>
-    <!-- 折叠态：竖排「大纲」字样，点击展开 -->
-    <span v-if="collapsed" class="doc-outline__vertical" aria-hidden="true">大纲</span>
   </div>
 </template>
 
@@ -108,25 +97,33 @@ watch(
   align-items: center;
   gap: 0.35rem;
   width: 100%;
-  padding: 0.45rem 0.75rem;
-  border: 0;
-  background: none;
-  cursor: pointer;
-  font: inherit;
+  padding: 0.45rem 0.5rem 0.45rem 0.75rem;
+}
+.doc-outline__title {
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--iwiki-fg-secondary);
-  text-align: left;
 }
-.doc-outline__head:hover { color: var(--iwiki-primary); }
-.doc-outline__chev { transition: transform 0.15s ease; }
-.doc-outline__chev--closed { transform: rotate(-90deg); }
 .doc-outline__count {
   margin-left: auto;
   font-size: 0.66rem;
   font-weight: 400;
   color: var(--iwiki-muted-fg);
 }
+.doc-outline__collapse {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  border: 0;
+  border-radius: var(--iwiki-radius, 6px);
+  background: transparent;
+  color: var(--iwiki-muted-fg);
+  cursor: pointer;
+}
+.doc-outline__collapse:hover { background: var(--iwiki-muted); color: var(--iwiki-fg); }
 .doc-outline__list {
   flex: 1;
   min-height: 0;
@@ -168,18 +165,5 @@ watch(
   margin: 0.4rem 0.5rem;
   font-size: 0.72rem;
   color: var(--iwiki-muted-fg);
-}
-/* 折叠态窄条 */
-.doc-outline--collapsed {
-  width: 2rem;
-}
-.doc-outline__vertical {
-  writing-mode: vertical-rl;
-  align-self: center;
-  margin-top: 0.6rem;
-  font-size: 0.68rem;
-  letter-spacing: 0.2em;
-  color: var(--iwiki-muted-fg);
-  user-select: none;
 }
 </style>

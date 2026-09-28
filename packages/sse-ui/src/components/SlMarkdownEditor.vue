@@ -12,6 +12,7 @@ import {
 } from '../markdown/md-html';
 import { handleCodeCopyClick } from '../utils/code-copy';
 import SlVideoInsertDialog from './SlVideoInsertDialog.vue';
+import { INLINE_ALIGNS } from '../markdown/inline-align-mark';
 import {
   alignMarkdownToDom,
   collectDomText,
@@ -24,6 +25,8 @@ const props = defineProps<{
   modelValue?: string;
   /** 文档兜底字体（pageConfig.font）：无选区时顶部下拉修改的就是它 */
   docFont?: string;
+  /** 文档兜底对齐（pageConfig.align）：left/center/right/justify */
+  docAlign?: string;
   placeholder?: string;
   uploadImage?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; alt?: string }>;
   uploadFile?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; filename: string; name: string; type: string }>;
@@ -32,6 +35,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [v: string];
   'update:docFont': [value: string];
+  'update:docAlign': [value: string];
 }>();
 
 const editorEl = ref<HTMLElement | null>(null);
@@ -582,6 +586,10 @@ function refreshCurrentHeading() {
   // 光标处的行内字体（供下拉回显）：覆盖档位优先，否则文档兜底字体
   const fontEl = (node as HTMLElement | null)?.closest?.('span[data-inline-font]') as HTMLElement | null;
   currentInlineFont.value = fontEl?.getAttribute('data-inline-font') ?? props.docFont ?? '';
+  const alignEl = (node as HTMLElement | null)?.closest?.('span[data-align]') as HTMLElement | null;
+  currentInlineAlign.value = alignEl?.getAttribute('data-align') ?? '';
+  // 选中文字时把气泡浮到选区上方（折叠光标或选区不在正文里则收起）
+  updateBubble();
 }
 
 /** 行内字体档位（与块编辑器/阅读端共用同一组 key） */
@@ -592,6 +600,7 @@ const INLINE_FONTS = [
   { value: 'hei', label: '黑体' },
   { value: 'tencent', label: '腾讯体' },
 ] as const;
+const currentInlineAlign = ref('');
 const currentInlineFont = ref('');
 
 /**
@@ -599,27 +608,11 @@ const currentInlineFont = ref('');
  * 有选区 → 行内覆盖 span（applyInlineFont）；无选区 → 设置文档兜底字体
  * （pageConfig.font，经 data-doc-font 生效于全部未覆盖文字与阅读端）。
  */
-function onFontSelect(font: string) {
-  const sel = window.getSelection();
-  const hasSelection = Boolean(
-    sel &&
-      !sel.isCollapsed &&
-      sel.rangeCount > 0 &&
-      editorEl.value &&
-      editorEl.value.contains(sel.anchorNode)
-  );
-  if (hasSelection) {
-    applyInlineFont(font);
-    return;
-  }
-  emit('update:docFont', font);
-}
-
 /**
- * 对选中文字设置字体（行内覆盖）：逐文本节点包 span（保留粗体等嵌套标记）。
- * font 为空＝清除（解开范围内所有字体 span）。
+ * 对选中文字套一层 span 标记（行内字体 / 行内对齐共用）：
+ * 逐文本节点包 span（保留粗体等嵌套标记）。value 为空＝清除该标记。
  */
-function applyInlineFont(font: string) {
+function applyInlineSpan(attr: 'data-inline-font' | 'data-align', value: string, keepSelection = false) {
   focusEditor();
   const sel = window.getSelection();
   if (!sel || sel.rangeCount === 0) return;
@@ -630,8 +623,8 @@ function applyInlineFont(font: string) {
   const workRange = range.cloneRange();
   if (workRange.collapsed) workRange.selectNodeContents(editorEl.value);
 
-  if (!font) {
-    const spans = [...editorEl.value.querySelectorAll('span[data-inline-font]')].filter((el) =>
+  if (!value) {
+    const spans = [...editorEl.value.querySelectorAll(`span[${attr}]`)].filter((el) =>
       workRange.intersectsNode(el)
     );
     if (!spans.length) return;
@@ -662,18 +655,19 @@ function applyInlineFont(font: string) {
   }
   if (!targets.length) return;
   for (const tn of targets) {
-    // 已在字体标记内：直接改外层 span 的档位，不再嵌套包裹
+    // 已在同类标记内：直接改外层 span 的档位，不再嵌套包裹
     //（嵌套的 %%font:a|%%font:b|…%% 会互相截断序列化语法）
-    const existing = tn.parentElement?.closest('span[data-inline-font]') as HTMLElement | null;
+    const existing = tn.parentElement?.closest(`span[${attr}]`) as HTMLElement | null;
     if (existing && editorEl.value.contains(existing)) {
-      existing.setAttribute('data-inline-font', font);
+      existing.setAttribute(attr, value);
       continue;
     }
     const span = document.createElement('span');
-    span.setAttribute('data-inline-font', font);
+    span.setAttribute(attr, value);
     tn.parentNode?.insertBefore(span, tn);
     span.appendChild(tn);
   }
+  if (keepSelection) return;
   sel.removeAllRanges();
   const last = targets[targets.length - 1];
   const after = document.createRange();
@@ -681,6 +675,85 @@ function applyInlineFont(font: string) {
   after.collapse(true);
   sel.addRange(after);
   emitFromDom();
+}
+
+/**
+ * 统一「选中什么改什么，没选中就改兜底」：
+ * 有选区 → 行内覆盖 span（applyInlineSpan）；无选区 → 设置文档兜底字体
+ * （pageConfig.font，经 data-doc-font 生效于全部未覆盖文字与阅读端）。
+ */
+function onFontSelect(font: string) {
+  const sel = window.getSelection();
+  const hasSelection = Boolean(
+    sel &&
+      !sel.isCollapsed &&
+      sel.rangeCount > 0 &&
+      editorEl.value &&
+      editorEl.value.contains(sel.anchorNode)
+  );
+  if (hasSelection) {
+    applyInlineSpan('data-inline-font', font);
+    return;
+  }
+  emit('update:docFont', font);
+}
+
+/** 对齐同理：有选区改选中那一段，无选区改全文兜底（pageConfig.align）。
+ *  写入前先拆掉选区里已有的对齐标记（span 不能嵌套，嵌套会让 %%align: 语法互相截断），
+ *  目标档位与文档兜底一致时干脆不写标记，正文里不留多余结构。 */
+function onAlignSelect(align: string) {
+  const sel = window.getSelection();
+  const hasSelection = Boolean(
+    sel &&
+      !sel.isCollapsed &&
+      sel.rangeCount > 0 &&
+      editorEl.value &&
+      editorEl.value.contains(sel.anchorNode)
+  );
+  if (!hasSelection) {
+    emit('update:docAlign', align);
+    return;
+  }
+  const base = props.docAlign || 'left';
+  applyInlineSpan('data-align', '', true);
+  if (align !== base) applyInlineSpan('data-align', align);
+}
+
+/**
+ * 选区浮动气泡（与顶部工具栏同一套动作，只是作用在选区上）：
+ * 选中文字时浮在选区上方，方便就近改格式，不用回到顶部工具栏。
+ */
+const bubbleVisible = ref(false);
+const bubbleStyle = ref<Record<string, string>>({});
+
+function updateBubble() {
+  const host = editorEl.value;
+  const sel = window.getSelection();
+  if (!host || host !== document.activeElement && !host.contains(document.activeElement)) {
+    bubbleVisible.value = false;
+    return;
+  }
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !host.contains(sel.anchorNode)) {
+    bubbleVisible.value = false;
+    return;
+  }
+  const rect = sel.getRangeAt(0).getBoundingClientRect();
+  if (!rect.width && !rect.height) {
+    bubbleVisible.value = false;
+    return;
+  }
+  // 定位基准 = 滚动容器（.sl-live__canvas）：加上 scrollTop 后气泡随正文一起滚动
+  const base = host.parentElement ?? host;
+  const baseRect = base.getBoundingClientRect();
+  const top = rect.top - baseRect.top + (base.scrollTop ?? 0) - 46;
+  const half = rect.left - baseRect.left + rect.width / 2;
+  const left = Math.min(Math.max(0, half - 110), Math.max(0, baseRect.width - 220));
+  bubbleStyle.value = { top: `${Math.max(0, top)}px`, left: `${left}px` };
+  bubbleVisible.value = true;
+}
+
+function closeBubble() {
+  bubbleVisible.value = false;
 }
 
 function formatHeading(level: HeadingLevel | 0) {
@@ -1480,6 +1553,23 @@ onBeforeUnmount(() => {
           <option value="">字体</option>
           <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>
         </select>
+        <!-- 对齐：有选中改选中，无选中改全文兜底（与字体下拉同一层语义） -->
+        <span class="sl-live__aligns" role="group" aria-label="对齐方式">
+          <button
+            v-for="a in INLINE_ALIGNS"
+            :key="a.value"
+            type="button"
+            class="sl-live__tool sl-live__tool--align"
+            :class="{ 'sl-live__on': currentInlineAlign ? currentInlineAlign === a.value : (docAlign || 'left') === a.value }"
+            :title="`${a.label}：有选中改选中，无选中改全文`"
+            :aria-label="a.label"
+            @click="onAlignSelect(a.value)"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+              <path :d="a.icon" />
+            </svg>
+          </button>
+        </span>
         <span class="sl-live__sep" aria-hidden="true" />
         <button
           type="button"
@@ -1558,6 +1648,7 @@ onBeforeUnmount(() => {
         contenteditable="true"
         role="textbox"
         aria-multiline="true"
+        :data-doc-align="docAlign || undefined"
         :data-placeholder="placeholder || '开始输入…'"
         spellcheck="false"
         @input="onInput"
@@ -1568,6 +1659,46 @@ onBeforeUnmount(() => {
         @keydown="onKeydown"
         @contextmenu="onTableContextMenu"
       />
+
+      <!-- 选区浮动气泡：选中文字时浮在选区上方，就近改格式（与顶部工具栏同一套动作） -->
+      <div
+        v-if="bubbleVisible"
+        class="sl-live__bubble"
+        :style="bubbleStyle"
+        role="toolbar"
+        aria-label="选中文字格式"
+        @mousedown.prevent
+      >
+        <button type="button" class="sl-live__bubble-btn sl-live__bubble-btn--bold" title="粗体 Ctrl+B" @click="wrapInline('strong')">B</button>
+        <button type="button" class="sl-live__bubble-btn sl-live__bubble-btn--italic" title="斜体 Ctrl+I" @click="wrapInline('em')">I</button>
+        <button type="button" class="sl-live__bubble-btn sl-live__bubble-btn--strike" title="删除线" @click="wrapInline('del')">S</button>
+        <button type="button" class="sl-live__bubble-btn" title="行内代码 Ctrl+E" @click="wrapInline('code')">‹›</button>
+        <span class="sl-live__bubble-sep" aria-hidden="true" />
+        <button
+          v-for="a in INLINE_ALIGNS"
+          :key="a.value"
+          type="button"
+          class="sl-live__bubble-btn"
+          :class="{ 'sl-live__bubble-btn--on': currentInlineAlign === a.value }"
+          :title="`${a.label}（选中文字）`"
+          :aria-label="a.label"
+          @click="applyInlineSpan('data-align', a.value)"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path :d="a.icon" />
+          </svg>
+        </button>
+        <select
+          class="sl-live__bubble-select"
+          :value="currentInlineFont"
+          aria-label="选中文字字体"
+          title="选中文字的字体（覆盖兜底）"
+          @change="applyInlineSpan('data-inline-font', ($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">字体</option>
+          <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>
+        </select>
+      </div>
     </div>
   </div>
   <Teleport to="body">
@@ -1740,11 +1871,66 @@ onBeforeUnmount(() => {
   display: none;
 }
 
+/* 选区浮动气泡：贴选区上方，风格与顶部工具栏一致（浅色卡片） */
+.sl-live__bubble {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 220px;
+  padding: 0.2rem 0.25rem;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 8px;
+  background: var(--iwiki-card, #fff);
+  box-shadow: 0 6px 20px rgb(15 23 42 / 16%);
+}
+.sl-live__bubble-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--iwiki-fg-secondary, #475569);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.sl-live__bubble-btn:hover { background: var(--iwiki-muted, #f2f3f5); color: var(--iwiki-fg, #111827); }
+.sl-live__bubble-btn--on { background: var(--iwiki-primary-soft, #eef4ff); color: var(--iwiki-primary, #1d4ed8); }
+.sl-live__bubble-btn--bold { font-weight: 600; }
+.sl-live__bubble-btn--italic { font-style: italic; }
+.sl-live__bubble-btn--strike { text-decoration: line-through; }
+.sl-live__bubble-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--iwiki-border-subtle, #e5e7eb); }
+.sl-live__bubble-select {
+  height: 26px;
+  max-width: 5.5rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--iwiki-fg-secondary, #475569);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+/* 工具栏对齐块：与相邻工具按钮同一排布 */
+.sl-live__aligns { display: inline-flex; align-items: center; gap: 1px; margin-left: 4px; }
+.sl-live__tool--align { min-width: 28px; justify-content: center; padding: 0 5px; }
+.sl-live__on, .sl-live__on:hover {
+  background: var(--iwiki-primary-soft, #eef4ff);
+  color: var(--iwiki-primary, #1d4ed8);
+}
 .sl-live__canvas {
   flex: 1;
   min-height: 0;
   overflow: auto;
   cursor: text;
+  /* 选区气泡的定位基准 */
+  position: relative;
 }
 
 .sl-live__editor {

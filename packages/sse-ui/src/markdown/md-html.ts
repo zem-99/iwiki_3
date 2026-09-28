@@ -1,6 +1,7 @@
 /** Markdown ↔ HTML（编辑器所见即所得用，覆盖常用块/行内语法 + GFM 表格） */
 import { codeCopyButtonHtml } from '../utils/code-copy';
 import { parseVideoReference, videoEmbedCardHtml } from './video-embed';
+import { INLINE_ALIGN_SYNTAX, cleanAlignArtifacts } from './inline-align-mark';
 
 function escapeHtml(text: string) {
   return text
@@ -38,6 +39,13 @@ function inlineMd(text: string): string {
     new RegExp(INLINE_FONT_SYNTAX.source, 'g'),
     (_m, f: string, inner: string) => park(`<span data-inline-font="${f}">${inlineMd(inner)}</span>`)
   );
+  // 行内对齐：与字体同族（%%align:<档位> 文字%%），同样的转义前切出 + 递归解析
+  s = s.replace(
+    new RegExp(INLINE_ALIGN_SYNTAX.source, 'g'),
+    (_m, a: string, inner: string) => park(`<span data-align="${a}">${inlineMd(inner)}</span>`)
+  );
+  // 残缺/嵌套残骸：语法不完整时把代码吃掉，只留文字，别漏到正文里
+  s = cleanAlignArtifacts(s);
   s = escapeHtml(s);
   s = s.replace(/`([^`]+)`/g, (_m, c: string) => park(`<code>${c}</code>`));
   s = s.replace(/!\[(.*?)\]\(([^)\s]+)\)/g, (_m, alt: string, href: string) =>
@@ -374,6 +382,12 @@ function textOf(node: Node): string {
     const inner = inlineChildren(el);
     const f = el.getAttribute('data-inline-font') ?? '';
     return inner ? `%%font:${f} ${inner}%%` : '';
+  }
+  if (tag === 'span' && el.getAttribute('data-align')) {
+    // 行内对齐标记：序列化成自定义语法（见 INLINE_ALIGN_SYNTAX），跨编辑器/阅读端共用
+    const inner = inlineChildren(el);
+    const a = el.getAttribute('data-align') ?? '';
+    return inner ? `%%align:${a} ${inner}%%` : '';
   }
   if (tag === 'del' || tag === 's') return `~~${inlineChildren(el)}~~`;
   return inlineChildren(el);

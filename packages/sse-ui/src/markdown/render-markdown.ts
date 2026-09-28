@@ -7,6 +7,7 @@ import { normalizeMarkdownContent } from './normalize';
 import { codeCopyButtonHtml } from '../utils/code-copy';
 import { parseVideoReference, videoEmbedIframeHtml } from './video-embed';
 import { INLINE_FONT_SYNTAX } from './md-html';
+import { INLINE_ALIGN_SYNTAX, cleanAlignArtifacts } from './inline-align-mark';
 
 type Md = InstanceType<typeof MarkdownIt>;
 
@@ -159,6 +160,78 @@ function applyInlineFontPlugin(md: Md) {
   });
 }
 
+/**
+ * 行内对齐：%%align:<档位> <文字>%% → <span data-align>（与编辑器序列化约定共用一条语法）。
+ * 实现与行内字体插件同构：markdown-it 是 html:false，原始 HTML 不生效，
+ * 必须靠插件把语法转成 html_inline token。
+ */
+function applyInlineAlignPlugin(md: Md) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // 必须排在字体插件之后：清理残骸时不能碰到同段的 %%font:…%%
+  md.core.ruler.after('sl_inline_fonts', 'sl_inline_aligns', (state: any) => {
+    const textToken = (src: string) => {
+      const t = new state.Token('text', '', 0);
+      t.content = src;
+      return t;
+    };
+    for (const token of state.tokens) {
+      if (token.type !== 'inline' || !token.children) continue;
+      if (!token.content.includes('%%align:')) continue;
+
+      const children: unknown[] = [];
+      for (let i = 0; i < token.children.length; i++) {
+        const child = token.children[i];
+        if (child.type !== 'text' || !child.content.includes('%%align:')) {
+          children.push(child);
+          continue;
+        }
+        // 语法可能被粗体等行内标记拆散进多个相邻 token —— 向后累积到闭合再整体重建
+        let acc = child.content;
+        let j = i;
+        let m = INLINE_ALIGN_SYNTAX.exec(acc);
+        while (!m && j + 1 < token.children.length) {
+          acc += token.children[++j].content ?? '';
+          m = INLINE_ALIGN_SYNTAX.exec(acc);
+        }
+        if (!m) {
+          children.push(child);
+          continue;
+        }
+        // 相邻两个对齐覆盖的 %%%% 连接会让第二段开头少一个 %，继续扫描余量
+        let rest = acc;
+        while (rest) {
+          const m2 = INLINE_ALIGN_SYNTAX.exec(rest);
+          if (!m2) {
+            children.push(textToken(rest));
+            break;
+          }
+          if (m2.index > 0) children.push(textToken(rest.slice(0, m2.index)));
+          const open = new state.Token('html_inline', '', 0);
+          open.content = `<span data-align="${escapeAttr(m2[1])}">`;
+          children.push(open);
+          // 内部内容继续走行内解析：对齐里的粗体/链接等照常渲染
+          children.push(...(md.parseInline(m2[2], state.env)[0]?.children ?? []));
+          const close = new state.Token('html_inline', '', 0);
+          close.content = '</span>';
+          children.push(close);
+          rest = rest.slice(m2.index + m2[0].length);
+        }
+        i = j;
+      }
+      token.children = children as typeof token.children;
+    }
+    // 残缺/嵌套残骸：语法不完整时只留文字，别让 `%%align:center` 漏到正文里
+    for (const token of state.tokens) {
+      if (token.type !== 'inline' || !token.children) continue;
+      for (const child of token.children) {
+        if (child.type === 'text' && child.content.includes('%%')) {
+          child.content = cleanAlignArtifacts(child.content);
+        }
+      }
+    }
+  });
+}
+
 function applyVideoEmbedPlugin(md: Md) {
   md.core.ruler.push('sse_video_embeds', (state) => {
     for (const token of state.tokens) {
@@ -189,6 +262,7 @@ function createMd(): Md {
 
   applyTaskListPlugin(md);
   applyInlineFontPlugin(md);
+  applyInlineAlignPlugin(md);
   applyVideoEmbedPlugin(md);
 
   md.renderer.rules.heading_open = (tokens, idx) => {

@@ -322,6 +322,8 @@ export function useYjsCollab(opts: {
     clearLocalCursor,
     setEditorActive,
     getYText: () => handle?.text ?? null,
+    /** 共享 Y.Doc：结构化协同（如 PPT 的 slides 数组）直接在上面挂自己的类型 */
+    getYDoc: () => handle?.doc ?? null,
     getAwareness: () => handle?.provider.awareness ?? null,
   };
 }

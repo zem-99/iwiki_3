@@ -2,7 +2,7 @@ import { ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
 import { usePageTypeChoice, type PageCreateAction } from '@/composables/wiki/usePageTypeChoice';
-import { loadLocalDraft } from '@/services/local-draft';
+import { draftHasUserContent, loadLocalDraft } from '@/services/local-draft';
 import type { PageType } from '@/stores/wiki';
 
 /**
@@ -99,16 +99,10 @@ export function useStartNewDocument() {
     try {
       // 未发布草稿恢复（对标朋友圈「保留内容」）：有可恢复的草稿时跳过类型菜单，
       // 直接回到上次的编辑页，标题/正文/类型/所在空间全部沿用草稿里的上下文。
+      // 只认「用户真的写过内容」的草稿：模板默认内容（如 PPT 的占位标题）不算，
+      // 否则一个没写过的草稿会把「新建」永久劫持进同一份模板。
       const pendingDraft = loadLocalDraft(NEW_DRAFT_PAGE_ID, wiki.currentUser.id);
-      const draftRecoverable = Boolean(pendingDraft) && (
-        Boolean((pendingDraft?.content ?? '').trim()) ||
-        Object.keys(pendingDraft?.pageConfig ?? {}).length > 0 ||
-        Boolean(
-          (pendingDraft?.title ?? '').trim() &&
-          pendingDraft!.title.trim() !== '未命名文档' &&
-          pendingDraft!.title.trim() !== '无标题文档'
-        )
-      );
+      const draftRecoverable = draftHasUserContent(pendingDraft);
       if (draftRecoverable && pendingDraft) {
         const draftMode: 'rich' | 'markdown' | 'block' =
           pendingDraft.editorMode === 'markdown'

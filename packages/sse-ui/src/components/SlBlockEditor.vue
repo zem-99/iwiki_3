@@ -27,6 +27,7 @@ import {
 } from 'y-prosemirror';
 import { common, createLowlight } from 'lowlight';
 import { InlineFontMark, INLINE_FONTS } from '../markdown/inline-font-mark';
+import { InlineAlignMark, INLINE_ALIGNS } from '../markdown/inline-align-mark';
 import {
   defaultTableMarkdown,
   editableHtmlToMarkdown,
@@ -54,6 +55,8 @@ const props = withDefaults(
     seedAllowed?: boolean;
     /** 文档兜底字体（pageConfig.font）：无选区时顶部下拉修改的就是它 */
     docFont?: string;
+    /** 文档兜底对齐（pageConfig.align）：left/center/right/justify，空＝默认左对齐 */
+    docAlign?: string;
     placeholder?: string;
     /**
      * 评论锚点列表（正文红虚线标记）。协同模式下存 Yjs 相对位置编码，
@@ -70,13 +73,14 @@ const props = withDefaults(
     collabEditor?: boolean;
     uploadImage?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; alt?: string }>;
   }>(),
-  { modelValue: '', docJson: null, collabFragment: null, seedAllowed: false, docFont: '', placeholder: '开始输入，或粘贴 Markdown…', commentAnchors: () => [], commentsEnabled: false, collabEditor: false }
+  { modelValue: '', docJson: null, collabFragment: null, seedAllowed: false, docFont: '', docAlign: '', placeholder: '开始输入，或粘贴 Markdown…', commentAnchors: () => [], commentsEnabled: false, collabEditor: false }
 );
 
 const emit = defineEmits<{
   'update:modelValue': [value: string];
   'update:docJson': [value: Record<string, unknown>];
   'update:docFont': [value: string];
+  'update:docAlign': [value: string];
   /** 气泡「评论」：把当前选区（文本 + Yjs 锚点编码）交给评论栏 */
   comment: [payload: { text: string; anchorJson: string }];
   /** 点击正文里的评论锚点标记 */
@@ -364,6 +368,7 @@ const editor = useEditor({
     Link.configure({ openOnClick: true, autolink: true, linkOnPaste: true }),
     Placeholder.configure({ placeholder: props.placeholder }),
     InlineFontMark,
+    InlineAlignMark,
     VideoEmbed,
     // 图片：粘贴/拖入/选图后上传，节点里只存 URL；宽度交给样式约束
     Image.configure({ inline: false, allowBase64: false }),
@@ -500,7 +505,9 @@ function emitCommentSelection() {
   emit('comment', { text, anchorJson });
 }
 
-/** 在文档文本里搜索 quote（查看态创建的锚点没有 Yjs 编码时的兜底定位）；单文本节点内匹配 */
+/** 在文档文本里搜索 quote（查看态创建的锚点没有 Yjs 编码时的兜底定位）。
+ *  先按原样在单个文本节点内匹配（快路径）；失败后做忽略空白的跨节点匹配——
+ *  跨段落/跨行内标记选中的 quote 带着序列化出来的换行，单节点 indexOf 永远匹配不上。 */
 function locateQuote(doc: NonNullable<typeof editor.value>['state']['doc'], quote: string): { from: number; to: number } | null {
   if (!quote) return null;
   let result: { from: number; to: number } | null = null;
@@ -509,7 +516,22 @@ function locateQuote(doc: NonNullable<typeof editor.value>['state']['doc'], quot
     const idx = node.text.indexOf(quote);
     if (idx >= 0) result = { from: pos + idx, to: pos + idx + quote.length };
   });
-  return result;
+  if (result) return result;
+  const compactQuote = quote.replace(/\s+/g, '');
+  if (!compactQuote) return null;
+  let compact = '';
+  const positions: number[] = [];
+  doc.descendants((node, pos) => {
+    if (!node.isText || !node.text) return;
+    for (let i = 0; i < node.text.length; i += 1) {
+      if (/\s/.test(node.text[i]!)) continue;
+      compact += node.text[i];
+      positions.push(pos + i);
+    }
+  });
+  const idx = compact.indexOf(compactQuote);
+  if (idx < 0) return null;
+  return { from: positions[idx]!, to: positions[idx + compactQuote.length - 1]! + 1 };
 }
 
 /** 解析锚点 → 当前文档位置与该处文本（text 与引用不符即「原文已修改」）。
@@ -989,6 +1011,31 @@ function onDocFontSelect(font: string) {
   emit('update:docFont', font);
 }
 
+/** 气泡回显：光标处的对齐覆盖档位（无则空＝跟随文档兜底） */
+const currentInlineAlign = computed(
+  () => (editor.value?.getAttributes('inlineAlign').align as string | undefined) ?? ''
+);
+
+/**
+ * 顶部工具栏「对齐」= 文档兜底对齐（pageConfig.align）：
+ * 只影响没有被气泡覆盖过的文字（两层模型，与文档字体同一套语义）。
+ */
+function onDocAlignSelect(align: string) {
+  emit('update:docAlign', align);
+}
+
+/** 气泡「对齐」= 选区覆盖：只改选中的那一段文字 */
+function setInlineAlign(align: string) {
+  // 与文档兜底同档（默认都是 left）时清掉标记，正文里不留多余结构
+  const base = props.docAlign || 'left';
+  run(() => {
+    const chain = editor.value?.chain().focus();
+    if (!chain) return false;
+    if (!align || align === base) return chain.unsetMark('inlineAlign').run();
+    return chain.setMark('inlineAlign', { align }).run();
+  });
+}
+
 /** 气泡字体下拉 = 行内覆盖：只改选中的那一段，font 为空＝清除覆盖（回落兜底） */
 function onBubbleFontSelect(font: string) {
   run(() => {
@@ -1308,6 +1355,23 @@ const headingLabel = computed(() => {
       </select>
 
       <span class="sl-block__sep" aria-hidden="true" />
+      <!-- 对齐（全文兜底）：只影响没被气泡覆盖过的文字，与字体下拉同一层语义 -->
+      <button
+        v-for="a in INLINE_ALIGNS"
+        :key="a.value"
+        type="button"
+        class="sl-block__align"
+        :class="{ 'sl-block__on': (docAlign || 'left') === a.value }"
+        :title="`${a.label}（全文兜底）`"
+        :aria-label="a.label"
+        @click="onDocAlignSelect(a.value)"
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+          <path :d="a.icon" />
+        </svg>
+      </button>
+
+      <span class="sl-block__sep" aria-hidden="true" />
       <button type="button" :class="{ 'sl-block__on': isActive('bulletList') }" title="无序列表" @click="toggleBlock('bulletList')">列表</button>
       <button type="button" :class="{ 'sl-block__on': isActive('orderedList') }" title="有序列表" @click="toggleBlock('orderedList')">编号</button>
       <button type="button" :class="{ 'sl-block__on': isActive('blockquote') }" title="引用" @click="toggleBlock('blockquote')">引用</button>
@@ -1352,6 +1416,22 @@ const headingLabel = computed(() => {
       <button type="button" @click="toggleMark('code')">行内码</button>
       <button type="button" @click="openLinkDialog">链接</button>
       <button v-if="commentsEnabled" type="button" title="对选中文字发起评论" @click="emitCommentSelection">评论</button>
+      <span class="sl-block__bubble-sep" aria-hidden="true" />
+      <!-- 对齐（选区覆盖）：只改选中的那一段，覆盖全文兜底 -->
+      <button
+        v-for="a in INLINE_ALIGNS"
+        :key="a.value"
+        type="button"
+        class="sl-block__bubble-align"
+        :class="{ 'sl-block__bubble-align--on': currentInlineAlign === a.value }"
+        :title="`${a.label}（选中文字）`"
+        :aria-label="a.label"
+        @click="setInlineAlign(a.value)"
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+          <path :d="a.icon" />
+        </svg>
+      </button>
       <select
         class="sl-block__bubble-font"
         :value="currentInlineFont"
@@ -1400,7 +1480,7 @@ const headingLabel = computed(() => {
       @click="onCanvasClick"
       @scroll.passive="refreshTableAdd"
     >
-      <div class="sl-block__paper">
+      <div class="sl-block__paper" :data-doc-align="docAlign || undefined">
         <EditorContent :editor="editor" class="sl-block__editor" />
       </div>
     </div>
@@ -1479,6 +1559,10 @@ const headingLabel = computed(() => {
 .sl-block__sep { width: 1px; height: 16px; margin: 0 5px; background: var(--iwiki-border-subtle, #eef0f3); }
 .sl-block__sep { width: 1px; height: 1rem; margin: 0 .1rem; background: #e2e8f0; }
 .sl-block__mark { min-width: 28px; font-weight: 600; }
+.sl-block__align { min-width: 28px; padding: 0 5px; }
+.sl-block__bubble-sep { width: 1px; height: 14px; margin: 0 2px; background: rgb(255 255 255 / 25%); }
+.sl-block__bubble-align { display: inline-flex; align-items: center; justify-content: center; padding: 0.25rem 0.3rem; }
+.sl-block__bubble-align--on { background: rgb(255 255 255 / 20%); }
 .sl-block__mark--italic { font-style: italic; }
 .sl-block__mark--strike { text-decoration: line-through; }
 .sl-block__fullscreen { margin-left: auto; }

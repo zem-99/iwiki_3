@@ -5,7 +5,7 @@ import { SlMarkdownSplitEditor, SlMarkdownEditor, SlBlockEditor, SlSpinner } fro
 import CanvasEditor from '@/components/CanvasEditor.vue';
 import DiagramEditor from '@/components/DiagramEditor.vue';
 import TableEditor from '@/components/TableEditor.vue';
-import SlidesEditor from '@/components/SlidesEditor.vue';
+import SlidesEditor from '@/components/slides/SlidesEditor.vue';
 import ResumeEditor from '@/components/ResumeEditor.vue';
 import CollabCursors from '@/components/CollabCursors.vue';
 import CollabCursorsContentEditable from '@/components/CollabCursorsContentEditable.vue';
@@ -38,6 +38,7 @@ const {
   collabTick,
   collabDocFragment,
   collabDocSeedAllowed,
+  collabYDoc,
   setLocalCursor,
   clearLocalCursor,
   setEditorActive,
@@ -47,6 +48,8 @@ const rootRef = ref<HTMLElement | null>(null);
 
 /** 评论锚点：气泡评论 / 正文锚点点击 / 锚点定位 都来自块编辑器实例，这里做中转 */
 const emit = defineEmits<{
+  /** 演示文稿：当前选中页 id 变化（页面级评论栏跟随） */
+  'slide-change': [slideId: string];
   /** 气泡「评论」：选区文本 + Yjs 锚点编码 */
   'editor-comment': [payload: { text: string; anchorJson: string }];
   /** 点击正文里的评论锚点标记 */
@@ -99,6 +102,23 @@ function setDocFont(value: string) {
   if (value) next.font = value;
   else delete next.font;
   pageConfig.value = next;
+}
+
+/* ---- 文档级对齐（仅文字型文档）：与字体同一套两层模型，工具栏改的是全文兜底 ---- */
+const docAlign = computed(() => (typeof pageConfig.value.align === 'string' ? pageConfig.value.align : ''));
+function setDocAlign(value: string) {
+  const next = { ...pageConfig.value };
+  if (value && value !== 'left') next.align = value;
+  else delete next.align;
+  pageConfig.value = next;
+}
+
+/** 演示文稿：标题跟随首页标题（由编辑器抛上来），
+ *  写回 title 后走 usePageEditor 既有的自动保存链路（协同文档 PATCH /meta） */
+function onTitleChange(value: string) {
+  const next = value.trim();
+  if (!next || next === title.value) return;
+  title.value = next;
 }
 
 /* ---- 字数统计（对标腾讯文档口径：汉字与单词各计 1，空白不计） ---- */
@@ -189,7 +209,9 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
     @focusin="setEditorActive(true)"
     @focusout="onFocusOut"
   >
+    <!-- 演示文稿的标题以首页标题为准，这里不再放标题输入框 -->
     <div
+      v-if="pageType !== 'slides'"
       class="page-editor__head"
       :data-doc-font="supportsDocFont ? docFont || 'default' : undefined"
     >
@@ -211,9 +233,11 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
           v-if="useTextareaCursors"
           ref="splitEditorRef"
           v-model="content"
+          :doc-align="supportsDocFont ? docAlign : ''"
           :upload-image="uploadImage"
           :upload-file="uploadFile"
           placeholder="输入 Markdown… 支持 # 标题、表格、```mermaid 流程图"
+          @update:doc-align="setDocAlign"
         />
         <SlBlockEditor
           v-else-if="pageType === 'doc' && (editorMode === 'block' || isDraftNew)"
@@ -224,6 +248,7 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
           :collab-fragment="collabDocFragment"
           :seed-allowed="collabDocSeedAllowed"
           :doc-font="supportsDocFont ? docFont : ''"
+          :doc-align="supportsDocFont ? docAlign : ''"
           placeholder="开始输入，或粘贴 Markdown…"
           :comment-anchors="commentAnchors"
           :comments-enabled="commentsEnabled ?? false"
@@ -231,6 +256,7 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
           :upload-image="uploadImage"
           @update:doc-json="pageConfig = { ...pageConfig, doc: $event }"
           @update:doc-font="setDocFont($event)"
+          @update:doc-align="setDocAlign($event)"
           @comment="onEditorComment"
           @anchor-click="onAnchorClick"
         />
@@ -239,25 +265,39 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
           ref="richEditorRef"
           v-model="content"
           :doc-font="supportsDocFont ? docFont : ''"
+          :doc-align="supportsDocFont ? docAlign : ''"
           :upload-image="uploadImage"
           :upload-file="uploadFile"
           placeholder="开始输入，或粘贴 Markdown…"
           @update:doc-font="setDocFont($event)"
+          @update:doc-align="setDocAlign($event)"
         />
         <CanvasEditor v-else-if="pageType === 'canvas'" v-model="pageConfig" />
         <DiagramEditor v-else-if="pageType === 'diagram'" v-model="pageConfig" v-model:content="content" />
         <TableEditor v-else-if="pageType === 'table'" v-model="pageConfig" v-model:content="content" />
-        <SlidesEditor v-else-if="pageType === 'slides'" v-model="pageConfig" v-model:content="content" />
+        <SlidesEditor
+          v-else-if="pageType === 'slides'"
+          v-model="pageConfig"
+          v-model:content="content"
+          :collab-doc="collabYDoc"
+          :collab-can-seed="collabDocSeedAllowed"
+          :upload-image="uploadImage"
+          :page-title="title"
+          @title-change="onTitleChange"
+          @slide-change="emit('slide-change', $event)"
+        />
         <ResumeEditor v-else-if="pageType === 'resume'" v-model="pageConfig" />
         <SlMarkdownEditor
           v-else
           ref="richEditorRef"
           v-model="content"
           :doc-font="supportsDocFont ? docFont : ''"
+          :doc-align="supportsDocFont ? docAlign : ''"
           :upload-image="uploadImage"
           :upload-file="uploadFile"
           placeholder="开始输入，或粘贴 Markdown…"
           @update:doc-font="setDocFont($event)"
+          @update:doc-align="setDocAlign($event)"
         />
         <CollabCursors
           v-if="collabConnected && useTextareaCursors"

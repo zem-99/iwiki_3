@@ -64,7 +64,6 @@ const {
 });
 
 const EXPANDED_STORAGE_KEY = 'iwiki.tree.expanded';
-const COLLAPSED_STORAGE_KEY = 'iwiki.tree.collapsed';
 
 function loadExpanded(): Set<string> {
   try {
@@ -81,16 +80,12 @@ function loadExpanded(): Set<string> {
   return new Set();
 }
 
-function loadCollapsed(): boolean {
-  try {
-    return localStorage.getItem(COLLAPSED_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
 const expanded = ref<Set<string>>(loadExpanded());
-const collapsed = ref(loadCollapsed());
+/** 折叠状态由 wiki-ui store 持有（PPT 等全宽页面会主动收起它） */
+const collapsed = computed({
+  get: () => ui.treeCollapsed,
+  set: (value: boolean) => ui.setTreeCollapsed(value),
+});
 
 watch(
   expanded,
@@ -103,14 +98,6 @@ watch(
   },
   { deep: true }
 );
-
-watch(collapsed, (value) => {
-  try {
-    localStorage.setItem(COLLAPSED_STORAGE_KEY, value ? '1' : '0');
-  } catch {
-    /* ignore */
-  }
-});
 
 const activePageId = computed(() => route.params.pageId as string | undefined);
 const activeSpaceId = computed(() => {

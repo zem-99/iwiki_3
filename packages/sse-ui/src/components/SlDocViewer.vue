@@ -17,6 +17,7 @@ import Image from '@tiptap/extension-image';
 import { common, createLowlight } from 'lowlight';
 import { VideoEmbed } from '../markdown/video-node';
 import { InlineFontMark } from '../markdown/inline-font-mark';
+import { InlineAlignMark } from '../markdown/inline-align-mark';
 
 const props = defineProps<{ doc: Record<string, unknown> }>();
 
@@ -44,6 +45,9 @@ function mount() {
       // 与编辑器同一套 schema：正文里的行内字体标记要能原样渲染，
       // 否则含字体覆盖的文档 JSON 会让渲染器直接抛错（内容空白）
       InlineFontMark,
+      // 与编辑器同一套 schema：正文里的行内对齐标记要能原样渲染，
+      // 否则含对齐覆盖的文档 JSON 会让渲染器直接抛错（内容空白）
+      InlineAlignMark,
       // 与编辑器同一套 schema：正文里的图片节点要能原样渲染出来
       Image.configure({ inline: false, allowBase64: false }),
       VideoEmbed.configure({ readonly: true }),

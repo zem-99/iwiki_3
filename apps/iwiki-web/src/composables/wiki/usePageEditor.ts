@@ -6,6 +6,7 @@ import { MARKDOWN_TEMPLATES } from '@/constants/markdown-templates';
 import { formatDraftTime } from '@/utils/format';
 import { saveConflictSession } from '@/utils/conflict-session';
 import {
+  draftHasUserContent,
   loadLocalDraft,
   saveLocalDraft,
   removeLocalDraft,
@@ -96,6 +97,8 @@ export function usePageEditor() {
   let editorReady = false;
   /** 发布成功 / 主动丢弃草稿后置 true：阻止卸载前的兜底保存把草稿写回 */
   let suppressDraftSave = false;
+  /** 新建草稿会话的初始快照：persistDraft 以「是否偏离快照」判定用户是否真的写过内容 */
+  let newDraftSnapshot = { title: '', content: '' };
   /** 正文/元数据加载完成后才为 true —— 编辑区据此延迟挂载，避免先以默认模式渲染再切换造成正文丢失 */
   const ready = ref(false);
 
@@ -307,9 +310,6 @@ export function usePageEditor() {
       const queryMode: EditorMode =
         route.query.mode === 'markdown' ? 'markdown' : route.query.mode === 'block' ? 'block' : 'rich';
       const sp = wiki.getSpace(spaceId.value);
-      // 个人空间一律 normal（不连协同）；团队空间按路由参数
-      const queryCollab: CollabMode =
-        sp?.isPersonal || route.query.collab === 'normal' ? 'normal' : 'collab';
       const queryType = ['doc', 'md', 'diagram', 'table', 'slides', 'canvas', 'resume'].includes(String(route.query.type))
         ? (String(route.query.type) as 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume')
         : queryMode === 'markdown' ? 'md' : 'doc';
@@ -325,18 +325,20 @@ export function usePageEditor() {
         .map((s) => s.trim())
         .filter(Boolean);
 
-      const draftTitleTouched = Boolean(
+      // 只恢复「用户真的写过内容」的草稿（模板默认标题/正文不算，见 draftHasUserContent）；
+      // 且草稿类型必须与菜单里明确选择的类型一致——类型冲突时用户的选择优先，
+      // 否则选了富文档却被恢复逻辑拽进遗留的 PPT/表格模板（「新建」跳错页面的根源）。
+      const restoreDraft =
         local &&
-        (local.title ?? '').trim() !== '' &&
-        local.title.trim() !== '未命名文档' &&
-        local.title.trim() !== '无标题文档'
-      );
-      if (local && (recoverableDraft(local) || draftTitleTouched)) {
+        draftHasUserContent(local) &&
+        ((local.pageType as typeof pageType.value) || queryType) === queryType;
+      if (restoreDraft && local) {
         title.value = local.title || '未命名文档';
         content.value = local.content;
         visibility.value = (local.visibility as PageVisibility) || defaultVis;
         editorMode.value = (local.editorMode as EditorMode) || queryMode;
-        collabMode.value = sp?.isPersonal ? 'normal' : (local.collabMode as CollabMode) || queryCollab;
+        // page-edit 的 'new' 草稿永远是普通文档：协同需要真实页面 id，new 无法连接
+        collabMode.value = 'normal';
         pageType.value = (local.pageType as typeof pageType.value) || queryType;
         pageConfig.value = local.pageConfig ?? {};
         viewerMembers.value = toMembers(local.allowedUserIds ?? []);
@@ -354,7 +356,8 @@ export function usePageEditor() {
         visibility.value = queryVis ?? defaultVis;
         allowAllEdit.value = !queryVis && queryAllowAllEdit;
         editorMode.value = queryMode;
-        collabMode.value = queryCollab;
+        // 同上：'new' 草稿不连协同
+        collabMode.value = 'normal';
         pageType.value = queryType;
         pageConfig.value = {};
         viewerMembers.value = [];
@@ -362,6 +365,9 @@ export function usePageEditor() {
         hasLocalDraft.value = false;
         localDraftSavedAt.value = null;
       }
+      // 记录本次新建会话的初始快照：persistDraft 以「是否偏离快照」判断 touched，
+      // 模板默认内容（PPT 占位标题等）不再落库，避免「新建」入口被空模板草稿永久劫持
+      newDraftSnapshot = { title: title.value, content: content.value };
       // 兜底：任何路径下新建草稿都不应出现空标题
       if (!title.value.trim()) title.value = '未命名文档';
       editorMembers.value = toMembers([wiki.currentUser.id, ...queryEditors]);
@@ -586,15 +592,18 @@ export function usePageEditor() {
     if (suppressDraftSave) {
       return { updatedAt: localDraftSavedAt.value ?? new Date().toISOString() };
     }
-    // 新建草稿：改过标题也算「有内容」，离开后应能恢复（对标朋友圈草稿保留）。
-    const titleTouched =
-      isDraftNew.value &&
-      title.value.trim() !== '' &&
-      title.value.trim() !== '未命名文档' &&
-      title.value.trim() !== '无标题文档';
+    let touched: boolean | undefined;
+    if (isDraftNew.value) {
+      // 新建草稿只有偏离初始快照才算用户写过：模板默认内容（PPT 占位标题等）
+      // 不落库，否则「新建」入口会被一份空模板草稿永久劫持。显式「暂存」仍允许。
+      touched =
+        title.value !== newDraftSnapshot.title || content.value !== newDraftSnapshot.content;
+      if (!touched && !opts?.force) {
+        return { updatedAt: localDraftSavedAt.value ?? new Date().toISOString() };
+      }
+    }
     // 结构化页面的恢复价值在 pageConfig，不能只按 Markdown 是否为空判断。
-    // 新建草稿（pageId='new'）即使正文为空也允许暂存标题/上下文，否则「暂存」点了没反应。
-    if (!content.value.trim() && !isStructured.value && !(isDraftNew.value && (opts?.force || titleTouched))) {
+    if (!isDraftNew.value && !content.value.trim() && !isStructured.value) {
       return { updatedAt: localDraftSavedAt.value ?? new Date().toISOString() };
     }
     const entry = saveLocalDraft(pageId.value, wiki.currentUser.id, {
@@ -610,6 +619,7 @@ export function usePageEditor() {
       baseRevNo: baseRevNo.value,
       spaceId: spaceId.value,
       parentId: parentId.value,
+      touched,
     });
     localDraftSavedAt.value = entry.savedAt;
     hasLocalDraft.value = true;
@@ -926,6 +936,10 @@ watch(
   const collabDocSeedAllowed = computed(
     () => collab.connected.value && collab.synced.value && collab.docSeeder.value
   );
+  /** 共享 Y.Doc（结构化协同用：PPT 等自己在上面挂 Y.Array/Y.Map）；未同步完成时为 null */
+  const collabYDoc = computed(() =>
+    collab.connected.value && collab.synced.value ? collab.getYDoc() : null
+  );
 
   return {
     wiki,
@@ -976,6 +990,7 @@ watch(
     collabTick: collab.awarenessTick,
     collabDocFragment,
     collabDocSeedAllowed,
+    collabYDoc,
     setLocalCursor: collab.setLocalCursor,
     clearLocalCursor: collab.clearLocalCursor,
     setEditorActive: collab.setEditorActive,

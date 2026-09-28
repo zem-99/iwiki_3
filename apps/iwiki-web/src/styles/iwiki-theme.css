@@ -138,6 +138,21 @@ html[data-font-pref='tencent'] {
   font-family: var(--iwiki-font);
 }
 
+/* ---- 文档级对齐（pageConfig.align，全文兜底）----
+ * 与文档字体同一层：挂在容器上，覆盖不到的地方由 [data-align] 覆盖。
+ * left 是默认值，不需要单独声明（缺省即左对齐）。 */
+[data-doc-align='center'] { text-align: center; }
+[data-doc-align='right'] { text-align: right; }
+[data-doc-align='justify'] { text-align: justify; }
+
+/* ---- 行内对齐（选区级，编辑器 span[data-align] / Markdown 语法 %%align:x 文字%%）----
+ * span 默认 inline，text-align 不生效，因此统一按块级渲染（整行对齐）。 */
+[data-align] { display: block; }
+[data-align='left'] { text-align: left; }
+[data-align='center'] { text-align: center; }
+[data-align='right'] { text-align: right; }
+[data-align='justify'] { text-align: justify; }
+
 /* ---- 行内字体（选区级，编辑器 data-inline-font 标记 / Markdown 语法 %%font:x|…%%）----
  * 与文档级字体同一批档位、同一组字栈；全局声明让编辑器与阅读端共用。
  * 只改字族，不改变号/行高，避免破坏行盒对齐。 */

@@ -6,11 +6,12 @@
  * - 已发表的锚点评论卡浮层定位在右栏中与原文等高的位置，随正文滚动实时同步；
  * - 无锚点的旧评论在列表底部顺序展示；线程渲染复用 CommentItem（回复/编辑/批注保留）。
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api } from '@/services/api';
 import type { PageAnnotation, PageComment } from '@/types/comment';
 import CommentItem from '@/components/CommentItem.vue';
+import CommentAnchorCard from '@/components/CommentAnchorCard.vue';
 import CommentLimitDialog from '@/components/CommentLimitDialog.vue';
 import MentionTextarea from '@/components/MentionTextarea.vue';
 import { useWikiStore } from '@/stores/wiki';
@@ -23,9 +24,15 @@ const props = defineProps<{
   activeCommentId?: string;
   /**
    * 各锚点批注当前的视口 top（px），由 PageView 滚动帧持续刷新；
-   * 卡片据此定位（评论栏与原文同步滚动）。
+   * 卡片据此定位（评论栏与正文同步滚动）。
    */
   anchorTops?: Record<string, number>;
+  /**
+   * 正文定位器是否就绪（阅读态正文已渲染 / 编辑态编辑器实例可用）。
+   * 就绪后即使 anchorTops 整体为空（如页面只有一条定位失败的锚点评论），
+   * 也按缺失帧推进失效判定——否则这条卡片会永远钉死在 top:0。
+   */
+  anchorSpyReady?: boolean;
   /** 待提交锚点（输入卡）在正文中的视口 top；null=无待提交 */
   pendingTop?: number | null;
   /** 待提交锚点显示的引用文本 */
@@ -161,6 +168,43 @@ const pendingHeight = ref(96);
 const floatCanvasHeight = ref(0);
 
 const CARD_GAP = 14;
+/**
+ * 锚点连续缺失多少帧才判定「定位不到」。正文重渲染、评论刚创建时会有个别帧
+ * 取不到位置，立刻降级会让卡片来回跳；连续几帧都没有才算真的失效。
+ */
+const MISSING_FRAMES = 3;
+
+/**
+ * 锚点在正文里的定位状态（annotation.id → 连续缺失帧数）。
+ *
+ * 失效锚点**不参与浮层定位**：它们的视口 top 取不到，卡片会被钉死在 top:0，
+ * 既不随正文滚动又与顶部卡片重叠（正文变更后必现，如重新生成的 CodeWiki 文档）。
+ * 这里把它们划到「原文已变更」降级区，按列表顺序展示。
+ */
+const missingFrames = ref<Record<string, number>>({});
+watch(
+  () => props.anchorTops,
+  (tops) => {
+    // 定位器未就绪（编辑器还没初始化/正文未渲染）：top 全空是常态，不判失效
+    if (!props.anchorSpyReady) return;
+    const ids = anchoredGroups.value.map((group) => group.anchor.id);
+    if (!ids.length) return;
+    const hasData = Boolean(tops && Object.keys(tops).length);
+    const next: Record<string, number> = {};
+    for (const id of ids) {
+      const missing = hasData ? tops![id] == null : true;
+      next[id] = missing ? (missingFrames.value[id] ?? 0) + 1 : 0;
+    }
+    missingFrames.value = next;
+  },
+  { deep: true }
+);
+const isStale = (group: { anchor: PageAnnotation }) =>
+  (missingFrames.value[group.anchor.id] ?? 0) >= MISSING_FRAMES;
+/** 能在正文里定位到锚点的组：浮层定位，随正文滚动 */
+const locatedGroups = computed(() => anchoredGroups.value.filter((g) => !isStale(g)));
+/** 锚点已失效的组：顺序展示，不再浮层定位 */
+const orphanGroups = computed(() => anchoredGroups.value.filter((g) => isStale(g)));
 
 function measureHeights() {
   const canvas = canvasRef.value;
@@ -173,16 +217,22 @@ function measureHeights() {
   cardHeights.value = heights;
 }
 
-/** 依据视口 top 与实测高度计算卡片位置：随锚点滚动（允许滑出屏幕上/下缘）、互相避让 */
+/**
+ * 依据视口 top 与实测高度计算卡片位置：随锚点滚动（允许滑出屏幕上/下缘）、互相避让。
+ * 按**组**聚合：一个组（同一语句的评论）只占一格，否则组内每条批注都会各占一份
+ * 默认高度，卡片之间凭空多出空白。
+ */
 function layout() {
   const list = listRef.value;
   if (!list) return;
   const tops = props.anchorTops ?? {};
   const listTop = list.getBoundingClientRect().top;
   const entries: { id: string; top: number; height: number }[] = [];
-  for (const [id, viewportTop] of Object.entries(tops)) {
+  for (const group of locatedGroups.value) {
+    const viewportTop = tops[group.anchor.id];
+    if (viewportTop == null) continue;
     const contentTop = viewportTop - listTop + list.scrollTop;
-    entries.push({ id, top: contentTop, height: cardHeights.value[id] ?? 110 });
+    entries.push({ id: group.key, top: contentTop, height: cardHeights.value[group.key] ?? 110 });
   }
   const pendingTop = props.pendingTop;
   if (pendingTop != null) {
@@ -200,16 +250,15 @@ function layout() {
   cardTops.value = resolved;
   pendingCardTop.value = pendingTop != null ? resolved['__pending'] ?? null : null;
   floatCanvasHeight.value = Math.max(0, prevBottom + 24);
-  updateEdgeBubbles();
 }
 
 watch(
-  () => [props.anchorTops, props.pendingTop, anchoredGroups.value.length],
+  () => [props.anchorTops, props.pendingTop, locatedGroups.value.length],
   () => layout()
 );
 // 卡片高度是渲染后才知道的：批注/待提交卡出现后补测一次再重排
 watch(
-  () => [anchoredGroups.value.map((g) => g.anchor.id).join(','), Boolean(props.pendingTop)],
+  () => [locatedGroups.value.map((g) => g.anchor.id).join(','), Boolean(props.pendingTop)],
   () => {
     void nextTick(() => {
       measureHeights();
@@ -217,52 +266,31 @@ watch(
     });
   }
 );
+/**
+ * 卡片内容高度变化（展开回复/同句评论、图片加载）不一定伴随数据变化，
+ * 用 ResizeObserver 兜住，避免按默认高度估算造成卡片互相压叠。
+ */
+let cardResizeObserver: ResizeObserver | null = null;
 onMounted(() => {
   void nextTick(() => {
     measureHeights();
     layout();
   });
-});
-
-/* ---------- 边缘气泡（飞书式）：评论卡随语句滑出屏幕时的返回入口 ---------- */
-/** 滑出视口上/下缘的锚点（视口 top 由 PageView 每帧刷新） */
-const offAbove = ref<{ anchorId: string; commentId: string; top: number }[]>([]);
-const offBelow = ref<{ anchorId: string; commentId: string; top: number }[]>([]);
-/** 锚点批注 id → 所在组首条评论 id（跳转目标） */
-const commentIdByAnchor = computed(() => {
-  const map = new Map<string, string>();
-  for (const group of anchoredGroups.value) map.set(group.anchor.id, group.comments[0].id);
-  return map;
-});
-
-function updateEdgeBubbles() {
-  const list = listRef.value;
-  const listRect = list?.getBoundingClientRect();
-  if (!list || !listRect) {
-    offAbove.value = [];
-    offBelow.value = [];
-    return;
+  const canvas = canvasRef.value;
+  if (canvas && typeof ResizeObserver !== 'undefined') {
+    cardResizeObserver = new ResizeObserver(() => {
+      const before = JSON.stringify(cardHeights.value);
+      measureHeights();
+      // 高度没变就不重排：避免「重排改 minHeight → 再次触发观察」的自我循环
+      if (JSON.stringify(cardHeights.value) !== before) layout();
+    });
+    cardResizeObserver.observe(canvas);
   }
-  const tops = props.anchorTops ?? {};
-  const above: { anchorId: string; commentId: string; top: number }[] = [];
-  const below: { anchorId: string; commentId: string; top: number }[] = [];
-  for (const [anchorId, top] of Object.entries(tops)) {
-    const commentId = commentIdByAnchor.value.get(anchorId);
-    if (!commentId) continue;
-    if (top < listRect.top - 4) above.push({ anchorId, commentId, top });
-    else if (top > listRect.bottom + 4) below.push({ anchorId, commentId, top });
-  }
-  offAbove.value = above;
-  offBelow.value = below;
-}
-
-/** 点击边缘气泡：跳回最近的一个滑出评论（正文滚回锚点，卡片随之回来） */
-function jumpToEdge(direction: 'above' | 'below') {
-  const pool = direction === 'above' ? offAbove.value : offBelow.value;
-  if (!pool.length) return;
-  const nearest = pool.reduce((a, b) => (direction === 'above' ? (a.top > b.top ? a : b) : a.top < b.top ? a : b));
-  emit('locate-anchor', nearest.commentId);
-}
+});
+onBeforeUnmount(() => {
+  cardResizeObserver?.disconnect();
+  cardResizeObserver = null;
+});
 
 async function load() {
   loading.value = true;
@@ -429,38 +457,6 @@ defineExpose({ reload: load, focusComment, count });
 
 <template>
   <section class="cmt-side">
-    <!-- 边缘气泡（飞书式）：评论卡随语句滑出屏幕上/下缘时的返回入口 -->
-    <button
-      v-if="offAbove.length"
-      type="button"
-      class="cmt-side__edge cmt-side__edge--top"
-      title="回到滑出屏幕上方的评论"
-      @click="jumpToEdge('above')"
-    >
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-      </svg>
-      <span v-if="offAbove.length > 1" class="cmt-side__edge-count">{{ offAbove.length }}</span>
-      <svg class="cmt-side__edge-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
-        <path d="M18 15l-6-6-6 6" />
-      </svg>
-    </button>
-    <button
-      v-if="offBelow.length"
-      type="button"
-      class="cmt-side__edge cmt-side__edge--bottom"
-      title="回到滑出屏幕下方的评论"
-      @click="jumpToEdge('below')"
-    >
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-      </svg>
-      <span v-if="offBelow.length > 1" class="cmt-side__edge-count">{{ offBelow.length }}</span>
-      <svg class="cmt-side__edge-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
-        <path d="M6 9l6 6 6-6" />
-      </svg>
-    </button>
-
     <header class="cmt-side__head">
       <span class="cmt-side__title">评论</span>
       <span v-if="count" class="cmt-side__count">({{ count }})</span>
@@ -489,7 +485,100 @@ defineExpose({ reload: load, focusComment, count });
 
     <div ref="listRef" class="cmt-side__list">
       <div ref="canvasRef" class="cmt-side__canvas">
-        <!-- 无锚点评论（旧数据）：顺序展示在顶部，回复同样折叠 -->
+        <p v-if="loading" class="cmt-side__hint">加载评论中…</p>
+        <p v-else-if="error" class="cmt-side__error">{{ error }}</p>
+        <p v-else-if="!topLevelComments.length && pendingTop == null" class="cmt-side__empty">
+          还没有评论。选中正文文字，点击气泡里的「评论」即可针对具体内容发起评论。
+        </p>
+
+        <!-- 浮层卡片：与原文行高等高定位，随正文滚动同步（允许滑出屏幕）。
+             同一语句的多条评论折叠为一组；回复折叠在「查看回复」里（与「显示更多评论」同行） -->
+        <div class="cmt-side__floats" :style="{ minHeight: `${floatCanvasHeight}px` }">
+          <CommentAnchorCard
+            v-for="group in locatedGroups"
+            :key="group.key"
+            class="cmt-side__card--float"
+            :data-float-card="group.key"
+            :style="{ top: `${cardTops[group.key] ?? 0}px` }"
+            :group="group"
+            :page-id="pageId"
+            :viewer-id="wiki.currentUser.id"
+            :can-moderate="wiki.isPlatformAdmin"
+            :replies-by-parent="repliesByParent"
+            :expanded-groups="expandedGroups"
+            :expanded-replies="expandedReplies"
+            :active="group.comments.some((c) => c.id === activeCommentId)"
+            @locate="emit('locate-anchor', $event)"
+            @toggle-group="toggleGroup"
+            @toggle-replies="toggleReplies"
+            @comment-updated="onCommentUpdated"
+            @comment-deleted="onCommentDeleted"
+            @reply-created="onReplyCreated"
+          />
+
+          <!-- 待提交输入卡：出现在锚点文字等高的位置，✅ 发表 / ❌ 取消；@ 提及成员 -->
+          <div
+            v-if="pendingTop != null"
+            class="cmt-side__pending"
+            data-float-card="__pending"
+            :style="{ top: `${pendingCardTop ?? 0}px` }"
+          >
+            <p class="cmt-side__pending-quote" :title="pendingQuote">{{ pendingQuote }}</p>
+            <div ref="pendingBoxRef" class="cmt-side__pending-box" @keydown="onPendingKeydown">
+              <MentionTextarea
+                v-model="pendingText"
+                :rows="3"
+                placeholder="写下你的评论（支持 Markdown；输入 @ 提及成员）"
+              />
+            </div>
+            <div class="cmt-side__pending-actions">
+              <button
+                type="button"
+                class="cmt-side__pending-btn cmt-side__pending-btn--cancel"
+                title="取消（Esc）"
+                @click="cancelPending"
+              >
+                ✕
+              </button>
+              <button
+                type="button"
+                class="cmt-side__pending-btn cmt-side__pending-btn--confirm"
+                :disabled="!pendingText.trim()"
+                title="发表评论（Enter）"
+                @click="submitPending"
+              >
+                ✓
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 锚点失效（正文已变更）：不参与浮层定位，按列表顺序展示，
+             否则取不到视口 top 的卡片会钉死在 top:0 互相重叠 -->
+        <div v-if="orphanGroups.length" class="cmt-side__flow">
+          <p class="cmt-side__orphan-hint">以下评论锚定的原文已变更</p>
+          <CommentAnchorCard
+            v-for="group in orphanGroups"
+            :key="group.key"
+            :group="group"
+            :page-id="pageId"
+            :viewer-id="wiki.currentUser.id"
+            :can-moderate="wiki.isPlatformAdmin"
+            :replies-by-parent="repliesByParent"
+            :expanded-groups="expandedGroups"
+            :expanded-replies="expandedReplies"
+            :active="group.comments.some((c) => c.id === activeCommentId)"
+            stale
+            @locate="emit('locate-anchor', $event)"
+            @toggle-group="toggleGroup"
+            @toggle-replies="toggleReplies"
+            @comment-updated="onCommentUpdated"
+            @comment-deleted="onCommentDeleted"
+            @reply-created="onReplyCreated"
+          />
+        </div>
+
+        <!-- 无锚点评论（旧数据）：顺序展示在最后（浮层锚点评论在前），回复同样折叠 -->
         <div v-if="floatingComments.length" class="cmt-side__flow">
           <div
             v-for="comment in floatingComments"
@@ -536,157 +625,6 @@ defineExpose({ reload: load, focusComment, count });
           </div>
         </div>
 
-        <p v-if="loading" class="cmt-side__hint">加载评论中…</p>
-        <p v-else-if="error" class="cmt-side__error">{{ error }}</p>
-        <p v-else-if="!topLevelComments.length && pendingTop == null" class="cmt-side__empty">
-          还没有评论。选中正文文字，点击气泡里的「评论」即可针对具体内容发起评论。
-        </p>
-
-        <!-- 浮层卡片：与原文行高等高定位，随正文滚动同步（允许滑出屏幕）。
-             同一语句的多条评论折叠为一组；回复折叠在「查看回复」里（与「显示更多评论」同行） -->
-        <div class="cmt-side__floats" :style="{ minHeight: `${floatCanvasHeight}px` }">
-          <div
-            v-for="group in anchoredGroups"
-            :key="group.key"
-            class="cmt-side__card cmt-side__card--float"
-            :data-float-group="group.key"
-            :data-float-card="group.anchor.id"
-            :style="{ top: `${cardTops[group.anchor.id] ?? 0}px` }"
-            :class="{ 'cmt-side__card--active': group.comments.some((c) => c.id === activeCommentId) }"
-          >
-            <span
-              class="cmt-side__card-quote"
-              :title="group.anchor.quote"
-              @click="emit('locate-anchor', group.comments[0].id)"
-            >{{ group.anchor.quote }}</span>
-            <CommentItem
-              :comment="group.comments[0]"
-              :page-id="pageId"
-              :viewer-id="wiki.currentUser.id"
-              :replies="repliesByParent.get(group.comments[0].id) ?? []"
-              hide-replies
-              :can-moderate="wiki.isPlatformAdmin"
-              @comment-updated="onCommentUpdated"
-              @comment-deleted="onCommentDeleted"
-              @reply-created="onReplyCreated"
-            />
-            <!-- 折叠开关行：查看回复（首条评论的回复）+ 显示更多评论（同句其余评论） -->
-            <div
-              v-if="replyCount(group.comments[0].id) > 0 || group.comments.length > 1"
-              class="cmt-side__toggles"
-            >
-              <button
-                v-if="replyCount(group.comments[0].id) > 0"
-                type="button"
-                class="cmt-side__group-toggle"
-                @click="toggleReplies(group.comments[0].id)"
-              >
-                {{ expandedReplies.has(group.comments[0].id) ? '收起回复' : `查看回复 (${replyCount(group.comments[0].id)})` }}
-              </button>
-              <button
-                v-if="group.comments.length > 1"
-                type="button"
-                class="cmt-side__group-toggle"
-                @click="toggleGroup(group.key)"
-              >
-                {{ expandedGroups.has(group.key) ? '收起评论' : `显示更多评论 (${group.comments.length - 1})` }}
-              </button>
-            </div>
-            <div
-              v-show="expandedReplies.has(group.comments[0].id)"
-              class="cmt-side__group-rest"
-            >
-              <CommentItem
-                v-for="reply in repliesByParent.get(group.comments[0].id) ?? []"
-                :key="reply.id"
-                :comment="reply"
-                :page-id="pageId"
-                :viewer-id="wiki.currentUser.id"
-                :can-moderate="wiki.isPlatformAdmin"
-                is-reply
-                @comment-updated="onCommentUpdated"
-                @comment-deleted="onCommentDeleted"
-              />
-            </div>
-            <template v-if="group.comments.length > 1">
-              <div v-show="expandedGroups.has(group.key)" class="cmt-side__group-rest">
-                <template v-for="comment in group.comments.slice(1)" :key="comment.id">
-                  <CommentItem
-                    :comment="comment"
-                    :page-id="pageId"
-                    :viewer-id="wiki.currentUser.id"
-                    :replies="repliesByParent.get(comment.id) ?? []"
-                    hide-replies
-                    :can-moderate="wiki.isPlatformAdmin"
-                    @comment-updated="onCommentUpdated"
-                    @comment-deleted="onCommentDeleted"
-                    @reply-created="onReplyCreated"
-                  />
-                  <template v-if="replyCount(comment.id) > 0">
-                    <div class="cmt-side__toggles">
-                      <button
-                        type="button"
-                        class="cmt-side__group-toggle"
-                        @click="toggleReplies(comment.id)"
-                      >
-                        {{ expandedReplies.has(comment.id) ? '收起回复' : `查看回复 (${replyCount(comment.id)})` }}
-                      </button>
-                    </div>
-                    <div v-show="expandedReplies.has(comment.id)" class="cmt-side__group-rest">
-                      <CommentItem
-                        v-for="reply in repliesByParent.get(comment.id) ?? []"
-                        :key="reply.id"
-                        :comment="reply"
-                        :page-id="pageId"
-                        :viewer-id="wiki.currentUser.id"
-                        :can-moderate="wiki.isPlatformAdmin"
-                        is-reply
-                        @comment-updated="onCommentUpdated"
-                        @comment-deleted="onCommentDeleted"
-                      />
-                    </div>
-                  </template>
-                </template>
-              </div>
-            </template>
-          </div>
-
-          <!-- 待提交输入卡：出现在锚点文字等高的位置，✅ 发表 / ❌ 取消；@ 提及成员 -->
-          <div
-            v-if="pendingTop != null"
-            class="cmt-side__pending"
-            data-float-card="__pending"
-            :style="{ top: `${pendingCardTop ?? 0}px` }"
-          >
-            <p class="cmt-side__pending-quote" :title="pendingQuote">{{ pendingQuote }}</p>
-            <div ref="pendingBoxRef" class="cmt-side__pending-box" @keydown="onPendingKeydown">
-              <MentionTextarea
-                v-model="pendingText"
-                :rows="3"
-                placeholder="写下你的评论（支持 Markdown；输入 @ 提及成员）"
-              />
-            </div>
-            <div class="cmt-side__pending-actions">
-              <button
-                type="button"
-                class="cmt-side__pending-btn cmt-side__pending-btn--cancel"
-                title="取消（Esc）"
-                @click="cancelPending"
-              >
-                ✕
-              </button>
-              <button
-                type="button"
-                class="cmt-side__pending-btn cmt-side__pending-btn--confirm"
-                :disabled="!pendingText.trim()"
-                title="发表评论（Enter）"
-                @click="submitPending"
-              >
-                ✓
-              </button>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
 
@@ -704,32 +642,6 @@ defineExpose({ reload: load, focusComment, count });
   font-size: 0.8rem;
   position: relative;
 }
-/* 边缘气泡：贴评论栏上/下缘的小浮钮（飞书式），点击跳回滑出的评论 */
-.cmt-side__edge {
-  position: absolute;
-  right: 10px;
-  z-index: 30;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.3rem 0.5rem;
-  border: 1px solid var(--iwiki-border);
-  border-radius: 999px;
-  background: var(--iwiki-card);
-  color: var(--iwiki-muted-fg);
-  font: inherit;
-  font-size: 0.68rem;
-  cursor: pointer;
-  box-shadow: var(--iwiki-shadow-md, 0 4px 14px rgba(15, 23, 42, 0.14));
-}
-.cmt-side__edge:hover {
-  border-color: var(--iwiki-primary-border);
-  color: var(--iwiki-primary);
-}
-.cmt-side__edge--top { top: 42px; }
-.cmt-side__edge--bottom { bottom: 10px; }
-.cmt-side__edge-count { font-weight: 600; color: var(--iwiki-fg); }
-.cmt-side__edge-arrow { color: var(--iwiki-fg-secondary); }
 .cmt-side__head {
   flex: none;
   display: flex;
@@ -798,6 +710,12 @@ defineExpose({ reload: load, focusComment, count });
   display: grid;
   gap: 0.4rem;
   padding-bottom: 0.5rem;
+}
+/* 锚点失效区的小标题 */
+.cmt-side__orphan-hint {
+  margin: 0.6rem 0.9rem 0.1rem;
+  font-size: 0.68rem;
+  color: var(--iwiki-muted-fg);
 }
 /* 浮层卡片以整个画布（.cmt-side__canvas）为定位基准：
    top 由视口几何换算成内容坐标，流内容（旧评论）不算进偏移 */

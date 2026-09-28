@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router';
 import { usePageEditor } from '@/composables/wiki/usePageEditor';
 import PageEditorSurface from '@/components/PageEditorSurface.vue';
@@ -10,6 +10,7 @@ import TeamAccessSelect from '@/components/TeamAccessSelect.vue';
 import { SlButton, SlModal } from '@sse/ui';
 import { removeLocalDraft } from '@/services/local-draft';
 import { isPersonalSpace } from '@/composables/wiki/permission';
+import { useWikiUiStore } from '@/stores/wiki-ui';
 
 const router = useRouter();
 const route = useRoute();
@@ -128,6 +129,17 @@ watch(
   { immediate: true }
 );
 
+const ui = useWikiUiStore();
+/* 演示文稿需要整幅宽度：进入编辑页自动收起左侧目录栏，离开时还原 */
+watch(
+  pageType,
+  (type) => {
+    if (type === 'slides') ui.collapseTreeForWideView();
+    else ui.restoreTreeAfterWideView();
+  },
+  { immediate: true }
+);
+
 /* ---- 简历：导出排版好的 A4 矢量 PDF ---- */
 const resumePdfBusy = ref(false);
 async function exportResume() {
@@ -219,6 +231,9 @@ async function discardEmptyPage() {
   return false;
 }
 
+// 离开编辑页时把目录栏还原回进入前的状态
+onBeforeUnmount(() => ui.restoreTreeAfterWideView());
+
 async function goBackOrDeleteEmpty() {
   await discardEmptyPage();
   goBack();
@@ -232,7 +247,11 @@ onBeforeRouteLeave(async (_to, _from, next) => {
 </script>
 
 <template>
-  <div v-if="(page || isDraftNew) && canEdit" class="doc-edit iwiki-animate-in">
+  <div
+    v-if="(page || isDraftNew) && canEdit"
+    class="doc-edit iwiki-animate-in"
+    :class="{ 'doc-edit--slides': pageType === 'slides' }"
+  >
     <header class="doc-edit__top">
       <div class="doc-edit__top-left">
         <button type="button" class="doc-edit__back" @click="goBackOrDeleteEmpty">← 返回</button>
@@ -425,6 +444,14 @@ onBeforeRouteLeave(async (_to, _from, next) => {
 }
 .doc-edit__more-menu button:hover { background: var(--iwiki-muted, #f3f4f6); }
 .doc-edit__more-danger { color: var(--iwiki-danger, #f54a45); }
+/* 演示文稿需要整幅舞台：窄栏会把画布压得过小 */
+.doc-edit--slides .doc-edit__paper {
+  max-width: none;
+  padding: 0;
+}
+.doc-edit--slides .doc-edit__paper > :deep(.page-editor) {
+  min-height: max(520px, calc(100dvh - 8rem));
+}
 .doc-edit__paper {
   flex: 1;
   min-height: 0;

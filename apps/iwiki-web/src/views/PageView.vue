@@ -25,6 +25,7 @@ import SelectionCompanion from '@/components/SelectionCompanion.vue';
 import PageHistoryModal from '@/components/PageHistoryModal.vue';
 import { findPageByTitleToken, titleTokenFromHref } from '@/utils/wiki-link';
 import { useFavoriteStore } from '@/stores/wiki/useFavoriteStore';
+import { useWikiUiStore } from '@/stores/wiki-ui';
 import CommentSidebar from '@/components/CommentSidebar.vue';
 import DocOutlinePanel, { type OutlineItem } from '@/components/DocOutlinePanel.vue';
 import AnnotationToolbar from '@/components/AnnotationToolbar.vue';
@@ -34,7 +35,8 @@ import type { PageAnnotation, SelectionInfo } from '@/types/comment';
 import CanvasViewer from '@/components/CanvasViewer.vue';
 import DiagramViewer from '@/components/DiagramViewer.vue';
 import TableViewer from '@/components/TableViewer.vue';
-import SlidesViewer from '@/components/SlidesViewer.vue';
+import SlidesViewer from '@/components/slides/SlidesViewer.vue';
+import PageLevelComments from '@/components/slides/PageLevelComments.vue';
 import ResumeViewer from '@/components/ResumeViewer.vue';
 import { SlDocViewer } from '@sse/ui';
 import PageTypeBadge from '@/components/PageTypeBadge.vue';
@@ -157,6 +159,8 @@ async function loadAnnotations() {
 
 /** 评论栏实例：公开文档的批注由它统一拉取，文档页直接复用，避免同一次进页请求两遍 */
 const commentsSidebarRef = ref<InstanceType<typeof CommentSidebar> | null>(null);
+/** 页面/文档级评论栏（演示文稿/流程图/协同表格）：收起把手上显示评论数用 */
+const pageLevelCommentsRef = ref<{ count: number } | null>(null);
 
 function onCommentsAnnotationsLoaded(list: PageAnnotation[]) {
   docAnnotations.value = list;
@@ -524,6 +528,35 @@ const docFont = computed(() => {
   return typeof value === 'string' && value ? value : 'default';
 });
 
+/** 文档级对齐（作者在编辑页选的全文兜底）：挂在正文容器上，被 [data-align] 覆盖的段落不受它影响 */
+const ui = useWikiUiStore();
+/** 演示文稿：当前选中页（页面级评论按页过滤） */
+const currentSlideId = ref('');
+function onSlideChange(slideId: string) {
+  if (slideId) currentSlideId.value = slideId;
+}
+/** 协同 PPT 编辑态：页面操作按钮传送到 PPT 工具栏右侧 */
+
+/**
+ * 演示文稿要整幅宽度：进入时自动收起左侧全局目录栏，离开时还原。
+ * （对标 WPS / Google Slides 在阅读/放映态收起导航的做法）
+ */
+watch(
+  () => page.value?.pageType,
+  (type) => {
+    if (type === 'slides') ui.collapseTreeForWideView();
+    else ui.restoreTreeAfterWideView();
+  },
+  { immediate: true }
+);
+
+const docAlign = computed(() => {
+  const type = page.value?.pageType ?? '';
+  if (type !== 'doc' && type !== 'md') return '';
+  const value = page.value?.pageConfig?.align;
+  return typeof value === 'string' && value && value !== 'left' ? value : '';
+});
+
 /**
  * 字体等元信息实时同步已下沉到 usePageEditor（page_meta_change → 拉 meta → 并进 store 的 font），
  * PageView 与 PageEditView 共用同一条链路，这里不再重复订阅。
@@ -538,6 +571,35 @@ const commentsColRef = ref<HTMLElement | null>(null);
 
 /** 共享在线文档的查看页 = 编辑态（Tiptap 协同编辑器） */
 const isEditorHost = computed(() => Boolean(canEdit.value && isCollabDoc.value));
+const slidesEditorMode = computed(() => isEditorHost.value && page.value?.pageType === 'slides');
+/** 全部幻灯片页 id（页面级评论的页码反查与兜底展示用） */
+/**
+ * 页面/文档级评论的归属：
+ * - 演示文稿按页（slide:<页id>），切页即切换列表；
+ * - 流程图/表格对整个文档生效（doc:<文档id>）。
+ */
+const pageCommentsTarget = computed(() => {
+  const type = page.value?.pageType;
+  if (type === 'slides') {
+    return currentSlideId.value
+      ? { marker: `slide:${currentSlideId.value}`, label: '幻灯片评论' }
+      : { marker: '', label: '幻灯片评论' };
+  }
+  if (type === 'diagram') {
+    return page.value ? { marker: `doc:${page.value.id}`, label: '流程图评论' } : { marker: '', label: '流程图评论' };
+  }
+  // 协同表格：查看页即编辑页，编辑器单元格是 textarea 无法划词，
+  // 用整表级评论（对整个文档生效）；普通表格的查看页保留原有的划词评论不动
+  if (type === 'table' && isEditorHost.value) {
+    return page.value ? { marker: `doc:${page.value.id}`, label: '表格评论' } : { marker: '', label: '表格评论' };
+  }
+  return { marker: '', label: '评论' };
+});
+
+const slideIdList = computed<string[]>(() => {
+  const raw = page.value?.pageConfig?.slides as { slides?: { id?: unknown }[] } | undefined;
+  return Array.isArray(raw?.slides) ? raw.slides.map((item) => String(item.id ?? '')) : [];
+});
 
 /** 编辑器实例上的锚点 API（仅块编辑器模式可用） */
 function blockEditorApi() {
@@ -630,9 +692,8 @@ function readCommentsCollapsed(): boolean {
   try { return localStorage.getItem('iwiki-comments-collapsed') === '1'; } catch { return false; }
 }
 function onCommentsCollapse() {
-  commentsCollapsed.value = true;
+  setCommentsCollapsed(true);
   mobileCommentsOpen.value = false;
-  try { localStorage.setItem('iwiki-comments-collapsed', '1'); } catch { /* ignore */ }
 }
 
 /** 移动端评论抽屉（<=900px 评论栏改为覆盖式抽屉） */
@@ -645,25 +706,70 @@ function onNarrowChange(event: MediaQueryListEvent) {
   if (!event.matches) mobileCommentsOpen.value = false;
 }
 
+function onReduceMotionChange(event: MediaQueryListEvent) {
+  reduceMotion.value = event.matches;
+}
+
 const commentsFabVisible = computed(
-  () => commentsVisible.value && (narrowViewport.value || commentsCollapsed.value)
+  () => commentsVisible.value && (narrowViewport.value || commentsCollapsedEffective.value)
 );
+
+/**
+ * 窄屏（≤900px）两栏退化为「大纲横条 + 评论覆盖式抽屉」，收起状态没有意义，
+ * 因此在窄屏下一律按展开处理，避免桌面端遗留的收起状态把内容藏掉。
+ */
+const outlineCollapsed = computed(() => tocCollapsed.value && !narrowViewport.value);
+const commentsCollapsedEffective = computed(() => commentsCollapsed.value && !narrowViewport.value);
+
+function setCommentsCollapsed(next: boolean) {
+  commentsCollapsed.value = next;
+  try { localStorage.setItem('iwiki-comments-collapsed', next ? '1' : '0'); } catch { /* ignore */ }
+}
 
 function onCommentsFab() {
   if (narrowViewport.value) {
     mobileCommentsOpen.value = !mobileCommentsOpen.value;
     return;
   }
-  commentsCollapsed.value = false;
-  try { localStorage.setItem('iwiki-comments-collapsed', '0'); } catch { /* ignore */ }
+  setCommentsCollapsed(false);
 }
 
-/** 三栏栅格：按左右栏是否在场切换列模板 */
+/** 三栏栅格：按左右栏是否在场（以及是否收起）切换列模板 */
 const workbenchClass = computed(() => ({
   'doc-page__workbench--outline': canView.value && Boolean(space.value) && hasToc.value,
-  'doc-page__workbench--comments':
-    canView.value && Boolean(space.value) && commentsVisible.value && !commentsCollapsed.value,
+  'doc-page__workbench--outline-collapsed': outlineCollapsed.value,
+  'doc-page__workbench--comments': canView.value && Boolean(space.value) && commentsVisible.value,
+  'doc-page__workbench--comments-collapsed': commentsCollapsedEffective.value,
 }));
+
+/* ---------- 大纲跳转的滚动动画（自写缓动，可被用户滚动打断） ---------- */
+/** 系统「减少动效」偏好：开启时直接落位，不做滚动/宽度动画 */
+const reduceMotion = ref(false);
+let reduceMotionMq: MediaQueryList | null = null;
+let gotoRaf = 0;
+
+const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+
+function stopGotoScroll() {
+  if (gotoRaf) cancelAnimationFrame(gotoRaf);
+  gotoRaf = 0;
+}
+
+/** 找元素真正的滚动容器（编辑态正文在编辑器内部滚，阅读态整页滚） */
+function findScrollParent(el: HTMLElement): HTMLElement | null {
+  let node: HTMLElement | null = el.parentElement;
+  while (node && node !== document.body && node !== document.documentElement) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if (
+      (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+      node.scrollHeight > node.clientHeight + 1
+    ) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
 
 /**
  * 跳转到正文标题。
@@ -680,12 +786,55 @@ function gotoHeading(key: string) {
   const entry = headingEls.find((item) => item.key === key);
   if (!entry) return;
   outlinePinnedKey = key;
-  const docTop = entry.el.getBoundingClientRect().top + window.scrollY;
-  // 吸顶总高：应用顶栏 + 返回栏（取真实元素高度；CSS 变量是 rem，parseFloat 会解析错）
-  const headerH = document.querySelector<HTMLElement>('.wiki-header')?.offsetHeight ?? 52;
-  const topbarH = document.querySelector<HTMLElement>('.doc-page__topbar')?.offsetHeight ?? 43;
-  const target = Math.max(0, docTop - headerH - topbarH - 12);
-  window.scrollTo({ top: target, behavior: 'auto' });
+  // 滚动容器：编辑态正文在编辑器内部滚，阅读态整页滚（不能一律用 window.scrollTo，
+  // 否则协同编辑态点大纲没有任何反应）
+  const container = findScrollParent(entry.el);
+  const rect = entry.el.getBoundingClientRect();
+  const from = container ? container.scrollTop : window.scrollY;
+  let delta: number;
+  if (container) {
+    delta = rect.top - container.getBoundingClientRect().top - 12;
+  } else {
+    // 吸顶总高：应用顶栏 + 返回栏（取真实元素高度；CSS 变量是 rem，parseFloat 会解析错）
+    const headerH = document.querySelector<HTMLElement>('.wiki-header')?.offsetHeight ?? 52;
+    const topbarH = document.querySelector<HTMLElement>('.doc-page__topbar')?.offsetHeight ?? 43;
+    delta = rect.top - headerH - topbarH - 12;
+  }
+  const to = Math.max(0, from + delta);
+  const distance = Math.abs(to - from);
+
+  if (reduceMotion.value || distance < 8) {
+    stopGotoScroll();
+    if (container) container.scrollTop = to;
+    else window.scrollTo({ top: to, behavior: 'auto' });
+    finishGoto(key);
+    return;
+  }
+
+  // 距离越远时长越长，控制在 300–500ms；自写 rAF 缓动而不用 behavior:'smooth'：
+  // 原生平滑滚动时长不可控、会被 sticky 吸顶与其它滚动打断，且中途无法同步右栏评论卡
+  const duration = Math.min(500, Math.max(300, 300 + distance * 0.15));
+  stopGotoScroll();
+  const start = performance.now();
+  const step = (now: number) => {
+    const t = Math.min(1, (now - start) / duration);
+    const current = from + (to - from) * easeOutCubic(t);
+    if (container) container.scrollTop = current;
+    else window.scrollTo({ top: current, behavior: 'auto' });
+    // 每帧刷新：大纲高亮走 pinned 不会跳，右栏评论卡跟着一起平滑移动
+    scheduleSpy();
+    if (t < 1) {
+      gotoRaf = requestAnimationFrame(step);
+      return;
+    }
+    gotoRaf = 0;
+    finishGoto(key);
+  };
+  gotoRaf = requestAnimationFrame(step);
+}
+
+/** 跳转收尾：地址栏锚点 + 再刷一次定位 */
+function finishGoto(key: string) {
   if (!isEditorHost.value) {
     // 更新地址栏但不触发路由；replaceState 不受 <base> 影响
     const next = `${location.pathname}${location.search}#${encodeURIComponent(key)}`;
@@ -697,6 +846,8 @@ function gotoHeading(key: string) {
 /** 用户主动滚动（滚轮/触摸/键盘翻页）解除跳转高亮锁定，恢复中线判定 */
 function unpinOutline() {
   outlinePinnedKey = '';
+  // 用户自己滚了就立刻停掉跳转动画，别和它抢滚动条
+  stopGotoScroll();
 }
 
 /* ---------- scrollspy：以屏幕中线为基准同步大纲与评论高亮 ---------- */
@@ -709,6 +860,9 @@ function scheduleSpy() {
 
 /** 各锚点批注的视口 top（评论卡浮层定位数据源，每帧刷新） */
 const anchorTopsMap = ref<Record<string, number>>({});
+/** 锚点定位器是否就绪：阅读态正文已挂载 / 编辑态块编辑器实例可用。
+ *  传给评论栏做「锚点失效」判定的门控——未就绪时 top 全空是常态，不能判失效。 */
+const anchorSpyReady = ref(false);
 /** 待提交输入卡（锚点评论）的视口 top */
 const pendingTop = ref<number | null>(null);
 /** 待提交锚点：阅读态持有选区 Range（跟踪位置），编辑态持 anchorJson（编辑器解析） */
@@ -749,6 +903,7 @@ function updateSpy() {
   // 评论：锚点视口位置 → 右栏卡片定位数据；离中线最近者高亮
   const centerLine = window.innerHeight / 2;
   const blockApi = isEditorHost.value ? blockEditorApi() : null;
+  anchorSpyReady.value = blockApi ? true : !isEditorHost.value && Boolean(docBodyRef.value);
   const tops: Record<string, number> = {};
   let nearestId = '';
   let nearestDist = Infinity;
@@ -857,10 +1012,7 @@ async function submitPendingAnchor(content: string) {
 /** 评论栏收起/移动端抽屉关闭时，先展开再定位，保证用户看得到结果 */
 function ensureCommentsPanelOpen() {
   if (narrowViewport.value) mobileCommentsOpen.value = true;
-  else if (commentsCollapsed.value) {
-    commentsCollapsed.value = false;
-    try { localStorage.setItem('iwiki-comments-collapsed', '0'); } catch { /* ignore */ }
-  }
+  else if (commentsCollapsed.value) setCommentsCollapsed(false);
 }
 
 /** 点正文红虚线 / 评论卡引用：滚动正文到锚点 + 短暂强调 + 评论栏定位 */
@@ -976,17 +1128,23 @@ onMounted(() => {
   narrowMq = window.matchMedia('(max-width: 900px)');
   narrowViewport.value = narrowMq.matches;
   narrowMq.addEventListener('change', onNarrowChange);
+  reduceMotionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  reduceMotion.value = reduceMotionMq.matches;
+  reduceMotionMq.addEventListener('change', onReduceMotionChange);
   updateSpy();
 });
 onUnmounted(() => {
   cancelAnimationFrame(tocRaf);
   cancelAnimationFrame(spyRaf);
+  stopGotoScroll();
   document.removeEventListener('scroll', onDocScrollCapture, { capture: true } as EventListenerOptions);
   window.removeEventListener('wheel', unpinOutline);
   window.removeEventListener('touchmove', unpinOutline);
   window.removeEventListener('keydown', onScrollKeydown);
   narrowMq?.removeEventListener('change', onNarrowChange);
   narrowMq = null;
+  reduceMotionMq?.removeEventListener('change', onReduceMotionChange);
+  reduceMotionMq = null;
 });
 
 /** 键盘翻页/方向键滚动也解除锁定（普通输入不打扰） */
@@ -1250,32 +1408,63 @@ function formatReadTime(readAt: string): string {
       <button type="button" class="doc-page__back" @click="goBackToParent">← 返回</button>
     </div>
     <div class="doc-page__workbench" :class="workbenchClass">
-      <!-- 左栏：大纲（富文档/Markdown，阅读态与协同编辑态一致） -->
+      <!-- 左栏：大纲（富文档/Markdown，阅读态与协同编辑态一致）。
+           收起时列宽收窄成一条，只留竖向把手，点击向右拉出 -->
       <aside
         v-if="canView && space && hasToc"
         ref="outlineColRef"
         class="doc-page__col doc-page__col--outline"
+        :class="{ 'doc-page__col--collapsed': outlineCollapsed }"
       >
-        <DocOutlinePanel
-          :items="tocItems"
-          :active-key="activeTocKey"
-          :collapsed="tocCollapsed"
-          @jump="gotoHeading($event.key)"
-          @toggle="toggleToc"
-        />
+        <button
+          type="button"
+          class="doc-page__drawer-handle"
+          :class="{ 'doc-page__drawer-handle--hidden': !outlineCollapsed }"
+          :aria-hidden="!outlineCollapsed"
+          :tabindex="outlineCollapsed ? 0 : -1"
+          title="展开大纲"
+          aria-label="展开大纲"
+          @click="toggleToc"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18l6-6-6-6" />
+          </svg>
+          <span class="doc-page__drawer-handle-label">大纲</span>
+        </button>
+        <div
+          class="doc-page__col-body"
+          :class="{ 'doc-page__col-body--hidden': outlineCollapsed }"
+          :aria-hidden="outlineCollapsed"
+        >
+          <DocOutlinePanel
+            :items="tocItems"
+            :active-key="activeTocKey"
+            @jump="gotoHeading($event.key)"
+            @collapse="toggleToc"
+          />
+        </div>
       </aside>
 
       <!-- 中栏：正文（阅读渲染 / 协同编辑器） -->
-      <div class="doc-page__main">
+      <div class="doc-page__main" :class="{ 'doc-page__main--wide': page.pageType === 'slides' }">
         <PermissionGate v-if="!canView" :page="page" />
-        <article v-else-if="space" class="doc-article iwiki-animate-in" :class="{ 'doc-article--nocopy': disableCopyOn }">
-        <header class="doc-article__header">
+        <article
+          v-else-if="space"
+          class="doc-article iwiki-animate-in"
+          :class="{ 'doc-article--nocopy': disableCopyOn, 'doc-article--wide': page.pageType === 'slides' }"
+        >
+        <!-- 演示文稿编辑态：整行隐藏（标题以首页为准，操作按钮传送到 PPT 工具栏右侧） -->
+        <header
+          v-show="!slidesEditorMode"
+          class="doc-article__header"
+        >
           <div class="doc-article__header-main">
             <!-- 标题：协同文档编辑态由编辑器区统一展示；阅读态显示 h1。
                  普通（normal）文档没有内嵌编辑器，即使可编辑也始终显示 h1，避免标题凭空消失。
                  标题与正文同用文档字体（含 default 档）：标题是文档内容，两端呈现必须一致 -->
             <h1 v-if="!canEdit || !isCollabDoc" class="doc-article__title" :data-doc-font="docFont || undefined">{{ page.title }}</h1>
-            <div class="doc-article__meta">
+            <!-- 演示文稿：标题以首页标题为准，且要把标题区空间让给画布 -->
+            <div v-if="!(isEditorHost && page.pageType === 'slides')" class="doc-article__meta">
               <PageTypeBadge :type="page.pageType" />
               <button
                 type="button"
@@ -1300,7 +1489,8 @@ function formatReadTime(readAt: string): string {
               <SlTag>{{ wiki.visibilityLabel(page.visibility) }}</SlTag>
             </div>
           </div>
-          <div class="doc-article__fav">
+          </header>
+        <div v-if="page" class="doc-article__fav" :class="{ 'doc-article__fav--toolbar': slidesEditorMode }">
             <!-- 普通文档：进入独立编辑页（发布/暂存）；无权限显示「申请编辑」 -->
             <button
               v-if="canEdit && !isCollabDoc"
@@ -1416,7 +1606,6 @@ function formatReadTime(readAt: string): string {
               :pdf-exporter="pdfExporter"
             />
           </div>
-        </header>
 
         <div v-if="someoneEditingBanner && !canEdit" class="doc-article__editing-banner" role="status">
           <span class="doc-article__editing-dot" />
@@ -1438,6 +1627,7 @@ function formatReadTime(readAt: string): string {
             :comments-enabled="commentsVisible"
             @editor-comment="onEditorComment"
             @anchor-click="onEditorAnchorClick"
+            @slide-change="onSlideChange"
           />
         </div>
 
@@ -1446,6 +1636,7 @@ function formatReadTime(readAt: string): string {
             ref="docBodyRef"
             class="doc-article__body iwiki-prose anno-host"
             :data-doc-font="docFont || undefined"
+            :data-doc-align="docAlign || undefined"
             @click="onClickDocBody"
             @mouseover="onDocBodyMouseOver"
             @mouseleave="glossaryTip = null"
@@ -1454,7 +1645,11 @@ function formatReadTime(readAt: string): string {
           <CanvasViewer v-else-if="page.pageType === 'canvas'" :config="page.pageConfig" />
           <DiagramViewer v-else-if="page.pageType === 'diagram'" :config="page.pageConfig" />
           <TableViewer v-else-if="page.pageType === 'table'" :config="page.pageConfig" :content="page.content" />
-          <SlidesViewer v-else-if="page.pageType === 'slides'" :config="page.pageConfig" />
+          <SlidesViewer
+            v-else-if="page.pageType === 'slides'"
+            :config="page.pageConfig"
+            @slide-change="onSlideChange"
+          />
           <ResumeViewer v-else-if="page.pageType === 'resume'" :config="page.pageConfig" />
           <div v-else-if="page.pageType && !['doc', 'md', 'canvas', 'diagram', 'table', 'slides', 'resume'].includes(page.pageType)" class="doc-article__type-placeholder">
             <strong>PPT 文档</strong>
@@ -1496,7 +1691,7 @@ function formatReadTime(readAt: string): string {
             <span class="doc-children__count">
               {{ childPages.length }}<template v-if="childTotal > childPages.length"> / {{ childTotal }}</template> 篇
             </span>
-          </header>
+        </header>
           <ul v-if="childPages.length" class="doc-children__list">
             <li v-for="child in childPages" :key="child.id">
               <button
@@ -1543,48 +1738,70 @@ function formatReadTime(readAt: string): string {
       </div>
       </div>
 
-      <!-- 右栏：评论（飞书式；含选中文本锚定评论）。折叠后整列卸载，悬浮按钮负责重新打开 -->
+      <!-- 右栏：评论（飞书式；含选中文本锚定评论）。
+           收起时列宽收窄成一条（组件保持挂载，滚动位置与展开状态都保留），
+           只留竖向把手，点击向左拉出 -->
       <aside
-        v-if="canView && space && commentsVisible && !commentsCollapsed"
+        v-if="canView && space && commentsVisible"
         ref="commentsColRef"
         class="doc-page__col doc-page__col--comments"
-        :class="{ 'doc-page__col--comments--open': mobileCommentsOpen }"
+        :class="{
+          'doc-page__col--collapsed': commentsCollapsedEffective,
+          'doc-page__col--comments--open': mobileCommentsOpen,
+        }"
       >
-        <CommentSidebar
-          ref="commentsSidebarRef"
-          :page-id="page.id"
-          :publisher-id="page.editorId"
-          :active-comment-id="activeAnchorCommentId"
-          :anchor-tops="anchorTopsMap"
-          :pending-top="pendingTop"
-          :pending-quote="pendingAnchor?.draft.text ?? ''"
-          @annotations-loaded="onCommentsAnnotationsLoaded"
-          @collapse="onCommentsCollapse"
-          @locate-anchor="onLocateAnchor"
-          @pending-submit="submitPendingAnchor"
-          @pending-cancel="pendingAnchor = null"
-        />
+        <button
+          type="button"
+          class="doc-page__drawer-handle"
+          :class="{ 'doc-page__drawer-handle--hidden': !commentsCollapsedEffective }"
+          :aria-hidden="!commentsCollapsedEffective"
+          :tabindex="commentsCollapsedEffective ? 0 : -1"
+          title="展开评论栏"
+          aria-label="展开评论栏"
+          @click="setCommentsCollapsed(false)"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+          <span class="doc-page__drawer-handle-label">
+            评论<template v-if="commentsSidebarRef?.count || pageLevelCommentsRef?.count"> {{ commentsSidebarRef?.count ?? pageLevelCommentsRef?.count }}</template>
+          </span>
+        </button>
+        <div
+          class="doc-page__col-body"
+          :class="{ 'doc-page__col-body--hidden': commentsCollapsedEffective }"
+          :aria-hidden="commentsCollapsedEffective"
+        >
+          <!-- 演示文稿按页、流程图/协同表格对整个文档生效；底部直接发送 -->
+          <PageLevelComments
+            v-if="pageCommentsTarget.marker"
+            ref="pageLevelCommentsRef"
+            :page-id="page.id"
+            :marker="pageCommentsTarget.marker"
+            :label="pageCommentsTarget.label"
+            :viewer-id="wiki.currentUser.id"
+            :can-moderate="wiki.isPlatformAdmin"
+            @collapse="onCommentsCollapse"
+          />
+          <CommentSidebar
+            v-else
+            ref="commentsSidebarRef"
+            :page-id="page.id"
+            :publisher-id="page.editorId"
+            :active-comment-id="activeAnchorCommentId"
+            :anchor-tops="anchorTopsMap"
+            :anchor-spy-ready="anchorSpyReady"
+            :pending-top="pendingTop"
+            :pending-quote="pendingAnchor?.draft.text ?? ''"
+            @annotations-loaded="onCommentsAnnotationsLoaded"
+            @collapse="onCommentsCollapse"
+            @locate-anchor="onLocateAnchor"
+            @pending-submit="submitPendingAnchor"
+            @pending-cancel="pendingAnchor = null"
+          />
+        </div>
       </aside>
     </div>
-
-    <!-- 评论栏收回后的展开入口（飞书式）：右侧边缘竖向小气泡，点击重新展开评论栏。
-         移动端仍用右下角悬浮按钮（评论栏是抽屉式，气泡会挡正文） -->
-    <button
-      v-if="canView && space && commentsVisible && !narrowViewport && commentsCollapsed"
-      type="button"
-      class="doc-page__comments-tab"
-      title="展开评论栏"
-      @click="onCommentsFab"
-    >
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-      </svg>
-      <span class="doc-page__comments-tab-label">评论</span>
-      <span v-if="commentsSidebarRef?.count" class="doc-page__comments-tab-count">{{ commentsSidebarRef.count }}</span>
-      <svg class="doc-page__comments-tab-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M15 18l-6-6 6-6" />
-      </svg>
-    </button>
 
     <!-- 评论悬浮按钮：移动端常驻（评论栏为抽屉式） -->
     <button
@@ -1737,12 +1954,19 @@ function formatReadTime(readAt: string): string {
 .doc-page__workbench {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  /* 收放动画：与左侧文档目录栏同一组时长/曲线（--iwiki-duration / --iwiki-ease） */
+  transition: grid-template-columns var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease);
+  /* 收起态列宽与左侧文档目录栏一致（2.75rem 的把手条） */
+  --outline-col-w: 12rem;
+  --comments-col-w: 21rem;
 }
-.doc-page__workbench--outline { grid-template-columns: 12rem minmax(0, 1fr); }
-.doc-page__workbench--comments { grid-template-columns: minmax(0, 1fr) 21rem; }
+.doc-page__workbench--outline { grid-template-columns: var(--outline-col-w) minmax(0, 1fr); }
+.doc-page__workbench--comments { grid-template-columns: minmax(0, 1fr) var(--comments-col-w); }
 .doc-page__workbench--outline.doc-page__workbench--comments {
-  grid-template-columns: 12rem minmax(0, 1fr) 21rem;
+  grid-template-columns: var(--outline-col-w) minmax(0, 1fr) var(--comments-col-w);
 }
+.doc-page__workbench--outline-collapsed { --outline-col-w: 2.75rem; }
+.doc-page__workbench--comments-collapsed { --comments-col-w: 2.75rem; }
 .doc-page__col {
   position: sticky;
   top: calc(var(--iwiki-header-h, 3.25rem) + var(--doc-topbar-h));
@@ -1759,6 +1983,10 @@ function formatReadTime(readAt: string): string {
   background: var(--iwiki-card);
   border-left: 1px solid var(--iwiki-border-subtle);
 }
+/* 演示文稿：把页面留白压到最小，宽度全给画布 */
+.doc-page__main--wide {
+  padding: 0.75rem 0.75rem 2rem;
+}
 .doc-page__main {
   min-height: calc(100vh - var(--iwiki-header-h) - var(--doc-topbar-h));
   min-width: 0;
@@ -1766,51 +1994,61 @@ function formatReadTime(readAt: string): string {
   display: flex;
   justify-content: center;
 }
-/* 评论栏收回后的展开入口：贴屏幕右缘的竖向小气泡（飞书式） */
-.doc-page__comments-tab {
-  position: fixed;
+/* 收起态：整列只剩一条把手；内容用 opacity/visibility 过渡（组件保持挂载），
+   visibility 延后到淡出结束再切，避免收起瞬间还能点到（点击穿透） */
+.doc-page__col--collapsed { overflow: hidden; }
+.doc-page__col-body {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease), visibility 0s;
+}
+.doc-page__col-body--hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease),
+    visibility 0s linear var(--iwiki-duration, 0.16s);
+}
+/* 抽屉把手：竖向「大纲 / 评论 N」，点击把栏拉回来（仿文档目录栏的展开把手） */
+.doc-page__drawer-handle {
+  /* 绝对定位：隐藏时（visibility:hidden）不占布局，否则展开态列顶会留出把手高度 */
+  position: absolute;
+  top: 0;
+  left: 0;
   right: 0;
-  top: 40%;
-  z-index: 75;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.3rem;
-  padding: 0.7rem 0.4rem 0.7rem 0.5rem;
-  border: 1px solid var(--iwiki-border);
-  border-right: 0;
-  border-radius: 10px 0 0 10px;
-  background: var(--iwiki-card);
-  color: var(--iwiki-muted-fg);
-  font: inherit;
-  font-size: 0.7rem;
-  cursor: pointer;
-  box-shadow: -4px 4px 14px rgba(15, 23, 42, 0.12);
-  writing-mode: vertical-rl;
-  letter-spacing: 0.12em;
-}
-.doc-page__comments-tab:hover {
-  border-color: var(--iwiki-primary-border);
-  color: var(--iwiki-primary);
-}
-.doc-page__comments-tab-count {
-  display: inline-block;
-  min-width: 1.1rem;
-  padding: 0.05rem 0.25rem;
-  border-radius: 999px;
-  background: var(--iwiki-primary);
-  color: #fff;
-  font-size: 0.62rem;
-  letter-spacing: 0;
-  text-align: center;
-  writing-mode: horizontal-tb;
-}
-.doc-page__comments-tab-arrow {
-  writing-mode: horizontal-tb;
+  gap: 0.45rem;
+  padding: 0.85rem 0 0;
+  border: 0;
+  background: transparent;
   color: var(--iwiki-fg-secondary);
+  font: inherit;
+  cursor: pointer;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease), visibility 0s;
+}
+.doc-page__drawer-handle--hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease),
+    visibility 0s linear var(--iwiki-duration, 0.16s);
+}
+.doc-page__drawer-handle:hover { color: var(--iwiki-primary); }
+.doc-page__drawer-handle-label {
+  writing-mode: vertical-rl;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
 }
 
-/* 评论悬浮按钮：移动端（评论栏为抽屉式） */
 .doc-page__comments-fab {
   position: fixed;
   right: 1rem;
@@ -1848,6 +2086,19 @@ function formatReadTime(readAt: string): string {
   width: 100%;
   max-width: var(--iwiki-prose-width);
 }
+/* 演示文稿要整幅舞台：正文栏 60rem 会把画布压小 */
+.doc-article--wide {
+  max-width: 100%;
+}
+/* 正文容器还挂着 iwiki-prose（自带 60rem 上限），PPT 下一并放开 */
+.doc-article--wide .doc-article__body {
+  max-width: 100%;
+}
+/* 演示文稿：标题与元信息让位给画布，只留右上角一行操作按钮 */
+.doc-article__header--compact {
+  margin-bottom: 0.4rem;
+  padding-bottom: 0.4rem;
+}
 /* 编辑/查看合一：正文区即编辑器（大纲/评论已上移到页面左右两栏） */
 .doc-article__editor-host {
   display: grid;
@@ -1863,6 +2114,20 @@ function formatReadTime(readAt: string): string {
 }
 .doc-article__breadcrumb {
   display: none;
+}
+.doc-article__fav {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+/* PPT 编辑态：按钮组对齐到工具栏标签行右侧（编辑器顶部） */
+.doc-article__fav--toolbar {
+  top: 0.45rem;
+  right: 0.9rem;
 }
 .doc-article__header {
   display: flex;
@@ -2491,7 +2756,7 @@ function formatReadTime(readAt: string): string {
     border-left: 0;
     box-shadow: -12px 0 28px rgba(15, 23, 42, 0.16);
     transform: translateX(105%);
-    transition: transform 0.2s ease;
+    transition: transform var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease);
   }
   .doc-page__col--comments--open { transform: none; }
   .doc-page__comments-fab { display: inline-flex; }
@@ -2554,5 +2819,17 @@ function formatReadTime(readAt: string): string {
   .doc-page__col,
   .doc-page__comments-fab { display: none !important; }
   .doc-page__workbench { display: block !important; }
+}
+
+/* 系统「减少动效」：收放与抽屉一律瞬时完成，不做宽度/位移过渡 */
+@media (prefers-reduced-motion: reduce) {
+  .doc-page__workbench,
+  .doc-page__col-body,
+  .doc-page__col-body--hidden,
+  .doc-page__drawer-handle,
+  .doc-page__drawer-handle--hidden,
+  .doc-page__col--comments {
+    transition-duration: 0.01ms !important;
+  }
 }
 </style>
