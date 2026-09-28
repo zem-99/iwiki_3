@@ -626,7 +626,13 @@ onBeforeUnmount(() => {
   }
   .sl-markdown :deep(.sl-md-table) { font-size: 0.8125rem; }
   .sl-markdown :deep(.sl-md-table th),
-  .sl-markdown :deep(.sl-md-table td) { padding: 0.5rem 0.625rem; }
+  .sl-markdown :deep(.sl-md-table td) {
+    padding: 0.5rem 0.625rem;
+    /* 列宽下限：没有它，中文短表头不触发横向滚动，6-8 列的表格会被压成
+       40px 宽、每格四五行的「高瘦柱」——这就是「表格不好看」的观感来源。
+       有了下限，放不下的表格一定会进入横向滚动，而不是把列压扁。 */
+    min-width: 4.5rem;
+  }
 
   /* 长链接 / 长英文串不撑破屏幕（中文本身可换行，无需处理） */
   .sl-markdown :deep(p),

@@ -483,6 +483,43 @@ html, body {
   color: #1f2937;
 }
 
+/*
+ * ---- 移动端：正文排版统一收紧 ----
+ * 富文档（SlDocViewer）的内容和所有回落到 .iwiki-prose 的元素，
+ * 在小屏下靠这里统一降字号 / 内边距并防溢出，不再依赖各组件自己的媒体查询。
+ */
+@media (max-width: 900px) {
+  .iwiki-prose {
+    font-size: 15px;
+  }
+  .iwiki-prose table {
+    font-size: 0.8125rem;
+  }
+  .iwiki-prose th,
+  .iwiki-prose td {
+    padding: 0.45rem 0.5rem;
+    min-width: 4.5rem;
+    overflow-wrap: anywhere;
+  }
+  .iwiki-prose pre {
+    padding: 0.7rem 0.8rem;
+    font-size: 0.75rem;
+  }
+  .iwiki-prose blockquote {
+    padding-left: 0.75rem;
+  }
+  .iwiki-prose p,
+  .iwiki-prose li {
+    overflow-wrap: anywhere;
+  }
+  .iwiki-prose h1 { font-size: 1.5rem; }
+  .iwiki-prose h2 { font-size: 1.25rem; }
+  .iwiki-prose h3 { font-size: 1.125rem; }
+  .iwiki-prose h4 { font-size: 1.0625rem; }
+  .iwiki-prose h5 { font-size: 1rem; }
+  .iwiki-prose h6 { font-size: 0.9375rem; }
+}
+
 .iwiki-prose p { margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
 .iwiki-prose ul { padding-left: 1.5rem; margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
 .iwiki-prose ol { padding-left: 1.5rem; margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }

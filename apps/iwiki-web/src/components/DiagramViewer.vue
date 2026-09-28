@@ -94,6 +94,14 @@ onBeforeUnmount(() => { ++renderSeq; });
 .diagram-viewer__empty { color: var(--iwiki-muted-fg, #6b7280); }
 .diagram-viewer__source { margin-top: .75rem; font-size: .78rem; color: var(--iwiki-muted-fg, #6b7280); }
 .diagram-viewer__source summary { cursor: pointer; }
+/* ---- 移动端：不要等比缩 SVG ----
+ * max-width:100% 会把大图等比压到版心，1200px 的流程图在 360px 屏上缩到 30%，
+ * 节点文字只剩 4-5px 完全不可读。小屏按原始尺寸渲染，容器（overflow:auto）横向滚动。 */
+@media (max-width: 900px) {
+  .diagram-viewer__svg { max-width: none; width: auto; }
+  .diagram-viewer__mermaid { justify-content: flex-start; }
+  .diagram-viewer__mermaid :deep(svg) { max-width: none; }
+}
 .diagram-viewer__source pre {
   max-height: 16rem; overflow: auto; margin: .5rem 0 0; padding: .5rem .6rem;
   border-radius: 6px; background: #f8fafc; border: 1px solid var(--iwiki-border-subtle, #e5e7eb);

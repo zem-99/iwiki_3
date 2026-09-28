@@ -16,7 +16,8 @@ import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { common, createLowlight } from 'lowlight';
 import { VideoEmbed } from '../markdown/video-node';
 import { CaptionImage } from '../markdown/caption-image';
-import { CaptionTable, attachTableCaptions } from '../markdown/caption-table';
+import { CaptionTable } from '../markdown/caption-table';
+import { CaptionWidgets } from '../markdown/caption-widgets';
 import { fitContentImages } from '../utils/content-image-fit';
 import SlImageViewer from './SlImageViewer.vue';
 
@@ -33,8 +34,6 @@ function scheduleFit() {
   stopFit?.();
   stopFit = null;
   void nextTick(() => {
-    // 表注：只读端把带 data-caption 的表格包进 figure（编辑器里不能动 ProseMirror 的 DOM）
-    attachTableCaptions(root.value);
     stopFit = fitContentImages(root.value);
   });
 }
@@ -58,6 +57,8 @@ function mount() {
       TableHeader,
       TableCell,
       CodeBlockLowlight.configure({ lowlight, defaultLanguage: 'plaintext' }),
+      // 图注 / 表注 / 视频注的只读显示（widget 装饰，与编辑器同一套）
+      CaptionWidgets,
     ],
   });
   scheduleFit();
@@ -70,7 +71,8 @@ function onClickDoc(event: MouseEvent) {
   if (display === 'inline' || display === 'inline-block') return;
   event.preventDefault();
   event.stopPropagation();
-  const caption = img.closest('figure')?.querySelector('figcaption')?.textContent?.trim();
+  // 图注存在节点的 data-caption 上（widget 装饰负责显示，见 caption-widgets.ts）
+  const caption = img.getAttribute('data-caption')?.trim() ?? '';
   viewer.value = {
     src: img.currentSrc || img.getAttribute('src') || '',
     alt: img.getAttribute('alt') || '',
@@ -135,5 +137,83 @@ onBeforeUnmount(() => {
   border: 0;
   border-radius: 8px;
   background: #0f172a;
+}
+/*
+ * 表格：Tiptap 的表格被 .tableWrapper 包着，必须让 wrapper 自己横向滚动，
+ * 否则宽表格会把整篇文档拖出横向滚动条（整页左右晃）。
+ * 边框也比 .iwiki-prose 的 #eff0f1 深一档——那个颜色在手机上几乎看不见，
+ * 看起来就像「表格没有线」。
+ */
+.sl-doc-viewer :deep(.tableWrapper) {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+  margin: 0.6rem 0 1rem;
+}
+.sl-doc-viewer :deep(table) {
+  min-width: 100%;
+  border-collapse: collapse;
+}
+.sl-doc-viewer :deep(td),
+.sl-doc-viewer :deep(th) {
+  border: 1px solid #cbd5e1;
+  padding: 0.55rem 0.7rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.sl-doc-viewer :deep(th) {
+  background: #f4f5f7;
+  font-weight: 600;
+  color: #334155;
+}
+/* 代码块：与 Markdown 链路同一套深色观感（原先结构化文档吃的是浅色规则） */
+.sl-doc-viewer :deep(pre) {
+  overflow-x: auto;
+  background: #1f2329;
+  color: #d5d8dc;
+  padding: 0.875rem 1rem;
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+.sl-doc-viewer :deep(code) {
+  font-family: var(--sl-font-mono, 'JetBrains Mono', Consolas, monospace);
+}
+/*
+ * 图注 / 表注 / 视频注（widget 装饰，见 caption-widgets.ts）。
+ * widget 是运行时创建的 DOM，拿不到 scoped 的 data-v 属性，必须从根容器 :deep() 下来。
+ */
+.sl-doc-viewer :deep(.sl-caption-widget) {
+  pointer-events: none;
+  user-select: none;
+  margin: -0.35rem auto 0.85rem;
+  max-width: 100%;
+  color: #64748b;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  text-align: center;
+}
+/* 长链接 / 长英文串不撑破版心 */
+.sl-doc-viewer :deep(p),
+.sl-doc-viewer :deep(li) {
+  overflow-wrap: anywhere;
+}
+/* ---- 移动端 ---- */
+@media (max-width: 900px) {
+  .sl-doc-viewer {
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .sl-doc-viewer :deep(td),
+  .sl-doc-viewer :deep(th) {
+    font-size: 0.8125rem;
+    padding: 0.45rem 0.5rem;
+    min-width: 4.5rem;
+  }
+  .sl-doc-viewer :deep(pre) {
+    padding: 0.7rem 0.8rem;
+    font-size: 0.75rem;
+  }
 }
 </style>
