@@ -254,6 +254,7 @@ export function initSchema() {
   backfillPersonalSubSpaces();
   ensurePageEditorsTable();
   ensurePageEditorModeColumn();
+  ensurePagePermissionModeColumn();
   ensurePageTrashColumn();
   ensurePageTypeColumns();
   ensurePageDraftTeamsColumn();
@@ -380,6 +381,18 @@ function ensurePageEditorModeColumn() {
   // 旧数据全部视为已发布，避免存量文档突然消失。
   if (!cols.some((c) => c.name === 'published')) {
     db.exec(`ALTER TABLE pages ADD COLUMN published INTEGER NOT NULL DEFAULT 1`);
+  }
+}
+
+/**
+ * 权限来源：inherit=跟随父文档 / 所属空间（创建、移动时自动重算），
+ * custom=用户在权限弹窗里手动改过。存量文档一律置 custom——
+ * 只让新建与移动走继承，不动任何现有文档的权限，避免一次性放开。
+ */
+function ensurePagePermissionModeColumn() {
+  const cols = db.prepare('PRAGMA table_info(pages)').all() as { name: string }[];
+  if (!cols.some((c) => c.name === 'permission_mode')) {
+    db.exec(`ALTER TABLE pages ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'custom'`);
   }
 }
 

@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { EditorContent, useEditor } from '@tiptap/vue-3';
 import type { EditorEvents } from '@tiptap/core';
+import { NodeSelection } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
-import { Table } from '@tiptap/extension-table';
+import { CaptionTable } from '../markdown/caption-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
-import Image from '@tiptap/extension-image';
+import { CaptionImage, captionOf } from '../markdown/caption-image';
 import { common, createLowlight } from 'lowlight';
 import {
   defaultTableMarkdown,
@@ -85,7 +86,15 @@ function imagesFrom(data: DataTransfer | null): File[] {
 }
 
 function markdownToHtml(value: string) {
-  return markdownToEditableHtml(value || '');
+  /*
+   * 空文档直接给一个纯空段落。
+   * markdownToEditableHtml('') 给的是 '<p><br></p>'——那个 <br> 会在编辑器里
+   * 多撑出一行，新建文档时光标上方就凭空多了一个空行，看上去像
+   * 「默认被插入了一个换行符」。那个 <br> 是给 contenteditable 用的
+   * （保证空段落有高度），Tiptap 不需要，它自己会补 trailing break。
+   */
+  if (!value || !value.trim()) return '<p></p>';
+  return markdownToEditableHtml(value);
 }
 
 /** 结构化正文 → 编辑器初始文档；没有结构化正文时退回 Markdown */
@@ -111,9 +120,13 @@ const editor = useEditor({
     Link.configure({ openOnClick: false, autolink: true, linkOnPaste: true }),
     Placeholder.configure({ placeholder: props.placeholder }),
     VideoEmbed,
-    // 图片：粘贴/拖入/选图后上传，节点里只存 URL；宽度交给样式约束
-    Image.configure({ inline: false, allowBase64: false }),
-    Table.configure({ resizable: true }),
+    // 图片：粘贴/拖入/选图后上传，节点里只存 URL；宽度交给样式约束。
+    // 用 CaptionImage（在官方 Image 上加了一个 caption 属性，支持图注）
+    CaptionImage.configure({ inline: false, allowBase64: false }),
+    // allowTableNodeSelection：让整张表可以被选中（点表格边缘或全选单元格后），
+    // 这样 Backspace/Delete 才有机会删掉整表——表格是容器节点，
+    // 不开这一项时选区永远落在单元格里，删除键只能删字符，表格看上去「删不掉」。
+    CaptionTable.configure({ resizable: true, allowTableNodeSelection: true }),
     TableRow,
     TableHeader,
     TableCell,
@@ -140,6 +153,16 @@ const editor = useEditor({
         event.preventDefault();
         enterNextRowOrParagraph();
         return true;
+      }
+      // 删除键：选中整张表时删掉整表；否则不拦，交给默认行为只删单元格里的字符
+      if (event.key === 'Backspace' || event.key === 'Delete') {
+        const { selection } = instance.state;
+        if (selection instanceof NodeSelection && selection.node.type.name === 'table') {
+          instance.chain().focus().deleteTable().run();
+          emitCommitted();
+          void nextTick(refreshTableAdd);
+          return true;
+        }
       }
       return false;
     },
@@ -176,17 +199,63 @@ const editor = useEditor({
       return;
     }
     emit('update:modelValue', htmlToMarkdown());
+    scheduleDocJsonCommit();
     updateBubble();
   },
   onSelectionUpdate: () => {
     updateBubble();
     refreshTableAdd();
   },
+  // 失焦时补齐：点击「发布」不一定经过 IME 结束，节流窗口内的改动不能丢
+  onBlur: () => {
+    flushDocJsonCommit();
+  },
 });
+
+onBeforeUnmount(() => {
+  flushDocJsonCommit();
+});
+
+/* ---------- 图注 / 表注 ---------- */
+/** 当前选中的可加注对象：图片或表格（null 表示没选中，输入框不出现） */
+const captionTarget = ref<'image' | 'table' | null>(null);
+const captionDraft = ref('');
+
+/** 选中图片 / 表格时把已有图注回填到工具栏输入框 */
+function syncCaptionDraft() {
+  const instance = editor.value;
+  if (!instance || instance.isDestroyed) {
+    captionTarget.value = null;
+    return;
+  }
+  if (instance.isActive('image')) {
+    captionTarget.value = 'image';
+    captionDraft.value = captionOf(instance.getAttributes('image'));
+    return;
+  }
+  if (instance.isActive('table')) {
+    captionTarget.value = 'table';
+    captionDraft.value = captionOf(instance.getAttributes('table'));
+    return;
+  }
+  captionTarget.value = null;
+}
+
+function applyCaption() {
+  const target = captionTarget.value;
+  if (!target) return;
+  const value = captionDraft.value.trim();
+  run(
+    () =>
+      editor.value?.chain().focus().updateAttributes(target, { caption: value || null }).run() ??
+      false
+  );
+}
 
 function updateBubble() {
   const instance = editor.value;
   inTable.value = Boolean(instance?.isActive('table'));
+  syncCaptionDraft();
   if (!instance || instance.isDestroyed || !root.value?.querySelector('.ProseMirror') || instance.state.selection.empty || composing.value) {
     bubbleVisible.value = false;
     return;
@@ -213,6 +282,41 @@ function emitCommitted() {
   emit('update:docJson', editor.value.getJSON() as Record<string, unknown>);
   emit('update:modelValue', htmlToMarkdown());
   updateBubble();
+}
+
+/*
+ * ---------- 普通输入也要同步结构化正文 ----------
+ * docJson 是权威存储（发布后阅读页就是拿它渲染的），Markdown 只是检索/导出的投影。
+ * 原先只有 4 个时机写 docJson：IME 结束、工具栏按钮、插图、插表。
+ * 于是打字、回车、退格、Tab 这些最普通的输入只更新了 Markdown，docJson 一直停在
+ * 「打开文档那一刻的快照」——发布后阅读页渲染旧 JSON，看上去就是编辑的内容凭空消失。
+ * 中文输入反而没事（走 onCompositionEnd），所以这个 bug 才显得时有时无。
+ * 这里给普通输入补一条节流同步，失焦 / 卸载时立即补齐。
+ */
+const DOC_JSON_COMMIT_MS = 300;
+let docJsonTimer: ReturnType<typeof setTimeout> | null = null;
+
+function emitDocJson() {
+  const instance = editor.value;
+  if (!instance || instance.isDestroyed || composing.value) return;
+  emit('update:docJson', instance.getJSON() as Record<string, unknown>);
+}
+
+function scheduleDocJsonCommit() {
+  if (docJsonTimer) return;
+  docJsonTimer = setTimeout(() => {
+    docJsonTimer = null;
+    emitDocJson();
+  }, DOC_JSON_COMMIT_MS);
+}
+
+/** 失焦 / 卸载 / 发布前调用：把还没落出去的改动立即同步一次 */
+function flushDocJsonCommit() {
+  if (docJsonTimer) {
+    clearTimeout(docJsonTimer);
+    docJsonTimer = null;
+  }
+  emitDocJson();
 }
 
 function onCompositionStart() {
@@ -293,8 +397,12 @@ function applyLanguage() {
   run(() => instance.chain().focus().updateAttributes('codeBlock', { language: language.value }).run() ?? false);
 }
 
+/**
+ * 执行一条命令，并把结果同步出去（Markdown 投影 + 结构化正文）。
+ * 所有结构性改动都必须走这里：不走就只有 Markdown 更新、docJson 停在旧快照上，
+ * 发布后「增删的行」会凭空消失（docJson 才是权威存储）。
+ */
 function run(command: () => boolean) {
-  editor.value?.chain().focus();
   command();
   emitCommitted();
 }
@@ -468,12 +576,30 @@ function onKeydown(event: KeyboardEvent) {
 /* ---------- 表格：底部「＋」加行、右侧「＋」加列 ---------- */
 /** 两个加号用 fixed 定位贴着表格边缘，避免换算滚动偏移 */
 const tableAdd = ref<{ rowTop: number; rowLeft: number; colTop: number; colLeft: number } | null>(null);
+/** 表格右上角的「删除整表」按钮，同样 fixed 定位 */
+const tableDelete = ref<{ top: number; left: number } | null>(null);
+
+/** 光标所在表格的 <table> 元素；光标不在表格里则为 null */
+function currentTableDom(): HTMLTableElement | null {
+  const instance = editor.value;
+  if (!instance) return null;
+  const { $from } = instance.state.selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    if ($from.node(depth).type.name !== 'table') continue;
+    const dom = instance.view.nodeDOM($from.before(depth));
+    if (!(dom instanceof HTMLElement)) return null;
+    return dom instanceof HTMLTableElement ? dom : dom.querySelector('table');
+  }
+  return null;
+}
 
 function refreshTableAdd() {
   const instance = editor.value;
-  const table = instance?.view?.dom?.querySelector('table') as HTMLElement | null;
+  // 文档里有多张表时不能取第一个——要跟着光标所在的那张
+  const table = currentTableDom();
   if (!instance || !table || !instance.isActive('table')) {
     tableAdd.value = null;
+    tableDelete.value = null;
     return;
   }
   const rect = table.getBoundingClientRect();
@@ -483,6 +609,7 @@ function refreshTableAdd() {
     colTop: rect.top + rect.height / 2 - 11,
     colLeft: rect.right + 6,
   };
+  tableDelete.value = { top: rect.top - 13, left: rect.right - 13 };
 }
 
 /**
@@ -568,22 +695,32 @@ function closeTableMenu() {
   tableMenu.value = null;
 }
 
-function tableRowOp(op: 'addRowBefore' | 'addRowAfter' | 'deleteRow') {
+/** 右键菜单里的行操作 + 删除整表（都要走 run() 同步 docJson，否则改动会丢） */
+function tableRowOp(op: 'addRowBefore' | 'addRowAfter' | 'deleteRow' | 'deleteTable') {
   tableMenu.value = null;
-  const chain = editor.value?.chain().focus();
-  if (!chain) return;
-  if (op === 'addRowBefore') chain.addRowBefore().run();
-  else if (op === 'addRowAfter') chain.addRowAfter().run();
-  else chain.deleteRow().run();
+  run(() => {
+    const chain = editor.value?.chain().focus();
+    if (!chain) return false;
+    if (op === 'addRowBefore') return chain.addRowBefore().run();
+    if (op === 'addRowAfter') return chain.addRowAfter().run();
+    if (op === 'deleteRow') return chain.deleteRow().run();
+    return chain.deleteTable().run();
+  });
+  void nextTick(refreshTableAdd);
+}
+
+/** 表格右上角的 ✕：删掉整张表 */
+function deleteTableAtCursor() {
+  run(() => editor.value?.chain().focus().deleteTable().run() ?? false);
   void nextTick(refreshTableAdd);
 }
 
 function addTableRow() {
-  editor.value?.chain().focus().addRowAfter().run();
+  run(() => editor.value?.chain().focus().addRowAfter().run() ?? false);
   void nextTick(refreshTableAdd);
 }
 function addTableColumn() {
-  editor.value?.chain().focus().addColumnAfter().run();
+  run(() => editor.value?.chain().focus().addColumnAfter().run() ?? false);
   void nextTick(refreshTableAdd);
 }
 
@@ -669,6 +806,18 @@ const headingLabel = computed(() => {
       </button>
 
       <button type="button" class="sl-block__fullscreen" @click="setFullscreen">{{ fullscreen ? '退出全屏' : '全屏' }}</button>
+
+      <!-- 图注 / 表注：选中图片或表格时才出现，回车或失焦即写入 -->
+      <input
+        v-if="captionTarget"
+        v-model="captionDraft"
+        class="sl-block__caption"
+        type="text"
+        :placeholder="captionTarget === 'table' ? '表注：显示在表格下方' : '图注：显示在图片下方'"
+        :aria-label="captionTarget === 'table' ? '表注' : '图注'"
+        @keydown.enter.prevent="applyCaption"
+        @change="applyCaption"
+      />
     </div>
     <p
       v-if="uploading"
@@ -724,8 +873,29 @@ const headingLabel = computed(() => {
         <button type="button" role="menuitem" @click="tableRowOp('addRowBefore')">在上方插入行</button>
         <button type="button" role="menuitem" @click="tableRowOp('addRowAfter')">在下方插入行</button>
         <button type="button" role="menuitem" @click="tableRowOp('deleteRow')">删除本行</button>
+        <button type="button" role="menuitem" class="sl-block__table-menu-danger" @click="tableRowOp('deleteTable')">
+          删除整个表格
+        </button>
       </div>
     </Teleport>
+
+    <!--
+      表格右上角的删除按钮：整表删除原本只有一个藏在顶部工具条里的入口，
+      表格在正文中间时几乎找不到，这里让按钮常驻在表格边上。
+    -->
+    <button
+      v-if="tableDelete"
+      type="button"
+      class="sl-block__table-del"
+      :style="{ top: `${tableDelete.top}px`, left: `${tableDelete.left}px` }"
+      title="删除整个表格"
+      aria-label="删除整个表格"
+      @click="deleteTableAtCursor"
+    >
+      <svg viewBox="0 0 14 14" width="11" height="11" aria-hidden="true">
+        <path d="M3 3l8 8m0-8l-8 8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+      </svg>
+    </button>
 
     <!-- 表格边缘的两个加号：底部加行、右侧加列 -->
     <template v-if="tableAdd">
@@ -760,9 +930,12 @@ const headingLabel = computed(() => {
 .sl-block__upload-error { margin: 0; padding: .35rem 1.5rem; font-size: .78rem; color: #b91c1c; background: #fef2f2; border-bottom: 1px solid #fee2e2; }
 .sl-block__file { display: none; }
 /*
- * 粘贴进来的截图统一缩到合适大小：不超过版心、不超过上限，宽高比不变、居中。
+ * 粘贴进来的截图统一缩到不超过版心：宽高比不变、居中、不裁切。
+ * 不再给高度设限——原先的 540px 上限会把竖长流程图压成中间一条窄条。
+ * 具体宽度在阅读端由 utils/content-image-fit 按 naturalWidth 计算，
+ * 编辑器这里只做「不超过版心」的兜底，避免干扰 ProseMirror 的 DOM。
  * 注意：编辑器内容由 Tiptap 生成，`.sl-block__content` 上没有 scoped 属性，
- * 必须从模板里的 `.sl-block__canvas` 用 :deep() 往下选（同文件 806 行那条注释）。
+ * 必须从模板里的 `.sl-block__canvas` 用 :deep() 往下选（见下方同款注释）。
  */
 .sl-block__canvas :deep(.sl-block__content img) {
   max-width: min(100%, var(--sl-content-img-max-width, 720px));
@@ -781,6 +954,18 @@ const headingLabel = computed(() => {
 .sl-block__mark--italic { font-style: italic; }
 .sl-block__mark--strike { text-decoration: line-through; }
 .sl-block__fullscreen { margin-left: auto; }
+.sl-block__caption {
+  min-width: 11rem;
+  max-width: 18rem;
+  padding: .3rem .5rem;
+  border: 1px solid #dbe2ea;
+  border-radius: 5px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+  font-size: .8125rem;
+}
+.sl-block__caption:focus { outline: none; border-color: var(--iwiki-primary, #3370ff); }
 .sl-block__canvas {
   flex: 1; min-height: 0; overflow: auto;
   /* 与协同编辑的富文本（SlMarkdownEditor）保持同一套边距：白底、整幅、不留居中窄栏 */
@@ -838,6 +1023,37 @@ const headingLabel = computed(() => {
   border-color: var(--iwiki-primary, #3370ff);
   color: var(--iwiki-primary, #3370ff);
 }
+.sl-block__table-del {
+  position: fixed;
+  z-index: 21;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #fff;
+  color: #64748b;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 12%);
+}
+.sl-block__table-del:hover {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #b91c1c;
+}
+.sl-block__table-menu-danger {
+  margin-top: .15rem;
+  border-top: 1px solid #eef2f7;
+  border-radius: 0 0 4px 4px !important;
+  color: #b91c1c !important;
+}
+.sl-block__table-menu-danger:hover {
+  background: #fef2f2 !important;
+  color: #b91c1c !important;
+}
 .sl-block__canvas :deep(.ProseMirror) { outline: none; }
 .sl-block__canvas :deep(.ProseMirror-focused) { outline: none; }
 /*
@@ -863,12 +1079,17 @@ const headingLabel = computed(() => {
 
 /* 块级：段落与标题 */
 .sl-block__canvas :deep(p) { margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
-.sl-block__canvas :deep(h1) { font-size: 1.625rem; font-weight: 700; font-style: italic; margin: 0 0 1rem; line-height: 1.35; letter-spacing: -0.02em; }
-.sl-block__canvas :deep(h2) { font-size: 1.25rem; font-weight: 600; font-style: italic; margin: 2rem 0 .75rem; line-height: 1.4; }
-.sl-block__canvas :deep(h3) { font-size: 1.0625rem; font-weight: 600; margin: 1.5rem 0 .5rem; }
-.sl-block__canvas :deep(h4) { font-size: .9375rem; font-weight: 600; margin: 1.25rem 0 .4rem; }
-.sl-block__canvas :deep(h5) { font-size: .875rem; font-weight: 600; margin: 1.1rem 0 .35rem; color: #4b5563; }
-.sl-block__canvas :deep(h6) { font-size: .8125rem; font-weight: 600; margin: 1rem 0 .3rem; color: #6b7280; }
+/*
+ * 标题：每一级都要明显强过正文——字号不小于正文（正文 0.9375rem）、字重加粗、颜色更深。
+ * 原先 h4 与正文同字号，h5/h6 甚至比正文还小（0.875 / 0.8125 < 0.9375），
+ * 再碰上只有单一字重的字体（腾讯体）连字重差异也没了，多级标题就彻底分不出来。
+ */
+.sl-block__canvas :deep(h1) { font-size: 1.625rem; font-weight: 700; font-style: italic; margin: 0 0 1rem; line-height: 1.35; letter-spacing: -0.02em; color: #0f172a; }
+.sl-block__canvas :deep(h2) { font-size: 1.375rem; font-weight: 700; font-style: italic; margin: 2rem 0 .75rem; line-height: 1.4; color: #0f172a; }
+.sl-block__canvas :deep(h3) { font-size: 1.1875rem; font-weight: 700; margin: 1.5rem 0 .5rem; color: #0f172a; }
+.sl-block__canvas :deep(h4) { font-size: 1.0625rem; font-weight: 700; margin: 1.25rem 0 .4rem; color: #0f172a; }
+.sl-block__canvas :deep(h5) { font-size: 1rem; font-weight: 700; margin: 1.1rem 0 .35rem; color: #0f172a; }
+.sl-block__canvas :deep(h6) { font-size: .9375rem; font-weight: 700; margin: 1rem 0 .3rem; color: #1f2937; }
 .sl-block__canvas :deep(ul), .sl-block__canvas :deep(ol) { padding-left: 1.5rem; margin: 0 0 0.6rem; }
 .sl-block__canvas :deep(li) { margin-bottom: .2rem; }
 

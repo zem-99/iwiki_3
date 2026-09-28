@@ -23,6 +23,7 @@ import SlMarkdownSplitEditor from './components/SlMarkdownSplitEditor.vue';
 import SlBlockEditor from './components/SlBlockEditor.vue';
 import SlVideoInsertDialog from './components/SlVideoInsertDialog.vue';
 import SlDocViewer from './components/SlDocViewer.vue';
+import SlImageViewer from './components/SlImageViewer.vue';
 import SlSpinner from './components/SlSpinner.vue';
 import SlPagination from './components/SlPagination.vue';
 
@@ -52,12 +53,16 @@ export {
   SlBlockEditor,
   SlVideoInsertDialog,
   SlDocViewer,
+  SlImageViewer,
   SlSpinner,
   SlPagination,
 };
 
 export { normalizeMarkdownContent } from './markdown/normalize';
 export { renderMarkdownToHtml } from './markdown/render-markdown';
+export { fitContentImages } from './utils/content-image-fit';
+export { CaptionImage, captionOf } from './markdown/caption-image';
+export { CaptionTable, attachTableCaptions } from './markdown/caption-table';
 export {
   applyGlossaryHighlight,
   highlightGlossaryHtml,
@@ -94,6 +99,7 @@ const components = {
   SlBlockEditor,
   SlVideoInsertDialog,
   SlDocViewer,
+  SlImageViewer,
   SlSpinner,
   SlPagination,
 };

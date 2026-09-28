@@ -41,6 +41,7 @@ const {
   resolving,
   notFound,
   loadError,
+  permissionDenied,
   staleUpdate,
   reloadForUpdate,
   retryLoad,
@@ -835,6 +836,16 @@ function formatReadTime(readAt: string): string {
   </div>
   <!-- 加载失败优先于 page 分支：侧栏目录树会把文档骨架写进 store（有标题、无正文），
        若先命中 page 分支，正文会静默渲染成空白，且用户看不到任何错误与重试入口。 -->
+  <!-- 403：文档存在但没权限。重试没有任何意义，所以要单独给出口 -->
+  <div v-else-if="permissionDenied" class="doc-page__empty">
+    <ResourceNotFound
+      title="无权查看此文档"
+      description="这篇文档对你不可见。可以联系文档负责人开通权限，或请对方把文档设为公开后重新打开链接。"
+      :code="null"
+    >
+      <SlButton variant="secondary" @click="goSpaces">返回文档首页</SlButton>
+    </ResourceNotFound>
+  </div>
   <div v-else-if="loadError" class="doc-page__empty">
     <ResourceNotFound
       title="文档加载失败"

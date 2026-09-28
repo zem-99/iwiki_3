@@ -55,6 +55,13 @@ export function useYjsCollab(opts: {
   content: Ref<string>;
   enabled: Ref<boolean>;
   user: () => CollabUser;
+  /**
+   * 首次同步时是否优先保留本地内容。
+   * 打开编辑页会先恢复「上次没发布就关掉的草稿」，随后才连 Yjs；
+   * 若这里一律以服务端为准，草稿会在握手瞬间被冲掉，用户的改动就凭空消失了。
+   * 由调用方按「草稿是否比服务端更新」决定。
+   */
+  preferLocal?: () => boolean;
 }) {
   const connected = ref(false);
   const synced = ref(false);
@@ -64,6 +71,11 @@ export function useYjsCollab(opts: {
 
   let handle: CollabHandle | null = null;
   let applyingRemote = false;
+  /**
+   * 远端变更写入时 applyingRemote 会置真，那一帧内 watch 是被跳过的；
+   * 原先期间的本地按键直接丢弃，这里记下来，等 nextTick 补写进 Y.Text。
+   */
+  let pendingLocal: string | null = null;
   let stopWatch: (() => void) | null = null;
   let startedPageId = '';
 
@@ -94,7 +106,18 @@ export function useYjsCollab(opts: {
     awarenessTick.value += 1;
   }
 
+  /** 把 applyingRemote 期间积压的本地改动补写进 Y.Text */
+  function flushPendingLocal(): void {
+    if (!handle || !synced.value || pendingLocal === null) return;
+    const next = pendingLocal;
+    pendingLocal = null;
+    const current = handle.text.toString();
+    if (next === current) return;
+    handle.doc.transact(() => applyTextDiff(handle!.text, current, next), LOCAL_ORIGIN);
+  }
+
   function stop(): void {
+    pendingLocal = null;
     stopWatch?.();
     stopWatch = null;
     if (handle) {
@@ -134,10 +157,20 @@ export function useYjsCollab(opts: {
           collab.doc.transact(() => collab.text.insert(0, opts.content.value), LOCAL_ORIGIN);
         }
       } else if (remote !== opts.content.value) {
+        if (opts.preferLocal?.()) {
+          // 本地是刚恢复的未发布草稿：保留它，并把差异推给服务端，
+          // 让「我上次没发布的内容」真正同步上去，而不是被服务端正文覆盖掉。
+          collab.doc.transact(
+            () => applyTextDiff(collab.text, remote, opts.content.value),
+            LOCAL_ORIGIN
+          );
+          return;
+        }
         applyingRemote = true;
         opts.content.value = remote;
         void nextTick(() => {
           applyingRemote = false;
+          flushPendingLocal();
         });
       }
     });
@@ -148,6 +181,7 @@ export function useYjsCollab(opts: {
       opts.content.value = collab.text.toString();
       void nextTick(() => {
         applyingRemote = false;
+        flushPendingLocal();
       });
     });
 
@@ -156,7 +190,12 @@ export function useYjsCollab(opts: {
 
     // 本地输入 → Y.Text
     stopWatch = watch(opts.content, (val) => {
-      if (!handle || applyingRemote || !synced.value) return;
+      if (!handle || !synced.value) return;
+      // 远端正在写入：先把这次改动存着，别丢（下一帧 flushPendingLocal 补写）
+      if (applyingRemote) {
+        pendingLocal = val;
+        return;
+      }
       const current = handle.text.toString();
       if (val === current) return;
       handle.doc.transact(() => applyTextDiff(handle!.text, current, val), LOCAL_ORIGIN);

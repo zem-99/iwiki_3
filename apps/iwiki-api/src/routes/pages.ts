@@ -27,10 +27,11 @@ import {
   withCreatorAllowed,
   getTeamMemberRole,
   normalizeTeamGrants,
+  resolveInheritedPermission,
   sanitizeUserName,
 } from '../services/permission.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
-import type { SpaceAccessRole, Visibility } from '../types.js';
+import type { PermissionMode, SpaceAccessRole, Visibility } from '../types.js';
 import { deleteOwnPage, publishPageToSpace } from '../services/page-publish.js';
 import { broadcastCatalogChange } from '../websocket-server-new.js';
 import { indexPageAsync } from '../services/rag-index.js';
@@ -1038,10 +1039,18 @@ router.post('/', authMiddleware, (req, res) => {
       return;
     }
   }
-  const defaultVis: Visibility = space.isPersonal ? 'private' : 'public';
-  const vis = visibility ?? defaultVis;
+  /*
+   * 权限继承：调用方显式传了就按显式来；否则子文档继承父文档，
+   * 没有父文档就继承所属空间——这样在私密 / 指定成员空间里新建的文档不会再
+   * 莫名其妙变成「公开」，也不用用户每建一篇都手动调一次权限。
+   * 显式传了 visibility 视为用户自己定过，标记为 custom，后续移动不再被覆盖。
+   */
+  const inherited = resolveInheritedPermission({ parentPageId: parentId, space });
+  const vis: Visibility = visibility ?? inherited.visibility;
+  const permissionMode: PermissionMode = visibility === undefined ? 'inherit' : 'custom';
   const allowed =
-    vis === 'public' ? [] : withCreatorAllowed(userId, allowedUserIds ?? []);
+    vis === 'public' ? [] : withCreatorAllowed(userId, allowedUserIds ?? inherited.allowedUserIds);
+  const teams = normalizeTeamGrants(allowedTeams ?? inherited.allowedTeams);
   const rawContent = typeof content === 'string' ? content : '';
   const normalizedContent = normalizeMarkdownContent(rawContent);
   const mode = resolveCreateEditorMode(editorMode, normalizedContent);
@@ -1062,8 +1071,8 @@ router.post('/', authMiddleware, (req, res) => {
   // 新建即落库，但 published=0：这是创建者的「未发布草稿」，他人不可见；
   // 首次保存/发布时才置 published=1。带正文创建（模板/导入）同样按草稿处理。
   db.prepare(`
-    INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count, updated_at, editor_mode, published, collab_mode, page_type, page_config)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?, ?, ?)
+    INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count, updated_at, editor_mode, published, collab_mode, page_type, page_config, permission_mode)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?, ?, ?, ?)
   `).run(
     id,
     spaceId,
@@ -1076,10 +1085,11 @@ router.post('/', authMiddleware, (req, res) => {
     mode,
     collab,
     type,
-    JSON.stringify(config)
+    JSON.stringify(config),
+    permissionMode
   );
   setAllowedUsers('page', id, allowed);
-  setAllowedPageTeams(id, normalizeTeamGrants(allowedTeams));
+  setAllowedPageTeams(id, teams);
   recordPageEditors(id, userId, userId, editorUserIds);
   db.prepare('UPDATE spaces SET updated_at = ? WHERE id = ?').run(now, spaceId);
   const page = mapPage(
@@ -1153,20 +1163,100 @@ router.put('/:pageId/visibility', authMiddleware, (req, res) => {
     res.status(403).json({ error: '无权修改该文档权限' });
     return;
   }
-  const visibility = (req.body as { visibility?: unknown }).visibility;
+  const { visibility, allowedUserIds, allowedTeams } = req.body as {
+    visibility?: unknown;
+    allowedUserIds?: string[];
+    allowedTeams?: { teamId: string; role: SpaceAccessRole }[];
+  };
   if (visibility !== 'public' && visibility !== 'private' && visibility !== 'restricted') {
     res.status(400).json({ error: '无效的可见性' });
     return;
   }
   // 公开即对空间开放，不再保留成员白名单；私密/指定成员始终保留创建者
+  // 允许一次带上白名单：阅读页「分享 → 指定成员」改完可见性就能把人一起加进来
   if (visibility === 'public') {
     db.prepare('UPDATE pages SET visibility = ? WHERE id = ?').run(visibility, page.id);
     setAllowedUsers('page', page.id, []);
   } else {
     db.prepare('UPDATE pages SET visibility = ? WHERE id = ?').run(visibility, page.id);
-    const current = getAllowedUserIdsByPage().get(page.id) ?? [];
+    const current = Array.isArray(allowedUserIds)
+      ? allowedUserIds
+      : getAllowedUserIdsByPage().get(page.id) ?? [];
     setAllowedUsers('page', page.id, withCreatorAllowed(page.editorId, current));
   }
+  if (allowedTeams !== undefined) {
+    setAllowedPageTeams(page.id, normalizeTeamGrants(allowedTeams));
+  }
+  // 手动改过可见性就不再是「跟随空间」的文档
+  db.prepare("UPDATE pages SET permission_mode = 'custom' WHERE id = ?").run(page.id);
+  const updated = mapPage(
+    db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]
+  );
+  broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
+  res.json({ page: updated });
+});
+
+/**
+ * 一次提交文档权限弹窗里的全部设置：可见性 + 可查看成员 + 可编辑成员 + 用户组授权。
+ *
+ * 原先弹窗点「完成」只调 PUT /members（只写可编辑成员），另外三项要等到
+ * 用户下一次「保存 / 发布」才落库——用户以为设好了，刷新一看全没了。
+ * 这里让弹窗自己就能把四件事一次写完。
+ */
+router.put('/:pageId/permissions', authMiddleware, (req, res) => {
+  const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(req.params.pageId) as
+    | Parameters<typeof mapPage>[0]
+    | undefined;
+  if (!row) {
+    res.status(404).json({ error: '页面不存在' });
+    return;
+  }
+  const page = mapPage(row);
+  const spaceRow = getSpaceRow(page.spaceId);
+  if (!spaceRow) {
+    res.status(404).json({ error: '空间不存在' });
+    return;
+  }
+  const space = mapSpace(spaceRow);
+  if (!canEditPage(page, space, req.user!.id, req.user!.role)) {
+    res.status(403).json({ error: '无权修改该文档权限' });
+    return;
+  }
+  const { visibility, allowedUserIds, editorUserIds, allowedTeams } = req.body as {
+    visibility?: Visibility;
+    allowedUserIds?: string[];
+    editorUserIds?: string[];
+    allowedTeams?: { teamId: string; role: SpaceAccessRole }[];
+  };
+  const vis = visibility ?? page.visibility;
+  if (vis !== 'public' && vis !== 'private' && vis !== 'restricted') {
+    res.status(400).json({ error: '无效的可见性' });
+    return;
+  }
+
+  db.prepare('UPDATE pages SET visibility = ?, permission_mode = ? WHERE id = ?').run(
+    vis,
+    'custom',
+    page.id
+  );
+  setAllowedUsers(
+    'page',
+    page.id,
+    vis === 'public'
+      ? []
+      : withCreatorAllowed(page.editorId, allowedUserIds ?? page.allowedUserIds)
+  );
+  if (allowedTeams !== undefined) {
+    setAllowedPageTeams(page.id, normalizeTeamGrants(allowedTeams));
+  }
+  if (editorUserIds !== undefined) {
+    recordPageEditors(page.id, page.editorId, req.user!.id, editorUserIds);
+  }
+  db.prepare('UPDATE spaces SET updated_at = ? WHERE id = ?').run(
+    new Date().toISOString().slice(0, 10),
+    page.spaceId
+  );
+
   const updated = mapPage(
     db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]
   );
@@ -1220,6 +1310,7 @@ router.put('/:pageId', authMiddleware, (req, res) => {
     Buffer.byteLength(nextContent, 'utf8') - Buffer.byteLength(page.content, 'utf8')
   );
   if (!ensureSpaceQuota(res, page.spaceId, { bytes: sizeDelta })) return;
+  const contentChanged = nextContent !== page.content;
   // PUT 是「正式保存」：无论之前是不是未发布草稿，保存即发布（published=1）
   db.prepare(`
     UPDATE pages SET title = ?, content = ?, visibility = ?, updated_at = ?, editor_mode = ?, published = 1
@@ -1232,6 +1323,14 @@ router.put('/:pageId', authMiddleware, (req, res) => {
     mode,
     page.id
   );
+  /*
+   * 正文改了必须同步建版本：编辑页打开的是版本链（getLatestPageText 读版本链顶部），
+   * 只改 pages.content 会让「文档正文」和「版本链」分叉——用户下次进编辑页看到的还是
+   * 版本链里的旧正文，一保存就把这次的改动无声覆盖回去。
+   */
+  if (contentChanged) {
+    appendRevision(page.id, req.user!.id, nextContent);
+  }
   setAllowedUsers('page', page.id, allowed);
   if (allowedTeams !== undefined) setAllowedPageTeams(page.id, normalizeTeamGrants(allowedTeams));
   recordPageEditors(page.id, page.editorId, req.user!.id, editorUserIds);
@@ -1356,6 +1455,30 @@ router.patch('/:pageId/move', authMiddleware, (req, res) => {
     now,
     page.id
   );
+  /*
+   * 权限跟随目标位置：inherit 的文档按「目标父文档 / 目标空间」重算权限，
+   * 于是把一篇私密文档拖进公开空间后别人立刻就能看到——
+   * 之前只改 space_id，权限字段原封不动，移到公开空间也仍然没人看得见。
+   * 用户在权限弹窗里手动改过的（custom）保持不动，不被迁移覆盖。
+   */
+  if (page.permissionMode === 'inherit') {
+    const targetSpaceRow = getSpaceRow(nextSpaceId);
+    if (targetSpaceRow) {
+      const inherited = resolveInheritedPermission({
+        parentPageId: nextParentId,
+        space: mapSpace(targetSpaceRow),
+      });
+      db.prepare('UPDATE pages SET visibility = ? WHERE id = ?').run(inherited.visibility, page.id);
+      setAllowedUsers(
+        'page',
+        page.id,
+        inherited.visibility === 'public'
+          ? []
+          : withCreatorAllowed(page.editorId, inherited.allowedUserIds)
+      );
+      setAllowedPageTeams(page.id, normalizeTeamGrants(inherited.allowedTeams));
+    }
+  }
   // 目录结构变了：两边空间的 catalog 缓存都要失效（bump updated_at 让前端刷新）
   db.prepare('UPDATE spaces SET updated_at = ? WHERE id IN (?, ?)').run(now, page.spaceId, nextSpaceId);
 

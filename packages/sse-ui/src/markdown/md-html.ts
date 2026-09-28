@@ -335,7 +335,12 @@ function textOf(node: Node): string {
   if (tag === 'img') {
     const alt = (el.getAttribute('alt') || 'image').replace(/[\[\]\(\)]/g, '');
     const src = el.getAttribute('src') || '';
-    return src ? `![${alt}](${src})` : '';
+    if (!src) return '';
+    // 图注写进标准 Markdown 的 title 位：![alt](src "图注")。
+    // 用它是因为这就是标准语法，导出后在别的 Markdown 工具里也能正常显示。
+    const cap = (el.getAttribute('data-caption') || el.getAttribute('title') || '').trim();
+    const title = cap ? ` "${cap.replace(/"/g, "'")}"` : '';
+    return `![${alt}](${src}${title})`;
   }
   if (tag === 'strong' || tag === 'b') return `**${inlineChildren(el)}**`;
   if (tag === 'em' || tag === 'i') return `*${inlineChildren(el)}*`;
@@ -437,7 +442,11 @@ function blockToMd(el: HTMLElement): string {
         return `| ${cs.slice(0, head.length).join(' | ')} |`;
       }),
     ];
-    return `${lines.join('\n')}\n\n`;
+    // 表注：GFM 没有表格标题语法，用表格后面紧跟一行「表：xxx」的约定
+    // （渲染时由 attachCaptions 识别并还原成 <figcaption>）
+    const cap = (el.getAttribute('data-caption') || '').trim();
+    const captionLine = cap ? `表：${cap}\n\n` : '';
+    return `${lines.join('\n')}\n\n${captionLine}`;
   }
   if (tag === 'div' || tag === 'section' || tag === 'article' || tag === 'figure') {
     if (el.classList.contains('sl-md-codeblock')) {
