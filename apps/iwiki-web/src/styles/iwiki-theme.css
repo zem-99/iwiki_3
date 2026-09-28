@@ -71,15 +71,30 @@
 }
 
 /* ---- 腾讯体（TencentSans W7）：自托管 woff2 ----
- * 只有一个字重（OS/2 标 700），声明成 400~700 覆盖区间：
- * 正文用 400 时浏览器不会再叠加合成加粗，标题用 700 也命中同一份字形。
+ * 只有一个字重（OS/2 标 700 的粗体字形）。
+ *
+ * 这里**必须**声明成单一字重 400，不能写成 `font-weight: 400 700`：
+ * 区间声明等于告诉浏览器「这份字形覆盖 400 到 700」，于是正文 400 和加粗 700
+ * 都会命中同一份字形，<strong>、标题加粗全部看不出区别——
+ * 这正是「选了腾讯体后加粗没效果」的原因。
+ * 声明成 400 之后，浏览器发现没有 700 的字形，才会去合成加粗（faux bold）。
+ *
  * @font-face 是惰性的——页面上没有元素用到该字族时不会下载这 3.3MB。 */
 @font-face {
   font-family: 'Tencent Sans W7';
   src: url('../assets/fonts/tencent-sans-w7.woff2') format('woff2');
-  font-weight: 400 700;
+  font-weight: 400;
   font-style: normal;
   font-display: swap;
+}
+
+/*
+ * 只有一个字重的字体还要靠合成来区分粗细，得确保浏览器没被关掉合成。
+ * 部分环境/扩展会设 font-synthesis: none，这里对用了腾讯体的容器显式打开。
+ */
+[data-font-pref='tencent'],
+[data-doc-font='tencent'] {
+  font-synthesis: weight style;
 }
 
 /* ---- 用户字体偏好（个人主页可选，挂 html[data-font-pref]）----
@@ -413,43 +428,59 @@ html, body {
   line-height: 1.35;
 }
 
+/*
+ * 标题层级：每一级都不小于正文字号（正文 0.9375rem）、字重加粗、颜色比正文更深。
+ * 原先 h4 与正文同字号、h5/h6 比正文还小（0.875 / 0.8125），
+ * 配上只有单一字重的字体（腾讯体）后连字重差异也没了，多级标题完全分不出来。
+ */
+.iwiki-prose h1 {
+  font-family: var(--iwiki-font-display);
+  font-size: 1.625rem;
+  font-weight: 700;
+  font-style: italic;
+  margin: 0 0 1rem;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+  line-height: 1.35;
+}
+
 .iwiki-prose h2 {
   font-family: var(--iwiki-font-display);
   font-style: italic;
   font-synthesis: style;
-  font-size: 1.25rem;
-  font-weight: 600;
+  font-size: 1.375rem;
+  font-weight: 700;
   margin: 2rem 0 0.75rem;
-  color: var(--iwiki-fg);
+  color: #0f172a;
   line-height: 1.4;
 }
 
 .iwiki-prose h3 {
-  font-size: 1.0625rem;
-  font-weight: 600;
+  font-size: 1.1875rem;
+  font-weight: 700;
   margin: 1.5rem 0 0.5rem;
-  color: var(--iwiki-fg);
+  color: #0f172a;
 }
 
 .iwiki-prose h4 {
-  font-size: 0.9375rem;
-  font-weight: 600;
+  font-size: 1.0625rem;
+  font-weight: 700;
   margin: 1.25rem 0 0.4rem;
-  color: var(--iwiki-fg);
+  color: #0f172a;
 }
 
 .iwiki-prose h5 {
-  font-size: 0.875rem;
-  font-weight: 600;
+  font-size: 1rem;
+  font-weight: 700;
   margin: 1.1rem 0 0.35rem;
-  color: var(--iwiki-fg-secondary);
+  color: #0f172a;
 }
 
 .iwiki-prose h6 {
-  font-size: 0.8125rem;
-  font-weight: 600;
+  font-size: 0.9375rem;
+  font-weight: 700;
   margin: 1rem 0 0.3rem;
-  color: var(--iwiki-muted-fg);
+  color: #1f2937;
 }
 
 .iwiki-prose p { margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
@@ -538,9 +569,11 @@ html, body {
 }
 .iwiki-prose img {
   /*
-   * 图片统一缩到「不超过版心、也不超过 --sl-content-img-max-*」的大小：
-   * 截图动辄 1920px 宽，直接按版心铺满会又宽又高、把正文挤没。
-   * 只设上限、width/height 都 auto，所以宽高比不变、小图也不会被放大。
+   * 图片宽度不超过版心（--sl-content-img-max-width 已改为 100%）：
+   * 截图动辄 1920px 宽，按原尺寸铺出来会把正文挤没。
+   * 只设上限、width/height 都 auto，所以宽高比不变。
+   * 不再设高度上限——原先的 540px 会把竖长流程图压成中间一条窄条。
+   * 小图放大到原宽 120% 由 utils/content-image-fit 按 naturalWidth 写成内联样式。
    * 这里不改 display（正文里可能有行内小图标），块级图片的居中交给各编辑器自己处理。
    */
   max-width: min(100%, var(--sl-content-img-max-width, 720px));

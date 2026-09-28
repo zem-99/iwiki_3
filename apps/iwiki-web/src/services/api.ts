@@ -876,10 +876,38 @@ export const api = {
    * 只切换可见性/可见成员：不触发发布、不写修订、不清云草稿。
    * 阅读页「分享」下拉用它；需要连正文一起改时仍用 updatePage。
    */
-  updatePageVisibility(pageId: string, visibility: 'public' | 'private' | 'restricted') {
+  updatePageVisibility(
+    pageId: string,
+    visibility: 'public' | 'private' | 'restricted',
+    allowedUserIds?: string[]
+  ) {
     return request<{ page: import('@/stores/wiki').WikiPage }>(
       `/pages/${encodeURIComponent(pageId)}/visibility`,
-      { method: 'PUT', body: JSON.stringify({ visibility }) }
+      {
+        method: 'PUT',
+        body: JSON.stringify(
+          allowedUserIds ? { visibility, allowedUserIds } : { visibility }
+        ),
+      }
+    );
+  },
+
+  /**
+   * 一次提交权限弹窗里的全部设置：可见性 + 可查看成员 + 可编辑成员 + 用户组授权。
+   * 弹窗点「完成」走这里，四项立刻落库，不用等下一次「保存 / 发布」。
+   */
+  updatePagePermissions(
+    pageId: string,
+    body: {
+      visibility?: 'public' | 'private' | 'restricted';
+      allowedUserIds?: string[];
+      editorUserIds?: string[];
+      allowedTeams?: { teamId: string; role: 'viewer' | 'editor' }[];
+    }
+  ) {
+    return request<{ page: import('@/stores/wiki').WikiPage }>(
+      `/pages/${encodeURIComponent(pageId)}/permissions`,
+      { method: 'PUT', body: JSON.stringify(body) }
     );
   },
 

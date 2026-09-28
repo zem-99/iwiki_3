@@ -228,10 +228,45 @@ function createMd(): Md {
     const title = token.attrGet('title');
     const titleAttr = title != null ? ` title="${escapeAttr(attrStr(title))}"` : '';
     const img = `<img class="sl-md-img" src="${escapeAttr(src)}" alt="${escapeAttr(alt)}"${titleAttr} loading="lazy" />`;
-    return `<figure class="sl-md-figure">${img}</figure>`;
+    /*
+     * 图注：借用标准 Markdown 的 title 位——`![alt](src "图注文字")`。
+     * 选它是因为它本来就是标准语法，导出成 .md 后在别的工具里也不会变成乱码。
+     */
+    const cap = title
+      ? `<figcaption class="sl-md-figure__cap">${md.utils.escapeHtml(attrStr(title))}</figcaption>`
+      : '';
+    return `<figure class="sl-md-figure">${img}${cap}</figure>`;
   };
 
   return md;
+}
+
+/**
+ * 图注 / 表注的第二种写法：元素后面紧跟一个「图：xxx」「表：xxx」「视频：xxx」独立段落。
+ *
+ * 图片的图注优先用 `![alt](src "图注")`；表格、流程图、视频在标准 Markdown 里
+ * 没有对应的标题语法，只能用这个约定（GFM 也没有表格标题）。
+ */
+function attachCaptions(html: string): string {
+  let out = html;
+  // 视频先包成 figure，好跟图片 / 流程图走同一套图注处理
+  out = out.replace(
+    /(<iframe class="sl-md-video-embed"[\s\S]*?<\/iframe>)/g,
+    '<figure class="sl-md-figure sl-md-figure--video">$1</figure>'
+  );
+  // 表格：紧跟其后的「表：xxx」收进 figure
+  out = out.replace(
+    /(<div class="sl-md-table-wrap">[\s\S]*?<\/div>)(\s*<p>表\s*[:：]\s*([^<]*?)<\/p>)/g,
+    (_m, table: string, _cap: string, text: string) =>
+      `<figure class="sl-md-figure sl-md-figure--table">${table}<figcaption class="sl-md-figure__cap">${text.trim()}</figcaption></figure>`
+  );
+  // 图片 / 流程图 / 视频：紧跟其后的「图：」「视频：」追加到 figure 末尾（显示在下方）
+  out = out.replace(
+    /(<\/figure>)(\s*<p>(?:图|视频)\s*[:：]\s*([^<]*?)<\/p>)/g,
+    (_m, close: string, _cap: string, text: string) =>
+      `<figcaption class="sl-md-figure__cap">${text.trim()}</figcaption>${close}`
+  );
+  return out;
 }
 
 let mdInstance: Md | null = null;
@@ -245,7 +280,7 @@ function getMd(): Md {
 export function renderMarkdownToHtml(src: string): string {
   const normalized = normalizeMarkdownContent(src);
   if (!normalized.trim()) return '';
-  return getMd().render(normalized);
+  return attachCaptions(getMd().render(normalized));
 }
 
 export { normalizeMarkdownContent };

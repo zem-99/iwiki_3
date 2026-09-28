@@ -34,9 +34,19 @@ export function loadRevisionText(pageId: string, targetRevNo: number): string {
     throw new Error('基线版本已过期，请刷新页面获取最新文档');
   }
 
-  let text = gunzipText(snapshot.full_content);
   const between = revs.filter((r) => r.rev_no > snapshot.rev_no && r.rev_no <= targetRevNo);
+  /*
+   * 快照之后到目标版本之间的增量必须一个不少。缺一个就说明中间的增量被
+   * 后台清理任务删掉了，此时**不能**把起点快照的正文当成目标版本返回——
+   * 那会让用户以为回滚成功，实际拿到的是另一个版本的正文，而且没有任何报错。
+   * 这里先做完整性检查（下面的循环只会在「中间断、尾部还在」时报错，
+   * 尾部整段缺失时循环一次都不跑，问题就被静默吞掉了）。
+   */
+  if (between.length !== targetRevNo - snapshot.rev_no) {
+    throw new Error('该历史版本的增量已被清理，无法精确还原，请选择其它版本');
+  }
 
+  let text = gunzipText(snapshot.full_content);
   let previousRevNo = snapshot.rev_no;
   for (const rev of between) {
     if (rev.rev_no !== previousRevNo + 1) {

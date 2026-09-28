@@ -1,6 +1,6 @@
 import { db } from '../db/init.js';
 import { getDefaultTeamId } from './default-team.js';
-import { setAllowedUsers } from './permission.js';
+import { getAllowedUserIds, setAllowedUsers } from './permission.js';
 
 export function personalSpaceId(userId: string) {
   return `space-personal-${userId}`;
@@ -53,6 +53,12 @@ export function repairPersonalSpaces() {
     db.prepare(
       'UPDATE spaces SET is_personal = 1, owner_id = ?, visibility = ?, description = ? WHERE id = ?'
     ).run(ownerId, 'private', '个人私密文稿', row.id);
-    setAllowedUsers('space', row.id, [ownerId]);
+    /*
+     * 只补齐 owner，不再把白名单清空成 [owner]。
+     * 这个修复每次进站都会跑一遍，原先等于定期把 owner 授权出去的人全部清掉；
+     * 现在个人空间里的文档也要能分享给别人看，空间白名单必须留住这些人。
+     */
+    const current = getAllowedUserIds('space', row.id);
+    if (!current.includes(ownerId)) setAllowedUsers('space', row.id, [...current, ownerId]);
   }
 }

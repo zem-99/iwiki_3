@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
+import { computed, ref, watch, nextTick, onBeforeUnmount, onMounted } from 'vue';
 import { sanitizeMermaidSource } from '../utils/mermaid-sanitize';
 import { renderMarkdownToHtml } from '../markdown/render-markdown';
 import { handleCodeCopyClick } from '../utils/code-copy';
+import { fitContentImages } from '../utils/content-image-fit';
+import SlImageViewer from './SlImageViewer.vue';
 
 const props = defineProps<{ content?: string }>();
 const emit = defineEmits<{ navigate: [path: string] }>();
 const root = ref<HTMLElement | null>(null);
+
+const viewer = ref<{ src: string; alt: string; caption: string } | null>(null);
 
 function isInternalHref(href: string) {
   if (!href || href.startsWith('#') || href.startsWith('mailto:')) return false;
@@ -102,6 +106,19 @@ async function renderMermaid() {
   }
 }
 
+function openImageViewer(img: HTMLImageElement) {
+  // 图注来自同一 <figure> 下的 figcaption；流程图那个「流程图」标题栏不算图注
+  const cap = img
+    .closest('figure')
+    ?.querySelector('figcaption:not(.sl-md-diagram__cap)')
+    ?.textContent?.trim();
+  viewer.value = {
+    src: img.currentSrc || img.getAttribute('src') || '',
+    alt: img.getAttribute('alt') || '',
+    caption: cap || '',
+  };
+}
+
 function onClick(e: MouseEvent) {
   const t = e.target as HTMLElement | null;
 
@@ -111,6 +128,18 @@ function onClick(e: MouseEvent) {
     e.stopPropagation();
     void handleCodeCopyClick(t);
     return;
+  }
+
+  // 点击正文图片 → 弹出灯箱看大图（排在 wiki-link 之前：图片常被包在链接里）
+  const img = t?.closest?.('img') as HTMLImageElement | null;
+  if (img) {
+    const display = typeof window !== 'undefined' ? window.getComputedStyle(img).display : '';
+    if (display !== 'inline' && display !== 'inline-block') {
+      e.preventDefault();
+      e.stopPropagation();
+      openImageViewer(img);
+      return;
+    }
   }
 
   const a = t?.closest?.('a[data-wiki-link]') as HTMLAnchorElement | null;
@@ -130,9 +159,20 @@ function onClick(e: MouseEvent) {
   }
 }
 
+/** 正文图片尺寸适配（大图通栏 / 小图最多放大 120%）；内容变化时重算 */
+let stopFit: (() => void) | null = null;
+function scheduleFit() {
+  stopFit?.();
+  stopFit = null;
+  void nextTick(() => {
+    stopFit = fitContentImages(root.value);
+  });
+}
+
 watch(
   () => props.content,
   () => {
+    scheduleFit();
     if (mermaidTimer) clearTimeout(mermaidTimer);
     mermaidTimer = setTimeout(async () => {
       await nextTick();
@@ -142,13 +182,26 @@ watch(
   { immediate: true }
 );
 
+onMounted(scheduleFit);
+
 onBeforeUnmount(() => {
   if (mermaidTimer) clearTimeout(mermaidTimer);
+  stopFit?.();
+  stopFit = null;
 });
 </script>
 
 <template>
-  <article ref="root" class="sl-markdown" v-html="html" @click="onClick" />
+  <div class="sl-markdown-host">
+    <article ref="root" class="sl-markdown" v-html="html" @click="onClick" />
+    <SlImageViewer
+      :model-value="viewer !== null"
+      :src="viewer?.src ?? ''"
+      :alt="viewer?.alt ?? ''"
+      :caption="viewer?.caption ?? ''"
+      @update:model-value="viewer = null"
+    />
+  </div>
 </template>
 
 <style scoped>
@@ -160,9 +213,13 @@ onBeforeUnmount(() => {
   letter-spacing: -0.01em;
 }
 .sl-markdown :deep(img) {
-  /* 图片统一按上限缩放（与阅读端、编辑器一致），块级图片居中 */
-  max-width: min(100%, var(--sl-content-img-max-width, 720px));
-  max-height: var(--sl-content-img-max-height, 540px);
+  /*
+   * 图片按版心缩放：宽度由 utils/content-image-fit 按 naturalWidth 算好写成内联样式
+   * ——大图缩到通栏、小图最多放大到原宽 120%，两种都水平居中。
+   * 这里只留兜底规则（大图通栏、小图不放大、宽高比不变）。
+   * 不再设 max-height：之前的 540px 高度上限会把竖长图压成中间一条窄条。
+   */
+  max-width: 100%;
   width: auto;
   height: auto;
   display: block;
@@ -181,9 +238,11 @@ onBeforeUnmount(() => {
   box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
 }
 .sl-markdown :deep(.sl-md-h) {
-  font-weight: 650;
+  /* 650 不是标准字重值，浏览器会自己四舍五入；单一字重的字体下更容易丢掉粗细差异。统一用 700。 */
+  font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--sl-text-primary, #18181b);
+  /* 比正文（#18181b）更深一档，标题才有「加重」的感觉 */
+  color: #0f172a;
   scroll-margin-top: 5rem;
 }
 .sl-markdown :deep(h1.sl-md-h) {
@@ -193,31 +252,34 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--sl-border-subtle, #eef2f7);
   line-height: 1.3;
 }
+/*
+ * 层级：字号不小于正文（正文 15px = 0.9375rem），靠递减的字号 + 加粗 + 更深的颜色区分。
+ * 原先 h5(0.9rem) / h6(0.82rem) 都比正文小，颜色还逐级变浅，
+ * 于是「标题比正文还小、颜色和正文一样」——多级标题根本认不出来。
+ */
 .sl-markdown :deep(h2.sl-md-h) {
-  font-size: 1.35rem;
+  font-size: 1.375rem;
   margin: 2rem 0 0.75rem;
   line-height: 1.35;
 }
 .sl-markdown :deep(h3.sl-md-h) {
-  font-size: 1.1rem;
+  font-size: 1.1875rem;
   margin: 1.5rem 0 0.55rem;
 }
 .sl-markdown :deep(h4.sl-md-h) {
-  font-size: 0.98rem;
+  font-size: 1.0625rem;
   margin: 1.25rem 0 0.45rem;
-  color: #334155;
+  color: #0f172a;
 }
 .sl-markdown :deep(h5.sl-md-h) {
-  font-size: 0.9rem;
+  font-size: 1rem;
   margin: 1.1rem 0 0.35rem;
-  color: #475569;
+  color: #0f172a;
 }
 .sl-markdown :deep(h6.sl-md-h) {
-  font-size: 0.82rem;
+  font-size: 0.9375rem;
   margin: 1rem 0 0.3rem;
-  color: #64748b;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: #1f2937;
 }
 .sl-markdown :deep(p) {
   margin: 0 0 var(--sl-prose-para-gap, 0.4rem);
@@ -500,13 +562,29 @@ onBeforeUnmount(() => {
   background: #fcfdff;
   display: block;
 }
+/*
+ * 图注 / 表注：统一「居中、小字、灰色」，显示在图片 / 表格下方。
+ * 表格那版要撑满整栏（图片版是 fit-content 贴着图片走，套在表格上会把表格挤窄）。
+ */
+.sl-markdown :deep(.sl-md-figure__cap) {
+  margin: 0;
+  padding: 0.4rem 0.75rem 0.5rem;
+  border-top: 1px solid #eef2f7;
+  background: #fcfdff;
+  color: #64748b;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  text-align: center;
+}
+.sl-markdown :deep(.sl-md-figure--table),
+.sl-markdown :deep(.sl-md-figure--video) {
+  width: 100%;
+}
 .sl-markdown :deep(.sl-md-img) {
   display: block;
-  /* 与阅读端其它位置同一套上限（tokens.css 的 --sl-content-img-*）：
-     width 必须是 auto，否则宽度吃满整栏、只被 max-height 压住会把图压变形 */
+  /* 同 img：宽度交给 content-image-fit，这里只做兜底 */
   width: auto;
-  max-width: min(100%, var(--sl-content-img-max-width, 720px));
-  max-height: var(--sl-content-img-max-height, 540px);
+  max-width: 100%;
   height: auto;
   margin: 0 auto;
   vertical-align: middle;

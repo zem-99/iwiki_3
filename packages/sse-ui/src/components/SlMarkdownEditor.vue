@@ -1088,8 +1088,27 @@ function deleteRowAt() {
   const rows = table ? tableRows(table) : [];
   const target = rows[menu?.row ?? -1];
   tableMenu.value = null;
-  if (!table || !target || rows.length <= 1) return;
+  if (!table || !target) return;
   target.remove();
+  // 删到最后一行时把空壳一起删掉：没有单元格的表格再也点不进去，等于删不掉
+  if (!tableRows(table).length) removeWholeTable(table);
+  emitFromDom();
+}
+
+/**
+ * 删掉整个表格（连同外层 wrap）。
+ * 表格是块级元素、没有「选中整表」这回事，光标永远落在单元格里，
+ * 所以删除必须有一个显式入口（右键菜单），否则用户只能删字符删不到表。
+ */
+function removeWholeTable(table: HTMLTableElement) {
+  (table.closest('.sl-md-table-wrap') ?? table).remove();
+}
+
+function deleteTableAt() {
+  const table = caretCell()?.closest('table') as HTMLTableElement | null;
+  tableMenu.value = null;
+  if (!table) return;
+  removeWholeTable(table);
   emitFromDom();
 }
 
@@ -1405,6 +1424,9 @@ onBeforeUnmount(() => {
       <button type="button" role="menuitem" @click="insertRowAt(-1)">在上方插入行</button>
       <button type="button" role="menuitem" @click="insertRowAt(1)">在下方插入行</button>
       <button type="button" role="menuitem" @click="deleteRowAt">删除本行</button>
+      <button type="button" role="menuitem" class="sl-live__table-menu-danger" @click="deleteTableAt">
+        删除整个表格
+      </button>
     </div>
   </Teleport>
   <SlVideoInsertDialog
@@ -1467,6 +1489,13 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .sl-live__table-menu button:hover { background: var(--iwiki-primary-soft, #eef4ff); color: var(--iwiki-primary, #3370ff); }
+.sl-live__table-menu-danger {
+  margin-top: .15rem;
+  border-top: 1px solid #eef2f7;
+  border-radius: 0 0 4px 4px !important;
+  color: #b91c1c !important;
+}
+.sl-live__table-menu-danger:hover { background: #fef2f2 !important; color: #b91c1c !important; }
 .sl-live__select {
   padding: .2rem .35rem; border: 1px solid #dbe2ea; border-radius: 5px;
   background: #fff; color: #334155; font: inherit; font-size: .75rem; cursor: pointer;
@@ -1596,38 +1625,46 @@ onBeforeUnmount(() => {
   line-height: 1.3;
 }
 
+/*
+ * 字重统一用 700：650 / 680 都不是标准值，浏览器会按自己的规则取整，
+ * 碰到只有单一字重的字体（腾讯体）时这点差异会直接消失，标题看起来和正文一样。
+ * 颜色也统一加深，并让每一级都不小于正文字号。
+ */
 .sl-live__editor :deep(h2) {
   font-size: 1.45rem;
-  font-weight: 680;
+  font-weight: 700;
   margin: 1.75rem 0 0.7rem;
   line-height: 1.35;
+  color: #0f172a;
 }
 
 .sl-live__editor :deep(h3) {
   font-size: 1.18rem;
-  font-weight: 650;
+  font-weight: 700;
   margin: 1.4rem 0 0.55rem;
+  color: #0f172a;
 }
 
 .sl-live__editor :deep(h4) {
   font-size: 1.05rem;
-  font-weight: 650;
+  font-weight: 700;
   margin: 1.2rem 0 0.45rem;
-  color: #1e293b;
+  color: #0f172a;
 }
 
 .sl-live__editor :deep(h5) {
   font-size: 0.98rem;
-  font-weight: 650;
+  font-weight: 700;
   margin: 1.05rem 0 0.4rem;
-  color: #334155;
+  color: #0f172a;
 }
 
 .sl-live__editor :deep(h6) {
-  font-size: 0.9rem;
-  font-weight: 650;
+  /* 原先 0.9rem 比正文还小——标题比正文小就完全认不出是标题了 */
+  font-size: 0.9375rem;
+  font-weight: 700;
   margin: 0.95rem 0 0.35rem;
-  color: #475569;
+  color: #1f2937;
   text-transform: none;
   letter-spacing: 0.01em;
 }

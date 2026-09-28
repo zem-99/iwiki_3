@@ -4,7 +4,7 @@
  * 与编辑器共用同一套 schema，因此「编辑时看到的」和「发布后渲染的」完全一致，
  * 不再经过 Markdown 往返。
  */
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { Editor, type JSONContent } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
@@ -13,15 +13,31 @@ import TableRow from '@tiptap/extension-table-row';
 import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
-import Image from '@tiptap/extension-image';
 import { common, createLowlight } from 'lowlight';
 import { VideoEmbed } from '../markdown/video-node';
+import { CaptionImage } from '../markdown/caption-image';
+import { CaptionTable, attachTableCaptions } from '../markdown/caption-table';
+import { fitContentImages } from '../utils/content-image-fit';
+import SlImageViewer from './SlImageViewer.vue';
 
 const props = defineProps<{ doc: Record<string, unknown> }>();
 
 const lowlight = createLowlight(common);
 const root = ref<HTMLElement | null>(null);
+const viewer = ref<{ src: string; alt: string; caption: string } | null>(null);
 let editor: Editor | null = null;
+
+/** 正文图片尺寸适配（大图通栏 / 小图最多放大 120%）；重挂载后重算 */
+let stopFit: (() => void) | null = null;
+function scheduleFit() {
+  stopFit?.();
+  stopFit = null;
+  void nextTick(() => {
+    // 表注：只读端把带 data-caption 的表格包进 figure（编辑器里不能动 ProseMirror 的 DOM）
+    attachTableCaptions(root.value);
+    stopFit = fitContentImages(root.value);
+  });
+}
 
 function mount() {
   const element = root.value;
@@ -34,35 +50,77 @@ function mount() {
     extensions: [
       StarterKit.configure({ codeBlock: false }),
       Link.configure({ openOnClick: false, autolink: true }),
-      // 与编辑器同一套 schema：正文里的图片节点要能原样渲染出来
-      Image.configure({ inline: false, allowBase64: false }),
+      // 与编辑器同一套 schema：正文里的图片 / 表格节点要能原样渲染出来（含图注 / 表注）
+      CaptionImage.configure({ inline: false, allowBase64: false }),
       VideoEmbed.configure({ readonly: true }),
-      Table,
+      CaptionTable,
       TableRow,
       TableHeader,
       TableCell,
       CodeBlockLowlight.configure({ lowlight, defaultLanguage: 'plaintext' }),
     ],
   });
+  scheduleFit();
+}
+
+function onClickDoc(event: MouseEvent) {
+  const img = (event.target as HTMLElement | null)?.closest?.('img') as HTMLImageElement | null;
+  if (!img) return;
+  const display = typeof window !== 'undefined' ? window.getComputedStyle(img).display : '';
+  if (display === 'inline' || display === 'inline-block') return;
+  event.preventDefault();
+  event.stopPropagation();
+  const caption = img.closest('figure')?.querySelector('figcaption')?.textContent?.trim();
+  viewer.value = {
+    src: img.currentSrc || img.getAttribute('src') || '',
+    alt: img.getAttribute('alt') || '',
+    caption: caption || '',
+  };
 }
 
 watch([() => props.doc, root], mount, { immediate: true });
 onBeforeUnmount(() => {
   editor?.destroy();
   editor = null;
+  stopFit?.();
+  stopFit = null;
 });
 </script>
 
 <template>
-  <div ref="root" class="sl-doc-viewer" />
+  <div class="sl-doc-viewer-host">
+    <div ref="root" class="sl-doc-viewer" @click="onClickDoc" />
+    <SlImageViewer
+      :model-value="viewer !== null"
+      :src="viewer?.src ?? ''"
+      :alt="viewer?.alt ?? ''"
+      :caption="viewer?.caption ?? ''"
+      @update:model-value="viewer = null"
+    />
+  </div>
 </template>
 
 <style scoped>
+.sl-doc-viewer-host { display: block; }
 .sl-doc-viewer { display: block; }
+/*
+ * 结构化正文的标题层级：与块编辑器（SlBlockEditor）完全一致，
+ * 否则「编辑时看到的」和「发布后渲染的」就对不上。
+ * 每一级都不小于正文字号、字重加粗、颜色比正文更深。
+ */
+.sl-doc-viewer :deep(h1) { font-size: 1.625rem; font-weight: 700; font-style: italic; margin: 0 0 1rem; line-height: 1.35; letter-spacing: -0.02em; color: #0f172a; }
+.sl-doc-viewer :deep(h2) { font-size: 1.375rem; font-weight: 700; font-style: italic; margin: 2rem 0 .75rem; line-height: 1.4; color: #0f172a; }
+.sl-doc-viewer :deep(h3) { font-size: 1.1875rem; font-weight: 700; margin: 1.5rem 0 .5rem; color: #0f172a; }
+.sl-doc-viewer :deep(h4) { font-size: 1.0625rem; font-weight: 700; margin: 1.25rem 0 .4rem; color: #0f172a; }
+.sl-doc-viewer :deep(h5) { font-size: 1rem; font-weight: 700; margin: 1.1rem 0 .35rem; color: #0f172a; }
+.sl-doc-viewer :deep(h6) { font-size: .9375rem; font-weight: 700; margin: 1rem 0 .3rem; color: #1f2937; }
 .sl-doc-viewer :deep(img) {
-  /* 只读渲染也要和编辑时一样大，否则「编辑时看到的 = 发布后」又不成立 */
-  max-width: min(100%, var(--sl-content-img-max-width, 720px));
-  max-height: var(--sl-content-img-max-height, 540px);
+  /*
+   * 只读渲染也要和编辑时一样大，否则「编辑时看到的 = 发布后」又不成立。
+   * 宽度由 utils/content-image-fit 按 naturalWidth 算好写成内联样式，
+   * 这里只留兜底；不设 max-height（会把竖长图压成一条窄条）。
+   */
+  max-width: 100%;
   width: auto;
   height: auto;
   display: block;

@@ -55,6 +55,7 @@ const {
   pageTeams,
   savingMembers,
   saveMembers,
+  savePermissions,
   refreshMembers,
   visibilityOptions,
   saveDraftNow,
@@ -167,7 +168,9 @@ async function openPermModal() {
 }
 
 async function confirmPermModal() {
-  if (!isDraftNew.value) await saveMembers();
+  // 弹窗里的可见性 / 可查看成员 / 可编辑成员 / 用户组四项一次落库，
+  // 不用等下一次保存或发布（以前点「完成」只提交可编辑成员，其余三项刷新就丢）
+  if (!isDraftNew.value) await savePermissions();
   showPermModal.value = false;
 }
 

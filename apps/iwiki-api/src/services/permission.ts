@@ -191,6 +191,7 @@ export function mapPage(row: {
   page_type?: string | null;
   page_config?: string | null;
   deleted_at?: string | null;
+  permission_mode?: string | null;
 }): Page {
   const editor = getUserById(row.editor_id);
   const editorUserIds = getPageEditorIds(row.id);
@@ -217,6 +218,7 @@ export function mapPage(row: {
     pageType: parsePageType(row.page_type),
     pageConfig: parsePageConfig(row.page_config),
     published: row.published === undefined || row.published === null ? true : Boolean(row.published),
+    permissionMode: row.permission_mode === 'inherit' ? 'inherit' : 'custom',
   };
 }
 
@@ -597,8 +599,17 @@ function canViewPageCore(
   // 文档级授权：访问申请审批通过后写入 access_grants，
   // 被授权用户可越过空间/页面可见性限制查看该文档（不含编辑权）
   const isGranted = granted.has(page.id);
-  if (space.isPersonal && space.ownerId !== userId && !isGranted) return false;
-  if (!isGranted && !spaceVisible) return false;
+  /*
+   * 文档自己的权限设置要能突破「空间对这个人不可见」。
+   * 原先这里是个硬闸门：个人空间 / 私密空间里的文档，无论 owner 在权限弹窗里把
+   * 它设成公开还是把对方加进白名单，对方点链接都被挡在这两行之外——
+   * 权限设置等于形同虚设。空间闸门仍然管「空间列表与目录对谁可见」，
+   * 只是不再压过文档自身的设置。
+   */
+  const pageAllowsSelf =
+    page.visibility === 'public' || page.allowedUserIds.includes(userId) || Boolean(teamAccess);
+  if (space.isPersonal && space.ownerId !== userId && !isGranted && !pageAllowsSelf) return false;
+  if (!isGranted && !spaceVisible && !pageAllowsSelf) return false;
   if (isAdmin) return true;
   if (page.editorId === userId) return true;
   if (page.editorUserIds?.includes(userId)) return true;
@@ -654,6 +665,57 @@ export function canDeletePage(page: Page, space: Space, userId: string): boolean
 
 export function withCreatorAllowed(userId: string, allowedUserIds: string[] = []) {
   return [...new Set([userId, ...allowedUserIds])];
+}
+
+export type InheritedPermission = {
+  visibility: Visibility;
+  allowedUserIds: string[];
+  allowedTeams: { teamId: string; role: SpaceAccessRole }[];
+};
+
+function parseVisibilityValue(value: unknown): Visibility {
+  return value === 'public' || value === 'private' || value === 'restricted' || value === 'team'
+    ? value
+    : 'private';
+}
+
+/**
+ * 新建 / 移动文档时算出「应该继承到的权限」。
+ *
+ * 采用**快照式**继承：把父文档（没有父文档就取所属空间）的权限在当下物化到文档
+ * 自己的字段上，之后判权就是一次普通判定，不必每次向上遍历祖先链。
+ * 用户对「创建时默认继承」「移动后默认跟着变」的预期正是这个时机语义。
+ */
+export function resolveInheritedPermission(args: {
+  parentPageId?: string | null;
+  space: Space;
+}): InheritedPermission {
+  const { parentPageId, space } = args;
+  // 1) 有父文档 → 继承父文档（子文档默认跟父文档一致）
+  if (parentPageId) {
+    const row = db.prepare('SELECT visibility FROM pages WHERE id = ?').get(parentPageId) as
+      | { visibility: string }
+      | undefined;
+    if (row) {
+      return {
+        visibility: parseVisibilityValue(row.visibility),
+        allowedUserIds: getAllowedUserIds('page', parentPageId),
+        allowedTeams: getAllowedPageTeams(parentPageId),
+      };
+    }
+  }
+  // 2) 否则继承空间；个人空间对 owner 之外一律私密（除非 owner 之后手动改文档权限）
+  if (space.isPersonal) {
+    return { visibility: 'private', allowedUserIds: [], allowedTeams: [] };
+  }
+  // 空间的 team 可见性在文档上没有对应分支，落到 restricted + 白名单
+  const visibility =
+    space.visibility === 'team' ? 'restricted' : parseVisibilityValue(space.visibility);
+  return {
+    visibility,
+    allowedUserIds: space.allowedUserIds,
+    allowedTeams: space.allowedTeams ?? [],
+  };
 }
 
 export function addPageEditor(pageId: string, userId: string) {

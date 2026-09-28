@@ -6,9 +6,14 @@
    */
   --sl-prose-line-height: 1.45;
   --sl-prose-para-gap: 0.4rem;
-  /* 正文里图片的显示上限：全站统一按这两个值缩放（宽高比不变、小图不放大、不裁切） */
-  --sl-content-img-max-width: 720px;
-  --sl-content-img-max-height: 540px;
+  /*
+   * 正文里图片的显示上限：全站统一按这两个值缩放（宽高比不变、不裁切）。
+   * 宽度改为 100%（跟随版心），具体宽度由 utils/content-image-fit 按 naturalWidth
+   * 算好后写成内联样式：大图缩到通栏，小图最多放大到原宽 120%，一律居中。
+   * 不再给高度设限——原先的 540px 会把竖长流程图压成中间一条窄条。
+   */
+  --sl-content-img-max-width: 100%;
+  --sl-content-img-max-height: none;
   --sl-bg-base: #F8FAFC;
   --sl-bg-surface: #FFFFFF;
   --sl-bg-muted: #F1F5F9;
