@@ -67,10 +67,11 @@ const {
 } = useApiTokens();
 
 /*
- * MCP 接入说明的数据：地址跟随当前环境（生产同源 /iwiki-api，开发 /api 代理），
- * 让用户复制到 AI 客户端里就能用，不用关心部署在哪个域名下。
+ * MCP 接入说明的数据：地址跟随当前环境（getApiBase 已含 origin，见 app-base.ts:41，
+ * 返回形如 https://iwiki.ssemarket.cn/iwiki-api 的绝对地址），让用户复制到 AI
+ * 客户端里就能用，不用关心部署在哪个域名下。
  */
-const mcpEndpoint = `${window.location.origin}${getApiBase().replace(/\/$/, '')}/mcp`;
+const mcpEndpoint = `${getApiBase().replace(/\/$/, '')}/mcp`;
 const mcpConfigSample = JSON.stringify(
   {
     mcpServers: {
@@ -693,7 +694,7 @@ onBeforeUnmount(() => {
 
             <h4>方式一：远程接入（推荐，无需本地代码）</h4>
             <p class="profile-tokens__usage-hint">MCP 服务地址（复制进客户端配置）：</p>
-            <SlCopyField label="MCP 服务地址" :value="mcpEndpoint" />
+            <SlCopyField label="MCP 端点" :value="mcpEndpoint" />
             <p class="profile-tokens__usage-hint">
               Claude Desktop / Cursor 的 <code>mcpServers</code> 配置示例（把令牌换成你刚创建的）：
             </p>
