@@ -90,11 +90,28 @@ export const EMBED_MARKDOWN_RE = /\{\{embed:([^}]+)\}\}/;
  * - pdf/ppt/附件：静态服务 /api/uploads/files/<filename>
  * - html：受控通道 /api/uploads/html/<filename>（响应头强制 CSP sandbox）
  */
+/**
+ * 文件直链前缀：默认 `/api`（开发环境的 Vite 代理）。
+ * 生产/测试环境后端被 Nginx 挂在 `/iwiki-api` 下，必须由宿主 app 注入，
+ * 否则生成出来的直链会落到前端路由上（返回 index.html），
+ * 导致 PDF/PPT 预览失败、微软 Office viewer 报 "File not found"。
+ */
+let fileBasePath = '/api';
+
+/** 由宿主 app 在启动时调用（例如 setFileBasePath(import.meta.env.VITE_API_BASE || '/api')） */
+export function setFileBasePath(base: string) {
+  if (base) fileBasePath = base.replace(/\/+$/, '');
+}
+
+export function getFileBasePath(): string {
+  return fileBasePath;
+}
+
 export function fileUrlById(fileId: string, kind: EmbedKind = 'file'): string {
   if (!fileId) return '';
   if (/^https?:\/\//.test(fileId)) return fileId;
-  if (kind === 'html') return `/api/uploads/html/${encodeURIComponent(fileId)}`;
-  return `/api/uploads/files/${encodeURIComponent(fileId)}`;
+  if (kind === 'html') return `${fileBasePath}/uploads/html/${encodeURIComponent(fileId)}`;
+  return `${fileBasePath}/uploads/files/${encodeURIComponent(fileId)}`;
 }
 
 /** 人类可读的文件大小 */

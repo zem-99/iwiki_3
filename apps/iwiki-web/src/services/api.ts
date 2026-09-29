@@ -1,4 +1,8 @@
-import { apiUrl } from '@/config/api-base';
+import { apiUrl } from '@/config/api-base';
+import { setFileBasePath } from '@sse/ui';
+
+/** 让嵌入块的文件直链跟随同一环境前缀（dev=/api，生产=/iwiki-api） */
+setFileBasePath((import.meta.env.VITE_API_BASE as string) || '/api');
 
 const TOKEN_KEY = 'iwiki-token';
 

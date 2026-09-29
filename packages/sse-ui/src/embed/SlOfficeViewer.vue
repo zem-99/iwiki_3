@@ -34,13 +34,28 @@ const absoluteUrl = computed(() => {
   }
 });
 
-/** 本地开发环境：微软的 viewer 抓不到 localhost，直接给降级提示，别让用户等白 */
-const isLocalHost = computed(() => {
+/**
+ * 非公网环境：本地 / 内网地址微软的 viewer 都抓不到文件
+ * （只判断 localhost 不够 —— 用 192.168.x.x、10.x、172.16-31.x 打开同样会失败，
+ *  而且失败表现是 viewer 页面里的英文 "File not found"，用户看不懂）。
+ */
+const isNonPublicHost = computed(() => {
   const host = window.location.hostname;
-  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.local');
+  if (!host) return true;
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
+  if (host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.lan')) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  if (a === 10 || a === 127) return true; // 私有网段 / 回环
+  if (a === 192 && b === 168) return true; // 家用/办公局域网
+  if (a === 172 && b >= 16 && b <= 31) return true; // 私有网段
+  if (a === 169 && b === 254) return true; // link-local
+  return false;
 });
 
-const needsPublicUrl = computed(() => isLocalHost.value || !/^https?:/i.test(absoluteUrl.value));
+const needsPublicUrl = computed(() => isNonPublicHost.value || !/^https?:/i.test(absoluteUrl.value));
 
 const viewerUrl = computed(() => {
   if (!absoluteUrl.value) return '';
@@ -68,8 +83,8 @@ onBeforeUnmount(() => {
     <div v-if="needsPublicUrl" class="sl-office__fallback">
       <p class="sl-office__fallback-title">Office 在线预览需要公网环境</p>
       <p class="sl-office__fallback-text">
-        预览由微软官方 viewer 抓取文件地址生成，本地（localhost）它访问不到。
-        部署到线上即可在此处直接翻页预览，或先用下面的入口查看。
+        预览由微软官方 viewer 抓取文件地址生成，本地（localhost）与局域网地址（192.168.x.x 等）它都访问不到。
+        用公网域名打开本页即可在此处直接翻页预览，或先用下面的入口查看。
       </p>
       <div class="sl-office__actions">
         <a class="sl-office__btn" :href="absoluteUrl" target="_blank" rel="noopener">新标签打开</a>
