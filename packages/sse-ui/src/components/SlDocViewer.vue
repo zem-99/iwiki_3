@@ -4,17 +4,20 @@
  * 与编辑器共用同一套 schema，因此「编辑时看到的」和「发布后渲染的」完全一致，
  * 不再经过 Markdown 往返。
  */
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { getCurrentInstance, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { Editor, type JSONContent } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
-import { Table } from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { common, createLowlight } from 'lowlight';
 import { VideoEmbed } from '../markdown/video-node';
+import { RichEmbed } from '../embed/embed-node';
+import { DiagramEmbed } from '../embed/diagram-node';
+import { InlineFontMark } from '../markdown/inline-font-mark';
+import { InlineAlignMark } from '../markdown/inline-align-mark';
 import { CaptionImage } from '../markdown/caption-image';
 import { CaptionTable } from '../markdown/caption-table';
 import { CaptionWidgets } from '../markdown/caption-widgets';
@@ -42,16 +45,34 @@ function mount() {
   const element = root.value;
   if (!element) return;
   editor?.destroy();
+  // 防御性归一化：缺顶层 type:doc 的 JSON 会被 Tiptap 静默渲染成空白
+  const doc = props.doc;
+  const normalized =
+    doc && typeof doc === 'object' && doc.type !== 'doc'
+      ? ({ type: 'doc', ...doc } as Record<string, unknown>)
+      : doc;
   editor = new Editor({
     element,
     editable: false,
-    content: props.doc as JSONContent,
+    content: normalized as JSONContent,
+    // 自定义 nodeView（万能文档的嵌入块）需要 Vue 组件上下文，手动 new Editor 时必须显式传。
+    // 注意要传「内部实例」（它有 appContext），传 .proxy 拿不到 appContext，nodeView 不会接管渲染。
+    contentComponent: getCurrentInstance() as never,
     extensions: [
       StarterKit.configure({ codeBlock: false }),
       Link.configure({ openOnClick: false, autolink: true }),
+      // 与编辑器同一套 schema：正文里的行内字体标记要能原样渲染，
+      // 否则含字体覆盖的文档 JSON 会让渲染器直接抛错（内容空白）
+      InlineFontMark,
+      // 与编辑器同一套 schema：正文里的行内对齐标记要能原样渲染，
+      // 否则含对齐覆盖的文档 JSON 会让渲染器直接抛错（内容空白）
+      InlineAlignMark,
       // 与编辑器同一套 schema：正文里的图片 / 表格节点要能原样渲染出来（含图注 / 表注）
       CaptionImage.configure({ inline: false, allowBase64: false }),
       VideoEmbed.configure({ readonly: true }),
+      // 万能文档的富内容嵌入块：查看页同样用同一套 nodeView（PDF 翻页、HTML 内嵌照常可用）
+      RichEmbed.configure({ readonly: true }),
+      DiagramEmbed.configure({ readonly: true }),
       CaptionTable,
       TableRow,
       TableHeader,
@@ -60,7 +81,7 @@ function mount() {
       // 图注 / 表注 / 视频注的只读显示（widget 装饰，与编辑器同一套）
       CaptionWidgets,
     ],
-  });
+  } as never);
   scheduleFit();
 }
 
@@ -106,16 +127,23 @@ onBeforeUnmount(() => {
 .sl-doc-viewer-host { display: block; }
 .sl-doc-viewer { display: block; }
 /*
- * 结构化正文的标题层级：与块编辑器（SlBlockEditor）完全一致，
- * 否则「编辑时看到的」和「发布后渲染的」就对不上。
- * 每一级都不小于正文字号、字重加粗、颜色比正文更深。
+ * 结构化正文的标题层级：与块编辑器（SlBlockEditor）、iwiki-prose 完全一致，
+ * 走 tokens.css 的 --sl-doc-* 唯一真源，否则「编辑时看到的」和「发布后渲染的」就对不上。
+ * 每一级都不小于正文字号、字重 700（650 非标准值会被浏览器取整掉）、颜色比正文更深。
  */
-.sl-doc-viewer :deep(h1) { font-size: 1.625rem; font-weight: 700; font-style: italic; margin: 0 0 1rem; line-height: 1.35; letter-spacing: -0.02em; color: #0f172a; }
-.sl-doc-viewer :deep(h2) { font-size: 1.375rem; font-weight: 700; font-style: italic; margin: 2rem 0 .75rem; line-height: 1.4; color: #0f172a; }
-.sl-doc-viewer :deep(h3) { font-size: 1.1875rem; font-weight: 700; margin: 1.5rem 0 .5rem; color: #0f172a; }
-.sl-doc-viewer :deep(h4) { font-size: 1.0625rem; font-weight: 700; margin: 1.25rem 0 .4rem; color: #0f172a; }
-.sl-doc-viewer :deep(h5) { font-size: 1rem; font-weight: 700; margin: 1.1rem 0 .35rem; color: #0f172a; }
-.sl-doc-viewer :deep(h6) { font-size: .9375rem; font-weight: 700; margin: 1rem 0 .3rem; color: #1f2937; }
+.sl-doc-viewer :deep(h1), .sl-doc-viewer :deep(h2), .sl-doc-viewer :deep(h3),
+.sl-doc-viewer :deep(h4), .sl-doc-viewer :deep(h5), .sl-doc-viewer :deep(h6) {
+  font-weight: var(--sl-doc-heading-weight, 700);
+  letter-spacing: var(--sl-doc-heading-letter-spacing, -0.02em);
+  font-style: normal;
+  color: #0f172a;
+}
+.sl-doc-viewer :deep(h1) { font-size: var(--sl-doc-h1, 1.75rem); margin: 0 0 1rem; line-height: 1.3; padding-bottom: 0.65rem; border-bottom: 1px solid var(--sl-border-subtle, #eef2f7); }
+.sl-doc-viewer :deep(h2) { font-size: var(--sl-doc-h2, 1.375rem); margin: 2rem 0 .75rem; line-height: 1.35; }
+.sl-doc-viewer :deep(h3) { font-size: var(--sl-doc-h3, 1.1875rem); margin: 1.5rem 0 .55rem; }
+.sl-doc-viewer :deep(h4) { font-size: var(--sl-doc-h4, 1.0625rem); margin: 1.25rem 0 .45rem; }
+.sl-doc-viewer :deep(h5) { font-size: var(--sl-doc-h5, 1rem); margin: 1.1rem 0 .35rem; }
+.sl-doc-viewer :deep(h6) { font-size: var(--sl-doc-h6, 0.9375rem); margin: 1rem 0 .3rem; color: #1f2937; }
 .sl-doc-viewer :deep(img) {
   /*
    * 只读渲染也要和编辑时一样大，否则「编辑时看到的 = 发布后」又不成立。

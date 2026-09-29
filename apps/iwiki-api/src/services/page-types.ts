@@ -1,6 +1,6 @@
 import type { Page } from '../types.js';
 
-export const PAGE_TYPES = ['doc', 'md', 'diagram', 'table', 'slides', 'canvas', 'resume'] as const;
+export const PAGE_TYPES = ['doc', 'md', 'diagram', 'table', 'slides', 'canvas', 'resume', 'universal'] as const;
 export type PageType = (typeof PAGE_TYPES)[number];
 
 export type PageConfig = Record<string, unknown>;
@@ -50,6 +50,7 @@ export function pageTypeLabel(type: PageType): string {
     slides: 'PPT',
     canvas: '图文画布',
     resume: '简历',
+    universal: '万能文档',
   }[type] ?? '文档';
 }
 
@@ -73,6 +74,8 @@ export function normalizePageConfig(type: PageType, value: unknown): PageConfig 
     slides: [{ id: 'slide-1', title: '标题', body: '在这里输入内容', notes: '' }],
     ...config,
   };
+  // 万能文档：底座就是富文档的块文档（pageConfig.doc），额外内容以嵌入块形式存在
+  if (type === 'universal') return { ...config };
   if (type === 'resume') return {
     version: 2,
     template: 'single',

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { createTableSheet, emptyTableConfig, parseTableConfig, parseTableTsv, sortTableRows, tableToMarkdown, COLUMN_WIDTH, ROW_HEIGHT, TABLE_LIMITS, type TableConfig } from '@/types/table';
 
 const props = defineProps<{ modelValue?: Record<string, unknown>; content?: string }>();
@@ -14,11 +14,35 @@ const activeId = ref('');
 const selectedRow = ref(0);
 const selectedColumn = ref(0);
 const sheet = computed(() => config.value?.sheets.find((item) => item.id === activeId.value) ?? config.value?.sheets[0]);
+
+/* ---------- 提交链路瘦身：回声不重解析 + 发射防抖 ----------
+ * 大表（500 行 × 40 列）上 parseTableConfig（全量校验 + 深拷贝）、tableToMarkdown、
+ * JSON 序列化都是全表扫描；协同保存/回读会让 modelValue 换引用回来，若不拦住，
+ * 每敲一个字都要再拖一次全表（实测单键 300ms 卡顿的主因之一）。 */
+const EMIT_DEBOUNCE_MS = 300;
+/** 最近几次本地提交的序列化：父级原样回读（协同回声、meta 合并）时直接跳过 */
+const recentEmitted = new Set<string>();
+let localConfigJson = '';
+let pendingCommit: { config: TableConfig; markdown: string } | null = null;
+let emitTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flushCommit() {
+  if (emitTimer) { clearTimeout(emitTimer); emitTimer = null; }
+  const payload = pendingCommit;
+  pendingCommit = null;
+  if (!payload) return;
+  emit('update:modelValue', { ...payload.config });
+  emit('update:content', payload.markdown);
+}
+
 watch(() => props.modelValue, (raw) => {
   if (emptyTableConfig(raw)) { config.value = null; parseError.value = ''; return; }
+  const rawJson = JSON.stringify(raw);
+  if (rawJson === localConfigJson || recentEmitted.has(rawJson)) return;
   const result = parseTableConfig(raw);
   config.value = result.ok ? result.value : null;
   parseError.value = result.ok ? '' : result.error;
+  if (result.ok) localConfigJson = JSON.stringify(result.value);
   if (result.ok && !result.value.sheets.some((item) => item.id === activeId.value)) activeId.value = result.value.sheets[0].id;
   selectedRow.value = Math.min(selectedRow.value, (sheet.value?.rows.length ?? 1) - 1);
   selectedColumn.value = Math.min(selectedColumn.value, (sheet.value?.rows[0].length ?? 1) - 1);
@@ -29,9 +53,31 @@ function commit(next: TableConfig): boolean {
   if (!parsed.ok) { message.value = parsed.error; return false; }
   config.value = parsed.value;
   message.value = '';
-  emit('update:modelValue', { ...parsed.value });
-  emit('update:content', tableToMarkdown(parsed.value));
+  // 先记账再发射：父级把同内容引用传回来时（pageConfig 换引用）watch 直接跳过
+  localConfigJson = JSON.stringify(parsed.value);
+  recentEmitted.add(localConfigJson);
+  if (recentEmitted.size > 8) {
+    const oldest = recentEmitted.values().next().value;
+    if (oldest) recentEmitted.delete(oldest);
+  }
+  pendingCommit = { config: parsed.value, markdown: tableToMarkdown(parsed.value) };
+  if (emitTimer) clearTimeout(emitTimer);
+  emitTimer = setTimeout(flushCommit, EMIT_DEBOUNCE_MS);
   return true;
+}
+onBeforeUnmount(flushCommit);
+
+function mutate(change: (rows: string[][]) => void): boolean {
+  if (!config.value || !sheet.value) return false;
+  // 只深拷贝当前工作表的行，其余工作表按引用保留（真正的深拷贝由 commit 里的 parse 统一做）
+  const next: TableConfig = {
+    version: 1,
+    sheets: config.value.sheets.map((item) => item.id === sheet.value!.id
+      ? { ...item, rows: item.rows.map((row) => [...row]) }
+      : item),
+  };
+  change(next.sheets.find((item) => item.id === sheet.value!.id)!.rows);
+  return commit(next);
 }
 function initialize() {
   if (props.content?.trim() && !window.confirm('创建表格将替换现有正文。请先复制下方原文留存，是否继续？')) return;
@@ -41,12 +87,6 @@ function initialize() {
 }
 function changeSheet(id: string) {
   activeId.value = id; selectedRow.value = 0; selectedColumn.value = 0; message.value = '';
-}
-function mutate(change: (rows: string[][]) => void): boolean {
-  if (!config.value || !sheet.value) return false;
-  const next: TableConfig = { version: 1, sheets: config.value.sheets.map((item) => ({ ...item, rows: item.rows.map((row) => [...row]) })) };
-  change(next.sheets.find((item) => item.id === sheet.value!.id)!.rows);
-  return commit(next);
 }
 /* ---------- 无限网格：视口内始终铺满空格子，与表格软件一致 ---------- */
 const viewportRef = ref<HTMLElement | null>(null);
@@ -144,6 +184,95 @@ function distinctValues(column: number): string[] {
   }
   return [...seen].sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
 }
+
+/* ---------- 行虚拟化：大表只渲染视口附近的行，视口外的用占位行撑高度 ----------
+ * 全量渲染时 500 行 × 12 列就是 6000 个 textarea，每次配置变更 Vue 都要 patch 一遍。
+ * 在「筛选后的可见行列表」上取滚动窗口，行高来自 rowHeights（拖动调整仍然所见即所得）。
+ * 滚动容器不一定是本组件（表格高时整个编辑区都是页面级滚动），
+ * 因此用几何换算对最近的可滚动祖先取窗，兼容任意一层滚动。 */
+const VIRTUAL_WINDOW_MIN_ROWS = 80;
+const VIRTUAL_BUFFER_ROWS = 10;
+/** 视口顶部对应的表内纵向偏移（行偏移坐标系） */
+const scrollTop = ref(0);
+/** 真实滚动视口的高度 */
+const viewportHeight = ref(0);
+let windowRaf = 0;
+
+function findScrollParent(el: HTMLElement): HTMLElement | null {
+  let node = el.parentElement;
+  while (node && node !== document.body) {
+    if (node.scrollHeight > node.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(node).overflowY)) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
+
+function updateVirtualWindow() {
+  const el = viewportRef.value;
+  if (!el) return;
+  const scroller = findScrollParent(el);
+  const scrollerTop = scroller ? scroller.getBoundingClientRect().top : 0;
+  viewportHeight.value = scroller ? scroller.clientHeight : window.innerHeight;
+  scrollTop.value = scrollerTop - el.getBoundingClientRect().top;
+}
+
+function scheduleWindowUpdate() {
+  if (windowRaf) return;
+  windowRaf = requestAnimationFrame(() => {
+    windowRaf = 0;
+    updateVirtualWindow();
+  });
+}
+
+function onGridScroll() {
+  scheduleWindowUpdate();
+}
+
+const rowOffsets = computed(() => {
+  const offsets: number[] = [0];
+  let acc = 0;
+  for (const rowIndex of visibleRows.value) {
+    acc += heightOf(rowIndex);
+    offsets.push(acc);
+  }
+  return offsets;
+});
+
+const virtualRows = computed(() => {
+  const list = visibleRows.value;
+  const offsets = rowOffsets.value;
+  const total = offsets[list.length] ?? 0;
+  if (list.length <= VIRTUAL_WINDOW_MIN_ROWS) return { rows: list, top: 0, bottom: 0 };
+  const viewHeight = Math.max(200, viewportHeight.value);
+  const topLimit = scrollTop.value - VIRTUAL_BUFFER_ROWS * ROW_HEIGHT.default;
+  const bottomLimit = scrollTop.value + viewHeight + VIRTUAL_BUFFER_ROWS * ROW_HEIGHT.default;
+  let lo = 0;
+  let hi = list.length - 1;
+  let start = list.length;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if ((offsets[mid + 1] ?? total) > topLimit) { start = mid; hi = mid - 1; }
+    else lo = mid + 1;
+  }
+  let end = start;
+  while (end < list.length && (offsets[end] ?? total) < bottomLimit) end += 1;
+  return {
+    rows: list.slice(start, end),
+    top: offsets[start] ?? 0,
+    bottom: total - (offsets[end] ?? total),
+  };
+});
+
+onMounted(() => {
+  document.addEventListener('scroll', onGridScroll, { capture: true, passive: true });
+  void nextTick(updateVirtualWindow);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('scroll', onGridScroll, { capture: true });
+  if (windowRaf) cancelAnimationFrame(windowRaf);
+});
 
 function openFilter(column: number, event?: MouseEvent) {
   selectedColumn.value = column;
@@ -426,7 +555,7 @@ function paste(event: ClipboardEvent, row: number, column: number) {
 
       <p v-if="message" role="alert" class="table-editor__error">{{ message }}</p>
 
-      <div ref="viewportRef" class="table-editor__scroll">
+      <div ref="viewportRef" class="table-editor__scroll" @scroll.passive="onGridScroll">
         <table class="table-editor__grid" :style="{ width: `${gridWidth}px` }">
           <thead>
             <tr>
@@ -462,7 +591,11 @@ function paste(event: ClipboardEvent, row: number, column: number) {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="rowIndex in visibleRows" :key="rowIndex">
+            <!-- 视口外的行用占位行撑高度（行虚拟化），滚动时窗口跟随 -->
+            <tr v-if="virtualRows.top > 0" aria-hidden="true" class="table-editor__spacer">
+              <td :colspan="renderedColumns.length + 1" :style="{ height: `${virtualRows.top}px` }"></td>
+            </tr>
+            <tr v-for="rowIndex in virtualRows.rows" :key="rowIndex">
               <th
                 scope="row"
                 class="table-editor__row-head"
@@ -506,6 +639,9 @@ function paste(event: ClipboardEvent, row: number, column: number) {
                   @paste="paste($event, rowIndex, columnIndex)"
                 />
               </td>
+            </tr>
+            <tr v-if="virtualRows.bottom > 0" aria-hidden="true" class="table-editor__spacer">
+              <td :colspan="renderedColumns.length + 1" :style="{ height: `${virtualRows.bottom}px` }"></td>
             </tr>
           </tbody>
         </table>
@@ -612,9 +748,12 @@ function paste(event: ClipboardEvent, row: number, column: number) {
 }
 .table-editor__formula-input:focus { outline: none; border-color: var(--iwiki-border-subtle, #e5e7eb); background: #fff; }
 
-/* 网格：铺满、可滚动、行列标头固定 */
-.table-editor__scroll { position: relative; overflow: auto; flex: 1; min-height: 0; }
+/* 网格：铺满、可滚动、行列标头固定。
+   contain:layout+paint 把内部布局封在容器里——外层（如评论栏收起的宽度过渡）
+   改变容器宽度时，内部表格宽度是显式像素值、不随容器变化，不再每帧全量重排 */
+.table-editor__scroll { position: relative; overflow: auto; flex: 1; min-height: 0; contain: layout paint; }
 .table-editor__grid { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: .8125rem; background: #fff; }
+.table-editor__spacer td { border: 0 !important; background: #fff; }
 .table-editor__grid th,
 .table-editor__grid td { padding: 0; border-right: 1px solid #e2e5ea; border-bottom: 1px solid #e2e5ea; }
 

@@ -95,10 +95,18 @@ async function runSearch(query: string) {
   const seq = ++searchSeq;
   searching.value = true;
   try {
-    const { users } = await api.searchUsers(query);
+    // 默认只搜同团队成员（评论 @ 更该指向认识的人）；团队内没有匹配时降级搜全平台。
+    const team = await api.searchUsers(query, 'teams');
+    if (seq !== searchSeq) return;
+    if (team.users.length) {
+      candidates.value = team.users;
+      activeIndex.value = 0;
+      return;
+    }
+    const all = await api.searchUsers(query, 'all');
     // 丢弃过期响应：快速连打时以最后一次为准
     if (seq !== searchSeq) return;
-    candidates.value = users;
+    candidates.value = all.users;
     activeIndex.value = 0;
   } catch {
     if (seq === searchSeq) candidates.value = [];

@@ -16,6 +16,8 @@ const notificationCallbacks = new Set<(notification: Notification) => void>();
 const unreadCountCallbacks = new Set<(count: number) => void>();
 /** 目录变更回调（文档/空间增删移）：参数为变更所属的 spaceId */
 const catalogChangeCallbacks = new Set<(spaceId: string, parentId: string | null) => void>();
+/** 文档元信息变更回调（标题/可见性/权限/字体等）：参数为变更的 pageId */
+const pageMetaChangeCallbacks = new Set<(pageId: string) => void>();
 
 // 获取WebSocket URL
 function getWebSocketUrl(): string {
@@ -67,6 +69,15 @@ export function connectWebSocket(): void {
                 callback(data.spaceId as string, (data.parentId as string | null) ?? null);
               } catch (error) {
                 console.error('目录变更回调执行失败:', error);
+              }
+            });
+            break;
+          case 'page_meta_change':
+            pageMetaChangeCallbacks.forEach((callback) => {
+              try {
+                callback(data.pageId as string);
+              } catch (error) {
+                console.error('文档元信息变更回调执行失败:', error);
               }
             });
             break;
@@ -186,6 +197,14 @@ export function onCatalogChange(
   catalogChangeCallbacks.add(callback);
   return () => {
     catalogChangeCallbacks.delete(callback);
+  };
+}
+
+// 注册文档元信息变更回调（标题/可见性/权限/字体等 PATCH 保存时触发）
+export function onPageMetaChange(callback: (pageId: string) => void): () => void {
+  pageMetaChangeCallbacks.add(callback);
+  return () => {
+    pageMetaChangeCallbacks.delete(callback);
   };
 }
 

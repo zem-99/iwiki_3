@@ -6,6 +6,12 @@ export const PAGE_TYPE_OPTIONS: {
   description: string;
   icon: string;
 }[] = [
+  {
+    type: 'universal',
+    label: '万能文档',
+    description: '富内容混排：文本 + PPT / PDF / 流程图 / HTML / 附件',
+    icon: '▦',
+  },
   { type: 'doc', label: '富文档', description: '所见即所得排版，适合规范、方案与长文', icon: '▤' },
   { type: 'md', label: 'Markdown', description: '源码与预览并排，适合技术文档', icon: '#_' },
   { type: 'diagram', label: '流程图', description: '拖拽画流程与结构图，可导出 SVG / PNG', icon: '◇' },

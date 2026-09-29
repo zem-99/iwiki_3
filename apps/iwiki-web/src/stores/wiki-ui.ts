@@ -65,6 +65,31 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
     saveItem('iwiki-ai-float-width', String(aiFloatWidth.value));
   }
 
+  /** 浮窗自由定位：拖动头部后记忆（null = 默认右下角） */
+  const aiFloatPos = ref<{ x: number; y: number } | null>((() => {
+    try {
+      const raw = localStorage.getItem('iwiki-ai-float-pos');
+      if (raw) {
+        const obj = JSON.parse(raw) as { x?: unknown; y?: unknown };
+        if (obj && typeof obj.x === 'number' && typeof obj.y === 'number') {
+          return { x: obj.x, y: obj.y };
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    return null;
+  })());
+  function setAiFloatPos(pos: { x: number; y: number } | null) {
+    aiFloatPos.value = pos;
+    try {
+      if (pos) localStorage.setItem('iwiki-ai-float-pos', JSON.stringify(pos));
+      else localStorage.removeItem('iwiki-ai-float-pos');
+    } catch {
+      /* ignore */
+    }
+  }
+
   const isReadingDoc = computed(
     () => routeName.value === 'page' || routeName.value === 'page-edit'
   );
@@ -183,6 +208,40 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
     sidebarMobileOpen.value = !sidebarMobileOpen.value;
   }
 
+  /* ---- 文档目录栏（左侧全局侧栏）折叠：状态放 store，
+   *      这样 PPT 这类需要整幅宽度的页面能自动收起、离开时还原 ---- */
+  const TREE_COLLAPSED_KEY = 'iwiki.tree.collapsed';
+  function readTreeCollapsed(): boolean {
+    try {
+      return localStorage.getItem(TREE_COLLAPSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+  const treeCollapsed = ref(readTreeCollapsed());
+  function setTreeCollapsed(next: boolean) {
+    treeCollapsed.value = next;
+    try {
+      localStorage.setItem(TREE_COLLAPSED_KEY, next ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }
+  /** 进入全宽内容页前记住用户原来的状态（重复调用只记第一次） */
+  let treeCollapsedBackup: boolean | null = null;
+  function collapseTreeForWideView() {
+    if (treeCollapsedBackup !== null) return;
+    treeCollapsedBackup = treeCollapsed.value;
+    if (!treeCollapsed.value) setTreeCollapsed(true);
+  }
+  /** 离开全宽内容页：只还原「本页自动收起」的那次，用户在页内手动展开过就尊重用户 */
+  function restoreTreeAfterWideView() {
+    if (treeCollapsedBackup === null) return;
+    const backup = treeCollapsedBackup;
+    treeCollapsedBackup = null;
+    if (backup === false && treeCollapsed.value === true) setTreeCollapsed(false);
+  }
+
   return {
     searchOpen,
     searchQuery,
@@ -197,6 +256,8 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
     setAiPinned,
     aiFloatWidth,
     setAiFloatWidth,
+    aiFloatPos,
+    setAiFloatPos,
     aiFloating,
     aiContext,
     aiPlacement,
@@ -205,6 +266,10 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
     isReadingDoc,
     isSpaceBrowse,
     sidebarMobileOpen,
+    treeCollapsed,
+    setTreeCollapsed,
+    collapseTreeForWideView,
+    restoreTreeAfterWideView,
     syncRoute,
     openSearch,
     focusSearchInput,

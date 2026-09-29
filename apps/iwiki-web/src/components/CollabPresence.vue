@@ -6,6 +6,7 @@ export interface CollabPeerView {
   id: string;
   name: string;
   color: string;
+  avatarUrl?: string;
 }
 
 const props = defineProps<{
@@ -37,7 +38,8 @@ function initial(name: string): string {
         :style="{ background: peer.color }"
         :title="peer.name"
       >
-        {{ initial(peer.name) }}
+        <img v-if="peer.avatarUrl" :src="peer.avatarUrl" :alt="peer.name" class="collab-presence__img" />
+        <template v-else>{{ initial(peer.name) }}</template>
       </span>
     </span>
   </div>
@@ -81,5 +83,7 @@ function initial(name: string): string {
   font-weight: 700;
   line-height: 16px;
   text-align: center;
+  overflow: hidden;
 }
+.collab-presence__img { width: 100%; height: 100%; object-fit: cover; display: block; }
 </style>

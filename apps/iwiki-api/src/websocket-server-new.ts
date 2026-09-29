@@ -471,6 +471,13 @@ export class WebSocketServerManager {
   }
 
   /**
+   * 文档元数据变更广播：pageConfig（如文档字体）实时同步，打开该文档的客户端重新拉取 meta
+   */
+  broadcastPageMetaChange(pageId: string): void {
+    this.connectionManager.broadcast({ type: 'page_meta_change', pageId });
+  }
+
+  /**
    * 关闭服务器
    */
   close(): void {
@@ -484,4 +491,8 @@ let wsServerInstance: WebSocketServerManager | null = null;
 
 export function broadcastCatalogChange(spaceId: string, parentId: string | null = null): void {
   wsServerInstance?.broadcastCatalogChange(spaceId, parentId);
+}
+
+export function broadcastPageMetaChange(pageId: string): void {
+  wsServerInstance?.broadcastPageMetaChange(pageId);
 }

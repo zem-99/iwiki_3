@@ -170,15 +170,50 @@ router.get('/users', authMiddleware, requirePlatformAdmin, (_req, res) => {
   res.json({ users });
 });
 
-/** 轻量用户搜索（所有登录用户可用），仅返回 id/name/avatar */
+/**
+ * 轻量用户搜索（所有登录用户可用），仅返回 id/name/avatar。
+ *
+ * - `q`：按 name 或 id 子串匹配（大小写不敏感），空则返回全部。
+ * - `scope=teams`：只返回与当前用户同属至少一个团队的用户（评论 @提及 默认使用）；
+ *   `scope=all`（默认）：全平台用户，同团队者排在前面。
+ * - 排序不区分大小写（COLLATE NOCASE），避免 1/2/3 等账号因二进制排序压掉字母开头用户。
+ */
 router.get('/users/search', authMiddleware, (req, res) => {
   const q = String(req.query.q ?? '').trim().toLowerCase();
-  const rows = db
-    .prepare('SELECT id, name, avatar_url FROM users ORDER BY name')
-    .all() as { id: string; name: string; avatar_url: string }[];
+  const scope = String(req.query.scope ?? 'all');
+  const myId = req.user!.id;
+  const limit = 50;
+
+  let rows: { id: string; name: string; avatar_url: string | null }[];
+  if (scope === 'teams') {
+    // 与我有同团队关系的人：团队内成员去重
+    rows = db
+      .prepare(
+        `SELECT DISTINCT u.id, u.name, u.avatar_url
+         FROM team_members tm JOIN users u ON u.id = tm.user_id
+         WHERE tm.team_id IN (SELECT team_id FROM team_members WHERE user_id = ?)
+         ORDER BY u.name COLLATE NOCASE ASC`
+      )
+      .all(myId) as { id: string; name: string; avatar_url: string | null }[];
+  } else {
+    // 全平台：同团队成员优先，其余按 name 排序
+    rows = db
+      .prepare(
+        `SELECT u.id, u.name, u.avatar_url,
+                EXISTS(
+                  SELECT 1 FROM team_members tm
+                  WHERE tm.user_id = u.id
+                    AND tm.team_id IN (SELECT team_id FROM team_members WHERE user_id = ?)
+                ) AS shared
+         FROM users u
+         ORDER BY shared DESC, u.name COLLATE NOCASE ASC`
+      )
+      .all(myId) as { id: string; name: string; avatar_url: string | null; shared: number }[];
+  }
+
   const users = rows
     .filter((u) => !q || u.name.toLowerCase().includes(q) || u.id.toLowerCase().includes(q))
-    .slice(0, 20)
+    .slice(0, limit)
     .map((u) => ({ id: u.id, name: u.name, avatarUrl: u.avatar_url?.trim() || undefined }));
   res.json({ users });
 });

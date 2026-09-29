@@ -123,6 +123,8 @@ export function usePageReader() {
         return;
       }
       await refreshContent(false);
+      // 进页面立即做一次元数据校验（不等 45s 轮询）：权限变更秒级自愈，无需手动刷新
+      void checkVersion();
     },
     { immediate: true }
   );
@@ -146,6 +148,7 @@ export function usePageReader() {
   }
 
   function goEdit() {
+    // 普通文档进入独立编辑页（发布/暂存）；共享在线文档在阅读页直接编辑
     router.push({ name: 'page-edit', params: { spaceId: spaceId.value, pageId: pageId.value } });
   }
 

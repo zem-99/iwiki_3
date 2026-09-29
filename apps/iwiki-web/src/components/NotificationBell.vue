@@ -508,6 +508,7 @@ const showNotificationToast = (notification: Notification) => {
   right: 0;
   margin-top: 8px;
   width: 320px;
+  max-width: calc(100vw - 16px);
   max-height: 400px;
   background: white;
   border: 1px solid #e8e8e8;

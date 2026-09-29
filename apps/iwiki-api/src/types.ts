@@ -98,7 +98,7 @@ export interface Space {
 }
 
 export type EditorMode = 'rich' | 'markdown' | 'block';
-export type PageType = 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume';
+export type PageType = 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume' | 'universal';
 /** collab=共享在线文档（Yjs 多人实时协作，最后发布者为准）；normal=普通文档（单人编辑，保存走三路合并） */
 export type CollabMode = 'collab' | 'normal';
 
@@ -121,6 +121,8 @@ export interface Page {
   viewCount: number;
   /** 0=草稿（仅创建者/可编辑者可见），1=已发布。旧数据默认已发布 */
   published?: boolean;
+  /** 「所有人可编辑」：visibility=public 时置 1 表示能进入该空间的人皆可编辑（对标腾讯文档档位） */
+  allowAllEdit?: boolean;
   /** rich=所见即所得；markdown=源码双栏 */
   editorMode?: EditorMode;
   /** 协作模式，缺省视为 collab（兼容历史数据） */
@@ -210,6 +212,8 @@ export interface PageAnnotation {
   startOffset: number;
   endOffset: number;
   body: string;
+  /** 评论锚点的结构化锚点（协同文档存 Yjs 相对位置编码，JSON 字符串；普通批注为空） */
+  anchorJson: string;
   scope: 'author' | 'mine';
   /** 是否当前用户自己的批注（决定能否编辑/删除，与 scope 的可见性含义分开） */
   own: boolean;

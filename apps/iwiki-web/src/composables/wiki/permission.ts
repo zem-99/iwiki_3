@@ -104,6 +104,8 @@ export function canEditPage(
 ): boolean {
   const space = ctx.getSpace(page.spaceId);
   if (!space || !canViewSpace(space, ctx, userId)) return false;
+  // 「所有人可编辑」：公开文档 + 能进入该空间的人皆可编辑（镜像后端 canEditPage）
+  if (page.allowAllEdit && page.visibility === 'public') return true;
   if (page.editorId === userId) return true;
   if (page.editorUserIds?.includes(userId)) return true;
   if (pageTeamAccess(page, ctx, userId) === 'editor') return true;

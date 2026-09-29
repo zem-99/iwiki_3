@@ -12,18 +12,21 @@ import {
 } from '../markdown/md-html';
 import { handleCodeCopyClick } from '../utils/code-copy';
 import SlVideoInsertDialog from './SlVideoInsertDialog.vue';
+import { INLINE_ALIGNS } from '../markdown/inline-align-mark';
 import {
   alignMarkdownToDom,
   collectDomText,
-  domIndexToMdOffset,
   isBlockElement,
-  mdOffsetToDomIndex,
   type DomTextMap,
   type MdDomAlignment,
 } from '../markdown/cursor-map';
 
 const props = defineProps<{
   modelValue?: string;
+  /** 文档兜底字体（pageConfig.font）：无选区时顶部下拉修改的就是它 */
+  docFont?: string;
+  /** 文档兜底对齐（pageConfig.align）：left/center/right/justify */
+  docAlign?: string;
   placeholder?: string;
   uploadImage?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; alt?: string }>;
   uploadFile?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; filename: string; name: string; type: string }>;
@@ -31,6 +34,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [v: string];
+  'update:docFont': [value: string];
+  'update:docAlign': [value: string];
 }>();
 
 const editorEl = ref<HTMLElement | null>(null);
@@ -57,6 +62,8 @@ function onWindowKeydown(e: KeyboardEvent) {
 let applyingLocal = false;
 let syncingDom = false;
 let emitTimer: ReturnType<typeof setTimeout> | null = null;
+/** 本地最后一次 emit 的 Markdown：识别父级回声（合并后的新正文 ≠ 它，必须继续应用） */
+let lastEmittedMd: string | null = null;
 /** 粘贴/写入期间抑制外部空值回写 */
 let suppressEmptyOverwriteUntil = 0;
 /** 是否曾把非空正文渲染进 DOM —— 用于区分「正文尚未到达的空 DOM」与「用户主动清空的 DOM」 */
@@ -67,8 +74,9 @@ let queuedExternal: string | null = null;
 
 type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
+/** 只归一化换行符风格；保留尾部换行——尾部空行是可见的空段落，不能参与「是否需要重渲染」的判断 */
 function normalizeMd(s: string) {
-  return (s || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n+$/g, '').trimEnd();
+  return (s || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 }
 
 function safeAlt(raw: string) {
@@ -168,21 +176,39 @@ function domRangeAt(alignment: AlignmentCache, index: number): Range | null {
     }
     return null;
   }
-  // 文档末尾：贴到最后一个文本节点之后
+  // 文档末尾：贴到最后一个文本节点之后；末字符是空块锚点（无文本节点）时退回其块标记
   const last = dom.nodes[dom.text.length - 1];
-  if (!last) return null;
-  const range = document.createRange();
-  range.setStart(last, last.data.length);
-  range.collapse(true);
-  return range;
+  if (last) {
+    const range = document.createRange();
+    range.setStart(last, last.data.length);
+    range.collapse(true);
+    return range;
+  }
+  const lastMarker = dom.markers[dom.text.length - 1];
+  if (lastMarker) {
+    const range = document.createRange();
+    try {
+      if (isBlockElement(lastMarker)) {
+        range.selectNodeContents(lastMarker);
+        range.collapse(false);
+      } else {
+        range.setStartAfter(lastMarker);
+        range.collapse(true);
+      }
+      return range;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
-/** markdown 偏移 → 光标在视口中的像素矩形（供远端光标叠加层定位） */
+/** 可见文本偏移 → 光标在视口中的像素矩形（供远端光标叠加层定位） */
 function getMarkdownCaretRect(offset: number): DOMRect | null {
   const alignment = getAlignment();
   if (!alignment) return null;
-  const index = mdOffsetToDomIndex(alignment.mdToDom, offset);
-  if (index < 0) return null;
+  const len = alignment.dom.text.length;
+  const index = Math.max(0, Math.min(offset, len));
   const range = domRangeAt(alignment, index);
   return range ? range.getBoundingClientRect() : null;
 }
@@ -227,19 +253,37 @@ function domVisibleIndex(alignment: AlignmentCache, node: Node | null, offset: n
   return at < 0 ? len : at;
 }
 
-/** 当前选区换算成 markdown 偏移（供广播本地光标） */
-function getSelectionMarkdownOffsets(): { anchor: number; head: number } | null {
+/** 当前选区换算成「可见文本偏移」（协同光标同一空间） */
+function getSelectionTextOffsets(): { anchor: number; head: number } | null {
   const alignment = getAlignment();
   const sel = window.getSelection();
   if (!alignment || !sel || sel.rangeCount === 0) return null;
   if (!selectionInsideEditor(sel)) return null;
-  const a = domVisibleIndex(alignment, sel.anchorNode, sel.anchorOffset);
-  const h = domVisibleIndex(alignment, sel.focusNode, sel.focusOffset);
-  if (a < 0 || h < 0) return null;
-  const anchor = domIndexToMdOffset(alignment.domToMd, a);
-  const head = domIndexToMdOffset(alignment.domToMd, h);
+  const anchor = domVisibleIndex(alignment, sel.anchorNode, sel.anchorOffset);
+  const head = domVisibleIndex(alignment, sel.focusNode, sel.focusOffset);
   if (anchor < 0 || head < 0) return null;
   return { anchor, head };
+}
+
+/** 把「可见文本偏移」选区写回 DOM（远端整页重渲染后恢复光标） */
+function restoreSelectionTextOffsets(offsets: { anchor: number; head: number } | null) {
+  const alignment = getAlignment();
+  const sel = window.getSelection();
+  if (!alignment || !sel || !offsets) return;
+  const len = alignment.dom.text.length;
+  const ra = domRangeAt(alignment, Math.max(0, Math.min(offsets.anchor, len)));
+  const rh = domRangeAt(alignment, Math.max(0, Math.min(offsets.head, len)));
+  if (!ra || !rh) return;
+  try {
+    sel.setBaseAndExtent(ra.startContainer, ra.startOffset, rh.startContainer, rh.startOffset);
+  } catch {
+    /* DOM 刚重建、锚点瞬时无效时放弃恢复，不打断输入 */
+  }
+}
+
+/** 当前选区换算成 markdown 偏移（兼容旧调用方） */
+function getSelectionMarkdownOffsets(): { anchor: number; head: number } | null {
+  return getSelectionTextOffsets();
 }
 
 function selectionInsideEditor(sel: Selection): boolean {
@@ -271,6 +315,7 @@ function emitFromDom(immediate = false) {
     refreshCodeGutters(root);
     const md = editableHtmlToMarkdown(root);
     applyingLocal = true;
+    lastEmittedMd = md;
     emit('update:modelValue', md);
     // 多等一拍，避免父级异步赋值时 applyingLocal 已清掉被空值冲掉
     void nextTick(() => {
@@ -340,11 +385,17 @@ function onCompositionEnd() {
   void nextTick(() => {
     if (dirtyDuringComposition.value) {
       tryConvertInlineMarkers();
+      // 先把本地合成结果冲进 Y（父级 → useYjsCollab），再应用排队的远端，
+      // 避免排队远端先落 DOM 把本地刚确认的输入冲掉。
       emitFromDom(true);
     }
     const queued = queuedExternal;
     queuedExternal = null;
-    if (queued !== null && queued !== currentMarkdown()) setDomFromMarkdown(queued);
+    if (queued !== null && queued !== currentMarkdown()) {
+      const caret = getSelectionTextOffsets();
+      setDomFromMarkdown(queued);
+      restoreSelectionTextOffsets(caret);
+    }
   });
 }
 
@@ -362,7 +413,10 @@ function focusEditor() {
   editorEl.value?.focus();
 }
 
-function keepFocus(e: Event) {
+/** 点击工具栏按钮时不要抢走编辑器的焦点；select 必须保留原生 mousedown，否则下拉根本展不开 */
+function keepFocus(e: MouseEvent) {
+  const target = e.target as HTMLElement | null;
+  if (!target?.closest('button')) return;
   e.preventDefault();
 }
 
@@ -529,6 +583,177 @@ function refreshCurrentHeading() {
   const block = (node as HTMLElement | null)?.closest?.('h1,h2,h3,h4,h5,h6,p,div,li,blockquote');
   const tag = block?.tagName?.toLowerCase() ?? '';
   currentHeading.value = /^h[1-6]$/.test(tag) ? (tag.slice(1) as '1') : '0';
+  // 光标处的行内字体（供下拉回显）：覆盖档位优先，否则文档兜底字体
+  const fontEl = (node as HTMLElement | null)?.closest?.('span[data-inline-font]') as HTMLElement | null;
+  currentInlineFont.value = fontEl?.getAttribute('data-inline-font') ?? props.docFont ?? '';
+  const alignEl = (node as HTMLElement | null)?.closest?.('span[data-align]') as HTMLElement | null;
+  currentInlineAlign.value = alignEl?.getAttribute('data-align') ?? '';
+  // 选中文字时把气泡浮到选区上方（折叠光标或选区不在正文里则收起）
+  updateBubble();
+}
+
+/** 行内字体档位（与块编辑器/阅读端共用同一组 key） */
+const INLINE_FONTS = [
+  { value: 'yahei', label: '微软雅黑' },
+  { value: 'kai', label: '楷体' },
+  { value: 'song', label: '宋体' },
+  { value: 'hei', label: '黑体' },
+  { value: 'tencent', label: '腾讯体' },
+] as const;
+const currentInlineAlign = ref('');
+const currentInlineFont = ref('');
+
+/**
+ * 统一「选中什么改什么，没选中就改兜底」：
+ * 有选区 → 行内覆盖 span（applyInlineFont）；无选区 → 设置文档兜底字体
+ * （pageConfig.font，经 data-doc-font 生效于全部未覆盖文字与阅读端）。
+ */
+/**
+ * 对选中文字套一层 span 标记（行内字体 / 行内对齐共用）：
+ * 逐文本节点包 span（保留粗体等嵌套标记）。value 为空＝清除该标记。
+ */
+function applyInlineSpan(attr: 'data-inline-font' | 'data-align', value: string, keepSelection = false) {
+  focusEditor();
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0) return;
+  const range = sel.getRangeAt(0);
+  if (!editorEl.value?.contains(range.commonAncestorContainer)) return;
+  if (isInsideCode(range.commonAncestorContainer)) return;
+  // 统一口径：无选区（折叠光标）＝全文范围
+  const workRange = range.cloneRange();
+  if (workRange.collapsed) workRange.selectNodeContents(editorEl.value);
+
+  if (!value) {
+    const spans = [...editorEl.value.querySelectorAll(`span[${attr}]`)].filter((el) =>
+      workRange.intersectsNode(el)
+    );
+    if (!spans.length) return;
+    for (const span of spans) {
+      const parent = span.parentNode;
+      if (!parent) continue;
+      while (span.firstChild) parent.insertBefore(span.firstChild, span);
+      parent.removeChild(span);
+    }
+    editorEl.value.normalize();
+    emitFromDom();
+    return;
+  }
+  // 收集范围内的文本节点（跳过代码块/行内代码），逐个包 span
+  const walker = document.createTreeWalker(workRange.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+  const targets: Text[] = [];
+  let node = walker.nextNode() as Text | null;
+  while (node) {
+    if (
+      workRange.intersectsNode(node) &&
+      node.textContent &&
+      editorEl.value.contains(node) &&
+      !node.parentElement?.closest('pre, code')
+    ) {
+      targets.push(node);
+    }
+    node = walker.nextNode() as Text | null;
+  }
+  if (!targets.length) return;
+  for (const tn of targets) {
+    // 已在同类标记内：直接改外层 span 的档位，不再嵌套包裹
+    //（嵌套的 %%font:a|%%font:b|…%% 会互相截断序列化语法）
+    const existing = tn.parentElement?.closest(`span[${attr}]`) as HTMLElement | null;
+    if (existing && editorEl.value.contains(existing)) {
+      existing.setAttribute(attr, value);
+      continue;
+    }
+    const span = document.createElement('span');
+    span.setAttribute(attr, value);
+    tn.parentNode?.insertBefore(span, tn);
+    span.appendChild(tn);
+  }
+  if (keepSelection) return;
+  sel.removeAllRanges();
+  const last = targets[targets.length - 1];
+  const after = document.createRange();
+  after.setStartAfter(last);
+  after.collapse(true);
+  sel.addRange(after);
+  emitFromDom();
+}
+
+/**
+ * 统一「选中什么改什么，没选中就改兜底」：
+ * 有选区 → 行内覆盖 span（applyInlineSpan）；无选区 → 设置文档兜底字体
+ * （pageConfig.font，经 data-doc-font 生效于全部未覆盖文字与阅读端）。
+ */
+function onFontSelect(font: string) {
+  const sel = window.getSelection();
+  const hasSelection = Boolean(
+    sel &&
+      !sel.isCollapsed &&
+      sel.rangeCount > 0 &&
+      editorEl.value &&
+      editorEl.value.contains(sel.anchorNode)
+  );
+  if (hasSelection) {
+    applyInlineSpan('data-inline-font', font);
+    return;
+  }
+  emit('update:docFont', font);
+}
+
+/** 对齐同理：有选区改选中那一段，无选区改全文兜底（pageConfig.align）。
+ *  写入前先拆掉选区里已有的对齐标记（span 不能嵌套，嵌套会让 %%align: 语法互相截断），
+ *  目标档位与文档兜底一致时干脆不写标记，正文里不留多余结构。 */
+function onAlignSelect(align: string) {
+  const sel = window.getSelection();
+  const hasSelection = Boolean(
+    sel &&
+      !sel.isCollapsed &&
+      sel.rangeCount > 0 &&
+      editorEl.value &&
+      editorEl.value.contains(sel.anchorNode)
+  );
+  if (!hasSelection) {
+    emit('update:docAlign', align);
+    return;
+  }
+  const base = props.docAlign || 'left';
+  applyInlineSpan('data-align', '', true);
+  if (align !== base) applyInlineSpan('data-align', align);
+}
+
+/**
+ * 选区浮动气泡（与顶部工具栏同一套动作，只是作用在选区上）：
+ * 选中文字时浮在选区上方，方便就近改格式，不用回到顶部工具栏。
+ */
+const bubbleVisible = ref(false);
+const bubbleStyle = ref<Record<string, string>>({});
+
+function updateBubble() {
+  const host = editorEl.value;
+  const sel = window.getSelection();
+  if (!host || host !== document.activeElement && !host.contains(document.activeElement)) {
+    bubbleVisible.value = false;
+    return;
+  }
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !host.contains(sel.anchorNode)) {
+    bubbleVisible.value = false;
+    return;
+  }
+  const rect = sel.getRangeAt(0).getBoundingClientRect();
+  if (!rect.width && !rect.height) {
+    bubbleVisible.value = false;
+    return;
+  }
+  // 定位基准 = 滚动容器（.sl-live__canvas）：加上 scrollTop 后气泡随正文一起滚动
+  const base = host.parentElement ?? host;
+  const baseRect = base.getBoundingClientRect();
+  const top = rect.top - baseRect.top + (base.scrollTop ?? 0) - 46;
+  const half = rect.left - baseRect.left + rect.width / 2;
+  const left = Math.min(Math.max(0, half - 110), Math.max(0, baseRect.width - 220));
+  bubbleStyle.value = { top: `${Math.max(0, top)}px`, left: `${left}px` };
+  bubbleVisible.value = true;
+}
+
+function closeBubble() {
+  bubbleVisible.value = false;
 }
 
 function formatHeading(level: HeadingLevel | 0) {
@@ -959,7 +1184,13 @@ function onEditorClick(e: MouseEvent) {
     return;
   }
   const a = t.closest('a');
-  if (a && editorEl.value?.contains(a)) e.preventDefault();
+  if (a && editorEl.value?.contains(a)) {
+    // 编辑态点击链接：新页面打开（与阅读端一致）
+    e.preventDefault();
+    e.stopPropagation();
+    const href = a.getAttribute('href');
+    if (href) window.open(a.href, '_blank', 'noopener,noreferrer');
+  }
 }
 
 /* ---------- 表格：回车换到下一行（不是拆表格），右键插入行/列 ---------- */
@@ -1236,11 +1467,16 @@ function onKeydown(e: KeyboardEvent) {
 watch(
   () => props.modelValue,
   (v) => {
-    if (applyingLocal || syncingDom) return;
     const next = v ?? '';
+    if (syncingDom) return;
+    // 只跳过自己 emit 的回声；不能用 applyingLocal 当闸：flush 未决输入后
+    // Y 合并出的新正文（本地+远端）会在同一微任务窗口回来，误杀会停在过期 DOM 上。
+    if (next === lastEmittedMd) return;
     const el = editorEl.value;
     if (!el) return;
 
+    // 归一化只折换行符风格，绝不剥尾部换行：尾部空行是可见的空段落，
+    // 若在这里被「视为相同」跳过重渲染，对端就会少画空行、后续文字整体上移。
     if (normalizeMd(next) === normalizeMd(currentMarkdown())) return;
     if (composing.value) {
       queuedExternal = next;
@@ -1256,7 +1492,12 @@ watch(
       return;
     }
 
+    // 未决的 120ms 本地输入先同步冲进 Y，否则下面整页替换 DOM 会把它冲掉；
+    // 冲进去后 Y.Text 合并出的新正文会经 modelValue 再回到本 watch（本回调不可重入，随后即达）。
+    if (emitTimer) emitFromDom(true);
+    const caret = getSelectionTextOffsets();
     setDomFromMarkdown(next);
+    restoreSelectionTextOffsets(caret);
   }
 );
 
@@ -1321,6 +1562,33 @@ onBeforeUnmount(() => {
         <button type="button" class="sl-live__tool sl-live__tool--mark" title="行内代码 Ctrl+E" @click="wrapInline('code')">
           ‹›
         </button>
+        <select
+          class="sl-live__select"
+          :value="currentInlineFont"
+          aria-label="选中文字字体"
+          title="字体：有选中改选中，无选中改全文（兜底）"
+          @change="onFontSelect(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">字体</option>
+          <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>
+        </select>
+        <!-- 对齐：有选中改选中，无选中改全文兜底（与字体下拉同一层语义） -->
+        <span class="sl-live__aligns" role="group" aria-label="对齐方式">
+          <button
+            v-for="a in INLINE_ALIGNS"
+            :key="a.value"
+            type="button"
+            class="sl-live__tool sl-live__tool--align"
+            :class="{ 'sl-live__on': currentInlineAlign ? currentInlineAlign === a.value : (docAlign || 'left') === a.value }"
+            :title="`${a.label}：有选中改选中，无选中改全文`"
+            :aria-label="a.label"
+            @click="onAlignSelect(a.value)"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+              <path :d="a.icon" />
+            </svg>
+          </button>
+        </span>
         <span class="sl-live__sep" aria-hidden="true" />
         <button
           type="button"
@@ -1399,6 +1667,7 @@ onBeforeUnmount(() => {
         contenteditable="true"
         role="textbox"
         aria-multiline="true"
+        :data-doc-align="docAlign || undefined"
         :data-placeholder="placeholder || '开始输入…'"
         spellcheck="false"
         @input="onInput"
@@ -1409,6 +1678,46 @@ onBeforeUnmount(() => {
         @keydown="onKeydown"
         @contextmenu="onTableContextMenu"
       />
+
+      <!-- 选区浮动气泡：选中文字时浮在选区上方，就近改格式（与顶部工具栏同一套动作） -->
+      <div
+        v-if="bubbleVisible"
+        class="sl-live__bubble"
+        :style="bubbleStyle"
+        role="toolbar"
+        aria-label="选中文字格式"
+        @mousedown.prevent
+      >
+        <button type="button" class="sl-live__bubble-btn sl-live__bubble-btn--bold" title="粗体 Ctrl+B" @click="wrapInline('strong')">B</button>
+        <button type="button" class="sl-live__bubble-btn sl-live__bubble-btn--italic" title="斜体 Ctrl+I" @click="wrapInline('em')">I</button>
+        <button type="button" class="sl-live__bubble-btn sl-live__bubble-btn--strike" title="删除线" @click="wrapInline('del')">S</button>
+        <button type="button" class="sl-live__bubble-btn" title="行内代码 Ctrl+E" @click="wrapInline('code')">‹›</button>
+        <span class="sl-live__bubble-sep" aria-hidden="true" />
+        <button
+          v-for="a in INLINE_ALIGNS"
+          :key="a.value"
+          type="button"
+          class="sl-live__bubble-btn"
+          :class="{ 'sl-live__bubble-btn--on': currentInlineAlign === a.value }"
+          :title="`${a.label}（选中文字）`"
+          :aria-label="a.label"
+          @click="applyInlineSpan('data-align', a.value)"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path :d="a.icon" />
+          </svg>
+        </button>
+        <select
+          class="sl-live__bubble-select"
+          :value="currentInlineFont"
+          aria-label="选中文字字体"
+          title="选中文字的字体（覆盖兜底）"
+          @change="applyInlineSpan('data-inline-font', ($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">字体</option>
+          <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>
+        </select>
+      </div>
     </div>
   </div>
   <Teleport to="body">
@@ -1460,8 +1769,9 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.28rem;
-  padding: 0.45rem 1.5rem;
+  gap: 2px;
+  padding: 0.35rem 0.25rem;
+  border-bottom: 1px solid var(--iwiki-border-subtle, #eef0f3);
 }
 
 /* 表格右键菜单：固定定位，点选后自行关闭 */
@@ -1497,34 +1807,39 @@ onBeforeUnmount(() => {
 }
 .sl-live__table-menu-danger:hover { background: #fef2f2 !important; color: #b91c1c !important; }
 .sl-live__select {
-  padding: .2rem .35rem; border: 1px solid #dbe2ea; border-radius: 5px;
-  background: #fff; color: #334155; font: inherit; font-size: .75rem; cursor: pointer;
+  height: 28px;
+  border: none; border-radius: 4px;
+  background: transparent; color: #334155; font: inherit; font-size: 13px; cursor: pointer;
+  padding: 0 4px 0 7px; width: auto;
 }
-.sl-live__sep { width: 1px; height: 1rem; margin: 0 .15rem; background: #e2e8f0; }
-.sl-live__tool--mark { min-width: 1.7rem; padding: .2rem .35rem; font-weight: 600; }
+.sl-live__select:hover { background: var(--iwiki-muted, #f2f3f5); }
+.sl-live__sep { width: 1px; height: 16px; margin: 0 5px; background: var(--iwiki-border-subtle, #eef0f3); }
+.sl-live__tool--mark { min-width: 28px; justify-content: center; padding: 0; font-weight: 600; }
 .sl-live__tool--italic { font-style: italic; }
 .sl-live__tool--strike { text-decoration: line-through; }
+/* ghost 工具栏控件：与块编辑器同一套视觉 */
 .sl-live__tool {
-  border: 1px solid #e2e8f0;
-  background: #fff;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: transparent;
   font: inherit;
-  font-size: 0.72rem;
+  font-size: 13px;
   font-weight: 600;
   color: #334155;
-  padding: 0.26rem 0.48rem;
-  border-radius: 6px;
+  padding: 0 8px;
+  border-radius: 4px;
   cursor: pointer;
 }
 
 .sl-live__tool:hover {
-  background: #f8fafc;
-  border-color: #cbd5e1;
+  background: var(--iwiki-muted, #f2f3f5);
 }
 
 .sl-live__tool--accent {
-  color: #1d4ed8;
-  background: #eff6ff;
-  border-color: #bfdbfe;
+  color: var(--iwiki-primary, #1d4ed8);
+  background: var(--iwiki-primary-soft, #eff6ff);
 }
 
 .sl-live__tool:disabled {
@@ -1585,24 +1900,80 @@ onBeforeUnmount(() => {
   display: none;
 }
 
+/* 选区浮动气泡：贴选区上方，风格与顶部工具栏一致（浅色卡片） */
+.sl-live__bubble {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 220px;
+  padding: 0.2rem 0.25rem;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 8px;
+  background: var(--iwiki-card, #fff);
+  box-shadow: 0 6px 20px rgb(15 23 42 / 16%);
+}
+.sl-live__bubble-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--iwiki-fg-secondary, #475569);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.sl-live__bubble-btn:hover { background: var(--iwiki-muted, #f2f3f5); color: var(--iwiki-fg, #111827); }
+.sl-live__bubble-btn--on { background: var(--iwiki-primary-soft, #eef4ff); color: var(--iwiki-primary, #1d4ed8); }
+.sl-live__bubble-btn--bold { font-weight: 600; }
+.sl-live__bubble-btn--italic { font-style: italic; }
+.sl-live__bubble-btn--strike { text-decoration: line-through; }
+.sl-live__bubble-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--iwiki-border-subtle, #e5e7eb); }
+.sl-live__bubble-select {
+  height: 26px;
+  max-width: 5.5rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--iwiki-fg-secondary, #475569);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+/* 工具栏对齐块：与相邻工具按钮同一排布 */
+.sl-live__aligns { display: inline-flex; align-items: center; gap: 1px; margin-left: 4px; }
+.sl-live__tool--align { min-width: 28px; justify-content: center; padding: 0 5px; }
+.sl-live__on, .sl-live__on:hover {
+  background: var(--iwiki-primary-soft, #eef4ff);
+  color: var(--iwiki-primary, #1d4ed8);
+}
 .sl-live__canvas {
   flex: 1;
   min-height: 0;
   overflow: auto;
   cursor: text;
+  /* 选区气泡的定位基准 */
+  position: relative;
 }
 
 .sl-live__editor {
   min-height: 100%;
-  padding: 0.85rem 1.5rem 8rem;
+  /* 横向内边距归零：与阅读端正文同一起笔位置（列宽由外层栅格统一） */
+  padding: 0.85rem 0 8rem;
   width: 100%;
   box-sizing: border-box;
   outline: none;
   color: var(--sl-text-primary, #18181b);
-  font-size: 15px;
+  font-size: var(--sl-doc-font-size, 15px);
   /* 与阅读端、块编辑器共用 tokens.css 的 --sl-prose-*（原先 1.75 太松散） */
   line-height: var(--sl-prose-line-height, 1.45);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--sl-doc-letter-spacing, -0.01em);
   caret-color: #2563eb;
 }
 
@@ -1616,12 +1987,24 @@ onBeforeUnmount(() => {
   height: 0;
 }
 
+/* 标题刻度与阅读端 .sl-md-h 完全一致（tokens.css 的 --sl-doc-*），编辑/阅读逐段等高 */
+.sl-live__editor :deep(h1),
+.sl-live__editor :deep(h2),
+.sl-live__editor :deep(h3),
+.sl-live__editor :deep(h4),
+.sl-live__editor :deep(h5),
+.sl-live__editor :deep(h6) {
+  font-weight: var(--sl-doc-heading-weight, 650);
+  letter-spacing: var(--sl-doc-heading-letter-spacing, -0.02em);
+  font-style: normal;
+  color: var(--sl-text-primary, #18181b);
+}
+
 .sl-live__editor :deep(h1) {
-  font-size: 1.85rem;
-  font-weight: 700;
-  margin: 0.2rem 0 1rem;
-  padding-bottom: 0.55rem;
-  border-bottom: 1px solid #eef2f7;
+  font-size: var(--sl-doc-h1, 1.75rem);
+  margin: 0 0 1rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--sl-border-subtle, #eef2f7);
   line-height: 1.3;
 }
 
@@ -1631,38 +2014,38 @@ onBeforeUnmount(() => {
  * 颜色也统一加深，并让每一级都不小于正文字号。
  */
 .sl-live__editor :deep(h2) {
-  font-size: 1.45rem;
-  font-weight: 700;
+  font-size: var(--sl-doc-h2, 1.45rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
   margin: 1.75rem 0 0.7rem;
   line-height: 1.35;
   color: #0f172a;
 }
 
 .sl-live__editor :deep(h3) {
-  font-size: 1.18rem;
-  font-weight: 700;
+  font-size: var(--sl-doc-h3, 1.18rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
   margin: 1.4rem 0 0.55rem;
   color: #0f172a;
 }
 
 .sl-live__editor :deep(h4) {
-  font-size: 1.05rem;
-  font-weight: 700;
+  font-size: var(--sl-doc-h4, 1.05rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
   margin: 1.2rem 0 0.45rem;
   color: #0f172a;
 }
 
 .sl-live__editor :deep(h5) {
-  font-size: 0.98rem;
-  font-weight: 700;
+  font-size: var(--sl-doc-h5, 0.98rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
   margin: 1.05rem 0 0.4rem;
   color: #0f172a;
 }
 
 .sl-live__editor :deep(h6) {
   /* 原先 0.9rem 比正文还小——标题比正文小就完全认不出是标题了 */
-  font-size: 0.9375rem;
-  font-weight: 700;
+  font-size: var(--sl-doc-h6, 0.9375rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
   margin: 0.95rem 0 0.35rem;
   color: #1f2937;
   text-transform: none;
@@ -1675,30 +2058,35 @@ onBeforeUnmount(() => {
 
 .sl-live__editor :deep(ul),
 .sl-live__editor :deep(ol) {
-  margin: 0 0 0.85rem;
-  padding-left: 1.4rem;
+  margin: 0 0 var(--sl-prose-para-gap, 0.4rem);
+  padding-left: 1.35rem;
 }
 
 .sl-live__editor :deep(li) {
   margin: 0.2rem 0;
+  line-height: var(--sl-prose-line-height, 1.45);
 }
 
 .sl-live__editor :deep(blockquote) {
-  margin: 0 0 0.85rem;
-  padding: 0.35rem 0 0.35rem 0.9rem;
-  border-left: 3px solid #cbd5e1;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid #93c5fd;
+  background: linear-gradient(90deg, #f8fbff, #f8fafc);
+  border-radius: 0 0.5rem 0.5rem 0;
   color: #475569;
 }
+.sl-live__editor :deep(blockquote p:last-child) {
+  margin-bottom: 0;
+}
 
-/* 行内代码：正文里 `code` 也是代码样式 */
+/* 行内代码：正文里 `code` 也是代码样式（与阅读端同一尺寸，行盒高度一致） */
 .sl-live__editor :deep(code) {
-  font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.86em;
+  font-family: var(--sl-font-mono, ui-monospace, monospace);
+  font-size: 0.88em;
   background: #f1f5f9;
   color: #0f172a;
-  padding: 0.12em 0.4em;
-  border-radius: 5px;
-  border: 1px solid #e2e8f0;
+  padding: 0.1em 0.4em;
+  border-radius: 0.3rem;
 }
 .sl-live__editor :deep(.sl-md-video-card) {
   display: grid;
@@ -1815,13 +2203,13 @@ onBeforeUnmount(() => {
 .sl-live__editor :deep(.sl-md-codeblock__gutter) {
   display: flex;
   flex-direction: column;
-  padding: 0.9rem 0.55rem 0.9rem 0.75rem;
+  padding: 0.95rem 0.55rem 0.95rem 0.75rem;
   background: #0b1220;
   border-right: 1px solid #1e293b;
   color: #64748b;
-  font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
-  font-size: 0.8rem;
-  line-height: 1.75;
+  font-family: var(--sl-font-mono, ui-monospace, Menlo, Consolas, monospace);
+  font-size: 0.8125rem;
+  line-height: 1.65;
   text-align: right;
   user-select: none;
   min-width: 2.1rem;
@@ -1829,22 +2217,21 @@ onBeforeUnmount(() => {
 
 .sl-live__editor :deep(.sl-md-codeblock__gutter span) {
   display: block;
-  height: 1.75em;
-  line-height: 1.75;
+  height: 1.65em;
+  line-height: 1.65;
 }
 
 .sl-live__editor :deep(.sl-md-codeblock pre) {
   margin: 0;
-  padding: 0.9rem 1rem 0.9rem 0.85rem;
+  padding: 0.95rem 1rem;
   background: transparent;
   color: #e2e8f0;
   border-radius: 0;
   overflow-x: auto;
-  font-size: 0.84rem;
-  line-height: 1.75;
+  font-size: 0.8125rem;
+  line-height: 1.65;
   tab-size: 2;
   white-space: pre;
-  min-height: 2.6rem;
 }
 
 .sl-live__editor :deep(.sl-md-codeblock pre code) {
@@ -1854,20 +2241,20 @@ onBeforeUnmount(() => {
   padding: 0;
   color: inherit;
   font-size: inherit;
-  line-height: 1.75;
+  line-height: 1.65;
   white-space: pre;
-  font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+  font-family: var(--sl-font-mono, ui-monospace, Menlo, Consolas, monospace);
 }
 
 .sl-live__editor :deep(pre:not(.sl-md-codeblock pre)) {
   margin: 0 0 0.85rem;
-  padding: 0.9rem 1rem;
+  padding: 0.95rem 1rem;
   background: #0b1220;
   color: #e2e8f0;
   border-radius: 10px;
   overflow-x: auto;
-  font-size: 0.84rem;
-  line-height: 1.75;
+  font-size: 0.8125rem;
+  line-height: 1.65;
   tab-size: 2;
   white-space: pre;
 }
@@ -1887,7 +2274,7 @@ onBeforeUnmount(() => {
   height: auto;
   border-radius: 8px;
   display: block;
-  margin: 0.5rem auto;
+  margin: 1rem auto;
 }
 
 .sl-live__editor :deep(a) {
@@ -1899,8 +2286,9 @@ onBeforeUnmount(() => {
 
 .sl-live__editor :deep(hr) {
   border: none;
-  border-top: 1px solid #e2e8f0;
-  margin: 1.25rem 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #e2e8f0 20%, #e2e8f0 80%, transparent);
+  margin: 1.75rem 0;
 }
 
 .sl-live__editor :deep(.sl-md-table-wrap) {
@@ -1913,15 +2301,15 @@ onBeforeUnmount(() => {
 .sl-live__editor :deep(.sl-md-table) {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.92rem;
+  font-size: 0.875rem;
 }
 
 .sl-live__editor :deep(.sl-md-table th),
 .sl-live__editor :deep(.sl-md-table td) {
   border: 1px solid #e2e8f0;
-  /* 固定最小行高：空单元格也要有和 Excel 一样的行高，不能塌成一条线 */
+  /* 与阅读端一致：空单元格也要有和 Excel 一样的行高，不能塌成一条线 */
   height: 2.5rem;
-  padding: 0.45rem 0.7rem;
+  padding: 0.6rem 0.85rem;
   text-align: left;
   vertical-align: top;
   min-width: 4rem;
@@ -1933,7 +2321,8 @@ onBeforeUnmount(() => {
 
 .sl-live__editor :deep(.sl-md-table th) {
   background: #f8fafc;
-  font-weight: 650;
+  font-weight: 600;
+  color: #334155;
 }
 
 .sl-live__tool--fullscreen {
@@ -1961,8 +2350,6 @@ onBeforeUnmount(() => {
     padding: 0.4rem 0.85rem;
   }
   .sl-live__editor {
-    font-size: 16px;
-    line-height: 1.65;
     -webkit-user-select: text;
     user-select: text;
     touch-action: manipulation;
@@ -1972,5 +2359,23 @@ onBeforeUnmount(() => {
   .sl-live__editor:focus {
     outline: none;
   }
+}
+/* 移动端（<=900px）：与阅读端 SlMarkdownView 的移动端刻度一致 */
+@media (max-width: 900px) {
+  .sl-live__editor {
+    font-size: var(--sl-doc-font-size-mobile, 16px);
+    line-height: var(--sl-doc-line-height-mobile, 1.8);
+    letter-spacing: 0;
+  }
+  .sl-live__editor :deep(h1) { font-size: var(--sl-doc-h1-mobile, 1.5rem); margin-bottom: 0.875rem; }
+  .sl-live__editor :deep(h2) { font-size: var(--sl-doc-h2-mobile, 1.25rem); margin: 1.75rem 0 0.625rem; }
+  .sl-live__editor :deep(h3) { font-size: var(--sl-doc-h3-mobile, 1.0625rem); margin: 1.35rem 0 0.5rem; }
+  .sl-live__editor :deep(h4) { font-size: var(--sl-doc-h4-mobile, 1rem); }
+  .sl-live__editor :deep(ul),
+  .sl-live__editor :deep(ol) { padding-left: 1.15rem; }
+  .sl-live__editor :deep(blockquote) { padding: 0.625rem 0.75rem; }
+  .sl-live__editor :deep(.sl-md-table) { font-size: 0.8125rem; }
+  .sl-live__editor :deep(.sl-md-table th),
+  .sl-live__editor :deep(.sl-md-table td) { padding: 0.5rem 0.625rem; }
 }
 </style>

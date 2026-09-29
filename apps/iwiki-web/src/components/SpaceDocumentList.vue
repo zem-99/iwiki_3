@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api } from '@/services/api';
+import { onCatalogChange } from '@/services/websocket-client';
 import type {
   SpaceDocument,
   SpaceDocumentFavorited,
@@ -68,8 +69,37 @@ watch(keyword, () => {
 watch([sort, published, favorited], () => void load(1));
 watch(() => props.spaceId, () => void load(1), { immediate: true });
 
+/* ---- 实时刷新：其他端在任意空间增删改文档/权限时（全平台广播），防抖重查当前列表；
+   广播事件低频且服务端按权限过滤，收到即刷可覆盖「子空间文档也列在本空间」的场景 ---- */
+let unsubCatalog: (() => void) | null = null;
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+async function refreshSoon() {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(async () => {
+    refreshTimer = null;
+    const target = page.value || 1;
+    await load(target);
+    // 列表变短导致当前页越界（页首为空）时回到第一页
+    if (seqEmptyAfterLoad(target)) void load(1);
+  }, 400);
+}
+function seqEmptyAfterLoad(target: number): boolean {
+  return target > 1 && documents.value.length === 0 && !error.value;
+}
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') void refreshSoon();
+}
+
+onMounted(() => {
+  unsubCatalog = onCatalogChange(() => void refreshSoon());
+  document.addEventListener('visibilitychange', onVisibilityChange);
+});
+
 onBeforeUnmount(() => {
   if (timer) clearTimeout(timer);
+  if (refreshTimer) clearTimeout(refreshTimer);
+  unsubCatalog?.();
+  document.removeEventListener('visibilitychange', onVisibilityChange);
   requestSeq += 1;
 });
 

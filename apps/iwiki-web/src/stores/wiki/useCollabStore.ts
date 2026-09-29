@@ -70,6 +70,7 @@ export const useCollabStore = defineStore('collab', () => {
     meta?: {
       title?: string;
       visibility?: PageVisibility;
+      allowAllEdit?: boolean;
       allowedUserIds?: string[];
       allowedTeams?: { teamId: string; role: 'viewer' | 'editor' }[];
       editorUserIds?: string[];
@@ -83,6 +84,7 @@ export const useCollabStore = defineStore('collab', () => {
       draftContent,
       title: meta?.title,
       visibility: meta?.visibility,
+      allowAllEdit: meta?.allowAllEdit,
       allowedUserIds: meta?.allowedUserIds,
       allowedTeams: meta?.allowedTeams,
       editorUserIds: meta?.editorUserIds,

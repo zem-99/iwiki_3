@@ -24,7 +24,7 @@ export interface BranchNode {
   /** 协作模式：collab=共享在线文档（显示协作角标）；normal=普通文档 */
   collabMode?: 'collab' | 'normal';
   /** 文档类型：非富文档在目录里显示类型标签，便于区分表格 / PPT / 简历等 */
-  pageType?: 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume';
+  pageType?: 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume' | 'universal';
   children?: BranchNode[];
 }
 

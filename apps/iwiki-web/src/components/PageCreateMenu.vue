@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import PageTypeIcon from '@/components/PageTypeIcon.vue';
 import { usePageTypeChoice } from '@/composables/wiki/usePageTypeChoice';
+import { clampPopupToViewport } from '@/utils/dom-clamp';
 import { PAGE_TYPE_OPTIONS } from '@/types/page-type';
 import type { CollabMode, PageType } from '@/stores/wiki';
 
@@ -13,6 +14,8 @@ const menu = ref<HTMLElement | null>(null);
  * 每项给出图标、名称和一句说明，扫一眼就知道该选哪个。
  */
 const GROUPS: { title: string; types: PageType[] }[] = [
+  // 万能文档：置顶，富内容混排载体
+  { title: '万能内容', types: ['universal'] },
   { title: '文档', types: ['doc', 'md'] },
   { title: '结构化内容', types: ['table', 'slides', 'diagram', 'resume'] },
   { title: '其他', types: ['canvas'] },
@@ -33,9 +36,22 @@ const groups = computed(() =>
 const sharedOptions = computed(() => SHARED_TYPES.map(optionOf).filter(isOption));
 
 let previousFocus: HTMLElement | null = null;
+let resizeCleanup: (() => void) | null = null;
+
+/** 用菜单真实尺寸重新钳制位置：覆盖 usePageTypeChoice 里的初值估算 */
+function clampMenuToViewport() {
+  const el = menu.value;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  if (!rect.width && !rect.height) return;
+  const { left, top } = clampPopupToViewport(rect.left, rect.top, rect.width, rect.height);
+  if (left !== rect.left || top !== rect.top) {
+    choice.position.value = { left, top };
+  }
+}
 
 function pick(type: PageType, collabMode: CollabMode) {
-  choice.finish({ type, collabMode: choice.personal.value ? 'normal' : collabMode });
+  choice.finish({ type, collabMode });
 }
 /** 空间类操作（新建子空间 / 新建知识库）：交给调用方执行 */
 function runAction(id: string) {
@@ -68,12 +84,23 @@ watch(choice.visible, async (open) => {
   if (open) {
     previousFocus = document.activeElement as HTMLElement;
     await nextTick();
+    clampMenuToViewport();
+    if (!resizeCleanup) {
+      const onResize = () => clampMenuToViewport();
+      window.addEventListener('resize', onResize);
+      resizeCleanup = () => window.removeEventListener('resize', onResize);
+    }
     menu.value?.querySelector<HTMLButtonElement>('button')?.focus();
   } else {
     previousFocus?.focus();
+    resizeCleanup?.();
+    resizeCleanup = null;
   }
 });
-onBeforeUnmount(close);
+onBeforeUnmount(() => {
+  resizeCleanup?.();
+  close();
+});
 </script>
 
 <template>

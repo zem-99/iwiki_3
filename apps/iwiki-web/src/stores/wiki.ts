@@ -23,7 +23,7 @@ import { useCollabStore } from './wiki/useCollabStore';
 
 export type PageVisibility = 'public' | 'private' | 'restricted' | 'team';
 export type EditorMode = 'rich' | 'markdown' | 'block';
-export type PageType = 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume';
+export type PageType = 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume' | 'universal';
 /** collab=共享在线文档（多人实时协作，最后发布者为准）；normal=普通文档（单人编辑，三路合并） */
 export type CollabMode = 'collab' | 'normal';
 
@@ -48,6 +48,8 @@ export interface WikiPage {
   hasChildren?: boolean;
   /** 0=未发布草稿（仅创建者/编辑者可见），1=已发布。旧数据缺省视为已发布 */
   published?: boolean;
+  /** 「所有人可编辑」：visibility=public 时置 1 = 能进入该空间的人皆可编辑 */
+  allowAllEdit?: boolean;
   /** rich=所见即所得；markdown=源码双栏 */
   editorMode?: EditorMode;
   /** 协作模式，缺省视为 collab（兼容历史数据） */
@@ -525,7 +527,7 @@ export const useWikiStore = defineStore('wiki', () => {
       .filter((p) => p.editorId === currentUser.value.id)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     myDocumentsLoaded.value = true;
-    for (const page of myDocuments.value) upsertPage(page);
+    for (const page of myDocuments.value) upsertPage(page, { light: true });
     return myDocuments.value;
   }
 
@@ -568,15 +570,75 @@ export const useWikiStore = defineStore('wiki', () => {
     [...getAccessiblePages()].sort((a, b) => b.viewCount - a.viewCount).slice(0, 8)
   );
 
-  function upsertPage(page: WikiPage) {
-    pages.value.set(page.id, page);
+  /** 权限类字段：缺字段的写入（轻量列表/合成对象）不得抹掉本地已有值，否则「可编辑」会被误判成「申请编辑」 */
+  const PERMISSION_FIELDS: readonly (keyof WikiPage)[] = [
+    'allowAllEdit',
+    'visibility',
+    'collabMode',
+    'pageType',
+    'editorMode',
+    'editorId',
+    'editorUserIds',
+    'allowedUserIds',
+    'allowedTeams',
+  ];
+  /** 轻量列表响应不携带成员授权（恒为空数组，服务端创建者恒在列表里）：视为「未知」，本地已有授权时不清空 */
+  const MEMBER_FIELDS: readonly (keyof WikiPage)[] = [
+    'editorUserIds',
+    'allowedUserIds',
+    'allowedTeams',
+  ];
+
+  function fillMissingFields(target: WikiPage, fallback: WikiPage, keys: readonly (keyof WikiPage)[]) {
+    const t = target as unknown as Record<string, unknown>;
+    const f = fallback as unknown as Record<string, unknown>;
+    for (const key of keys) {
+      if (t[key] === undefined) t[key] = f[key];
+    }
+  }
+
+  function preserveUnknownMembers(target: WikiPage, fallback: WikiPage) {
+    const t = target as unknown as Record<string, unknown>;
+    const f = fallback as unknown as Record<string, unknown>;
+    for (const key of MEMBER_FIELDS) {
+      const incoming = t[key];
+      const prev = f[key];
+      if (Array.isArray(incoming) && incoming.length === 0 && Array.isArray(prev) && prev.length > 0) {
+        t[key] = prev;
+      }
+    }
+  }
+
+  function upsertPage(page: WikiPage, opts?: { light?: boolean }) {
+    const existing = pages.value.get(page.id);
+    let next = page;
+    if (existing) {
+      // 合成占位对象（面包屑祖先链 updatedAt=''）不允许覆盖真实文档
+      if (page.updatedAt === '' && existing.updatedAt !== '') {
+        if (import.meta.env.DEV && existing.allowAllEdit && page.allowAllEdit !== true) {
+          console.warn(`[wiki] upsertPage 忽略合成对象覆盖（保护 allowAllEdit）：${page.id}`, new Error('trace').stack);
+        }
+        return;
+      }
+      if (import.meta.env.DEV && existing.allowAllEdit && page.allowAllEdit === undefined) {
+        console.warn(
+          `[wiki] upsertPage 写入缺少 allowAllEdit 的对象（已保留本地值，请检查调用方）：${page.id}`,
+          new Error('trace').stack
+        );
+      }
+      // 合并语义：缺字段保留本地值；light 响应的空成员数组视为「未知」
+      next = { ...existing, ...page };
+      fillMissingFields(next, existing, PERMISSION_FIELDS);
+      if (opts?.light) preserveUnknownMembers(next, existing);
+    }
+    pages.value.set(page.id, next);
     pagesVersion.value++;
-    if (page.content) {
+    if (next.content) {
       void import('@/services/page-content-cache').then(({ putCachedPageContent }) =>
         putCachedPageContent({
-          id: page.id,
-          content: page.content,
-          updatedAt: page.updatedAt,
+          id: next.id,
+          content: next.content,
+          updatedAt: next.updatedAt,
         })
       );
     }
@@ -637,7 +699,7 @@ export const useWikiStore = defineStore('wiki', () => {
       for (const s of res.childSpaces) upsertSpace(s);
       for (const p of res.pages) {
         const existing = getPage(p.id);
-        upsertPage(existing?.content ? { ...p, content: existing.content } : p);
+        upsertPage(existing?.content ? { ...p, content: existing.content } : p, { light: true });
       }
       const nextLoaded = new Set(catalogLoaded.value);
       nextLoaded.add(key);
@@ -723,10 +785,13 @@ export const useWikiStore = defineStore('wiki', () => {
       for (const p of res.pages) {
         const existing = getPage(p.id);
         const hasChildren = (pagesByParent.get(p.id)?.length ?? 0) > 0;
-        upsertPage({
-          ...(existing?.content ? { ...p, content: existing.content } : p),
-          hasChildren,
-        });
+        upsertPage(
+          {
+            ...(existing?.content ? { ...p, content: existing.content } : p),
+            hasChildren,
+          },
+          { light: true }
+        );
       }
 
       const markLayer = (spaceId2: string, parentPageId: string | null, count: number) => {
@@ -793,7 +858,11 @@ export const useWikiStore = defineStore('wiki', () => {
     );
 
     const existing = getPage(pageId);
-    if (!opts?.force && existing) {
+    // 元数据不完整（旧缓存/列表对象缺权限字段）时不能走快路径，否则 allowAllEdit 丢失
+    const metaIncomplete =
+      existing !== undefined &&
+      (existing.allowAllEdit === undefined || existing.collabMode === undefined);
+    if (!opts?.force && existing && !metaIncomplete) {
       const cached = await getCachedPageContent(pageId, existing.updatedAt);
       if (cached != null) {
         if (cached !== existing.content) upsertPage({ ...existing, content: cached });
@@ -901,6 +970,22 @@ export const useWikiStore = defineStore('wiki', () => {
     if (!local) return { stale: false };
     try {
       const { page } = await api.getPageMeta(pageId);
+      // 权限类元数据变化（改可见性/全体可编辑不 bump updatedAt）：静默纠正 store，
+      // 让 canEdit 自动生效，避免「申请编辑」一直卡到手动刷新。
+      // 阅读数/编辑人变化同样不 bump updatedAt，一并兜底（推送链路 page_meta_change 的 45s 轮询保险）
+      if (
+        page.visibility !== local.visibility ||
+        page.allowAllEdit !== local.allowAllEdit ||
+        (page.collabMode !== undefined && page.collabMode !== local.collabMode) ||
+        (page.title !== undefined && page.title !== local.title) ||
+        (typeof page.viewCount === 'number' && page.viewCount !== local.viewCount) ||
+        (Array.isArray(page.editors) &&
+          local.editors !== undefined &&
+          JSON.stringify(page.editors.map((e) => e.id)) !==
+            JSON.stringify(local.editors.map((e) => e.id)))
+      ) {
+        upsertPage({ ...local, ...page });
+      }
       if (page.updatedAt !== local.updatedAt) {
         return { stale: true, updatedAt: page.updatedAt };
       }
@@ -926,6 +1011,34 @@ export const useWikiStore = defineStore('wiki', () => {
       allowedUserIds: allowedUserIds ?? page.allowedUserIds,
     });
     upsertPage(updated);
+  }
+
+  /** 只切换可见性 / 「所有人可编辑」，不动正文与发布状态；结果回写 store */
+  async function updatePageVisibility(
+    pageId: string,
+    visibility: 'public' | 'private' | 'restricted',
+    allowAllEdit?: boolean
+  ) {
+    const page = getPage(pageId);
+    if (!page) return page;
+    const { page: updated } = await api.updatePageVisibility(pageId, visibility, allowAllEdit);
+    upsertPage(updated);
+    return updated;
+  }
+
+  /** 元数据自动保存（标题/可见性/所有人可编辑/pageConfig）；结果回写 store */
+  async function updatePageMeta(
+    pageId: string,
+    body: { title?: string; visibility?: PageVisibility; allowAllEdit?: boolean; pageConfig?: Record<string, unknown> }
+  ) {
+    const { page: updated } = await api.updatePageMeta(pageId, {
+      title: body.title,
+      visibility: body.visibility,
+      allowAllEdit: body.allowAllEdit,
+      pageConfig: body.pageConfig,
+    });
+    upsertPage(updated);
+    return updated;
   }
 
   async function publishPage(
@@ -955,6 +1068,7 @@ export const useWikiStore = defineStore('wiki', () => {
     meta?: {
       title?: string;
       visibility?: PageVisibility;
+      allowAllEdit?: boolean;
       allowedUserIds?: string[];
       allowedTeams?: { teamId: string; role: 'viewer' | 'editor' }[];
       editorUserIds?: string[];
@@ -1089,6 +1203,7 @@ export const useWikiStore = defineStore('wiki', () => {
     const { page: updated } = await api.updatePage(pageId, {
       title: title.trim(),
       visibility: page.visibility,
+      allowAllEdit: page.allowAllEdit,
       allowedUserIds: page.allowedUserIds,
     });
     // 保留本地已加载正文，避免被空 content 覆盖
@@ -1110,15 +1225,16 @@ export const useWikiStore = defineStore('wiki', () => {
     editorMode?: EditorMode,
     collabMode?: CollabMode,
     pageType?: PageType,
-    pageConfig?: Record<string, unknown>
+    pageConfig?: Record<string, unknown>,
+    allowAllEdit?: boolean
   ) {
-    const space = getSpace(spaceId);
-    const vis = visibility ?? (space?.isPersonal ? 'private' : 'public');
+    const vis = visibility ?? 'private';
     const { page } = await api.createPage({
       spaceId,
       title,
       parentId,
       visibility: vis,
+      allowAllEdit,
       allowedUserIds,
       editorUserIds,
       content,
@@ -1294,6 +1410,8 @@ export const useWikiStore = defineStore('wiki', () => {
     togglePinned: favoriteStore.togglePinned,
     refreshFavorites: favoriteStore.refreshFavorites,
     updatePage,
+    updatePageVisibility,
+    updatePageMeta,
     publishPage,
     saveDraft: collabStore.saveDraft,
     loadDraft: collabStore.loadDraft,

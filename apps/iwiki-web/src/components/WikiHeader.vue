@@ -118,8 +118,15 @@ const plainTitle = computed(() => ROUTE_TITLES[String(route.name)] ?? 'iWiki');
 const showCrumbs = computed(() => Boolean(space.value));
 
 const canCreateHere = computed(() => {
-  // 文档页顶栏只放「编辑」，避免与正文操作重复；新建只在空间/目录页出现
-  if (route.name === 'page' || route.name === 'page-edit' || route.name === 'page-conflict') {
+  const name = String(route.name);
+  // 共享（collab）文档的阅读/编辑页：新建按钮常驻，方便随时再开新文档
+  if (name === 'page') {
+    const p = page.value;
+    const s = space.value;
+    return Boolean(p && s && p.collabMode !== 'normal' && wiki.canCreatePageInSpace(s));
+  }
+  // 普通文档的独立编辑页/冲突页不放新建，避免与草稿恢复流程打架
+  if (name === 'page-edit' || name === 'page-conflict') {
     return false;
   }
   const s = space.value;
@@ -127,16 +134,25 @@ const canCreateHere = computed(() => {
   return wiki.canCreatePageInSpace(s);
 });
 
-/** 文档页的编辑入口收敛到顶栏，正文区不再悬浮第二个「编辑」按钮 */
+/** 文档页的编辑入口收敛到顶栏（搜索右侧，对标生产站），正文操作行不再重复 */
 const canEditCurrent = computed(() => {
   const p = page.value;
-  return Boolean(p && wiki.canEditPage(p));
+  if (!p) return false;
+  // 文档阅读页：仅普通文档提供顶栏编辑入口（进独立编辑页）；
+  // 共享在线文档的查看页即编辑态，无需编辑按钮
+  if (route.name === 'page') return wiki.canEditPage(p) && p.collabMode === 'normal';
+  return wiki.canEditPage(p);
 });
 
 function goEdit() {
   const p = page.value;
   if (!p) return;
-  router.push({ name: 'page-edit', params: { spaceId: p.spaceId, pageId: p.id } });
+  // 普通文档进独立编辑页（发布/暂存）；共享在线文档进文档页（查看页即编辑态）
+  if (p.collabMode === 'normal') {
+    router.push({ name: 'page-edit', params: { spaceId: p.spaceId, pageId: p.id } });
+  } else {
+    router.push({ name: 'page', params: { spaceId: p.spaceId, pageId: p.id } });
+  }
 }
 
 function goProfile() {
@@ -331,7 +347,7 @@ function logout() {
           </svg>
           <span class="wiki-header__btn-label">编辑</span>
         </button>
-        <EditRequestButton v-else-if="page" :page="page" />
+        <EditRequestButton v-else-if="page && route.name !== 'page'" :page="page" />
 
         <button
           v-if="canCreateHere"

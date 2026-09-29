@@ -24,22 +24,24 @@ import {
   setAllowedUsers,
   setPageEditors,
   recordPageEditors,
+  getPageEditorsForDisplay,
   withCreatorAllowed,
   getTeamMemberRole,
   normalizeTeamGrants,
   resolveInheritedPermission,
   sanitizeUserName,
+  getUserById,
 } from '../services/permission.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
 import type { PermissionMode, SpaceAccessRole, Visibility } from '../types.js';
 import { deleteOwnPage, publishPageToSpace } from '../services/page-publish.js';
-import { broadcastCatalogChange } from '../websocket-server-new.js';
+import { broadcastCatalogChange, broadcastPageMetaChange } from '../websocket-server-new.js';
 import { indexPageAsync, getRagIndexQueueStatus } from '../services/rag-index.js';
 import { setPublished } from '../services/page-state.js';
 import { ensureSpaceQuota } from '../services/space-quota.js';
 import { getLatestRevNo, listRevisionSummaries, loadRevisionConfig, loadRevisionText } from '../services/collab/revision-loader.js';
 import { enqueueWrite } from '../services/collab/write-queue.js';
-import { hasActiveCollabRoom } from '../collab/yjs-server.js';
+import { hasActiveCollabRoom, getRoomPresence } from '../collab/yjs-server.js';
 import { appendRevision } from '../services/collab/revision-writer.js';
 import { hasStructuredConfig, normalizePageConfig, PAGE_TYPES, parsePageType, type PageType } from '../services/page-types.js';
 import {
@@ -97,7 +99,7 @@ function accessiblePages(user: { id: string; role: string }) {
 function pageMetaRows() {
   return db
     .prepare(
-      `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, deleted_at, editor_mode, published, page_type, page_config
+      `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, deleted_at, editor_mode, published, collab_mode, allow_all_edit, page_type, page_config
        FROM pages`
     )
     .all() as Parameters<typeof mapPageMetaForList>[0][];
@@ -351,7 +353,7 @@ router.get('/picker', authMiddleware, (req, res) => {
   // 带上 published：未发布草稿要据此判定仅创建者/协同编辑者可见
   const metaRows = db
     .prepare(
-      `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, deleted_at, editor_mode, published
+      `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, deleted_at, editor_mode, published, collab_mode, allow_all_edit
        FROM pages ORDER BY updated_at DESC`
     )
     .all() as Parameters<typeof mapPageTreeMeta>[0][];
@@ -411,7 +413,7 @@ router.get('/:pageId/path', authMiddleware, (req, res) => {
   while (cursor && guard++ < 100) {
     const row = db
       .prepare(
-        `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, deleted_at, editor_mode, published
+        `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, deleted_at, editor_mode, published, collab_mode, allow_all_edit
          FROM pages WHERE id = ?`
       )
       .get(cursor) as Parameters<typeof mapPageTreeMeta>[0] | undefined;
@@ -478,7 +480,7 @@ router.get('/recent', authMiddleware, (req, res) => {
     const pageRows = db
       .prepare(
         `SELECT id, space_id, parent_id, title, substr(content, 1, 800) AS content,
-                visibility, editor_id, view_count, updated_at, deleted_at, editor_mode, published
+                visibility, editor_id, view_count, updated_at, deleted_at, editor_mode, published, collab_mode, allow_all_edit
          FROM pages WHERE id IN (${placeholders})`
       )
       .all(...pageIds) as Parameters<typeof mapPageForList>[0][];
@@ -728,6 +730,13 @@ router.get('/:pageId/meta', authMiddleware, (req, res) => {
       title: page.title,
       updatedAt: page.updatedAt,
       visibility: page.visibility,
+      allowAllEdit: page.allowAllEdit ?? false,
+      collabMode: page.collabMode,
+      // 字体实时同步：page_meta_change 后前端拉这份 meta，只取 pageConfig.font
+      pageType: page.pageType ?? 'doc',
+      pageConfig: page.pageConfig ?? {},
+      // 阅读数实时同步：view 计数广播后，打开端通过本接口拿到最新值
+      viewCount: page.viewCount,
       // 轻量详情：目录元数据只有创建者、没有协作者，弹窗（编辑人/权限）按需补全
       editorId: page.editorId,
       editor: page.editor,
@@ -781,7 +790,7 @@ router.get('/favorites', authMiddleware, (req, res) => {
     const pageRows = db
       .prepare(
         `SELECT id, space_id, parent_id, title, substr(content, 1, 800) AS content,
-                visibility, editor_id, view_count, updated_at, deleted_at, editor_mode, published
+                visibility, editor_id, view_count, updated_at, deleted_at, editor_mode, published, collab_mode, allow_all_edit
          FROM pages WHERE id IN (${placeholders})`
       )
       .all(...pageIds) as Parameters<typeof mapPageForList>[0][];
@@ -986,6 +995,8 @@ router.post('/:pageId/view', authMiddleware, (req, res) => {
   db.prepare(
     'INSERT INTO page_views (user_id, page_id, space_id, viewed_at) VALUES (?, ?, ?, ?)'
   ).run(req.user!.id, page.id, page.spaceId, now);
+  // 阅读数实际变化才广播：其他打开该文档的客户端通过 page_meta_change 重拉 meta，保证「次阅读」各端一致
+  if (shouldCount) broadcastPageMetaChange(page.id);
   res.json({ ok: true, viewCount: page.viewCount + (shouldCount ? 1 : 0) });
 });
 
@@ -1003,6 +1014,8 @@ router.post('/', authMiddleware, (req, res) => {
     collabMode,
     pageType,
     pageConfig,
+    allowAllEdit = false,
+    published = true,
   } = req.body as {
     spaceId?: string;
     title?: string;
@@ -1016,6 +1029,8 @@ router.post('/', authMiddleware, (req, res) => {
     collabMode?: string;
     pageType?: string;
     pageConfig?: unknown;
+    allowAllEdit?: boolean;
+    published?: boolean;
   };
   if (!spaceId || !title?.trim()) {
     res.status(400).json({ error: '缺少 spaceId 或 title' });
@@ -1040,14 +1055,19 @@ router.post('/', authMiddleware, (req, res) => {
     }
   }
   /*
-   * 权限继承：调用方显式传了就按显式来；否则子文档继承父文档，
-   * 没有父文档就继承所属空间——这样在私密 / 指定成员空间里新建的文档不会再
-   * 莫名其妙变成「公开」，也不用用户每建一篇都手动调一次权限。
-   * 显式传了 visibility 视为用户自己定过，标记为 custom，后续移动不再被覆盖。
+   * 权限继承（快照式）+ 新建默认私密，两套语义合并：
+   * - 显式传了 visibility：按显式来，标记 custom（模板/导入/创建菜单带权限等旧流程）。
+   * - 没传：继承父文档/所属空间（私密/指定成员空间里新建的文档继承限制，
+   *   不再莫名其妙变成公开——master 的权限继承）；继承结果是 public 时
+   *   回落为 private（对标腾讯文档：新建默认「仅我可见」，进入文档后由用户
+   *   在分享/权限弹窗里改——C 的产品决定）。真正继承了限制的标记为 inherit，
+   *   移动时跟随目标位置重算；套用默认私密的标记为 custom，移动不再覆盖。
    */
   const inherited = resolveInheritedPermission({ parentPageId: parentId, space });
-  const vis: Visibility = visibility ?? inherited.visibility;
-  const permissionMode: PermissionMode = visibility === undefined ? 'inherit' : 'custom';
+  const vis: Visibility =
+    visibility ?? (inherited.visibility === 'public' ? 'private' : inherited.visibility);
+  const permissionMode: PermissionMode =
+    visibility === undefined && vis === inherited.visibility ? 'inherit' : 'custom';
   const allowed =
     vis === 'public' ? [] : withCreatorAllowed(userId, allowedUserIds ?? inherited.allowedUserIds);
   const teams = normalizeTeamGrants(allowedTeams ?? inherited.allowedTeams);
@@ -1056,7 +1076,7 @@ router.post('/', authMiddleware, (req, res) => {
   const mode = resolveCreateEditorMode(editorMode, normalizedContent);
   const type = parsePageType(pageType ?? (mode === 'markdown' ? 'md' : 'doc'));
   const config = normalizePageConfig(type, pageConfig);
-  const collab = space.isPersonal || collabMode === 'normal' ? 'normal' : 'collab';
+  const collab = collabMode === 'normal' ? 'normal' : 'collab';
   // 空间配额：新增文档占用 1 篇 + 正文字节数（含祖先空间配额）
   if (
     !ensureSpaceQuota(res, spaceId, {
@@ -1068,11 +1088,11 @@ router.post('/', authMiddleware, (req, res) => {
   }
   const id = `page-${nanoid(8)}`;
   const now = new Date().toISOString().slice(0, 10);
-  // 新建即落库，但 published=0：这是创建者的「未发布草稿」，他人不可见；
-  // 首次保存/发布时才置 published=1。带正文创建（模板/导入）同样按草稿处理。
+  // 去发布化：新建即落库且默认 published=1（靠权限控制谁能看，对标腾讯文档）。
+  // 显式传 published=false 仍可创建未发布草稿（模板/导入等旧流程兼容）。
   db.prepare(`
-    INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count, updated_at, editor_mode, published, collab_mode, page_type, page_config, permission_mode)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?, ?, ?, ?)
+    INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count, updated_at, editor_mode, published, collab_mode, page_type, page_config, allow_all_edit, permission_mode)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     id,
     spaceId,
@@ -1083,9 +1103,11 @@ router.post('/', authMiddleware, (req, res) => {
     req.user!.id,
     now,
     mode,
+    published ? 1 : 0,
     collab,
     type,
     JSON.stringify(config),
+    allowAllEdit ? 1 : 0,
     permissionMode
   );
   setAllowedUsers('page', id, allowed);
@@ -1101,6 +1123,76 @@ router.post('/', authMiddleware, (req, res) => {
   // 通知其他在线客户端刷新该空间的文档列表/目录树
   broadcastCatalogChange(page.spaceId, page.parentId ?? null);
   res.status(201).json({ page });
+});
+
+/**
+ * 文档成员面板（人人可见，只要 canViewPage）：
+ * 返回所有者 / 可编辑成员 / 可查看成员（含头像）+ 可见性档位。
+ * 在线状态（谁在看/谁在编）由实时通道与 GET /presence 提供。
+ */
+router.get('/:pageId/members', authMiddleware, (req, res) => {
+  const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(req.params.pageId) as
+    | Parameters<typeof mapPage>[0]
+    | undefined;
+  if (!row || row.deleted_at) {
+    res.status(404).json({ error: '页面不存在' });
+    return;
+  }
+  const page = mapPage(row);
+  const spaceRow = getSpaceRow(page.spaceId);
+  if (!spaceRow) {
+    res.status(404).json({ error: '空间不存在' });
+    return;
+  }
+  const space = mapSpace(spaceRow);
+  if (!canViewPage(page, space, req.user!.id, getGrantedPageIds(req.user!.id))) {
+    res.status(403).json({ error: '无权查看' });
+    return;
+  }
+  const owner = getUserById(page.editorId);
+  const editors = getPageEditorsForDisplay(page.editorId, page.id);
+  const viewerIds = page.allowedUserIds.filter((id) => id !== page.editorId);
+  const viewers = [...new Set(viewerIds)].map((id) => {
+    const u = getUserById(id);
+    return { id, name: sanitizeUserName(u?.name ?? id), avatarUrl: u?.avatarUrl };
+  });
+  const canEdit = canEditPage(page, space, req.user!.id, req.user!.role);
+  res.json({
+    pageId: page.id,
+    visibility: page.visibility,
+    allowAllEdit: page.allowAllEdit ?? false,
+    canEdit,
+    owner: {
+      id: page.editorId,
+      name: sanitizeUserName(owner?.name ?? page.editor),
+      avatarUrl: owner?.avatarUrl,
+    },
+    editors,
+    viewers,
+  });
+});
+
+/** 在线状态：谁在线看 / 谁在线编辑（来自协同房间 awareness）。 */
+router.get('/:pageId/presence', authMiddleware, (req, res) => {
+  const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(req.params.pageId) as
+    | Parameters<typeof mapPage>[0]
+    | undefined;
+  if (!row || row.deleted_at) {
+    res.status(404).json({ error: '页面不存在' });
+    return;
+  }
+  const page = mapPage(row);
+  const spaceRow = getSpaceRow(page.spaceId);
+  if (!spaceRow) {
+    res.status(404).json({ error: '空间不存在' });
+    return;
+  }
+  const space = mapSpace(spaceRow);
+  if (!canViewPage(page, space, req.user!.id, getGrantedPageIds(req.user!.id))) {
+    res.status(403).json({ error: '无权查看' });
+    return;
+  }
+  res.json({ users: getRoomPresence(page.id) });
 });
 
 /**
@@ -1175,10 +1267,21 @@ router.put('/:pageId/visibility', authMiddleware, (req, res) => {
   // 公开即对空间开放，不再保留成员白名单；私密/指定成员始终保留创建者
   // 允许一次带上白名单：阅读页「分享 → 指定成员」改完可见性就能把人一起加进来
   if (visibility === 'public') {
-    db.prepare('UPDATE pages SET visibility = ? WHERE id = ?').run(visibility, page.id);
+    // 不传即不动：缺省 allowAllEdit 时保留原值
+    const allowBody = (req.body as { allowAllEdit?: unknown }).allowAllEdit;
+    const nextAllowAllEdit =
+      allowBody === undefined ? Boolean(page.allowAllEdit) : Boolean(allowBody);
+    db.prepare('UPDATE pages SET visibility = ?, allow_all_edit = ? WHERE id = ?').run(
+      visibility,
+      nextAllowAllEdit ? 1 : 0,
+      page.id
+    );
     setAllowedUsers('page', page.id, []);
   } else {
-    db.prepare('UPDATE pages SET visibility = ? WHERE id = ?').run(visibility, page.id);
+    db.prepare('UPDATE pages SET visibility = ?, allow_all_edit = 0 WHERE id = ?').run(
+      visibility,
+      page.id
+    );
     const current = Array.isArray(allowedUserIds)
       ? allowedUserIds
       : getAllowedUserIdsByPage().get(page.id) ?? [];
@@ -1250,11 +1353,12 @@ router.put('/:pageId/permissions', authMiddleware, (req, res) => {
     res.status(403).json({ error: '无权修改该文档权限' });
     return;
   }
-  const { visibility, allowedUserIds, editorUserIds, allowedTeams } = req.body as {
+  const { visibility, allowedUserIds, editorUserIds, allowedTeams, allowAllEdit } = req.body as {
     visibility?: Visibility;
     allowedUserIds?: string[];
     editorUserIds?: string[];
     allowedTeams?: { teamId: string; role: SpaceAccessRole }[];
+    allowAllEdit?: boolean;
   };
   const vis = visibility ?? page.visibility;
   if (vis !== 'public' && vis !== 'private' && vis !== 'restricted') {
@@ -1262,11 +1366,14 @@ router.put('/:pageId/permissions', authMiddleware, (req, res) => {
     return;
   }
 
-  db.prepare('UPDATE pages SET visibility = ?, permission_mode = ? WHERE id = ?').run(
-    vis,
-    'custom',
-    page.id
-  );
+  // allowAllEdit 仅对 public 有意义、不传即不动（与 /meta 路由同一套语义）
+  const nextAllowAllEdit =
+    allowAllEdit === undefined ? Boolean(page.allowAllEdit) : Boolean(allowAllEdit);
+  db.prepare(
+    `UPDATE pages SET visibility = ?, permission_mode = ?,
+       allow_all_edit = CASE WHEN ? = 'public' THEN ? ELSE 0 END
+     WHERE id = ?`
+  ).run(vis, 'custom', vis, nextAllowAllEdit ? 1 : 0, page.id);
   setAllowedUsers(
     'page',
     page.id,
@@ -1292,6 +1399,80 @@ router.put('/:pageId/permissions', authMiddleware, (req, res) => {
   res.json({ page: updated });
 });
 
+/**
+ * 元数据轻量自动保存（去发布化）：只改标题 / 可见性 / 所有人可编辑 / pageConfig，
+ * 不动正文、不写版本、不广播目录刷新（标题变更仍广播，因为目录树要实时显示新标题）。
+ * 配合前端防抖，正文走 Yjs 协同房自动落盘，这里管标题等元数据。
+ */
+router.patch('/:pageId/meta', authMiddleware, (req, res) => {
+  const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(req.params.pageId) as
+    | Parameters<typeof mapPage>[0]
+    | undefined;
+  if (!row || row.deleted_at) {
+    res.status(404).json({ error: '页面不存在' });
+    return;
+  }
+  const page = mapPage(row);
+  const spaceRow = getSpaceRow(page.spaceId);
+  if (!spaceRow) {
+    res.status(404).json({ error: '空间不存在' });
+    return;
+  }
+  const space = mapSpace(spaceRow);
+  if (!canEditPage(page, space, req.user!.id, req.user!.role)) {
+    res.status(403).json({ error: '无权修改该文档' });
+    return;
+  }
+  const { title, visibility, allowAllEdit, pageConfig } = req.body as {
+    title?: unknown;
+    visibility?: unknown;
+    allowAllEdit?: unknown;
+    pageConfig?: Record<string, unknown>;
+  };
+  const nextTitle = typeof title === 'string' && title.trim() ? title.trim() : page.title;
+  const vis =
+    visibility === 'public' || visibility === 'private' || visibility === 'restricted'
+      ? visibility
+      : page.visibility;
+  // 不传即不动：缺省时保留原值，避免局部更新把「全部人可编辑」清掉
+  const nextAllowAllEdit =
+    allowAllEdit === undefined ? Boolean(page.allowAllEdit) : Boolean(allowAllEdit);
+  db.prepare(
+    `UPDATE pages SET title = ?, visibility = ?,
+       allow_all_edit = CASE WHEN ? = 'public' THEN ? ELSE 0 END
+     WHERE id = ?`
+  ).run(nextTitle, vis, vis, nextAllowAllEdit ? 1 : 0, page.id);
+  if (pageConfig !== undefined) {
+    const nextConfig = normalizePageConfig(page.pageType ?? 'doc', pageConfig);
+    db.prepare('UPDATE pages SET page_config = ? WHERE id = ?').run(
+      JSON.stringify(nextConfig),
+      page.id
+    );
+  }
+  if (vis === 'public') {
+    setAllowedUsers('page', page.id, []);
+  } else {
+    const current = getAllowedUserIdsByPage().get(page.id) ?? [];
+    setAllowedUsers('page', page.id, withCreatorAllowed(page.editorId, current));
+  }
+  const updated = mapPage(
+    db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]
+  );
+  // 标题/可见性/所有人可编辑变化 → 其他端列表实时刷新（谁能看到这篇是列表级信息）
+  if (
+    nextTitle !== page.title ||
+    vis !== page.visibility ||
+    nextAllowAllEdit !== Boolean(page.allowAllEdit)
+  ) {
+    broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
+  }
+  // pageConfig（文档字体等）变化 → 打开该文档的端实时应用
+  if (pageConfig !== undefined) {
+    broadcastPageMetaChange(page.id);
+  }
+  res.json({ page: updated });
+});
+
 router.put('/:pageId', authMiddleware, (req, res) => {
   const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(req.params.pageId) as
     | Parameters<typeof mapPage>[0]
@@ -1312,7 +1493,7 @@ router.put('/:pageId', authMiddleware, (req, res) => {
     return;
   }
 
-  const { title, content, visibility, allowedUserIds, allowedTeams, editorUserIds, editorMode } = req.body as {
+  const { title, content, visibility, allowedUserIds, allowedTeams, editorUserIds, editorMode, allowAllEdit } = req.body as {
     title?: string;
     content?: string;
     visibility?: Visibility;
@@ -1320,8 +1501,12 @@ router.put('/:pageId', authMiddleware, (req, res) => {
     allowedTeams?: { teamId: string; role: SpaceAccessRole }[];
     editorUserIds?: string[];
     editorMode?: string;
+    allowAllEdit?: boolean;
   };
   const vis = visibility ?? page.visibility;
+  // 不传即不动：改名等局部更新缺省 allowAllEdit 时保留原值，避免清掉「全部人可编辑」
+  const nextAllowAllEdit =
+    allowAllEdit === undefined ? Boolean(page.allowAllEdit) : Boolean(allowAllEdit);
   const allowed =
     vis === 'public'
       ? []
@@ -1341,7 +1526,8 @@ router.put('/:pageId', authMiddleware, (req, res) => {
   const contentChanged = nextContent !== page.content;
   // PUT 是「正式保存」：无论之前是不是未发布草稿，保存即发布（published=1）
   db.prepare(`
-    UPDATE pages SET title = ?, content = ?, visibility = ?, updated_at = ?, editor_mode = ?, published = 1
+    UPDATE pages SET title = ?, content = ?, visibility = ?, updated_at = ?, editor_mode = ?, published = 1,
+      allow_all_edit = CASE WHEN ? = 'public' THEN ? ELSE 0 END
     WHERE id = ?
   `).run(
     title ?? page.title,
@@ -1349,6 +1535,8 @@ router.put('/:pageId', authMiddleware, (req, res) => {
     vis,
     now,
     mode,
+    vis,
+    nextAllowAllEdit ? 1 : 0,
     page.id
   );
   /*
@@ -1371,6 +1559,8 @@ router.put('/:pageId', authMiddleware, (req, res) => {
     db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]
   );
   indexPageAsync(updated.id, updated.title, updated.content);
+  // 正式保存可能改名/改可见性/改所有人可编辑 → 其他端目录实时刷新
+  broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
   res.json({ page: updated });
 });
 
@@ -1530,6 +1720,11 @@ router.post('/:pageId/publish-to-space', authMiddleware, (req, res) => {
     return;
   }
   try {
+    const beforeSpaceId = (
+      db.prepare('SELECT space_id FROM pages WHERE id = ?').get(req.params.pageId) as
+        | { space_id: string }
+        | undefined
+    )?.space_id;
     const page = publishPageToSpace(
       req.params.pageId,
       req.user!.id,
@@ -1539,6 +1734,11 @@ router.post('/:pageId/publish-to-space', authMiddleware, (req, res) => {
     );
     // 发布到空间 = 正式发布：未发布草稿同时转为已发布
     setPublished(req.params.pageId, true);
+    // 源空间与目标空间的列表都要实时刷新
+    broadcastCatalogChange(page.spaceId, page.parentId ?? null);
+    if (beforeSpaceId && beforeSpaceId !== page.spaceId) {
+      broadcastCatalogChange(beforeSpaceId, null);
+    }
     res.json({ page });
   } catch (e) {
     const message = e instanceof Error ? e.message : '发布失败';
