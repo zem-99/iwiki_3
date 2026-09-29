@@ -19,7 +19,10 @@ import * as pdfjsLib from 'pdfjs-dist';
  * 尝试 `?worker&inline` 内联也被 Vite 对含动态导入的 ESM worker 回退成独立文件。
  * 放 public/ 根目录并用 document.baseURI 解析：文件必然随 dist 一起同步，且子路径部署也正确。
  */
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.mjs', document.baseURI).href;
+// 用 CDN（jsDelivr）加载 worker，版本与已安装的 pdfjs-dist 严格一致（自动跟随，不用手改）。
+// 原因：部署环境的前端静态服务在「主站 Nginx」上、开发者无权改配置，
+// 自托管的 worker 文件一旦没同步上去就 404，PDF 直接罢工；CDN 则与部署解耦。
+pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
 
 const props = withDefaults(
   defineProps<{

@@ -4,6 +4,9 @@ import { setFileBasePath } from '@sse/ui';
 /** 让嵌入块的文件直链跟随同一环境前缀（dev=/api，生产=/iwiki-api） */
 setFileBasePath((import.meta.env.VITE_API_BASE as string) || '/api');
 
+/** 与 setFileBasePath 同一来源的 API 前缀，给原生 fetch 用 */
+const API_BASE = (import.meta.env.VITE_API_BASE as string) || '/api';
+
 const TOKEN_KEY = 'iwiki-token';
 
 export function getToken(): string | null {
@@ -1269,7 +1272,9 @@ export const api = {
     content: string
   ): Promise<{ url: string; filename: string; name: string }> {
     const token = getToken();
-    const res = await fetch('/api/uploads/html', {
+    // 注意：前缀要跟随环境（dev=/api，生产=/iwiki-api），不能写死 /api，
+    // 否则生产环境会打到被前端 SPA 接管的 /api 上，静态目录对 POST 返回 405。
+    const res = await fetch(`${API_BASE}/uploads/html`, {
       method: 'POST',
       headers: {
         'Content-Type': 'text/plain; charset=utf-8',
