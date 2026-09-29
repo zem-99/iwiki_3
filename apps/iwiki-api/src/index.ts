@@ -29,7 +29,7 @@ import commentsRoutes from './routes/comments.js';
 import glossaryRoutes from './routes/glossary.js';
 import { oauthConfig } from './config/oauth.js';
 import { runCollabMaintenance } from './services/collab/maintenance.js';
-import { countStaleChunks } from './services/rag-index.js';
+import { countStaleChunks, syncPageIndexes } from './services/rag-index.js';
 import { isRagVectorConfigured } from './services/rag-settings.js';
 import { migrateLegacySecrets } from './services/secret-migration.js';
 import { ensureCodeWikiSpace } from './services/code-wiki-space.js';
@@ -166,9 +166,31 @@ const server = app.listen(PORT, () => {
     const stale = countStaleChunks();
     if (stale > 0) {
       console.warn(
-        `[rag] 检测到 ${stale} 个旧版本索引块（分块策略已升级），请在管理后台执行「重建全部索引」`
+        `[rag] 检测到 ${stale} 个旧版本索引块（分块策略已升级），启动后的每日同步会自动全量重建`
       );
     }
+
+    /*
+     * RAG 索引每日校准：写路径的异步索引是尽力而为（队列打满、进程重启、
+     * 上游限流都可能漏掉某篇文档且无痕迹），无论文档是人工写的、Agent 写的
+     * 还是导入的，每天都会在这里增量补齐漏网之鱼。
+     * 启动 10 分钟后先跑一次（兜底上次停机前漏掉的），之后每 24 小时一次。
+     */
+    const runRagSync = async () => {
+      const started = Date.now();
+      try {
+        const result = await syncPageIndexes();
+        if (result.pages > 0 || result.fullRebuild) {
+          console.log(
+            `[rag] 索引同步完成：重建 ${result.pages} 篇 / ${result.chunks} 块${result.fullRebuild ? '（全量，分块策略升级）' : ''}，耗时 ${((Date.now() - started) / 1000).toFixed(0)}s`
+          );
+        }
+      } catch (e) {
+        console.warn('[rag] 索引同步失败：', e instanceof Error ? e.message : e);
+      }
+    };
+    setTimeout(() => { void runRagSync(); }, 10 * 60 * 1000);
+    setInterval(() => { void runRagSync(); }, 24 * 60 * 60 * 1000);
   }
 });
 

@@ -38,6 +38,7 @@ const {
   space,
   page,
   canView,
+  canEdit,
   resolving,
   notFound,
   loadError,
@@ -209,6 +210,30 @@ async function onToggleFavorite() {
     await favoriteStore.toggleFavorite(p, s);
   } catch (e) {
     window.alert(e instanceof Error ? e.message : '操作失败');
+  }
+}
+
+/*
+ * 手动重建这篇文档的 RAG 向量索引。写路径的异步索引是尽力而为（队列打满、
+ * 进程重启、上游限流都可能漏掉），用户发现「AI 搜不到刚写的内容」时可以
+ * 主动点一下，把当前文档重新排队索引，不用等每日校准任务。
+ */
+const reindexing = ref(false);
+const reindexQueued = ref(false);
+async function onReindexRag() {
+  const p = page.value;
+  if (!p || reindexing.value) return;
+  reindexing.value = true;
+  try {
+    await api.reindexPageRag(p.id);
+    reindexQueued.value = true;
+    setTimeout(() => {
+      reindexQueued.value = false;
+    }, 2500);
+  } catch (e) {
+    window.alert(e instanceof Error ? e.message : '更新检索索引失败');
+  } finally {
+    reindexing.value = false;
   }
 }
 
@@ -967,6 +992,18 @@ function formatReadTime(readAt: string): string {
                 <path d="M4 10h16M4 16h16M10 4v16M16 4v16" />
               </svg>
               {{ showDiagramGrid ? '隐藏网格' : '显示网格' }}
+            </button>
+            <!-- 更新检索：手动重建这篇文档的向量索引（异步索引是尽力而为，AI 问答要能搜到最新内容） -->
+            <button
+              v-if="canEdit"
+              type="button"
+              class="doc-article__fav-btn"
+              :class="{ 'doc-article__fav-btn--on': reindexQueued }"
+              :disabled="reindexing"
+              title="重建这篇文档的 AI 检索索引；适用于「刚写的内容 AI 搜不到」的情况"
+              @click="onReindexRag"
+            >
+              {{ reindexQueued ? '已排队重建' : reindexing ? '排队中…' : '更新检索' }}
             </button>
             <!-- 导出：Markdown 源文件 / A4 PDF（结构化成文类型导出纯文本投影） -->
             <PageExportMenu

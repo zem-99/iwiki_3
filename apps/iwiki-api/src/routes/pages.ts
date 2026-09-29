@@ -34,7 +34,7 @@ import { isPlatformAdmin } from '../services/platform-admin.js';
 import type { PermissionMode, SpaceAccessRole, Visibility } from '../types.js';
 import { deleteOwnPage, publishPageToSpace } from '../services/page-publish.js';
 import { broadcastCatalogChange } from '../websocket-server-new.js';
-import { indexPageAsync } from '../services/rag-index.js';
+import { indexPageAsync, getRagIndexQueueStatus } from '../services/rag-index.js';
 import { setPublished } from '../services/page-state.js';
 import { ensureSpaceQuota } from '../services/space-quota.js';
 import { getLatestRevNo, listRevisionSummaries, loadRevisionConfig, loadRevisionText } from '../services/collab/revision-loader.js';
@@ -1194,6 +1194,34 @@ router.put('/:pageId/visibility', authMiddleware, (req, res) => {
   );
   broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
   res.json({ page: updated });
+});
+
+/**
+ * 手动重建当前文档的 RAG 向量索引（阅读页「更新检索」按钮）。
+ * 写路径的异步索引是尽力而为：队列打满 / 进程重启 / 上游限流都可能漏掉，
+ * 这里让用户主动把当前文档重新排队索引，不必等每日校准任务。
+ */
+router.post('/:pageId/reindex', authMiddleware, (req, res) => {
+  const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(req.params.pageId) as
+    | Parameters<typeof mapPage>[0]
+    | undefined;
+  if (!row) {
+    res.status(404).json({ error: '页面不存在' });
+    return;
+  }
+  const page = mapPage(row);
+  const spaceRow = getSpaceRow(page.spaceId);
+  if (!spaceRow) {
+    res.status(404).json({ error: '空间不存在' });
+    return;
+  }
+  const space = mapSpace(spaceRow);
+  if (!canEditPage(page, space, req.user!.id, req.user!.role)) {
+    res.status(403).json({ error: '无权编辑该文档' });
+    return;
+  }
+  indexPageAsync(page.id, page.title, page.content);
+  res.json({ queued: true, queue: getRagIndexQueueStatus() });
 });
 
 /**

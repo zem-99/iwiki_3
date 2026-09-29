@@ -892,6 +892,14 @@ export const api = {
     );
   },
 
+  /** 手动重建某篇文档的 RAG 向量索引（阅读页「更新检索」按钮；需编辑权限） */
+  reindexPageRag(pageId: string) {
+    return request<{
+      queued: boolean;
+      queue: { active: number; queued: number; concurrency: number; indexed: number; failed: number };
+    }>(`/pages/${encodeURIComponent(pageId)}/reindex`, { method: 'POST' });
+  },
+
   /**
    * 一次提交权限弹窗里的全部设置：可见性 + 可查看成员 + 可编辑成员 + 用户组授权。
    * 弹窗点「完成」走这里，四项立刻落库，不用等下一次「保存 / 发布」。

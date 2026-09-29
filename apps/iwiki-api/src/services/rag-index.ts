@@ -241,6 +241,55 @@ export async function reindexAllPages(): Promise<{ pages: number; chunks: number
   return { pages: rows.length, chunks };
 }
 
+/**
+ * RAG 索引每日校准（增量）：只重建「疑似漏索引」的文档。
+ *
+ * 写路径的 indexPageAsync 是尽力而为——队列打满、进程重启、上游限流都会悄悄漏掉
+ * 某些文档，而且没有任何可见的痕迹。这里按三条规则抓漏网之鱼：
+ * 1. 完全没有索引块的文档（从未索引成功）；
+ * 2. 索引块的分块策略版本过时（分块算法升级后旧块不可用）；
+ * 3. 文档更新日期晚于其索引块的最新日期（保存后又改过、但异步索引没跟上）。
+ * 分块版本整体升级时退化为全量重建（countStaleChunks > 0）。
+ * 由 index.ts 的定时任务每日调用；逐页 await，天然被 SiliconFlow 限流约束。
+ */
+export async function syncPageIndexes(): Promise<{
+  pages: number;
+  chunks: number;
+  staleChunks: number;
+  fullRebuild: boolean;
+}> {
+  if (!isRagVectorConfigured()) {
+    throw new Error('SiliconFlow API Key 未配置，无法同步索引');
+  }
+
+  const staleChunks = countStaleChunks();
+  if (staleChunks > 0) {
+    // 分块策略升级：旧块对检索无效，直接全量重建一次到位
+    const full = await reindexAllPages();
+    return { pages: full.pages, chunks: full.chunks, staleChunks, fullRebuild: true };
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT p.id, p.title, p.content FROM pages p
+       WHERE p.deleted_at IS NULL
+         AND (
+           NOT EXISTS (SELECT 1 FROM page_rag_chunks c WHERE c.page_id = p.id)
+           OR p.updated_at >= COALESCE(
+                (SELECT MAX(substr(c.updated_at, 1, 10)) FROM page_rag_chunks c WHERE c.page_id = p.id),
+                '')
+         )`
+    )
+    .all() as { id: string; title: string; content: string }[];
+
+  let chunks = 0;
+  for (const row of rows) {
+    chunks += await indexPage(row.id, row.title, row.content);
+  }
+
+  return { pages: rows.length, chunks, staleChunks: 0, fullRebuild: false };
+}
+
 /** 分块策略版本低于当前版本的旧索引块数量（>0 说明需要重建全部索引） */
 export function countStaleChunks(): number {
   const row = db
