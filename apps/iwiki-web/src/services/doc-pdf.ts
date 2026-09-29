@@ -298,11 +298,12 @@ class DocWriter {
     this.y -= delta;
   }
 
+  /** 空间不够就翻页（代码块超长时也会从外部调用） */
   ensure(height: number) {
     if (this.y - height < MARGIN.bottom) this.newPage();
   }
 
-  private newPage() {
+  newPage() {
     this.page = this.doc.addPage([PAGE.width, PAGE.height]);
     this.y = PAGE.height - MARGIN.top;
   }
@@ -323,7 +324,7 @@ function drawParagraphLines(
   lines: string[],
   size: number,
   lineHeight: number,
-  options: { indent?: number; color?: rgb; bold?: boolean; lineGap?: number } = {}
+  options: { indent?: number; color?: ReturnType<typeof rgb>; bold?: boolean; lineGap?: number } = {}
 ) {
   for (const line of lines) {
     writer.ensure(lineHeight);
