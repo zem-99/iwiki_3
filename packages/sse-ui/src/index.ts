@@ -105,3 +105,7 @@ export default {
     }
   },
 };
+
+// 流程图嵌入块：类型与 Markdown 语法工具（app 里的嵌入 nodeView 需要用到）
+export { parseDiagramConfig, diagramToMarkdown, parseDiagramMarkdown } from './embed/diagram-types';
+export type { DiagramEmbedConfig, DiagramNodeItem, DiagramEdgeItem } from './embed/diagram-types';

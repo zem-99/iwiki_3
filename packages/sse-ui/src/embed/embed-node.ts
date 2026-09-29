@@ -1,0 +1,93 @@
+/**
+ * 富内容嵌入块的 Tiptap 节点定义（类型与语法工具见 embed-types.ts）。
+ */
+import { Node } from '@tiptap/core';
+import { VueNodeViewRenderer } from '@tiptap/vue-3';
+import RichEmbedView from './RichEmbedView.vue';
+import { DEFAULT_EMBED_ATTRS, type EmbedAttrs } from './embed-types';
+
+export interface RichEmbedOptions {
+  readonly?: boolean;
+  /** 块右键菜单里的「评论」：把块锚点交给宿主编辑器处理 */
+  onComment?: (attrs: EmbedAttrs, blockId: string) => void;
+}
+
+export const RichEmbed = Node.create<RichEmbedOptions>({
+  name: 'richEmbed',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: true,
+
+  addOptions() {
+    return { readonly: false };
+  },
+
+  addAttributes() {
+    return {
+      kind: {
+        default: 'file',
+        parseHTML: (element) => element.getAttribute('data-embed-kind') ?? 'file',
+        renderHTML: (attributes) => ({ 'data-embed-kind': attributes.kind }),
+      },
+      fileId: {
+        default: '',
+        parseHTML: (element) => element.getAttribute('data-embed-file') ?? '',
+        renderHTML: (attributes) => ({ 'data-embed-file': attributes.fileId }),
+      },
+      srcFileId: {
+        default: '',
+        parseHTML: (element) => element.getAttribute('data-embed-src') ?? '',
+        renderHTML: (attributes) => ({ 'data-embed-src': attributes.srcFileId }),
+      },
+      name: {
+        default: '',
+        parseHTML: (element) => element.getAttribute('data-embed-name') ?? '',
+        renderHTML: (attributes) => ({ 'data-embed-name': attributes.name }),
+      },
+      mode: {
+        default: 'card',
+        parseHTML: (element) => element.getAttribute('data-embed-mode') ?? 'card',
+        renderHTML: (attributes) => ({ 'data-embed-mode': attributes.mode }),
+      },
+      size: {
+        default: 0,
+        parseHTML: (element) => Number(element.getAttribute('data-embed-size') ?? 0) || 0,
+        renderHTML: (attributes) => ({ 'data-embed-size': attributes.size }),
+      },
+      blockId: {
+        default: '',
+        parseHTML: (element) => element.getAttribute('data-embed-block') ?? '',
+        renderHTML: (attributes) => ({ 'data-embed-block': attributes.blockId }),
+      },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'figure[data-embed-kind]' }];
+  },
+
+  renderHTML({ node }) {
+    // 非 nodeView 场景（导出 HTML / 只读降级）下的静态呈现
+    const attrs = node.attrs as EmbedAttrs;
+    return [
+      'figure',
+      {
+        class: 'sl-md-embed',
+        'data-embed-kind': attrs.kind,
+        'data-embed-file': attrs.fileId,
+        'data-embed-src': attrs.srcFileId,
+        'data-embed-name': attrs.name,
+        'data-embed-mode': attrs.mode,
+        'data-embed-size': attrs.size,
+        'data-embed-block': attrs.blockId,
+        contenteditable: 'false',
+      },
+      ['figcaption', { class: 'sl-md-embed__name' }, attrs.name || '附件'],
+    ];
+  },
+
+  addNodeView() {
+    return VueNodeViewRenderer(RichEmbedView);
+  },
+});

@@ -44,7 +44,7 @@ export default defineConfig(({ mode }) => {
       },
       proxy: {
         '/api': {
-          target: env.VITE_DEV_API_PROXY || 'http://localhost:3001',
+          target: env.VITE_DEV_API_PROXY || 'http://127.0.0.1:3001',
           changeOrigin: true,
           configure: (proxy) => {
             proxy.on('proxyRes', (proxyRes) => {
@@ -57,7 +57,7 @@ export default defineConfig(({ mode }) => {
         },
         // WebSocket（通知实时推送）由 API 进程同端口提供，路径 /ws
         '/ws': {
-          target: env.VITE_DEV_API_PROXY || 'http://localhost:3001',
+          target: env.VITE_DEV_API_PROXY || 'http://127.0.0.1:3001',
           ws: true,
           changeOrigin: true,
         },

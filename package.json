@@ -5,10 +5,14 @@
     "packages/*",
     "apps/*"
   ],
+  "engines": {
+    "node": "18.x"
+  },
   "scripts": {
-    "dev:api": "npm run dev -w iwiki-api",
+    "dev:api": "node scripts/run-with-node18.mjs run dev -w iwiki-api",
     "dev:web": "npm run dev -w iwiki-web",
-    "dev": "npm run dev:api & npm run dev:web",
+    "dev": "node scripts/dev-all.mjs",
+    "dev:all": "node scripts/dev-all.mjs",
     "build:ui": "npm run build -w @sse/ui",
     "build:api": "npm run build -w iwiki-api",
     "build:web": "npm run build -w iwiki-web",

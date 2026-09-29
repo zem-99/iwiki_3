@@ -1,6 +1,8 @@
 /** Markdown ↔ HTML（编辑器所见即所得用，覆盖常用块/行内语法 + GFM 表格） */
 import { codeCopyButtonHtml } from '../utils/code-copy';
 import { parseVideoReference, videoEmbedCardHtml } from './video-embed';
+import { embedToMarkdown, parseEmbedMarkdown, type EmbedAttrs } from '../embed/embed-types';
+import { diagramToMarkdown, parseDiagramMarkdown, type DiagramEmbedConfig } from '../embed/diagram-types';
 import { INLINE_ALIGN_SYNTAX, cleanAlignArtifacts } from './inline-align-mark';
 
 function escapeHtml(text: string) {
@@ -110,6 +112,8 @@ export function hasMarkdownStructure(text: string): boolean {
   return (
     /^(#{1,6}\s|[-*+]\s|\d+\.\s|>\s|```)/m.test(src) ||
     /^\{\{video:\S+\}\}$/m.test(src) ||
+    /^\{\{embed:[^}]+\}\}$/m.test(src) ||
+    /^\{\{diagram:[^}]+\}\}$/m.test(src) ||
     /^\|.+\|/m.test(src) ||
     /^---+$/m.test(src.trim()) ||
     /\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|!\[[^\]]*\]\([^)]+\)/.test(src)
@@ -157,6 +161,8 @@ export function looksLikeMarkdownBlock(text: string): boolean {
       /^```/.test(line) ||
       /^---+$/.test(line.trim()) ||
       /^\{\{video:\S+\}\}$/.test(line) ||
+      /^\{\{embed:[^}]+\}\}$/.test(line) ||
+      /^\{\{diagram:[^}]+\}\}$/.test(line) ||
       /\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|!\[[^\]]*\]\([^)]+\)/.test(line)
   );
 }
@@ -256,6 +262,22 @@ export function markdownToEditableHtml(src: string): string {
       continue;
     }
 
+    const diagramSyntax = /^\{\{diagram:([^}]+)\}\}$/.exec(line.trim());
+    if (diagramSyntax) {
+      const cfg = parseDiagramMarkdown(diagramSyntax[1]!);
+      if (cfg) {
+        out.push(`<figure class="sl-md-diagram" data-diagram="${encodeURIComponent(JSON.stringify(cfg))}" contenteditable="false"></figure>`);
+        continue;
+      }
+    }
+    const embedSyntax = /^\{\{embed:([^}]+)\}\}$/.exec(line.trim());
+    if (embedSyntax) {
+      const parsed = parseEmbedMarkdown(embedSyntax[1]!);
+      if (parsed) {
+        out.push(embedFigureHtml(parsed));
+        continue;
+      }
+    }
     const videoSyntax = /^\{\{video:(\S+)\}\}$/.exec(line.trim());
     const videoID = videoSyntax ? parseVideoReference(videoSyntax[1]) : null;
     if (videoID) {
@@ -399,8 +421,49 @@ function inlineChildren(el: HTMLElement): string {
   return s;
 }
 
+function embedFigureHtml(attrs: EmbedAttrs): string {
+  return [
+    '<figure class="sl-md-embed"',
+    ` data-embed-kind="${attrs.kind}"`,
+    ` data-embed-file="${attrs.fileId}"`,
+    ` data-embed-src="${attrs.srcFileId}"`,
+    ` data-embed-name="${attrs.name}"`,
+    ` data-embed-mode="${attrs.mode}"`,
+    ` data-embed-size="${attrs.size}"`,
+    ` data-embed-block="${attrs.blockId}"`,
+    ' contenteditable="false"></figure>',
+  ].join('');
+}
+
 function blockToMd(el: HTMLElement): string {
   const tag = el.tagName.toLowerCase();
+  // 富内容嵌入块：直接输出语法，不遍历内部（内部是渲染器 UI，文案不该进投影）
+  if (el.classList.contains('sl-md-embed') || el.hasAttribute('data-embed-kind')) {
+    const attrs: EmbedAttrs = {
+      kind: (el.getAttribute('data-embed-kind') ?? 'file') as EmbedAttrs['kind'],
+      fileId: el.getAttribute('data-embed-file') ?? '',
+      srcFileId: el.getAttribute('data-embed-src') ?? '',
+      name: el.getAttribute('data-embed-name') ?? '',
+      mode: (el.getAttribute('data-embed-mode') === 'render' ? 'render' : 'card') as EmbedAttrs['mode'],
+      size: Number(el.getAttribute('data-embed-size') ?? 0) || 0,
+      blockId: el.getAttribute('data-embed-block') ?? '',
+    };
+    return `${embedToMarkdown(attrs)}\n\n`;
+  }
+  if (el.hasAttribute('data-diagram')) {
+    // 流程图块：data-diagram 可能是 base64（编辑器）或 encodeURIComponent(JSON)（md 解析产物）
+    const raw = el.getAttribute('data-diagram') ?? '';
+    let config: DiagramEmbedConfig | null = parseDiagramMarkdown(raw);
+    if (!config) {
+      try {
+        config = JSON.parse(decodeURIComponent(raw)) as DiagramEmbedConfig;
+      } catch {
+        config = null;
+      }
+    }
+    const md = config ? diagramToMarkdown(JSON.stringify(config)) : '';
+    return md ? `${md}\n\n` : '';
+  }
   if (el.classList.contains('sl-md-video-card')) {
     const videoID = Number(el.getAttribute('data-video-id'));
     return Number.isInteger(videoID) && videoID > 0 ? `{{video:${videoID}}}\n\n` : '';

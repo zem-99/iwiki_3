@@ -1,0 +1,412 @@
+<script setup lang="ts">
+/**
+ * 文档内嵌 PDF 查看器（pdfjs-dist）。
+ *
+ * 万能文档里的 PDF 与 PPT（服务端转 PDF）共用这一个渲染器：
+ * - 悬停时滚轮 → 上一页 / 下一页（左右翻页）；
+ * - 容器足够宽时自动双页并排（宽屏阅读体验）；
+ * - 底部工具条：页码跳转、上一页/下一页、双页开关、放映、下载。
+ * 只渲染当前可见页（+-1 预取），长文档也不会卡。
+ */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import * as pdfjsLib from 'pdfjs-dist';
+import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+
+const props = withDefaults(
+  defineProps<{
+    /** PDF 地址（/api/uploads/files/xxx.pdf） */
+    url: string;
+    name?: string;
+    /** 只读（查看页）下依然允许翻页/放映，只是不显示「移除」类操作 */
+    readonly?: boolean;
+  }>(),
+  { name: '', readonly: false }
+);
+
+const wrapRef = ref<HTMLElement | null>(null);
+const canvasARef = ref<HTMLCanvasElement | null>(null);
+const canvasBRef = ref<HTMLCanvasElement | null>(null);
+/** 放映层独立 canvas：与内联视图共用一个 ref 名会互相覆盖 */
+const presentCanvasRef = ref<HTMLCanvasElement | null>(null);
+const doc = shallowRef<pdfjsLib.PDFDocumentProxy | null>(null);
+/** v6 里 destroy 挂在 loadingTask 上（PDFDocumentProxy 不再直接暴露） */
+const loadingTask = shallowRef<ReturnType<typeof pdfjsLib.getDocument> | null>(null);
+const numPages = ref(0);
+const page = ref(1);
+const loading = ref(true);
+const failed = ref('');
+const wide = ref(false);
+const renderTick = ref(0);
+
+const maxPage = computed(() => Math.max(1, numPages.value));
+const showSecond = computed(() => wide.value && page.value + 1 <= maxPage.value);
+const secondPage = computed(() => page.value + 1);
+
+let observer: ResizeObserver | null = null;
+/** 懒渲染：还没进过视口就不加载 PDF */
+let viewObserver: IntersectionObserver | null = null;
+let started = false;
+/** 上一次的容器宽度：只有宽度变化才重新判定双页，避免滚动条引起的抖动循环 */
+let lastWidth = -1;
+let rendering = false;
+/** 每页渲染任务，切页时取消避免并发绘制同一个 canvas */
+let renderTask: { cancel: () => void } | null = null;
+
+async function load() {
+  loading.value = true;
+  failed.value = '';
+  // 渲染前先校验地址：地址缺失/非法直接给友好提示，别让 pdfjs 把
+  // "expected either 'data', 'range', or 'url'" 这类内部报错抛给用户。
+  const rawUrl = String(props.url ?? '').trim();
+  if (!rawUrl || !/^(https?:)?\//i.test(rawUrl)) {
+    failed.value = rawUrl ? '文件地址无效，无法预览' : '缺少文件地址，无法预览';
+    return;
+  }
+  try {
+    void loadingTask.value?.destroy();
+    loadingTask.value = pdfjsLib.getDocument({ url: props.url });
+    const loaded = await loadingTask.value.promise;
+    doc.value = loaded;
+    numPages.value = loaded.numPages;
+    page.value = 1;
+    await render();
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '';
+    failed.value = /expected either|Missing PDF|Invalid PDF/i.test(msg)
+      ? '文件地址无效或文件不存在（可能上传未完成）'
+      : /404|Not Found/i.test(msg)
+        ? '文件不存在或已被删除'
+        : msg || 'PDF 加载失败';
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function renderOne(canvas: HTMLCanvasElement | null, pageNo: number) {
+  const pdf = doc.value;
+  if (!canvas || !pdf) return;
+  const target = await pdf.getPage(pageNo);
+  const host = wrapRef.value;
+  const base = target.getViewport({ scale: 1 });
+  /**
+   * 可用区域：
+   * - 放映态：按屏幕尺寸等比铺满（两侧/上下只留黑边）——原来一律按嵌入块宽度算，
+   *   导致全屏后画面仍只有一小块（max-width 只能封顶、不能放大）。
+   * - 正文内：按容器宽度自适应，高度不限。
+   */
+  let availableW: number;
+  let availableH = Number.POSITIVE_INFINITY;
+  if (presenting.value) {
+    availableW = Math.max(240, Math.floor(window.innerWidth * 0.96));
+    availableH = Math.max(180, Math.floor(window.innerHeight * 0.86));
+  } else {
+    availableW = Math.max(240, (host?.clientWidth ?? 720) - (showSecond.value ? 44 : 22));
+  }
+  const scale = Math.min(2.2, Math.max(0.4, Math.min(availableW / base.width, availableH / base.height)));
+  const viewport = target.getViewport({ scale });
+  const ratio = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.floor(viewport.width * ratio);
+  canvas.height = Math.floor(viewport.height * ratio);
+  canvas.style.width = `${Math.floor(viewport.width)}px`;
+  canvas.style.height = `${Math.floor(viewport.height)}px`;
+  renderTask?.cancel();
+  const task = target.render({
+    canvas,
+    viewport,
+    transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
+  } as Parameters<typeof target.render>[0]);
+  renderTask = task;
+  try {
+    await task.promise;
+  } catch {
+    /* 取消渲染是正常流程 */
+  }
+}
+
+async function render() {
+  if (rendering) return;
+  rendering = true;
+  try {
+    if (presenting.value) {
+      await renderOne(presentCanvasRef.value, page.value);
+    } else {
+      await renderOne(canvasARef.value, page.value);
+      if (showSecond.value) await renderOne(canvasBRef.value, secondPage.value);
+    }
+  } finally {
+    rendering = false;
+  }
+}
+
+function go(target: number) {
+  const next = Math.min(Math.max(1, target), maxPage.value);
+  if (next === page.value) return;
+  page.value = next;
+  renderTick.value += 1;
+  void render();
+}
+function prev() {
+  go(page.value - 1);
+}
+function next() {
+  go(page.value + 1);
+}
+
+/** 滚轮翻页：累积阈值 + 节流，兼容触控板惯性 */
+let wheelAcc = 0;
+let wheelLock = 0;
+function onWheel(event: WheelEvent) {
+  if (Math.abs(event.deltaY) < 1.5 && Math.abs(event.deltaX) < 1.5) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (Date.now() < wheelLock) return;
+  wheelAcc += event.deltaY !== 0 ? event.deltaY : event.deltaX;
+  if (Math.abs(wheelAcc) < 30) return;
+  wheelAcc = 0;
+  wheelLock = Date.now() + 260;
+  if (event.deltaY > 0 || event.deltaX > 0) next();
+  else prev();
+}
+
+/* ---------- 放映：全屏逐页浏览 ---------- */
+const presenting = ref(false);
+/** 鼠标是否停在本 PDF 上：滚轮与键盘翻页都以此为前提 */
+const hovering = ref(false);
+const presentRootRef = ref<HTMLElement | null>(null);
+async function present() {
+  presenting.value = true;
+  await nextTick();
+  void render();
+  try {
+    await presentRootRef.value?.requestFullscreen?.();
+  } catch {
+    /* 全屏被拒时仍以覆盖层放映 */
+  }
+}
+function exitPresent() {
+  presenting.value = false;
+  void nextTick(() => render());
+}
+function onPresentWheel(event: WheelEvent) {
+  onWheel(event);
+}
+function onPresentKey(event: KeyboardEvent) {
+  // 只在「放映中」或「鼠标停在本 PDF 上」时接管按键（与滚轮翻页一致）。
+  // 否则会在正文编辑时抢走空格/方向键：空格打不进去、还翻页。
+  if (!presenting.value && !hovering.value) return;
+  if (event.key === 'Escape' || event.key === 'ArrowLeft' || event.key === 'PageUp') {
+    if (event.key === 'Escape') exitPresent();
+    else prev();
+  } else if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') {
+    event.preventDefault();
+    next();
+  }
+}
+function onFullscreenChange() {
+  if (!document.fullscreenElement) {
+    exitPresent();
+    return;
+  }
+  // 进入全屏后按新的屏幕尺寸重渲染一次，保证铺满且清晰
+  if (presenting.value) void renderOne(presentCanvasRef.value, page.value);
+}
+
+function measureWide() {
+  const host = wrapRef.value;
+  if (!host) return;
+  const width = host.clientWidth;
+  // 关键：只有「容器宽度」变化才重新判定并渲染。
+  // 早期版本对每次 ResizeObserver 回调都重渲染，而双页渲染会让容器出现横向滚动条、
+  // clientWidth 随之变小 → 判回单页 → 滚动条消失 → 又变双页……宽度抖动造成无限重渲染，
+  // 表现为「文档里一有 PDF 块页面就卡死」。
+  if (width === lastWidth) return;
+  lastWidth = width;
+  const next = width >= 900;
+  if (next === wide.value) return;
+  wide.value = next;
+  void render();
+}
+
+onMounted(() => {
+  observer = new ResizeObserver(measureWide);
+  if (wrapRef.value) observer.observe(wrapRef.value);
+  window.addEventListener('keydown', onPresentKey);
+  document.addEventListener('fullscreenchange', onFullscreenChange);
+  measureWide();
+
+  // 懒渲染：进入视口附近才真正加载 PDF —— 一篇文档里可能有几十个嵌入块，
+  // 全部同时 getDocument + render 会直接把页面拖死。
+  const host = wrapRef.value;
+  if (host && typeof IntersectionObserver !== 'undefined') {
+    viewObserver = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        if (!started) {
+          started = true;
+          void load();
+        }
+        viewObserver?.disconnect();
+        viewObserver = null;
+      },
+      { rootMargin: '400px 0px' },
+    );
+    viewObserver.observe(host);
+  } else {
+    started = true;
+    void load();
+  }
+});
+onBeforeUnmount(() => {
+  observer?.disconnect();
+  observer = null;
+  viewObserver?.disconnect();
+  viewObserver = null;
+  window.removeEventListener('keydown', onPresentKey);
+  document.removeEventListener('fullscreenchange', onFullscreenChange);
+  renderTask?.cancel();
+  void loadingTask.value?.destroy();
+});
+watch(() => props.url, load);
+</script>
+
+<template>
+  <div
+    ref="wrapRef"
+    class="sl-pdf"
+    :class="{ 'sl-pdf--wide': wide }"
+    @wheel="onWheel"
+    @mouseenter="hovering = true"
+    @mouseleave="hovering = false"
+  >
+    <p v-if="failed" class="sl-pdf__error" role="alert">{{ failed }}</p>
+    <p v-else-if="loading || !started" class="sl-pdf__loading">
+      {{ started ? 'PDF 加载中…' : '滚动到这里即加载 PDF' }}
+    </p>
+
+    <div class="sl-pdf__pages">
+      <canvas ref="canvasARef" class="sl-pdf__canvas" />
+      <canvas v-if="showSecond" ref="canvasBRef" class="sl-pdf__canvas" />
+    </div>
+
+    <div class="sl-pdf__bar" @wheel.stop>
+      <button type="button" class="sl-pdf__btn" :disabled="page <= 1" title="上一页" @click="prev">‹</button>
+      <span class="sl-pdf__count">{{ page }} / {{ maxPage }}</span>
+      <button type="button" class="sl-pdf__btn" :disabled="page >= maxPage" title="下一页" @click="next">›</button>
+      <span class="sl-pdf__hint">悬停滚轮翻页</span>
+      <button type="button" class="sl-pdf__btn" title="全屏放映" @click="present">▶ 放映</button>
+      <a class="sl-pdf__btn sl-pdf__btn--link" :href="url" :download="name || ''" title="下载源文件">下载</a>
+    </div>
+
+    <Teleport to="body">
+      <div
+        v-if="presenting"
+        ref="presentRootRef"
+        class="sl-pdf-present"
+        @wheel="onPresentWheel"
+        @click="exitPresent"
+      >
+        <div class="sl-pdf-present__stage" @click.stop>
+          <canvas ref="presentCanvasRef" class="sl-pdf-present__canvas" />
+        </div>
+        <div class="sl-pdf-present__bar" @click.stop>
+          <button type="button" @click="prev" :disabled="page <= 1">上一页</button>
+          <span>{{ page }} / {{ maxPage }}</span>
+          <button type="button" @click="next" :disabled="page >= maxPage">下一页</button>
+          <button type="button" @click="exitPresent">退出</button>
+        </div>
+      </div>
+    </Teleport>
+  </div>
+</template>
+
+<style scoped>
+.sl-pdf {
+  position: relative;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 10px;
+  background: #f3f5f9;
+  padding: 0.5rem 0.5rem 2.2rem;
+  overflow: hidden;
+}
+.sl-pdf__pages { display: flex; justify-content: center; gap: 0.5rem; }
+.sl-pdf__canvas { display: block; box-shadow: 0 2px 12px rgb(15 23 42 / 14%); background: #fff; }
+.sl-pdf__loading, .sl-pdf__error { margin: 1.4rem 0; text-align: center; font-size: 0.78rem; color: var(--iwiki-muted-fg, #6b7280); }
+.sl-pdf__error { color: var(--iwiki-danger, #dc2626); }
+.sl-pdf__bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.6rem;
+  border-top: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  background: var(--iwiki-card, #fff);
+  font-size: 0.72rem;
+  color: var(--iwiki-fg-secondary, #475569);
+}
+.sl-pdf__btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 6px;
+  background: var(--iwiki-card, #fff);
+  color: inherit;
+  font: inherit;
+  font-size: 0.72rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+.sl-pdf__btn:hover:not(:disabled) { border-color: var(--iwiki-primary-border, #c7d9ff); color: var(--iwiki-primary, #2563eb); }
+.sl-pdf__btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.sl-pdf__count { font-variant-numeric: tabular-nums; }
+.sl-pdf__hint { margin-left: auto; color: var(--iwiki-muted-fg, #6b7280); }
+/* 放映层 */
+.sl-pdf-present {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #111318;
+}
+.sl-pdf-present__stage { display: flex; align-items: center; justify-content: center; }
+.sl-pdf-present__canvas {
+  max-width: 96vw;
+  max-height: 90vh;
+  width: auto;
+  height: auto;
+  background: #fff;
+  box-shadow: 0 18px 48px rgb(0 0 0 / 45%);
+}
+.sl-pdf-present__bar {
+  position: absolute;
+  left: 50%;
+  bottom: 1.1rem;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 14%);
+  color: #fff;
+  font-size: 0.76rem;
+}
+.sl-pdf-present__bar button {
+  padding: 0.2rem 0.65rem;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 16%);
+  color: #fff;
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+.sl-pdf-present__bar button:disabled { opacity: 0.4; cursor: not-allowed; }
+</style>

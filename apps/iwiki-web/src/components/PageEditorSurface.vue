@@ -10,6 +10,7 @@ import ResumeEditor from '@/components/ResumeEditor.vue';
 import CollabCursors from '@/components/CollabCursors.vue';
 import CollabCursorsContentEditable from '@/components/CollabCursorsContentEditable.vue';
 import type { usePageEditor } from '@/composables/wiki/usePageEditor';
+import DiagramEmbedNodeView from '@/components/diagram/DiagramEmbedNodeView.vue';
 
 /** 编辑器状态与动作全部来自父级（阅读页）调用一次的 usePageEditor()，本组件只负责渲染编辑器区 */
 type PageEditorApi = ReturnType<typeof usePageEditor>;
@@ -94,8 +95,10 @@ onMounted(() => document.addEventListener('visibilitychange', onVisibilityChange
 onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibilityChange));
 
 /* ---- 文档级字体（仅文字型文档） ---- */
-const DOC_FONT_TYPES = ['doc', 'md'];
+const DOC_FONT_TYPES = ['doc', 'md', 'universal'];
 const supportsDocFont = computed(() => DOC_FONT_TYPES.includes(pageType.value));
+/** 「PPT / PDF / HTML / 流程图」这些内嵌插入项属于万能文档；普通文档的插入菜单不显示 */
+const embedInsertEnabled = computed(() => pageType.value === 'universal');
 const docFont = computed(() => (typeof pageConfig.value.font === 'string' ? pageConfig.value.font : ''));
 function setDocFont(value: string) {
   const next = { ...pageConfig.value };
@@ -200,6 +203,46 @@ async function uploadImage(file: File, onProgress?: (percent: number) => void) {
 async function uploadFile(file: File, onProgress?: (percent: number) => void) {
   return api.uploadFile(file, onProgress);
 }
+
+/**
+ * 万能文档的富内容上传：
+ * - ppt/pptx：**不再做服务端转换**（那依赖 LibreOffice）。改为保留源文件，
+ *   渲染时交给微软 Office 在线预览（见 SlOfficeViewer）——零安装、零转换、不会卡在上传中。
+ *   若后续要"和 PDF 完全一致"的私有预览，可在此处接入云端转换后再返回 PDF 的 fileId。
+ * - html：走受控通道（服务端写死 CSP sandbox）
+ * - pdf：普通文件上传
+ */
+async function uploadEmbed(
+  file: File,
+  kind: 'pdf' | 'ppt' | 'html' | 'file',
+  onProgress?: (percent: number) => void
+): Promise<{ fileId: string; srcFileId: string; name: string; size: number; warning?: string }> {
+  if (kind === 'html') {
+    const text = await file.text();
+    const stored = await api.uploadHtmlSnippet(file.name, text);
+    return { fileId: stored.filename, srcFileId: stored.filename, name: stored.name, size: file.size };
+  }
+  if (kind === 'pdf' || kind === 'file') {
+    const stored = await api.uploadFile(file, onProgress);
+    return { fileId: stored.filename, srcFileId: stored.filename, name: stored.name, size: file.size };
+  }
+  // ppt：只存源文件，预览交给 Office 在线预览（不依赖本机 LibreOffice）
+  const source = await api.uploadFile(file, onProgress);
+  return {
+    fileId: source.filename,
+    srcFileId: source.filename,
+    name: file.name,
+    size: file.size,
+  };
+}
+
+/** 嵌入块右键「评论这块内容」：复用既有评论输入流程（锚点=块坐标编码） */
+function onEmbedComment(payload: { blockId: string; blockName: string; kind: string }) {
+  emit('editor-comment', {
+    text: payload.blockName,
+    anchorJson: JSON.stringify({ kind: 'block', blockId: payload.blockId, embedKind: payload.kind }),
+  });
+}
 </script>
 
 <template>
@@ -240,11 +283,12 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
           @update:doc-align="setDocAlign"
         />
         <SlBlockEditor
-          v-else-if="pageType === 'doc' && (editorMode === 'block' || isDraftNew)"
+          v-else-if="(pageType === 'doc' && (editorMode === 'block' || isDraftNew)) || pageType === 'universal'"
           :key="collabDocFragment ? `yjs-${pageId}` : `md-${pageId}`"
           ref="blockEditorRef"
           v-model="content"
           :doc-json="(pageConfig.doc as Record<string, unknown> | undefined) ?? null"
+          :diagram-node-view="DiagramEmbedNodeView"
           :collab-fragment="collabDocFragment"
           :seed-allowed="collabDocSeedAllowed"
           :doc-font="supportsDocFont ? docFont : ''"
@@ -254,7 +298,9 @@ async function uploadFile(file: File, onProgress?: (percent: number) => void) {
           :comments-enabled="commentsEnabled ?? false"
           :collab-editor="collabMode === 'collab'"
           :upload-image="uploadImage"
+          :upload-embed="embedInsertEnabled ? uploadEmbed : undefined"
           @update:doc-json="pageConfig = { ...pageConfig, doc: $event }"
+          @embed-comment="onEmbedComment"
           @update:doc-font="setDocFont($event)"
           @update:doc-align="setDocAlign($event)"
           @comment="onEditorComment"

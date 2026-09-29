@@ -1224,6 +1224,69 @@ export const api = {
   },
 
   /** 上传任意文件到后端 upload 目录，返回下载链接 */
+  /**
+   * Office（ppt/pptx/doc/docx）→ PDF：由服务端 LibreOffice 转换，返回转换后 PDF 的文件信息。
+   * 未安装 LibreOffice 时抛错（调用方降级为附件卡片模式）。
+   */
+  async convertOfficeFile(
+    file: File,
+    onProgress?: (percent: number) => void
+  ): Promise<{ url: string; filename: string; name: string; type: string }> {
+    const token = getToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/octet-stream',
+      'X-Filename': encodeURIComponent(file.name || 'source.pptx'),
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    let status: number;
+    let data: { error?: string; url?: string; filename?: string; name?: string; type?: string };
+    try {
+      const res = await uploadWithProgress('/uploads/convert-office', file, headers, onProgress);
+      status = res.status;
+      data = res.data;
+    } catch {
+      throw new Error('无法连接后端 API，暂时无法在线转换 PPT');
+    }
+    if (status < 200 || status >= 300 || !data.url) {
+      throw new Error(data.error ?? `PPT 转换失败 (${status})`);
+    }
+    const path = data.url.startsWith('/api/') ? data.url.slice(4) : data.url;
+    return {
+      url: path,
+      filename: data.filename ?? '',
+      name: data.name ?? file.name,
+      type: data.type ?? '.pdf',
+    };
+  },
+
+  /** 内嵌 HTML 片段上传（受控通道：服务端强制 CSP sandbox） */
+  async uploadHtmlSnippet(
+    fileName: string,
+    content: string
+  ): Promise<{ url: string; filename: string; name: string }> {
+    const token = getToken();
+    const res = await fetch('/api/uploads/html', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'X-Filename': encodeURIComponent(fileName || 'page.html'),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: content,
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      url?: string;
+      filename?: string;
+      name?: string;
+    };
+    if (!res.ok || !data.filename) {
+      throw new Error(data.error ?? `HTML 上传失败 (${res.status})`);
+    }
+    const path = (data.url ?? '').startsWith('/api/') ? String(data.url).slice(4) : String(data.url ?? '');
+    return { url: path, filename: data.filename, name: data.name ?? fileName };
+  },
+
   async uploadFile(
     file: File,
     onProgress?: (percent: number) => void

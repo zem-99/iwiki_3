@@ -38,7 +38,8 @@ import TableViewer from '@/components/TableViewer.vue';
 import SlidesViewer from '@/components/slides/SlidesViewer.vue';
 import PageLevelComments from '@/components/slides/PageLevelComments.vue';
 import ResumeViewer from '@/components/ResumeViewer.vue';
-import { SlDocViewer } from '@sse/ui';
+import { SlBlockEditor, SlDocViewer } from '@sse/ui';
+import DiagramEmbedNodeView from '@/components/diagram/DiagramEmbedNodeView.vue';
 import PageTypeBadge from '@/components/PageTypeBadge.vue';
 import PageExportMenu from '@/components/PageExportMenu.vue';
 import { useDiagramGrid } from '@/composables/wiki/useDiagramGrid';
@@ -616,7 +617,7 @@ let headingEls: { key: string; el: HTMLElement }[] = [];
 /** 是否显示大纲：富文档/Markdown 才有（阅读态与协同编辑态都显示在左栏） */
 const hasToc = computed(() => {
   const type = page.value?.pageType ?? 'doc';
-  return tocItems.value.length > 0 && (type === 'doc' || type === 'md');
+  return tocItems.value.length > 0 && (type === 'doc' || type === 'md' || type === 'universal');
 });
 
 /** 当前标题宿主：编辑态 = Tiptap / 分栏预览；阅读态 = 正文容器 */
@@ -1052,7 +1053,8 @@ function onEditorAnchorClick(annotationId: string) {
 /** 富文档若保存了结构化正文，阅读端直接渲染它，不再走 Markdown 往返 */
 const hasStructuredDoc = computed(() => {
   const type = page.value?.pageType ?? 'doc';
-  if (type !== 'doc') return false;
+  // 富文档与万能文档都是块文档（pageConfig.doc），共用结构化渲染
+  if (type !== 'doc' && type !== 'universal') return false;
   const doc = page.value?.pageConfig?.doc as { content?: unknown } | undefined;
   return Array.isArray(doc?.content);
 });
@@ -1651,10 +1653,18 @@ function formatReadTime(readAt: string): string {
             @slide-change="onSlideChange"
           />
           <ResumeViewer v-else-if="page.pageType === 'resume'" :config="page.pageConfig" />
-          <div v-else-if="page.pageType && !['doc', 'md', 'canvas', 'diagram', 'table', 'slides', 'resume'].includes(page.pageType)" class="doc-article__type-placeholder">
+          <div v-else-if="page.pageType && !['doc', 'md', 'canvas', 'diagram', 'table', 'slides', 'resume', 'universal'].includes(page.pageType)" class="doc-article__type-placeholder">
             <strong>PPT 文档</strong>
             <p>该文档使用独立结构化编辑器，阅读投影将在对应编辑器完成后启用。</p>
           </div>
+          <!-- 万能文档：复用块编辑器的只读模式渲染 —— 与编辑页同一套 schema/nodeView，
+               嵌入块（PDF 翻页/放映、HTML 内嵌、附件卡）在查看页照常可交互 -->
+          <SlBlockEditor
+            v-else-if="page.pageType === 'universal' && page.pageConfig?.doc"
+            :doc-json="page.pageConfig.doc as Record<string, unknown>"
+            readonly
+                      :diagram-node-view="DiagramEmbedNodeView"
+/>
           <!-- 有结构化正文时用编辑器同一份 JSON 渲染，保证「发布所见 = 编辑所见」 -->
           <SlDocViewer v-else-if="hasStructuredDoc" :doc="page.pageConfig!.doc as Record<string, unknown>" />
           <SlMarkdownView v-else :content="displayContent" @navigate="onMarkdownNavigate" />

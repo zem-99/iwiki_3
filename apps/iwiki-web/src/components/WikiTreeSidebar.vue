@@ -266,7 +266,7 @@ function toPageNode(
     locked?: boolean;
     hasChildren?: boolean;
     collabMode?: 'collab' | 'normal';
-    pageType?: 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume';
+    pageType?: 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume' | 'universal';
   }
 ): BranchNode {
   const loadedChildren = wiki.getChildPages(spaceId, p.id);

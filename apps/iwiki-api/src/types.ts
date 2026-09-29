@@ -98,7 +98,7 @@ export interface Space {
 }
 
 export type EditorMode = 'rich' | 'markdown' | 'block';
-export type PageType = 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume';
+export type PageType = 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume' | 'universal';
 /** collab=共享在线文档（Yjs 多人实时协作，最后发布者为准）；normal=普通文档（单人编辑，保存走三路合并） */
 export type CollabMode = 'collab' | 'normal';
 

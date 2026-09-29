@@ -14,6 +14,8 @@ const menu = ref<HTMLElement | null>(null);
  * 每项给出图标、名称和一句说明，扫一眼就知道该选哪个。
  */
 const GROUPS: { title: string; types: PageType[] }[] = [
+  // 万能文档：置顶，富内容混排载体
+  { title: '万能内容', types: ['universal'] },
   { title: '文档', types: ['doc', 'md'] },
   { title: '结构化内容', types: ['table', 'slides', 'diagram', 'resume'] },
   { title: '其他', types: ['canvas'] },

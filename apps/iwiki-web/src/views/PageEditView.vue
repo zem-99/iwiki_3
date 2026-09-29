@@ -69,6 +69,52 @@ const permTier = computed(() => {
   if (visibility.value === 'public') return allowAllEdit.value ? 'public-edit' : 'public-view';
   return visibility.value;
 });
+/**
+ * 发布前清洗：剔除「上传未完成」的半成品块
+ * （嵌入块缺 fileId/srcFileId、图片缺 src）—— 这类节点进正文后表现为刷新空白。
+ */
+function stripIncompleteEmbeds(doc: Record<string, unknown> | null | undefined) {
+  let removed = 0;
+  const isIncomplete = (node: Record<string, unknown> | null | undefined) => {
+    if (!node || typeof node !== 'object') return false;
+    const attrs = (node.attrs ?? {}) as Record<string, unknown>;
+    if (node.type === 'richEmbed') return !attrs.fileId && !attrs.srcFileId;
+    if (node.type === 'image') return !attrs.src;
+    return false;
+  };
+  const walk = (node: unknown): unknown => {
+    if (!node || typeof node !== 'object') return node;
+    const copy = { ...(node as Record<string, unknown>) };
+    const children = copy.content;
+    if (Array.isArray(children)) {
+      const kept: unknown[] = [];
+      for (const child of children) {
+        if (isIncomplete(child as Record<string, unknown>)) {
+          removed += 1;
+          continue;
+        }
+        kept.push(walk(child));
+      }
+      copy.content = kept;
+    }
+    return copy;
+  };
+  return { doc: walk(doc) as Record<string, unknown> | null | undefined, removed };
+}
+
+/** 发布：先清洗半成品块，再走原有发布流程 */
+function onPublish() {
+  const cleaned = stripIncompleteEmbeds(pageConfig.value.doc as Record<string, unknown> | null | undefined);
+  if (cleaned.removed > 0) {
+    const ok = window.confirm(
+      `检测到 ${cleaned.removed} 个未完成的上传（内容不完整，会导致查看页空白），发布前会自动移除它们。是否继续？`
+    );
+    if (!ok) return;
+    pageConfig.value = { ...pageConfig.value, doc: cleaned.doc ?? undefined };
+  }
+  void publish();
+}
+
 function applyPermTier(key: string) {
   if (key === 'public-view') {
     visibility.value = 'public';
@@ -270,7 +316,7 @@ onBeforeRouteLeave(async (_to, _from, next) => {
         </SlButton>
         <SlButton v-if="!isPersonalDoc" variant="secondary" size="sm" @click="membersPanelOpen = true">成员</SlButton>
         <SlButton variant="secondary" size="sm" :loading="savingDraft" @click="saveDraft">暂存</SlButton>
-        <SlButton size="sm" :disabled="!ready" @click="publish">发布</SlButton>
+        <SlButton size="sm" :disabled="!ready" @click="onPublish">发布</SlButton>
         <details class="doc-edit__more">
           <summary>⋯ 更多</summary>
           <div class="doc-edit__more-menu">
@@ -287,7 +333,15 @@ onBeforeRouteLeave(async (_to, _from, next) => {
     </header>
 
     <div class="doc-edit__paper">
-      <PageEditorSurface :editor="editor" />
+      <!-- 编辑器初始化（Tiptap 扩展注册等）需要一点时间，先给骨架，避免"白屏顿一下" -->
+      <div v-if="!editor.ready.value" class="doc-edit__skeleton" aria-busy="true" aria-label="编辑器加载中">
+        <span class="doc-edit__skeleton-line" style="width: 46%" />
+        <span class="doc-edit__skeleton-line" style="width: 92%" />
+        <span class="doc-edit__skeleton-line" style="width: 78%" />
+        <span class="doc-edit__skeleton-line" style="width: 86%" />
+        <span class="doc-edit__skeleton-line" style="width: 34%" />
+      </div>
+      <PageEditorSurface v-else :editor="editor" />
     </div>
 
     <SlModal v-model="showPermModal" title="文档权限" width="480px">
@@ -445,7 +499,27 @@ onBeforeRouteLeave(async (_to, _from, next) => {
 .doc-edit__more-menu button:hover { background: var(--iwiki-muted, #f3f4f6); }
 .doc-edit__more-danger { color: var(--iwiki-danger, #f54a45); }
 /* 演示文稿需要整幅舞台：窄栏会把画布压得过小 */
-.doc-edit--slides .doc-edit__paper {
+.doc-edit--slides /* 编辑器就绪前的骨架屏 */
+.doc-edit__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1.5rem 0.25rem;
+}
+.doc-edit__skeleton-line {
+  display: block;
+  height: 0.85rem;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--iwiki-muted, #f1f3f5) 25%, var(--iwiki-border-subtle, #e9ecef) 37%, var(--iwiki-muted, #f1f3f5) 63%);
+  background-size: 400% 100%;
+  animation: doc-edit-skeleton 1.2s ease-in-out infinite;
+}
+@keyframes doc-edit-skeleton {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+.doc-edit__paper {
   max-width: none;
   padding: 0;
 }

@@ -42,7 +42,7 @@ export function usePageEditor() {
   const content = ref('');
   const editorMode = ref<EditorMode>('rich');
   const collabMode = ref<CollabMode>('collab');
-  const pageType = ref<'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume'>('doc');
+  const pageType = ref<'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume' | 'universal'>('doc');
   const pageConfig = ref<Record<string, unknown>>({});
   /**
    * 只影响呈现的配置键（文档字体等）不算「结构化内容」。
@@ -310,8 +310,8 @@ export function usePageEditor() {
       const queryMode: EditorMode =
         route.query.mode === 'markdown' ? 'markdown' : route.query.mode === 'block' ? 'block' : 'rich';
       const sp = wiki.getSpace(spaceId.value);
-      const queryType = ['doc', 'md', 'diagram', 'table', 'slides', 'canvas', 'resume'].includes(String(route.query.type))
-        ? (String(route.query.type) as 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume')
+      const queryType = ['doc', 'md', 'diagram', 'table', 'slides', 'canvas', 'resume', 'universal'].includes(String(route.query.type))
+        ? (String(route.query.type) as 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume' | 'universal')
         : queryMode === 'markdown' ? 'md' : 'doc';
       const defaultVis: PageVisibility = sp?.isPersonal ? 'private' : 'public';
       // 创建菜单带过来的权限（?perm=&allowAllEdit=&editors=）

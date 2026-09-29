@@ -4,7 +4,7 @@
  * 与编辑器共用同一套 schema，因此「编辑时看到的」和「发布后渲染的」完全一致，
  * 不再经过 Markdown 往返。
  */
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue';
 import { Editor, type JSONContent } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
@@ -16,6 +16,8 @@ import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import Image from '@tiptap/extension-image';
 import { common, createLowlight } from 'lowlight';
 import { VideoEmbed } from '../markdown/video-node';
+import { RichEmbed } from '../embed/embed-node';
+import { DiagramEmbed } from '../embed/diagram-node';
 import { InlineFontMark } from '../markdown/inline-font-mark';
 import { InlineAlignMark } from '../markdown/inline-align-mark';
 
@@ -39,6 +41,9 @@ function mount() {
     element,
     editable: false,
     content: normalized as JSONContent,
+    // 自定义 nodeView（万能文档的嵌入块）需要 Vue 组件上下文，手动 new Editor 时必须显式传。
+    // 注意要传「内部实例」（它有 appContext），传 .proxy 拿不到 appContext，nodeView 不会接管渲染。
+    contentComponent: getCurrentInstance() as never,
     extensions: [
       StarterKit.configure({ codeBlock: false }),
       Link.configure({ openOnClick: false, autolink: true }),
@@ -51,13 +56,16 @@ function mount() {
       // 与编辑器同一套 schema：正文里的图片节点要能原样渲染出来
       Image.configure({ inline: false, allowBase64: false }),
       VideoEmbed.configure({ readonly: true }),
+      // 万能文档的富内容嵌入块：查看页同样用同一套 nodeView（PDF 翻页、HTML 内嵌照常可用）
+      RichEmbed.configure({ readonly: true }),
+      DiagramEmbed.configure({ readonly: true }),
       Table,
       TableRow,
       TableHeader,
       TableCell,
       CodeBlockLowlight.configure({ lowlight, defaultLanguage: 'plaintext' }),
     ],
-  });
+  } as never);
 }
 
 watch([() => props.doc, root], mount, { immediate: true });
