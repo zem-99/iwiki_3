@@ -1,4 +1,11 @@
 import { apiUrl } from '@/config/api-base';
+import { setFileBasePath } from '@sse/ui';
+
+/** 让嵌入块的文件直链跟随同一环境前缀（dev=/api，生产=/iwiki-api） */
+setFileBasePath((import.meta.env.VITE_API_BASE as string) || '/api');
+
+/** 与 setFileBasePath 同一来源的 API 前缀，给原生 fetch 用 */
+const API_BASE = (import.meta.env.VITE_API_BASE as string) || '/api';
 
 const TOKEN_KEY = 'iwiki-token';
 
@@ -255,9 +262,9 @@ export const api = {
     return request<{ users: { id: string; name: string }[] }>('/auth/users');
   },
 
-  searchUsers(q: string) {
+  searchUsers(q: string, scope: 'all' | 'teams' = 'all') {
     return request<{ users: { id: string; name: string; avatarUrl?: string }[] }>(
-      `/auth/users/search?q=${encodeURIComponent(q)}`
+      `/auth/users/search?q=${encodeURIComponent(q)}&scope=${scope}`
     );
   },
 
@@ -349,6 +356,11 @@ export const api = {
         title: string;
         updatedAt: string;
         visibility: import('@/stores/wiki').PageVisibility;
+        allowAllEdit?: boolean;
+        collabMode?: 'normal' | 'collab';
+        pageType?: import('@/stores/wiki').PageType;
+        pageConfig?: Record<string, unknown>;
+        viewCount?: number;
         editorId?: string;
         editor?: string;
         editors?: { id: string; name: string }[];
@@ -570,6 +582,8 @@ export const api = {
       endOffset?: number;
       body: string;
       commentId?: string | null;
+      /** 评论锚点（协同文档存 Yjs 相对位置编码 JSON） */
+      anchorJson?: string;
     }
   ) {
     return request<{ annotation: import('@/types/comment').PageAnnotation }>(
@@ -858,6 +872,7 @@ export const api = {
     title: string;
     parentId?: string | null;
     visibility?: string;
+    allowAllEdit?: boolean;
     allowedUserIds?: string[];
     editorUserIds?: string[];
     content?: string;
@@ -879,36 +894,36 @@ export const api = {
   updatePageVisibility(
     pageId: string,
     visibility: 'public' | 'private' | 'restricted',
-    allowedUserIds?: string[]
+    allowAllEdit?: boolean
   ) {
     return request<{ page: import('@/stores/wiki').WikiPage }>(
       `/pages/${encodeURIComponent(pageId)}/visibility`,
-      {
-        method: 'PUT',
-        body: JSON.stringify(
-          allowedUserIds ? { visibility, allowedUserIds } : { visibility }
-        ),
-      }
+      { method: 'PUT', body: JSON.stringify({ visibility, allowAllEdit }) }
     );
   },
 
-  /**
-   * 一次提交权限弹窗里的全部设置：可见性 + 可查看成员 + 可编辑成员 + 用户组授权。
-   * 弹窗点「完成」走这里，四项立刻落库，不用等下一次「保存 / 发布」。
-   */
-  updatePagePermissions(
+  /** 元数据轻量自动保存（去发布化）：标题 / 可见性 / 所有人可编辑 / pageConfig，不动正文不写版本 */
+  updatePageMeta(
     pageId: string,
-    body: {
-      visibility?: 'public' | 'private' | 'restricted';
-      allowedUserIds?: string[];
-      editorUserIds?: string[];
-      allowedTeams?: { teamId: string; role: 'viewer' | 'editor' }[];
-    }
+    body: { title?: string; visibility?: string; allowAllEdit?: boolean; pageConfig?: Record<string, unknown> }
   ) {
     return request<{ page: import('@/stores/wiki').WikiPage }>(
-      `/pages/${encodeURIComponent(pageId)}/permissions`,
-      { method: 'PUT', body: JSON.stringify(body) }
+      `/pages/${encodeURIComponent(pageId)}/meta`,
+      { method: 'PATCH', body: JSON.stringify(body) }
     );
+  },
+
+  /** 文档成员面板数据：所有者 / 可编辑 / 可查看成员（含头像） */
+  getPageMembers(pageId: string) {
+    return request<{
+      pageId: string;
+      visibility: 'public' | 'private' | 'restricted';
+      allowAllEdit: boolean;
+      canEdit: boolean;
+      owner: { id: string; name: string; avatarUrl?: string };
+      editors: { id: string; name: string }[];
+      viewers: { id: string; name: string; avatarUrl?: string }[];
+    }>(`/pages/${encodeURIComponent(pageId)}/members`);
   },
 
   updatePage(
@@ -917,6 +932,7 @@ export const api = {
       title?: string;
       content?: string;
       visibility?: string;
+      allowAllEdit?: boolean;
       allowedUserIds?: string[];
       editorMode?: 'rich' | 'markdown' | 'block';
     }
@@ -1046,6 +1062,7 @@ export const api = {
     draftContent: string;
     title?: string;
     visibility?: string;
+    allowAllEdit?: boolean;
     allowedUserIds?: string[];
     allowedTeams?: { teamId: string; role: 'viewer' | 'editor' }[];
     editorUserIds?: string[];
@@ -1211,6 +1228,92 @@ export const api = {
         );
       })(),
     };
+  },
+
+  /**
+   * 一次提交权限弹窗里的全部设置：可见性 + 可查看成员 + 可编辑成员 + 用户组授权。
+   * 弹窗点「完成」走这里，四项立刻落库，不用等下一次「保存 / 发布」。
+   * allowAllEdit 即「所有人可编辑」（仅 public 生效，后端不传即不动）。
+   */
+  updatePagePermissions(
+    pageId: string,
+    body: {
+      visibility?: 'public' | 'private' | 'restricted';
+      allowedUserIds?: string[];
+      editorUserIds?: string[];
+      allowedTeams?: { teamId: string; role: 'viewer' | 'editor' }[];
+      allowAllEdit?: boolean;
+    }
+  ) {
+    return request<{ page: import('@/stores/wiki').WikiPage }>(
+      `/pages/${encodeURIComponent(pageId)}/permissions`,
+      { method: 'PUT', body: JSON.stringify(body) }
+    );
+  },
+
+  /**
+   * Office（ppt/pptx/doc/docx）→ PDF：由服务端 LibreOffice 转换，返回转换后 PDF 的文件信息。
+   * 未安装 LibreOffice 时抛错（调用方降级为附件卡片模式）。
+   */
+  async convertOfficeFile(
+    file: File,
+    onProgress?: (percent: number) => void
+  ): Promise<{ url: string; filename: string; name: string; type: string }> {
+    const token = getToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/octet-stream',
+      'X-Filename': encodeURIComponent(file.name || 'source.pptx'),
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    let status: number;
+    let data: { error?: string; url?: string; filename?: string; name?: string; type?: string };
+    try {
+      const res = await uploadWithProgress('/uploads/convert-office', file, headers, onProgress);
+      status = res.status;
+      data = res.data;
+    } catch {
+      throw new Error('无法连接后端 API，暂时无法在线转换 PPT');
+    }
+    if (status < 200 || status >= 300 || !data.url) {
+      throw new Error(data.error ?? `PPT 转换失败 (${status})`);
+    }
+    const path = data.url.startsWith('/api/') ? data.url.slice(4) : data.url;
+    return {
+      url: path,
+      filename: data.filename ?? '',
+      name: data.name ?? file.name,
+      type: data.type ?? '.pdf',
+    };
+  },
+
+  /** 内嵌 HTML 片段上传（受控通道：服务端强制 CSP sandbox） */
+  async uploadHtmlSnippet(
+    fileName: string,
+    content: string
+  ): Promise<{ url: string; filename: string; name: string }> {
+    const token = getToken();
+    // 注意：前缀要跟随环境（dev=/api，生产=/iwiki-api），不能写死 /api，
+    // 否则生产环境会打到被前端 SPA 接管的 /api 上，静态目录对 POST 返回 405。
+    const res = await fetch(`${API_BASE}/uploads/html`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'X-Filename': encodeURIComponent(fileName || 'page.html'),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: content,
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      url?: string;
+      filename?: string;
+      name?: string;
+    };
+    if (!res.ok || !data.filename) {
+      throw new Error(data.error ?? `HTML 上传失败 (${res.status})`);
+    }
+    const path = (data.url ?? '').startsWith('/api/') ? String(data.url).slice(4) : String(data.url ?? '');
+    return { url: path, filename: data.filename, name: data.name ?? fileName };
   },
 
   /** 上传任意文件到后端 upload 目录，返回下载链接 */

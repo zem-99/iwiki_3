@@ -106,13 +106,13 @@ router.get('/:spaceId/catalog', authMiddleware, (req, res) => {
     parentPageId
       ? db
           .prepare(
-            `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, editor_mode, published, collab_mode, page_type, page_config
+            `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, editor_mode, published, collab_mode, allow_all_edit, page_type, page_config
              FROM pages WHERE deleted_at IS NULL AND space_id = ? AND parent_id = ? ORDER BY title COLLATE NOCASE ASC`
           )
           .all(space.id, parentPageId)
       : db
           .prepare(
-            `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, editor_mode, published, collab_mode, page_type, page_config
+            `SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, editor_mode, published, collab_mode, allow_all_edit, page_type, page_config
              FROM pages WHERE deleted_at IS NULL AND space_id = ? AND parent_id IS NULL ORDER BY title COLLATE NOCASE ASC`
           )
           .all(space.id)
@@ -230,7 +230,7 @@ router.get('/:spaceId/documents', authMiddleware, (req, res) => {
     const chunkRows = db
       .prepare(
         `SELECT p.id, p.space_id, p.parent_id, p.title, p.editor_id, p.visibility, p.updated_at,
-                p.editor_mode, p.published, p.collab_mode, p.page_type, p.page_config,
+                p.editor_mode, p.published, p.collab_mode, p.allow_all_edit, p.page_type, p.page_config,
                 length(CAST(p.content AS BLOB)) AS size_bytes,
                 CASE WHEN p.content LIKE '> 🤖%' THEN 1 ELSE 0 END AS ai_note,
                 pv.viewed_at AS last_viewed_at,
@@ -439,7 +439,7 @@ router.get('/:spaceId/tree', authMiddleware, (req, res) => {
   // 可见成员一次性批量读出，避免逐页 N+1 查询导致目录加载卡顿
   const pageRows = db
     .prepare(
-      'SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, editor_mode, published, collab_mode, page_type, page_config FROM pages WHERE deleted_at IS NULL'
+      'SELECT id, space_id, parent_id, title, editor_id, visibility, updated_at, editor_mode, published, collab_mode, allow_all_edit, page_type, page_config FROM pages WHERE deleted_at IS NULL'
     )
     .all() as Parameters<typeof mapPageTreeMeta>[0][];
   const allowedByPage = getAllowedUserIdsByPage();
@@ -660,6 +660,15 @@ router.put('/:spaceId', authMiddleware, (req, res) => {
     new Date().toISOString().slice(0, 10),
     space.id
   );
+  // 权限相关字段变化 → 其他端目录/列表实时刷新（可见范围变了，列表内容会变）
+  if (
+    visibility !== undefined ||
+    allowedUserIds !== undefined ||
+    allowedTeams !== undefined ||
+    memberAccess !== undefined
+  ) {
+    broadcastCatalogChange(space.id, space.parentId ?? null);
+  }
   const updated = db.prepare('SELECT * FROM spaces WHERE id = ?').get(space.id);
   res.json({ space: mapSpace(updated as Parameters<typeof mapSpace>[0]) });
 });

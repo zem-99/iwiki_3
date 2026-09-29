@@ -7,6 +7,10 @@ import AiChatPanel from '@/components/AiChatPanel.vue';
 import { useSpacesHome } from '@/composables/wiki/useSpacesHome';
 import { useCreateSpace } from '@/composables/wiki/useCreateSpace';
 import { useStartNewDocument } from '@/composables/wiki/useStartNewDocument';
+import WikiTreeContextMenu from '@/components/WikiTreeContextMenu.vue';
+import type { TreeContextMenuItem } from '@/composables/wiki/tree-context-types';
+import { useFavoriteStore } from '@/stores/wiki/useFavoriteStore';
+import { useRecentReadStore } from '@/stores/wiki/useRecentReadStore';
 
 type TabKey = 'recent' | 'owned' | 'shared';
 
@@ -16,6 +20,8 @@ const { wiki, recentRead, formatReadTime, openPage } = useSpacesHome();
 const { showModal: showCreate, name: newName, openModal, closeModal, submit: createSpace } =
   useCreateSpace();
 const { startNewDocument, starting } = useStartNewDocument();
+const favoriteStore = useFavoriteStore();
+const recentReadStore = useRecentReadStore();
 
 const tab = ref<TabKey>('recent');
 const RECENT_PAGE_SIZE = 8;
@@ -110,6 +116,109 @@ function openRow(row: DocRow) {
   openPage(row.spaceId, row.pageId);
 }
 
+/* ---- 删除：右键菜单与 hover 图标共用同一入口（权限允许时） ---- */
+function canDeleteRow(row: DocRow) {
+  const page = wiki.getPage(row.pageId);
+  return Boolean(page && wiki.canDeletePage(page));
+}
+
+async function confirmAndDelete(row: DocRow) {
+  const page = wiki.getPage(row.pageId);
+  if (!page || !wiki.canDeletePage(page)) return;
+  const hasChildren = wiki.getPagesBySpace(page.spaceId).some((p) => p.parentId === page.id);
+  const suffix = hasChildren ? '（含子文档）' : '';
+  if (!confirm(`确定删除「${page.title}」${suffix}？`)) return;
+  try {
+    await wiki.deletePage(row.pageId);
+    // 最近访问是独立快照：本地立即移除，再后台刷新兜底同步服务端
+    recentReadStore.forgetPage(row.pageId);
+    void recentReadStore.refreshRecentRead();
+  } catch (e) {
+    window.alert(e instanceof Error ? e.message : '删除失败');
+  }
+}
+
+/* ---- 右键菜单：打开 / 收藏 / 置顶 / 删除 ---- */
+const ctxOpen = ref(false);
+const ctxX = ref(0);
+const ctxY = ref(0);
+const ctxItems = ref<TreeContextMenuItem[]>([]);
+const ctxTarget = ref<{ id: string; spaceId: string; title: string } | null>(null);
+
+function onRowContextMenu(e: MouseEvent, row: DocRow) {
+  const p = wiki.getPage(row.pageId);
+  if (!p) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const items: TreeContextMenuItem[] = [{ id: 'open-page', label: '打开' }];
+  // 收藏 / 置顶与文档权限无关，只要看得见就能收藏
+  const favorited = favoriteStore.isFavorited(p.id);
+  items.push(
+    favorited ? { id: 'unfavorite-page', label: '取消收藏' } : { id: 'favorite-page', label: '收藏' }
+  );
+  if (favorited) {
+    items.push(
+      favoriteStore.isPinned(p.id)
+        ? { id: 'unpin-page', label: '取消置顶' }
+        : { id: 'pin-page', label: '置顶' }
+    );
+  }
+  if (wiki.canDeletePage(p)) {
+    items.push({ id: 'delete-page', label: '删除', danger: true, dividerBefore: true });
+  }
+  ctxTarget.value = { id: p.id, spaceId: p.spaceId, title: p.title };
+  ctxItems.value = items;
+  ctxX.value = e.clientX;
+  ctxY.value = e.clientY;
+  ctxOpen.value = true;
+}
+
+function closeCtx() {
+  ctxOpen.value = false;
+}
+
+async function handleCtxSelect(id: string) {
+  closeCtx();
+  const target = ctxTarget.value;
+  if (!target) return;
+  if (id === 'open-page') {
+    openPage(target.spaceId, target.id);
+    return;
+  }
+  if (
+    id === 'favorite-page' ||
+    id === 'unfavorite-page' ||
+    id === 'pin-page' ||
+    id === 'unpin-page'
+  ) {
+    const page = wiki.getPage(target.id);
+    const space = page ? wiki.getSpace(page.spaceId) : undefined;
+    if (!page || !space) return;
+    try {
+      if (id === 'favorite-page') await favoriteStore.favorite(page, space);
+      else if (id === 'unfavorite-page') await favoriteStore.unfavorite(page.id);
+      else await favoriteStore.setPinned(page, space, id === 'pin-page');
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : '操作失败');
+    }
+    return;
+  }
+  if (id === 'delete-page') {
+    const page = wiki.getPage(target.id);
+    if (!page || !wiki.canDeletePage(page)) return;
+    const hasChildren = wiki.getPagesBySpace(page.spaceId).some((p) => p.parentId === page.id);
+    const suffix = hasChildren ? '（含子文档）' : '';
+    if (!confirm(`确定删除「${page.title}」${suffix}？`)) return;
+    try {
+      await wiki.deletePage(target.id);
+      recentReadStore.forgetPage(target.id);
+      void recentReadStore.refreshRecentRead();
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : '删除失败');
+    }
+  }
+}
+
 async function newDocument() {
   const personal = wiki.getPersonalSpace();
   await startNewDocument(personal?.id, null, 'rich');
@@ -176,6 +285,7 @@ const greetingHint = computed(() => {
             :key="row.key"
             class="home__row"
             @click="openRow(row)"
+            @contextmenu="onRowContextMenu($event, row)"
           >
             <span class="home__cell home__cell--title">
               <span class="home__doc-icon" aria-hidden="true">
@@ -191,6 +301,18 @@ const greetingHint = computed(() => {
             <span class="home__cell home__cell--time">
               {{ row.readAt ? formatReadTime(row.readAt) : row.updatedAt }}
             </span>
+            <button
+              v-if="canDeleteRow(row)"
+              type="button"
+              class="home__row-del"
+              title="删除文档"
+              aria-label="删除文档"
+              @click.stop="confirmAndDelete(row)"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+              </svg>
+            </button>
           </li>
         </ul>
 
@@ -219,6 +341,15 @@ const greetingHint = computed(() => {
         <SlButton @click="createSpace">创建</SlButton>
       </template>
     </SlModal>
+
+    <WikiTreeContextMenu
+      v-if="ctxOpen"
+      :x="ctxX"
+      :y="ctxY"
+      :items="ctxItems"
+      @select="handleCtxSelect"
+      @close="closeCtx"
+    />
   </div>
 </template>
 
@@ -329,6 +460,7 @@ const greetingHint = computed(() => {
 }
 .home__rows { list-style: none; margin: 0; padding: 0; }
 .home__row {
+  position: relative;
   align-items: center;
   padding: 0.5rem 1rem;
   border-bottom: 1px solid var(--iwiki-border-subtle);
@@ -337,6 +469,38 @@ const greetingHint = computed(() => {
 }
 .home__row:last-child { border-bottom: none; }
 .home__row:hover { background: var(--iwiki-muted-hover); }
+/* hover 删除图标：默认隐藏，行悬停显示；仅权限允许时渲染 */
+.home__row-del {
+  position: absolute;
+  right: 0.6rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--iwiki-muted-fg);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--iwiki-duration) var(--iwiki-ease),
+              color var(--iwiki-duration) var(--iwiki-ease),
+              border-color var(--iwiki-duration) var(--iwiki-ease),
+              background var(--iwiki-duration) var(--iwiki-ease);
+}
+.home__row:hover .home__row-del,
+.home__row-del:focus-visible {
+  opacity: 1;
+}
+.home__row-del:hover {
+  border-color: var(--iwiki-danger-border, var(--iwiki-border-subtle));
+  background: var(--iwiki-danger-soft, #fef2f2);
+  color: var(--iwiki-danger, #b91c1c);
+}
 .home__cell {
   min-width: 0;
   font-size: 0.8125rem;

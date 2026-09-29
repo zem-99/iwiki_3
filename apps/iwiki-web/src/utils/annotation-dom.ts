@@ -42,7 +42,32 @@ export function clearHighlights(container: HTMLElement) {
   });
 }
 
-/** 在纯文本里定位批注：优先偏移命中，其次「前后文 + 引用」，最后直接搜引用 */
+/**
+ * 宽松定位：忽略两侧全部空白差异后匹配。
+ *
+ * 背景：readSelection 的 quote 来自 selection.toString()，浏览器会在块级边界
+ * （段落断开）与 <br> 处插入换行；而渲染文本索引（buildTextIndex）是纯文本节点
+ * 拼接，段落之间没有任何字符——跨段落选区存下的 quote 在精确匹配里永远失败，
+ * 高亮/评论锚点就没了。这里把两侧空白都剥掉再匹配，并把压缩下标映射回原文下标。
+ */
+function locateLoose(full: string, quote: string): { start: number; end: number } | null {
+  const compactQuote = quote.replace(/\s+/g, '');
+  if (!compactQuote) return null;
+  let compact = '';
+  const map: number[] = [];
+  for (let i = 0; i < full.length; i += 1) {
+    if (/\s/.test(full[i]!)) continue;
+    compact += full[i];
+    map.push(i);
+  }
+  const idx = compact.indexOf(compactQuote);
+  if (idx < 0) return null;
+  const start = map[idx]!;
+  const end = map[idx + compactQuote.length - 1]! + 1;
+  return { start, end };
+}
+
+/** 在纯文本里定位批注：优先偏移命中，其次「前后文 + 引用」，再次直接搜引用，最后空白宽松匹配 */
 function locate(full: string, annotation: PageAnnotation): { start: number; end: number } | null {
   const { quote } = annotation;
   if (!quote) return null;
@@ -60,7 +85,8 @@ function locate(full: string, annotation: PageAnnotation): { start: number; end:
     }
   }
   const idx = full.indexOf(quote);
-  return idx >= 0 ? { start: idx, end: idx + quote.length } : null;
+  if (idx >= 0) return { start: idx, end: idx + quote.length };
+  return locateLoose(full, quote);
 }
 
 interface TextIndexEntry {
@@ -105,7 +131,9 @@ function rebuildIndexTail(
   while (node) {
     const start = offset;
     const end = offset + node.data.length;
-    if (end > cutOffset) tail.push({ node, start, end });
+    // >= 而非 >：跨切分点的文本节点（end == cutOffset，被包裹动作一分为二）偏移仍然有效，
+    // 丢弃它会让之后所有位于切分点之前的批注定位失败（切片为空、静默丢失高亮）
+    if (end >= cutOffset) tail.push({ node, start, end });
     fullText += node.data;
     offset = end;
     node = walker.nextNode() as Text | null;
@@ -116,7 +144,10 @@ function rebuildIndexTail(
   };
 }
 
-/** 用 <mark> 包裹 [start,end) 区间的文本；跨节点时整体提取，失败则跳过 */
+/** 用 <mark> 包裹 [start,end) 区间的文本。
+ *  逐文本节点切片各包一个 mark（同 data-anno-id）：定位只需第一个 mark 的位置，
+ *  而单个 Range 跨块级提取会把 <p> 等块级元素拆进 <mark> 造成非法嵌套，
+ *  切片包裹（尤其配合跨段落的宽松定位）不会破坏文档结构。 */
 function wrapRange(
   container: HTMLElement,
   index: TextIndexEntry[],
@@ -134,28 +165,32 @@ function wrapRange(
     }));
   if (!slices.length) return false;
 
-  const first = slices[0];
-  const last = slices[slices.length - 1];
-  const range = document.createRange();
-  range.setStart(first.node, first.start);
-  range.setEnd(last.node, last.end);
-
-  const mark = document.createElement('mark');
-  mark.className = `anno-mark anno-mark--${annotation.scope}${
+  const anchorClass = annotation.commentId ? ' anno-mark--comment' : '';
+  const className = `anno-mark anno-mark--${annotation.scope}${anchorClass}${
     ownIds.has(annotation.id) ? ' anno-mark--own' : ''
   }`;
-  mark.dataset.annoId = annotation.id;
-  mark.title = `【${annotation.userName || '匿名'}】${annotation.body.replace(/\s+/g, ' ').slice(0, 120)}`;
+  const title = `【${annotation.userName || '匿名'}】${annotation.body.replace(/\s+/g, ' ').slice(0, 120)}`;
 
-  try {
-    const frag = range.extractContents();
-    mark.appendChild(frag);
-    range.insertNode(mark);
-    return true;
-  } catch {
-    // 跨块级结构（表格/代码块）时放弃内联高亮，批注仍会出现在批注列表里
-    return false;
+  let wrapped = 0;
+  for (const slice of slices) {
+    const mark = document.createElement('mark');
+    mark.className = className;
+    mark.dataset.annoId = annotation.id;
+    if (annotation.commentId) mark.dataset.annoComment = annotation.commentId;
+    mark.title = title;
+    try {
+      const range = document.createRange();
+      range.setStart(slice.node, slice.start);
+      range.setEnd(slice.node, slice.end);
+      const frag = range.extractContents();
+      mark.appendChild(frag);
+      range.insertNode(mark);
+      wrapped += 1;
+    } catch {
+      // 单片包裹失败（节点已被前序操作移除等）：跳过该片段
+    }
   }
+  return wrapped > 0;
 }
 
 /** 把批注渲染成高亮；返回未能定位（内容已改动）的批注 id */

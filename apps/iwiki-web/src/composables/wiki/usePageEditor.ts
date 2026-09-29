@@ -6,12 +6,14 @@ import { MARKDOWN_TEMPLATES } from '@/constants/markdown-templates';
 import { formatDraftTime } from '@/utils/format';
 import { saveConflictSession } from '@/utils/conflict-session';
 import {
+  draftHasUserContent,
   loadLocalDraft,
   saveLocalDraft,
   removeLocalDraft,
   formatLocalDraftTime,
 } from '@/services/local-draft';
 import { useYjsCollab } from './useYjsCollab';
+import { onPageMetaChange } from '@/services/websocket-client';
 
 const VISIBILITY_OPTIONS: PageVisibility[] = ['public', 'private', 'restricted'];
 
@@ -40,7 +42,7 @@ export function usePageEditor() {
   const content = ref('');
   const editorMode = ref<EditorMode>('rich');
   const collabMode = ref<CollabMode>('collab');
-  const pageType = ref<'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume'>('doc');
+  const pageType = ref<'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume' | 'universal'>('doc');
   const pageConfig = ref<Record<string, unknown>>({});
   /**
    * 只影响呈现的配置键（文档字体等）不算「结构化内容」。
@@ -57,7 +59,24 @@ export function usePageEditor() {
     return Boolean(draft.content?.trim()) || Boolean(draft.pageType && !['doc', 'md'].includes(draft.pageType))
       || hasStructuredConfig(draft.pageConfig);
   }
+  /**
+   * 文档字体实时同步：见下方 collab 声明之后的字体同步区块（awareness 即时 + meta 兜底）。
+   * applyingRemoteFont 标记「由远端应用而来」：只改本地呈现，不回声 PATCH、不回声广播。
+   */
+  let applyingRemoteFont = false;
+  /** 草稿合并：font 键以服务端 pageConfig 为准（草稿只保留内容键），服务端没字体则清掉 */
+  function withServerFont(
+    draftConfig: Record<string, unknown>,
+    serverConfig: Record<string, unknown> | undefined
+  ): Record<string, unknown> {
+    const next = { ...draftConfig };
+    const font = serverConfig?.font;
+    if (typeof font === 'string' && font) next.font = font;
+    else delete next.font;
+    return next;
+  }
   const visibility = ref<PageVisibility>('public');
+  const allowAllEdit = ref(false);
   const editorMembers = ref<{ id: string; name: string }[]>([]);
   const viewerMembers = ref<{ id: string; name: string }[]>([]);
   /** 文档级用户组授权（组成员动态生效，不是成员快照） */
@@ -78,6 +97,8 @@ export function usePageEditor() {
   let editorReady = false;
   /** 发布成功 / 主动丢弃草稿后置 true：阻止卸载前的兜底保存把草稿写回 */
   let suppressDraftSave = false;
+  /** 新建草稿会话的初始快照：persistDraft 以「是否偏离快照」判定用户是否真的写过内容 */
+  let newDraftSnapshot = { title: '', content: '' };
   /** 正文/元数据加载完成后才为 true —— 编辑区据此延迟挂载，避免先以默认模式渲染再切换造成正文丢失 */
   const ready = ref(false);
 
@@ -92,13 +113,101 @@ export function usePageEditor() {
         pageId.value !== 'new' &&
         page.value?.collabMode !== 'normal'
     ),
-    user: () => ({ id: wiki.currentUser.id, name: wiki.currentUser.name }),
+    user: () => ({
+      id: wiki.currentUser.id,
+      name: wiki.currentUser.name,
+      avatarUrl: wiki.currentUser.avatarUrl,
+    }),
     /*
      * 打开编辑页的顺序是「先恢复未发布草稿 → 再连 Yjs」。
      * 协同握手时若一律以服务端为准，草稿会在这一瞬间被冲掉，
      * 用户上次没发布就关页面的改动就彻底没了（本地草稿随后还会被自动保存覆盖）。
      */
     preferLocal: () => hasDraft.value || hasLocalDraft.value,
+  });
+
+  /* ---- 文档字体实时同步：awareness 即时链路 + page_meta_change 兜底链路 ----
+   * 谁先到谁生效，值相同自然收敛；applyingRemoteFont=true 期间只改本地呈现，
+   * 不回声 PATCH（持久化由变更方负责）、不回声 awareness 广播（防回环）。 */
+  /** 上一次广播出去的字体值：相同值不重复广播。
+   * 同一页面会有两个 usePageEditor 实例（编辑视图 + 阅读视图各一），
+   * 各自的 awareness 都能收到对方的 viewPrefs；若「应用远端 → 写本地 → 触发本地 watch
+   * → 再广播」这条链在 applyingRemoteFont 标志的竞态下漏拦，两端就会以 Date.now()
+   * 的 ts 无限乒乓（awareness 回声风暴，每秒数百条消息，光标渲染被饿死）。 */
+  let lastBroadcastFont: string | null = null;
+  /** 上一次从远端应用的字体值：值未变化的远端广播不再写本地（避免无谓触发本地链路） */
+  let lastRemoteAppliedFont: string | null = null;
+  /** store 里的字体更新（page_meta_change 兜底链路）→ 并进本地 pageConfig */
+  watch(
+    () => page.value?.pageConfig?.font,
+    (font) => {
+      if (isDraftNew.value) return;
+      const next = typeof font === 'string' ? font : '';
+      const local = pageConfig.value.font;
+      if ((typeof local === 'string' ? local : '') === next) return;
+      applyingRemoteFont = true;
+      pageConfig.value = { ...pageConfig.value, font: next };
+    }
+  );
+  /** 本地改字体 → awareness 即时广播对端（<100ms 到达）；与上次广播值相同则跳过 */
+  watch(
+    () => (typeof pageConfig.value.font === 'string' ? pageConfig.value.font : ''),
+    (font) => {
+      if (applyingRemoteFont || isDraftNew.value) return;
+      if (font === lastBroadcastFont) return;
+      lastBroadcastFont = font;
+      collab.setViewPrefs({ font: font || '' });
+    }
+  );
+  /** 对端 awareness 广播的字体 → 立即应用到本地编辑器；值未变化时不应用（防乒乓） */
+  watch(
+    () => collab.remoteViewPrefs.value,
+    (prefs) => {
+      if (isDraftNew.value || applyingRemoteFont) return;
+      if (!prefs || typeof prefs.ts !== 'number') return;
+      const next = typeof prefs.font === 'string' ? prefs.font : '';
+      if (next === lastRemoteAppliedFont) return;
+      const local = typeof pageConfig.value.font === 'string' ? pageConfig.value.font : '';
+      if (local === next) {
+        lastRemoteAppliedFont = next;
+        return;
+      }
+      applyingRemoteFont = true;
+      lastRemoteAppliedFont = next;
+      pageConfig.value = { ...pageConfig.value, font: next };
+    }
+  );
+  /** page_meta_change → 防抖拉 meta → 把字体/阅读数/编辑人并进 store（PageView 与 PageEditView 共用这条链路） */
+  let pageMetaSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  const offPageMetaSync = onPageMetaChange((changedId) => {
+    if (changedId !== pageId.value) return;
+    if (pageMetaSyncTimer) clearTimeout(pageMetaSyncTimer);
+    pageMetaSyncTimer = setTimeout(() => {
+      pageMetaSyncTimer = null;
+      void (async () => {
+        try {
+          const { page: meta } = await api.getPageMeta(changedId);
+          const current = wiki.getPage(meta.id);
+          if (!current) return;
+          const nextConfig = { ...(current.pageConfig ?? {}) };
+          const font = meta.pageConfig?.font;
+          if (typeof font === 'string' && font) nextConfig.font = font;
+          else delete nextConfig.font;
+          // 只并入 meta 实际携带的字段：spread 会连 undefined 一起覆盖，缺字段直接带过去会抹掉本地值
+          const patch: Partial<typeof current> = { pageConfig: nextConfig };
+          if (typeof meta.viewCount === 'number') patch.viewCount = meta.viewCount;
+          if (Array.isArray(meta.editors)) patch.editors = meta.editors;
+          if (Array.isArray(meta.editorUserIds) && meta.editorUserIds.length > 0) {
+            patch.editorUserIds = meta.editorUserIds;
+          }
+          if (meta.editor !== undefined) patch.editor = meta.editor;
+          if (meta.editorId !== undefined) patch.editorId = meta.editorId;
+          wiki.upsertPage({ ...current, ...patch });
+        } catch {
+          /* 元信息同步失败不打断编辑，等下一次推送重试 */
+        }
+      })();
+    }, 200);
   });
 
   function nameForUser(id: string): string {
@@ -157,7 +266,8 @@ export function usePageEditor() {
 
   /** 打开权限弹窗前刷新一次成员：避免本地快照过旧，保存时误删刚被加入的协同者 */
   async function refreshMembers() {
-    if (!pageId.value) return;
+    // 新建草稿尚未入库：没有 pageId 可刷新，避免误请求 /pages/new
+    if (!pageId.value || isDraftNew.value) return;
     try {
       const p = await wiki.loadPageContent(pageId.value, { force: true });
       if (p) editorMembers.value = toMembers([p.editorId, ...(p.editorUserIds ?? [])]);
@@ -168,7 +278,7 @@ export function usePageEditor() {
 
   /** 保存成员管理（覆盖式，允许移除）：创建者与操作者由后端始终保留 */
   async function saveMembers() {
-    if (!pageId.value) return;
+    if (!pageId.value || isDraftNew.value) return;
     savingMembers.value = true;
     try {
       const updated = await wiki.setPageMembers(pageId.value, editorMemberIds());
@@ -199,9 +309,12 @@ export function usePageEditor() {
         allowedUserIds: parseAllowedIds(),
         editorUserIds: editorMemberIds(),
         allowedTeams: parseAllowedTeams(),
+        // 「所有人可编辑」随权限弹窗一起落库（仅 public 生效，后端不传即不动）
+        allowAllEdit: visibility.value === 'public' ? allowAllEdit.value : undefined,
       });
       wiki.upsertPage(updated);
       visibility.value = updated.visibility;
+      allowAllEdit.value = Boolean(updated.allowAllEdit);
       viewerMembers.value = toMembers(updated.allowedUserIds.filter((id) => id !== updated.editorId));
       editorMembers.value = toMembers([updated.editorId, ...(updated.editorUserIds ?? [])]);
       pageTeams.value = (updated.allowedTeams ?? []).map((t) => ({
@@ -229,6 +342,9 @@ export function usePageEditor() {
     editorReady = false;
     ready.value = false;
     suppressDraftSave = false;
+    // 先停上一篇的协同句柄：watch(pageId) 期间旧 Y.Text 仍在监听 content，
+    // 新正文会写进旧文档（跨文档污染）；stop 内部会把最后一拍改动 flush 进旧 Y.Text。
+    collab.stop();
     if (!pageId.value) return;
 
     // 新建未发布草稿：页面尚未入库，全部状态来自本地草稿 / 路由参数，不请求服务端
@@ -236,19 +352,36 @@ export function usePageEditor() {
       const local = loadLocalDraft('new', wiki.currentUser.id);
       const queryMode: EditorMode =
         route.query.mode === 'markdown' ? 'markdown' : route.query.mode === 'block' ? 'block' : 'rich';
-      const queryCollab: CollabMode = wiki.getSpace(spaceId.value)?.isPersonal || route.query.collab === 'normal' ? 'normal' : 'collab';
-      const queryType = ['doc', 'md', 'diagram', 'table', 'slides', 'canvas', 'resume'].includes(String(route.query.type))
-        ? (String(route.query.type) as 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume')
-        : queryMode === 'markdown' ? 'md' : 'doc';
       const sp = wiki.getSpace(spaceId.value);
+      const queryType = ['doc', 'md', 'diagram', 'table', 'slides', 'canvas', 'resume', 'universal'].includes(String(route.query.type))
+        ? (String(route.query.type) as 'doc' | 'md' | 'diagram' | 'table' | 'slides' | 'canvas' | 'resume' | 'universal')
+        : queryMode === 'markdown' ? 'md' : 'doc';
       const defaultVis: PageVisibility = sp?.isPersonal ? 'private' : 'public';
+      // 创建菜单带过来的权限（?perm=&allowAllEdit=&editors=）
+      const queryVis: PageVisibility | null =
+        route.query.perm === 'private' || route.query.perm === 'restricted'
+          ? route.query.perm
+          : null;
+      const queryAllowAllEdit = route.query.allowAllEdit === '1';
+      const queryEditors = String(route.query.editors ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
 
-      if (local && recoverableDraft(local)) {
+      // 只恢复「用户真的写过内容」的草稿（模板默认标题/正文不算，见 draftHasUserContent）；
+      // 且草稿类型必须与菜单里明确选择的类型一致——类型冲突时用户的选择优先，
+      // 否则选了富文档却被恢复逻辑拽进遗留的 PPT/表格模板（「新建」跳错页面的根源）。
+      const restoreDraft =
+        local &&
+        draftHasUserContent(local) &&
+        ((local.pageType as typeof pageType.value) || queryType) === queryType;
+      if (restoreDraft && local) {
         title.value = local.title || '未命名文档';
         content.value = local.content;
         visibility.value = (local.visibility as PageVisibility) || defaultVis;
         editorMode.value = (local.editorMode as EditorMode) || queryMode;
-        collabMode.value = sp?.isPersonal ? 'normal' : (local.collabMode as CollabMode) || queryCollab;
+        // page-edit 的 'new' 草稿永远是普通文档：协同需要真实页面 id，new 无法连接
+        collabMode.value = 'normal';
         pageType.value = (local.pageType as typeof pageType.value) || queryType;
         pageConfig.value = local.pageConfig ?? {};
         viewerMembers.value = toMembers(local.allowedUserIds ?? []);
@@ -263,9 +396,11 @@ export function usePageEditor() {
       } else {
         title.value = '未命名文档';
         content.value = '';
-        visibility.value = defaultVis;
+        visibility.value = queryVis ?? defaultVis;
+        allowAllEdit.value = !queryVis && queryAllowAllEdit;
         editorMode.value = queryMode;
-        collabMode.value = queryCollab;
+        // 同上：'new' 草稿不连协同
+        collabMode.value = 'normal';
         pageType.value = queryType;
         pageConfig.value = {};
         viewerMembers.value = [];
@@ -273,7 +408,12 @@ export function usePageEditor() {
         hasLocalDraft.value = false;
         localDraftSavedAt.value = null;
       }
-      editorMembers.value = toMembers([wiki.currentUser.id]);
+      // 记录本次新建会话的初始快照：persistDraft 以「是否偏离快照」判断 touched，
+      // 模板默认内容（PPT 占位标题等）不再落库，避免「新建」入口被空模板草稿永久劫持
+      newDraftSnapshot = { title: title.value, content: content.value };
+      // 兜底：任何路径下新建草稿都不应出现空标题
+      if (!title.value.trim()) title.value = '未命名文档';
+      editorMembers.value = toMembers([wiki.currentUser.id, ...queryEditors]);
       baseRevNo.value = 0;
       published.value = false;
       hasDraft.value = false;
@@ -289,6 +429,33 @@ export function usePageEditor() {
     const p = wiki.getPage(pageId.value);
     if (!p) return;
 
+    // 只读访问（在阅读页内嵌编辑态时，非编辑者也会走到这里）：不请求编辑信息/不连协同，
+    // 仅用页面快照填一遍状态，供「无权限时不挂载编辑器」的判断使用。
+    if (!canEdit.value) {
+      editorMode.value = resolveEditorMode({ editorMode: p.editorMode });
+      pageType.value = p.pageType ?? (editorMode.value === 'markdown' ? 'md' : 'doc');
+      pageConfig.value = JSON.parse(JSON.stringify(p.pageConfig ?? {}));
+      title.value = p.title;
+      content.value = p.content;
+      visibility.value = p.visibility;
+      allowAllEdit.value = Boolean(p.allowAllEdit);
+      collabMode.value = p.collabMode ?? 'collab';
+      baseRevNo.value = 0;
+      viewerMembers.value = toMembers(p.allowedUserIds.filter((id) => id !== p.editorId));
+      editorMembers.value = toMembers([p.editorId, ...(p.editorUserIds ?? [])]);
+      pageTeams.value = (p.allowedTeams ?? []).map((t) => ({
+        teamId: t.teamId,
+        name: t.teamId,
+        role: t.role,
+      }));
+      void refreshTeamNames();
+      hasDraft.value = false;
+      hasLocalDraft.value = false;
+      editorReady = true;
+      ready.value = true;
+      return;
+    }
+
     editorMode.value = resolveEditorMode({ editorMode: p.editorMode });
     pageType.value = p.pageType ?? (editorMode.value === 'markdown' ? 'md' : 'doc');
     pageConfig.value = JSON.parse(JSON.stringify(p.pageConfig ?? {}));
@@ -300,10 +467,12 @@ export function usePageEditor() {
       pageType.value = info.pageType;
       pageConfig.value = JSON.parse(JSON.stringify(info.pageConfig));
       visibility.value = p.visibility;
+      allowAllEdit.value = Boolean(p.allowAllEdit);
     } catch {
       title.value = p.title;
       content.value = p.content;
       visibility.value = p.visibility;
+      allowAllEdit.value = Boolean(p.allowAllEdit);
       baseRevNo.value = 0;
     }
     editorMode.value = resolveEditorMode({ editorMode: p.editorMode });
@@ -330,12 +499,13 @@ export function usePageEditor() {
     if (draft && recoverableDraft(draft)) {
       title.value = draft.title;
       content.value = draft.content;
-      pageType.value = draft.pageType ?? pageType.value;
-      pageConfig.value = draft.pageConfig ?? pageConfig.value;
+      // pageType / pageConfig.font 以服务端为准：字体走 meta 即时保存，草稿只是内容快照，
+      // 不允许把旧字体/旧类型带回编辑器（否则阅读端字体被草稿悄悄覆盖）。
+      pageType.value = p.pageType ?? draft.pageType ?? pageType.value;
+      pageConfig.value = withServerFont(draft.pageConfig ?? pageConfig.value, p.pageConfig);
       /*
-       * 草稿没记基线时，用加载编辑信息时拿到的最新基线，不要置 0。
-       * 置 0 会让服务端以「缺少有效的基线版本」直接 409，之后每次保存都失败、
-       * 草稿里存的还一直是 0，用户刷新也解不开——看上去就是「写完的东西存不进去」。
+       * 草稿没记基线时，用加载编辑信息时拿到的最新基线，不要置 0（master !37 修复，
+       * 置 0 会让服务端以「缺少有效的基线版本」直接 409，之后每次保存都失败）。
        */
       baseRevNo.value = draft.baseRevNo ?? baseRevNo.value;
       visibility.value = draft.visibility;
@@ -355,8 +525,8 @@ export function usePageEditor() {
       if (localNewer) {
         title.value = local.title;
         content.value = local.content;
-        pageType.value = (local.pageType as typeof pageType.value) ?? pageType.value;
-        pageConfig.value = local.pageConfig ?? pageConfig.value;
+        pageType.value = p.pageType ?? (local.pageType as typeof pageType.value) ?? pageType.value;
+        pageConfig.value = withServerFont(local.pageConfig ?? pageConfig.value, p.pageConfig);
         // 同上：本地草稿没记基线就沿用加载时拿到的基线，不置 0
         baseRevNo.value = local.baseRevNo ?? baseRevNo.value;
         visibility.value = (local.visibility as PageVisibility) || visibility.value;
@@ -419,6 +589,7 @@ export function usePageEditor() {
       {
         title: title.value,
         visibility: visibility.value,
+        allowAllEdit: allowAllEdit.value,
         allowedUserIds: parseAllowedIds(),
         allowedTeams: parseAllowedTeams(),
         editorUserIds: editorMemberIds(),
@@ -465,12 +636,24 @@ export function usePageEditor() {
   }
 
   /** 自动保存：只写本地（localStorage），零请求。点「暂存」才进服务端云草稿 */
-  async function persistDraft() {
+  async function persistDraft(opts?: { force?: boolean }) {
     if (suppressDraftSave) {
       return { updatedAt: localDraftSavedAt.value ?? new Date().toISOString() };
     }
+    let touched: boolean | undefined;
+    if (isDraftNew.value) {
+      // 新建草稿只有偏离初始快照才算用户写过：模板默认内容（PPT 占位标题等）
+      // 不落库，否则「新建」入口会被一份空模板草稿永久劫持。显式「暂存」仍允许。
+      touched =
+        title.value !== newDraftSnapshot.title || content.value !== newDraftSnapshot.content;
+      if (!touched && !opts?.force) {
+        return { updatedAt: localDraftSavedAt.value ?? new Date().toISOString() };
+      }
+    }
     // 结构化页面的恢复价值在 pageConfig，不能只按 Markdown 是否为空判断。
-    if (!content.value.trim() && !isStructured.value) return { updatedAt: localDraftSavedAt.value ?? new Date().toISOString() };
+    if (!isDraftNew.value && !content.value.trim() && !isStructured.value) {
+      return { updatedAt: localDraftSavedAt.value ?? new Date().toISOString() };
+    }
     const entry = saveLocalDraft(pageId.value, wiki.currentUser.id, {
       title: title.value,
       content: content.value,
@@ -484,6 +667,7 @@ export function usePageEditor() {
       baseRevNo: baseRevNo.value,
       spaceId: spaceId.value,
       parentId: parentId.value,
+      touched,
     });
     localDraftSavedAt.value = entry.savedAt;
     hasLocalDraft.value = true;
@@ -493,7 +677,7 @@ export function usePageEditor() {
   /** 暂存：仅保存本地草稿，不提交正文/不改版本号（发布才提交正文） */
   async function saveDraftNow() {
     try {
-      await persistDraft();
+      await persistDraft({ force: true });
     } catch {
       /* ignore */
     }
@@ -509,6 +693,65 @@ export function usePageEditor() {
         /* ignore autosave errors */
       }
     }, 800);
+  }
+
+  /* ---- 协同（collab）文档的标题/配置自动保存（防抖 1s）。
+   *  仅共享在线文档走自动保存；普通（normal）文档回退为独立编辑页「发布/暂存」手动保存。 ---- */
+  let metaTimer: ReturnType<typeof setTimeout> | null = null;
+  let metaDirty = false;
+  let metaPageConfigChanged = false;
+  function scheduleMetaSave(opts?: { fromPageConfig?: boolean }) {
+    if (!editorReady || suppressDraftSave || isDraftNew.value || !pageId.value) return;
+    // 只有协同文档自动保存元数据；普通文档由发布动作统一提交
+    if (collabMode.value !== 'collab') return;
+    // 加载态赋值不触发保存：与 store 里已存的标题一致说明是初始化而非用户改动。
+    // 仅标题驱动的调用才检查标题守卫；pageConfig 驱动的调用直接放行。
+    if (!opts?.fromPageConfig && (title.value === (page.value?.title ?? '') || title.value === '无标题文档')) {
+      return;
+    }
+    metaDirty = true;
+    if (opts?.fromPageConfig) metaPageConfigChanged = true;
+    if (metaTimer) clearTimeout(metaTimer);
+    metaTimer = setTimeout(async () => {
+      metaTimer = null;
+      if (!metaDirty) return;
+      metaDirty = false;
+      const savePageConfig = metaPageConfigChanged;
+      metaPageConfigChanged = false;
+      try {
+        const updated = await wiki.updatePageMeta(pageId.value, {
+          title: title.value.trim() || '无标题文档',
+          ...(savePageConfig ? { pageConfig: pageConfig.value } : {}),
+        });
+        if (updated) {
+          title.value = updated.title;
+          visibility.value = updated.visibility;
+          allowAllEdit.value = Boolean(updated.allowAllEdit);
+          if (savePageConfig && updated.pageConfig) {
+            pageConfig.value = JSON.parse(JSON.stringify(updated.pageConfig));
+          }
+        }
+      } catch {
+        /* 自动保存失败静默，下次改动再触发 */
+      }
+    }, 1000);
+  }
+  function flushMetaSave() {
+    if (metaTimer) {
+      clearTimeout(metaTimer);
+      metaTimer = null;
+      if (metaDirty) {
+        metaDirty = false;
+        const savePageConfig = metaPageConfigChanged;
+        metaPageConfigChanged = false;
+        void wiki
+          .updatePageMeta(pageId.value, {
+            title: title.value.trim() || '无标题文档',
+            ...(savePageConfig ? { pageConfig: pageConfig.value } : {}),
+          })
+          .catch(() => {});
+      }
+    }
   }
 
   /** 新建草稿发布：先落库创建页面，再正式保存正文，最后跳到阅读页 */
@@ -528,7 +771,8 @@ export function usePageEditor() {
       editorMode.value,
       collabMode.value,
       pageType.value,
-      pageConfig.value
+      pageConfig.value,
+      allowAllEdit.value
     );
 
     try {
@@ -537,6 +781,7 @@ export function usePageEditor() {
       const result = await wiki.saveWikiPageCollab(newPageId, info.baseRevNo, content.value, {
         title: finalTitle,
         visibility: vis,
+        allowAllEdit: allowAllEdit.value,
         allowedUserIds: parseAllowedIds(),
         allowedTeams: parseAllowedTeams(),
         editorUserIds: editorMemberIds(),
@@ -688,17 +933,61 @@ watch(
     deep: true,
   }
 );
+  /** 协同文档：标题改动自动保存到服务端（普通文档由「发布」提交） */
+  watch(title, () => scheduleMetaSave());
+// 协同文档：pageConfig（块编辑器 JSON 等）经 PATCH /meta 自动保存
+watch(
+  pageConfig,
+  (next, prev) => {
+    if (JSON.stringify(next) === JSON.stringify(prev)) return;
+    if (collabMode.value !== 'collab') return;
+    // 远端广播应用的字体：不回声 PATCH（持久化由变更方负责），消费标记
+    if (applyingRemoteFont) {
+      applyingRemoteFont = false;
+      return;
+    }
+    scheduleMetaSave({ fromPageConfig: true });
+  },
+  { deep: true }
+);
 
   onBeforeUnmount(() => {
     if (draftTimer) {
       clearTimeout(draftTimer);
       draftTimer = null;
     }
-    // 卸载前兜底落一次本地草稿，避免防抖未触发导致内容丢失
-    if (editorReady && !suppressDraftSave && (content.value.trim() || isStructured.value)) {
+    // 卸载前兜底落一次本地草稿，避免防抖未触发导致内容丢失。
+    // 新建草稿即使只改了标题也要落，否则离开后标题就丢了。
+    const titleTouched =
+      isDraftNew.value &&
+      title.value.trim() !== '' &&
+      title.value.trim() !== '未命名文档' &&
+      title.value.trim() !== '无标题文档';
+    if (editorReady && !suppressDraftSave && (content.value.trim() || isStructured.value || titleTouched)) {
       void persistDraft();
     }
+    // 协同文档元数据自动保存兜底：标题未及触发也写入
+    flushMetaSave();
+    // 字体等元信息订阅与防抖定时器
+    if (pageMetaSyncTimer) {
+      clearTimeout(pageMetaSyncTimer);
+      pageMetaSyncTimer = null;
+    }
+    offPageMetaSync();
   });
+
+  /** 结构化同步（块编辑器 y-prosemirror）：协同已连接且完成首次同步后才激活，激活前走 Markdown 往返的旧路径 */
+  const collabDocFragment = computed(() =>
+    collab.connected.value && collab.synced.value ? collab.docFragment.value : null
+  );
+  /** fragment 为空时，只有「播种客户端」（clientID 最小者）负责写入初始内容 */
+  const collabDocSeedAllowed = computed(
+    () => collab.connected.value && collab.synced.value && collab.docSeeder.value
+  );
+  /** 共享 Y.Doc（结构化协同用：PPT 等自己在上面挂 Y.Array/Y.Map）；未同步完成时为 null */
+  const collabYDoc = computed(() =>
+    collab.connected.value && collab.synced.value ? collab.getYDoc() : null
+  );
 
   return {
     wiki,
@@ -718,6 +1007,7 @@ watch(
     pageType,
     pageConfig,
     visibility,
+    allowAllEdit,
     editorMembers,
     viewerMembers,
     pageTeams,
@@ -747,7 +1037,11 @@ watch(
     collabSynced: collab.synced,
     collabPeers: collab.peers,
     collabTick: collab.awarenessTick,
+    collabDocFragment,
+    collabDocSeedAllowed,
+    collabYDoc,
     setLocalCursor: collab.setLocalCursor,
     clearLocalCursor: collab.clearLocalCursor,
+    setEditorActive: collab.setEditorActive,
   };
 }

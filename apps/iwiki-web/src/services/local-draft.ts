@@ -7,6 +7,7 @@
  *
  * Key 按 (pageId, userId) 隔离，避免共用浏览器时串稿。
  */
+import { createTableSheet, tableToMarkdown } from '@/types/table';
 
 const PREFIX = 'iwiki.local-draft.';
 
@@ -27,6 +28,11 @@ export interface LocalDraft {
   pageConfig?: Record<string, unknown>;
   spaceId?: string;
   parentId?: string | null;
+  /**
+   * 用户是否真的改过内容/标题（仅新建草稿写入）。
+   * 旧草稿没有该字段：按模板默认值启发式兜底判断。
+   */
+  touched?: boolean;
 }
 
 function keyOf(pageId: string, userId: string) {
@@ -79,4 +85,42 @@ export function formatLocalDraftTime(iso: string): string {
   const mm = String(d.getMinutes()).padStart(2, '0');
   if (sameDay) return `${hh}:${mm}`;
   return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
+}
+
+/* ---------- 「新建未发布草稿」是否值得恢复 ---------- */
+
+/** 编辑器自动生成的模板默认标题：出现这些标题不代表用户写过内容 */
+const DRAFT_TITLE_DEFAULTS = new Set(['未命名文档', '无标题文档', '单击此处添加标题']);
+/** 旧草稿（无 touched 标记）的模板默认正文：逐字等于这些内容视为没写过 */
+const DRAFT_CONTENT_DEFAULTS: Set<string> = (() => {
+  const set = new Set<string>();
+  set.add('## 单击此处添加标题\n\n单击此处输入副标题');
+  try {
+    // 表格新建模板：用工厂生成同样的 Markdown，避免手写漂移
+    set.add(tableToMarkdown({ version: 1, sheets: [createTableSheet()] }));
+  } catch {
+    /* 表格工厂不可用时跳过：仅影响旧草稿启发式的这一种情况 */
+  }
+  return set;
+})();
+
+/**
+ * 「新建未发布草稿」（pageId='new'）里是否有用户的真实内容。
+ *
+ * 结构化类型（PPT/表格/流程图）的编辑器初始标题与正文由模板生成，不能因为
+ * 「内容非空」就视为可恢复——否则一个只新建没写过的草稿会把「新建」入口
+ * 永久劫持进同一份模板（选什么都跳回它）。保存端会写 touched 标记；
+ * 旧草稿没有标记时按上面的模板默认值启发式兜底。
+ */
+export function draftHasUserContent(
+  draft: Pick<LocalDraft, 'title' | 'content' | 'touched'> | null | undefined
+): boolean {
+  if (!draft) return false;
+  if (draft.touched === true) return true;
+  if (draft.touched === false) return false;
+  const title = (draft.title ?? '').trim();
+  if (title && !DRAFT_TITLE_DEFAULTS.has(title)) return true;
+  const content = (draft.content ?? '').trim();
+  if (!content) return false;
+  return !DRAFT_CONTENT_DEFAULTS.has(content);
 }

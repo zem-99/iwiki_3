@@ -10,6 +10,7 @@ import { WebsocketProvider } from 'y-websocket';
 export interface CollabUser {
   id: string;
   name: string;
+  avatarUrl?: string;
 }
 
 export interface CollabHandle {
@@ -47,8 +48,25 @@ function collabServerUrl(): string {
   return `${protocol}//${window.location.host}${COLLAB_BASE_PATH}`;
 }
 
-/** 建立某文档的协同会话；provider 内建断线重连与 state vector 增量同步 */
-export function createCollab(pageId: string, user: CollabUser): CollabHandle {
+export interface CollabPresenceUser {
+  id: string;
+  name: string;
+  avatarUrl?: string;
+  role: 'editor' | 'viewer';
+  state: 'editing' | 'viewing';
+}
+
+/**
+ * 建立某文档的协同会话；provider 内建断线重连与 state vector 增量同步。
+ * role/state 写入 awareness，供「谁在线看 / 谁在线编辑」使用：
+ * - editor + editing：正在编辑；
+ * - viewer + viewing：只读浏览（只连接 awareness，不下载正文）。
+ */
+export function createCollab(
+  pageId: string,
+  user: CollabUser,
+  mode: { role?: 'editor' | 'viewer'; state?: 'editing' | 'viewing' } = {}
+): CollabHandle {
   const doc = new Y.Doc();
   const token = localStorage.getItem('iwiki-token') || '';
   const provider = new WebsocketProvider(collabServerUrl(), pageId, doc, {
@@ -60,6 +78,9 @@ export function createCollab(pageId: string, user: CollabUser): CollabHandle {
     id: user.id,
     name: user.name || '匿名用户',
     color: colorForUser(user.id || 'anonymous'),
+    avatarUrl: user.avatarUrl,
+    role: mode.role ?? 'editor',
+    state: mode.state ?? 'editing',
   });
 
   return {

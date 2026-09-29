@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
+import { onCatalogChange } from '@/services/websocket-client';
 import SpaceDocumentList from '@/components/SpaceDocumentList.vue';
 import SpaceQuotaDialog from '@/components/SpaceQuotaDialog.vue';
 
@@ -38,6 +39,29 @@ async function loadCatalog() {
 }
 
 watch(spaceId, loadCatalog, { immediate: true });
+
+/* 实时刷新：其他端增删文档/空间时刷新目录（子空间计数等）；切回标签页兜底 */
+let unsubCatalog: (() => void) | null = null;
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+function refreshCatalogSoon() {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => {
+    refreshTimer = null;
+    if (spaceId.value) void wiki.ensureCatalog(spaceId.value, null, { force: true });
+  }, 400);
+}
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') refreshCatalogSoon();
+}
+onMounted(() => {
+  unsubCatalog = onCatalogChange(() => refreshCatalogSoon());
+  document.addEventListener('visibilitychange', onVisibilityChange);
+});
+onBeforeUnmount(() => {
+  unsubCatalog?.();
+  document.removeEventListener('visibilitychange', onVisibilityChange);
+  if (refreshTimer) clearTimeout(refreshTimer);
+});
 
 function openSpace(id: string) {
   router.push({ name: 'space-catalog', params: { spaceId: id } });

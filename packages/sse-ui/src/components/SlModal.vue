@@ -7,7 +7,7 @@ defineEmits<{ 'update:modelValue': [v: boolean] }>();
   <Teleport to="body">
     <Transition name="sl-modal">
       <div v-if="modelValue" class="sl-modal-overlay" @click.self="$emit('update:modelValue', false)">
-        <div class="sl-modal" :style="{ maxWidth: width || '480px' }">
+        <div class="sl-modal" :style="{ maxWidth: `min(${width || '480px'}, calc(100vw - 24px))` }">
           <div v-if="title || $slots.header" class="sl-modal__header">
             <h2 class="sl-modal__title">{{ title }}</h2>
             <slot name="header" />

@@ -32,8 +32,12 @@ function trackPointer() {
   );
 }
 
-const MENU_WIDTH = 214;
-const MENU_HEIGHT = 300;
+/**
+ * 初始定位的尺寸估算（渲染前无法拿到真实尺寸）。菜单实际宽度 302px、可高达整屏，
+ * 渲染后 PageCreateMenu 会用真实尺寸再精确钳制一次，这里只需给出不溢出的初值。
+ */
+const MENU_WIDTH = 302;
+const MENU_HEIGHT = 480;
 
 export function usePageTypeChoice() {
   /**

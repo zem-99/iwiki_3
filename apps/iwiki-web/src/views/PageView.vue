@@ -1,43 +1,61 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { applyGlossaryHighlight, type GlossaryHighlightTerm } from '@sse/ui';
 import PermissionGate from '@/components/PermissionGate.vue';
 import PageStaleBanner from '@/components/PageStaleBanner.vue';
 import { usePageReader } from '@/composables/wiki/usePageReader';
+import { isPersonalSpace } from '@/composables/wiki/permission';
+import { usePagePresence } from '@/composables/wiki/usePagePresence';
+import { usePageEditor } from '@/composables/wiki/usePageEditor';
+import OnlineAvatars from '@/components/OnlineAvatars.vue';
+import PageEditorSurface from '@/components/PageEditorSurface.vue';
+import UserMultiSelect from '@/components/UserMultiSelect.vue';
+import TeamAccessSelect from '@/components/TeamAccessSelect.vue';
 import { useGlossary } from '@/composables/wiki/useGlossary';
 import { api } from '@/services/api';
 import { formatPageEditorsSummary, normalizePersonName } from '@/utils/page-editors';
 import { normalizeAppRoute } from '@/config/app-base';
 import { appPath } from '@/utils/app-path';
 import ResourceNotFound from '@/components/ResourceNotFound.vue';
+import EditRequestButton from '@/components/EditRequestButton.vue';
+import DocMembersPanel from '@/components/DocMembersPanel.vue';
+import ShareModal from '@/components/ShareModal.vue';
 import SelectionCompanion from '@/components/SelectionCompanion.vue';
 import PageHistoryModal from '@/components/PageHistoryModal.vue';
 import { findPageByTitleToken, titleTokenFromHref } from '@/utils/wiki-link';
 import { useFavoriteStore } from '@/stores/wiki/useFavoriteStore';
-import PageComments from '@/components/PageComments.vue';
+import { useWikiUiStore } from '@/stores/wiki-ui';
+import CommentSidebar from '@/components/CommentSidebar.vue';
+import DocOutlinePanel, { type OutlineItem } from '@/components/DocOutlinePanel.vue';
 import AnnotationToolbar from '@/components/AnnotationToolbar.vue';
-import AnnotationNotes from '@/components/AnnotationNotes.vue';
-import AnnotationEditorModal from '@/components/AnnotationEditorModal.vue';
 import { useAnnotationSelection } from '@/composables/wiki/useAnnotationSelection';
 import { removeQuoteFromSource } from '@/utils/annotation-dom';
 import type { PageAnnotation, SelectionInfo } from '@/types/comment';
 import CanvasViewer from '@/components/CanvasViewer.vue';
 import DiagramViewer from '@/components/DiagramViewer.vue';
 import TableViewer from '@/components/TableViewer.vue';
-import SlidesViewer from '@/components/SlidesViewer.vue';
+import SlidesViewer from '@/components/slides/SlidesViewer.vue';
+import PageLevelComments from '@/components/slides/PageLevelComments.vue';
 import ResumeViewer from '@/components/ResumeViewer.vue';
-import { SlDocViewer } from '@sse/ui';
+import { SlBlockEditor, SlDocViewer } from '@sse/ui';
+import DiagramEmbedNodeView from '@/components/diagram/DiagramEmbedNodeView.vue';
 import PageTypeBadge from '@/components/PageTypeBadge.vue';
 import PageExportMenu from '@/components/PageExportMenu.vue';
 import { useDiagramGrid } from '@/composables/wiki/useDiagramGrid';
 import { PAGE_TYPE_OPTIONS } from '@/types/page-type';
+import { parseEmbedPageAnchor, buildEmbedPageAnchorJson } from '@/utils/embed-page-anchor';
+
+// 必须在任何 watch/函数之前初始化（setup 顺序执行，后面的 immediate watch 会立即读取 route）
+const router = useRouter();
+const route = useRoute();
 
 const {
   wiki,
   space,
   page,
   canView,
+  canEdit,
   resolving,
   notFound,
   loadError,
@@ -48,26 +66,94 @@ const {
   goSpaces,
 } = usePageReader();
 
+/* ---------- 编辑/查看合一：有权限时直接在当前页编辑（对标腾讯文档） ---------- */
+const pageEditor = usePageEditor();
+const {
+  visibility: editVisibility,
+  allowAllEdit: editAllowAllEdit,
+  viewerMembers,
+  editorMembers,
+  pageTeams,
+  creatorId,
+  savingMembers,
+  saveMembers,
+  refreshMembers,
+} = pageEditor;
+
 const favoriteStore = useFavoriteStore();
 const pageFavorited = computed(() => (page.value ? favoriteStore.isFavorited(page.value.id) : false));
 const pagePinned = computed(() => (page.value ? favoriteStore.isPinned(page.value.id) : false));
 
-/* ---------- 正文行内批注（评论上的批注由评论区自己渲染） ---------- */
+/* ---------- 在线状态：谁在线看 / 谁在线编辑（viewer 只读 awareness） ---------- */
+/** 共享文档（所有人可查看/可编辑）：仅这类文档显示「在线」头像栏并建立在线连接 */
+const isSharedPage = computed(() => page.value?.visibility === 'public');
+/** 共享在线文档（collab）：阅读页直接编辑；普通文档（normal）走独立编辑页 */
+const isCollabDoc = computed(() => page.value?.collabMode !== 'normal');
+/** 个人空间文档：只有我可编辑查看，不显示协作类入口 */
+const isPersonalDoc = computed(() => (space.value ? isPersonalSpace(space.value) : false));
+const pageIdForPresence = computed(() => page.value?.id ?? '');
+const pagePresence = usePagePresence({
+  pageId: pageIdForPresence,
+  // 仅共享在线文档（collab）建立在线通道；普通（normal）文档/私密/指定人文档不暴露在线状态
+  enabled: computed(() => Boolean(page.value?.id) && canView.value && isSharedPage.value && isCollabDoc.value),
+  user: () => ({
+    id: wiki.currentUser.id,
+    name: wiki.currentUser.name,
+    avatarUrl: wiki.currentUser.avatarUrl,
+  }),
+});
+watch(
+  [() => page.value?.id, isSharedPage, isCollabDoc],
+  ([id]) => {
+    if (id && isSharedPage.value && isCollabDoc.value) pagePresence.start();
+    else pagePresence.stop();
+  },
+  { immediate: true }
+);
+/** 「他人正在编辑」提示条（阅读页）：有人编辑中 → 顶部提示 + 一键刷新 */
+const someoneEditingBanner = computed(() => pagePresence.someoneEditing.value);
+/** 成员面板实时在线数据：仅共享协同文档有 awareness 通道；其余文档传 undefined 隐藏实时分块 */
+const peersForMembers = computed(() =>
+  isSharedPage.value && isCollabDoc.value && canView.value ? pagePresence.peers.value : undefined
+);
+
+/* ---------- 阅读安全（pageConfig 开关）：水印 / 禁止复制 ---------- */
+const watermarkOn = computed(() => Boolean(page.value?.pageConfig?.watermark));
+const disableCopyOn = computed(() => Boolean(page.value?.pageConfig?.disableCopy));
+const watermarkText = computed(() => wiki.currentUser.name || wiki.currentUser.id);
+
+/* ---------- 正文评论锚点（红虚线）与选区气泡 ---------- */
 const docBodyRef = ref<HTMLElement | null>(null);
 const docAnnotations = ref<PageAnnotation[]>([]);
-const annotationEditorOpen = ref(false);
-const pendingSelection = ref<SelectionInfo | null>(null);
-const editingAnnotationId = ref('');
-const editingAnnotationBody = ref('');
 
 const pageLevelAnnotations = computed(() =>
   docAnnotations.value.filter((item) => !item.commentId)
 );
-
-/** 评论区只在「已发布 + 公开」的文档出现 */
-const commentsVisible = computed(
-  () => Boolean(page.value) && page.value!.published !== false && page.value!.visibility === 'public'
+/** 评论锚点批注（body 为空、挂在评论上）：正文里渲染红虚线，交互走评论栏。
+ *  按页评论（embed-page）不在此列——它锚定 PDF 块本身，不走正文标记，见 embedPageAnnotations */
+const anchorAnnotations = computed(() =>
+  docAnnotations.value.filter((item) => item.commentId && !parseEmbedPageAnchor(item.anchorJson))
 );
+/** PDF 嵌入块的按页评论批注：以「块顶位置」参与评论栏浮层（updateSpy 单独取位） */
+const embedPageAnnotations = computed(() =>
+  docAnnotations.value.filter((item) => item.commentId && parseEmbedPageAnchor(item.anchorJson))
+);
+/** 协同块编辑器（Tiptap）用的锚点列表：Yjs 相对位置编码驱动红虚线 decoration；
+ *  查看态创建的锚点没有 anchorJson，由编辑器用 quote 文本搜索兜底定位 */
+const editorCommentAnchors = computed(() =>
+  anchorAnnotations.value.map((item) => ({
+    id: item.id,
+    quote: item.quote,
+    anchorJson: item.anchorJson,
+  }))
+);
+
+/** 评论区（右栏）：已发布文档对读者开放；未发布文档作者/编辑者也可用（与后端口径一致） */
+const commentsVisible = computed(() => {
+  const p = page.value;
+  if (!p || !canView.value) return false;
+  return p.published !== false || wiki.canEditPage(p);
+});
 
 async function loadAnnotations() {
   const current = page.value;
@@ -80,16 +166,18 @@ async function loadAnnotations() {
   }
 }
 
-/** 评论区实例：公开文档的批注由它统一拉取，文档页直接复用，避免同一次进页请求两遍 */
-const commentsRef = ref<InstanceType<typeof PageComments> | null>(null);
+/** 评论栏实例：公开文档的批注由它统一拉取，文档页直接复用，避免同一次进页请求两遍 */
+const commentsSidebarRef = ref<InstanceType<typeof CommentSidebar> | null>(null);
+/** 页面/文档级评论栏（演示文稿/流程图/协同表格）：收起把手上显示评论数用 */
+const pageLevelCommentsRef = ref<{ count: number } | null>(null);
 
 function onCommentsAnnotationsLoaded(list: PageAnnotation[]) {
   docAnnotations.value = list;
 }
 
 async function refreshAnnotations() {
-  if (commentsVisible.value && commentsRef.value) {
-    await commentsRef.value.reload();
+  if (commentsVisible.value && commentsSidebarRef.value) {
+    await commentsSidebarRef.value.reload();
     return;
   }
   await loadAnnotations();
@@ -117,26 +205,40 @@ async function removeDocAnnotation(annotationId: string) {
 const annotationLayer = useAnnotationSelection({
   container: docBodyRef,
   annotations: pageLevelAnnotations,
+  // 评论锚点只负责「这里有条评论」的红虚线渲染
+  extraAnnotations: anchorAnnotations,
   canCut: () => Boolean(page.value) && wiki.canEditPage(page.value!),
   onCut: cutDocSelection,
-  onAnnotate: (selection) => {
-    pendingSelection.value = selection;
-    editingAnnotationId.value = '';
-    editingAnnotationBody.value = '';
-    annotationEditorOpen.value = true;
-  },
-  onRemove: removeDocAnnotation,
+  // 「评论」按钮是否可用在每次选区时判断（页面异步加载后 commentsVisible 才为 true）
+  onComment: (selection) => onToolbarComment(selection),
+  canComment: () => commentsVisible.value,
 });
 
-function openAnnotationEditor(annotation: PageAnnotation) {
-  pendingSelection.value = null;
-  editingAnnotationId.value = annotation.id;
-  editingAnnotationBody.value = annotation.body;
-  annotationEditorOpen.value = true;
+/** 由批注 mark 构造选区信息（用于在红虚线上冒气泡后发起评论/复制） */
+function selectionInfoFromMark(mark: HTMLElement): SelectionInfo | null {
+  const container = docBodyRef.value;
+  if (!container) return null;
+  const range = document.createRange();
+  range.selectNodeContents(mark);
+  const text = range.toString();
+  if (!text.trim()) return null;
+  const before = document.createRange();
+  before.selectNodeContents(container);
+  before.setEnd(range.startContainer, range.startOffset);
+  const startOffset = before.toString().length;
+  const endOffset = startOffset + text.length;
+  const full = container.textContent ?? '';
+  return {
+    text,
+    prefix: full.slice(Math.max(0, startOffset - 40), startOffset),
+    suffix: full.slice(endOffset, endOffset + 40),
+    startOffset,
+    endOffset,
+  };
 }
 
 function onClickDocBody(event: MouseEvent) {
-  // 术语高亮：先看是否点在高亮术语上（划选文字时不跳转，避免和批注选区抢事件）
+  // 术语高亮：先看是否点在高亮术语上（划选文字时不跳转，避免和选区抢事件）
   const glossaryEl = (event.target as HTMLElement | null)?.closest?.('.iwiki-glossary') as
     | HTMLElement
     | null;
@@ -148,38 +250,15 @@ function onClickDocBody(event: MouseEvent) {
     return;
   }
 
+  // 点击红虚线（或旧批注高亮）：在该段文字上冒气泡（评论/复制），不再直接跳评论栏
   const mark = (event.target as HTMLElement | null)?.closest?.('mark[data-anno-id]') as
     | HTMLElement
     | null;
-  const id = mark?.dataset.annoId;
-  if (!id) return;
-  const annotation = docAnnotations.value.find((item) => item.id === id);
-  if (annotation) openAnnotationEditor(annotation);
-}
-
-async function submitDocAnnotation(text: string) {
-  const current = page.value;
-  if (!current) return;
-  try {
-    if (editingAnnotationId.value) {
-      await api.updatePageAnnotation(editingAnnotationId.value, text);
-    } else {
-      const selection = pendingSelection.value;
-      if (!selection) return;
-      await api.createPageAnnotation(current.id, {
-        quote: selection.text,
-        prefix: selection.prefix,
-        suffix: selection.suffix,
-        startOffset: selection.startOffset,
-        endOffset: selection.endOffset,
-        body: text,
-      });
-    }
-    annotationEditorOpen.value = false;
-    await refreshAnnotations();
-  } catch (e) {
-    window.alert(e instanceof Error ? e.message : '保存批注失败');
-  }
+  if (!mark) return;
+  const range = document.createRange();
+  range.selectNodeContents(mark);
+  const info = selectionInfoFromMark(mark);
+  if (info) annotationLayer.showAtRange(range, info);
 }
 
 /** 剪切正文：从文档源文里删除选中文字并保存（需要编辑权限） */
@@ -215,122 +294,75 @@ async function onToggleFavorite() {
 /** 流程图：网格显示开关（放在操作栏里，和分享/收藏/导出一行） */
 const { showGrid: showDiagramGrid, toggleGrid: toggleDiagramGrid } = useDiagramGrid();
 
-/** 分享：复制文档链接。编辑者可分享；剪贴板不可用时降级提示 */
-const shareCopied = ref(false);
-let shareCopiedTimer: ReturnType<typeof setTimeout> | null = null;
-async function onShare() {
+/* ---------- 分享弹窗（复制链接 + 权限四档 + 指定成员） ---------- */
+/** 文档成员面板（人人可见：所有者 / 可编辑 / 可查看成员） */
+const membersPanelOpen = ref(false);
+/** 分享弹窗 */
+const shareModalOpen = ref(false);
+/** 文档权限弹窗（完整：可见性四档 + 可查看/可编辑成员 + 用户组授权） */
+const permModalOpen = ref(false);
+const PERM_TIERS: { key: string; label: string }[] = [
+  { key: 'private', label: '私密' },
+  { key: 'public-view', label: '所有人可查看' },
+  { key: 'public-edit', label: '所有人可编辑' },
+  { key: 'restricted', label: '指定人可编辑' },
+];
+const permTier = computed(() => {
+  if (editVisibility.value === 'public') return editAllowAllEdit.value ? 'public-edit' : 'public-view';
+  return editVisibility.value;
+});
+function applyPermTier(key: string) {
+  if (key === 'public-view') {
+    editVisibility.value = 'public';
+    editAllowAllEdit.value = false;
+  } else if (key === 'public-edit') {
+    editVisibility.value = 'public';
+    editAllowAllEdit.value = true;
+  } else {
+    editVisibility.value = key as 'private' | 'restricted';
+    editAllowAllEdit.value = false;
+  }
+}
+async function openPermModal() {
+  await refreshMembers();
+  permModalOpen.value = true;
+}
+async function confirmPermModal() {
+  try {
+    const current = page.value;
+    const vis: 'public' | 'private' | 'restricted' =
+      editVisibility.value === 'public' || editVisibility.value === 'private' || editVisibility.value === 'restricted'
+        ? editVisibility.value
+        : 'private';
+    if (current && (current.visibility !== vis || Boolean(current.allowAllEdit) !== editAllowAllEdit.value)) {
+      const updated = await wiki.updatePageVisibility(current.id, vis, vis === 'public' && editAllowAllEdit.value);
+      if (updated) wiki.upsertPage(updated);
+    }
+  } catch (e) {
+    window.alert(e instanceof Error ? e.message : '保存可见性失败');
+  }
+  await saveMembers();
+  permModalOpen.value = false;
+}
+
+/** 旧「分享 → 指定成员」深链（?perm=1）：文档载入且可编辑后自动打开权限弹窗 */
+const permAutoOpened = ref(false);
+watch(
+  [() => route.query.perm, () => page.value, canEdit],
+  async ([perm, hasPage, editable]) => {
+    if (perm !== '1' || permAutoOpened.value || !hasPage || !editable) return;
+    permAutoOpened.value = true;
+    void router.replace({ query: { ...route.query, perm: undefined } });
+    await openPermModal();
+  },
+  { immediate: true }
+);
+/** 分享弹窗里改了权限/成员后：刷新阅读页状态 */
+function onShareChanged() {
   const p = page.value;
   if (!p) return;
-  const url = `${location.origin}/space/${p.spaceId}/page/${p.id}`;
-  try {
-    await navigator.clipboard.writeText(url);
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = url;
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand('copy');
-    ta.remove();
-  }
-  shareCopied.value = true;
-  if (shareCopiedTimer) clearTimeout(shareCopiedTimer);
-  shareCopiedTimer = setTimeout(() => (shareCopied.value = false), 2000);
+  void wiki.loadPageContent(p.id, { force: true });
 }
-
-/* ---------- 需求7：分享下拉（权限快捷切换：公开 / 私密 / 指定成员） ---------- */
-type ShareVisibilityValue = 'public' | 'private' | 'restricted';
-
-const shareMenuOpen = ref(false);
-const shareMenuRef = ref<HTMLElement | null>(null);
-const shareMenuTriggerRef = ref<HTMLButtonElement | null>(null);
-/** 正在保存的目标可见性（'' 表示空闲）：保存中禁止重复提交 */
-const visibilitySaving = ref<ShareVisibilityValue | ''>('');
-
-const SHARE_VISIBILITY_OPTIONS: { value: ShareVisibilityValue; label: string; hint: string }[] = [
-  { value: 'public', label: '公开', hint: '所有可访问成员都能查看' },
-  { value: 'private', label: '私密', hint: '仅创建者与已授权成员可查看' },
-  { value: 'restricted', label: '指定成员', hint: '到编辑页设置可查看 / 可编辑成员' },
-];
-
-/** 触发按钮上的当前可见性文案：优先用下拉自己的措辞（与菜单项一致），其余可见性沿用 store 文案 */
-function shareVisibilityLabel(v: import('@/stores/wiki').PageVisibility) {
-  return SHARE_VISIBILITY_OPTIONS.find((opt) => opt.value === v)?.label ?? wiki.visibilityLabel(v);
-}
-
-function toggleShareMenu() {
-  if (visibilitySaving.value) return;
-  shareMenuOpen.value = !shareMenuOpen.value;
-}
-
-/**
- * 公开 / 私密：复用既有可见性更新接口（PUT /api/pages/:id，只提交 visibility，不动正文与协同状态）；
- * 指定成员：只跳转到编辑页并让既有权限弹窗自动打开（?perm=1），不在这里重写权限弹窗。
- */
-async function onSelectShareVisibility(value: ShareVisibilityValue) {
-  const p = page.value;
-  if (!p || visibilitySaving.value) return;
-  if (value === 'restricted') {
-    shareMenuOpen.value = false;
-    router.push({
-      name: 'page-edit',
-      params: { spaceId: p.spaceId, pageId: p.id },
-      query: { perm: '1' },
-    });
-    return;
-  }
-  if (p.visibility === value) {
-    shareMenuOpen.value = false;
-    return;
-  }
-  const previous = p.visibility;
-  visibilitySaving.value = value;
-  try {
-    // 专用可见性接口：只改授权，不会像「保存」那样把未发布草稿顺带发布
-    const { page: updated } = await api.updatePageVisibility(p.id, value);
-    if (updated) wiki.upsertPage(updated);
-    shareMenuOpen.value = false;
-  } catch (e) {
-    // 失败回滚显示：本地没有乐观写入，界面继续显示原可见性，并给出明确错误
-    window.alert(
-      `切换为「${wiki.visibilityLabel(value)}」失败：${e instanceof Error ? e.message : '网络异常'}。当前仍为「${wiki.visibilityLabel(previous)}」。`
-    );
-  } finally {
-    visibilitySaving.value = '';
-  }
-}
-
-/** 换页时收起下拉，避免菜单停留在上一篇文档的可见性上 */
-watch(
-  () => page.value?.id,
-  () => {
-    shareMenuOpen.value = false;
-  }
-);
-
-/** 点击外部关闭下拉（与仓库既有下拉一致：捕获阶段 pointerdown） */
-function onShareMenuPointerDown(e: MouseEvent) {
-  if (!shareMenuOpen.value) return;
-  if (shareMenuRef.value?.contains(e.target as Node)) return;
-  shareMenuOpen.value = false;
-}
-
-/** ESC 关闭下拉并把焦点还给触发按钮 */
-function onShareMenuKeydown(e: KeyboardEvent) {
-  if (e.key !== 'Escape' || !shareMenuOpen.value) return;
-  shareMenuOpen.value = false;
-  shareMenuTriggerRef.value?.focus();
-}
-
-onMounted(() => {
-  document.addEventListener('mousedown', onShareMenuPointerDown, true);
-  document.addEventListener('keydown', onShareMenuKeydown);
-});
-
-onUnmounted(() => {
-  document.removeEventListener('mousedown', onShareMenuPointerDown, true);
-  document.removeEventListener('keydown', onShareMenuKeydown);
-  if (shareCopiedTimer) clearTimeout(shareCopiedTimer);
-});
 
 async function onTogglePinned() {
   const p = page.value;
@@ -354,7 +386,6 @@ async function onRetryLoad() {
   }
 }
 
-const router = useRouter();
 const staleDismissed = ref(false);
 const showStaleBanner = computed(() => staleUpdate.value && !staleDismissed.value);
 
@@ -394,9 +425,7 @@ const pageEditors = computed(() => {
     .map((e) => ({ id: e.id, name: normalizePersonName(e.name) }));
 });
 
-const editorsSummary = computed(() =>
-  formatPageEditorsSummary(pageEditors.value, wiki.allUsers.length || undefined)
-);
+const editorsSummary = computed(() => formatPageEditorsSummary(pageEditors.value));
 
 /** 当前页的直接子文档（已加载部分，可能需按需补拉） */
 const childPages = computed(() => {
@@ -497,57 +526,167 @@ function buildChildIndexMarkdown(
 /** 「子文档」索引是拼进来的其他文档列表，不属于本文档大纲 */
 const CHILD_INDEX_HEADING = '子文档';
 
-/**
- * 大纲直接读渲染后的标题 DOM。
- * 之前按 Markdown 源码逐行匹配 `#`，会把代码块里的 `# xxx` 也当成标题，
- * 生成一个正文里并不存在的锚点；点击时又被 <base href="/"> 解析成首页，用户被带离文档。
- * 以 DOM 为准可以保证「目录里有的，正文里一定点得到」，并且自动跟随渲染器的 id 规则。
- */
-const tocItems = ref<{ level: number; text: string; id: string }[]>([]);
-/** 是否显示大纲：只有富文档/Markdown 且确实有标题时才占那一列 */
-const hasToc = computed(() => {
-  const type = page.value?.pageType ?? 'doc';
-  return tocItems.value.length > 0 && (type === 'doc' || type === 'md');
-});
-/**
- * 文档级字体（作者在编辑页选的）：挂在正文容器上，通过 [data-doc-font] 覆盖 --iwiki-font。
- * 只有文字型文档认这个设置；没选（空）就跟随读者自己的字体偏好。
+/** 文档级字体（作者在编辑页选的）：挂在正文容器上，通过 [data-doc-font] 覆盖 --iwiki-font。
+ * 只有文字型文档认这个设置；「默认」也固定为 default 档（微软雅黑优先）——
+ * 正文是协同内容，两端呈现必须一致，不能跟随读者个人偏好。
  */
 const docFont = computed(() => {
   const type = page.value?.pageType ?? '';
   if (type !== 'doc' && type !== 'md') return '';
   const value = page.value?.pageConfig?.font;
-  return typeof value === 'string' ? value : '';
+  return typeof value === 'string' && value ? value : 'default';
 });
 
+/** 文档级对齐（作者在编辑页选的全文兜底）：挂在正文容器上，被 [data-align] 覆盖的段落不受它影响 */
+const ui = useWikiUiStore();
+/** 演示文稿：当前选中页（页面级评论按页过滤） */
+const currentSlideId = ref('');
+function onSlideChange(slideId: string) {
+  if (slideId) currentSlideId.value = slideId;
+}
+/** 协同 PPT 编辑态：页面操作按钮传送到 PPT 工具栏右侧 */
+
+/**
+ * 演示文稿要整幅宽度：进入时自动收起左侧全局目录栏，离开时还原。
+ * （对标 WPS / Google Slides 在阅读/放映态收起导航的做法）
+ */
+watch(
+  () => page.value?.pageType,
+  (type) => {
+    if (type === 'slides') ui.collapseTreeForWideView();
+    else ui.restoreTreeAfterWideView();
+  },
+  { immediate: true }
+);
+
+const docAlign = computed(() => {
+  const type = page.value?.pageType ?? '';
+  if (type !== 'doc' && type !== 'md') return '';
+  const value = page.value?.pageConfig?.align;
+  return typeof value === 'string' && value && value !== 'left' ? value : '';
+});
+
+/**
+ * 字体等元信息实时同步已下沉到 usePageEditor（page_meta_change → 拉 meta → 并进 store 的 font），
+ * PageView 与 PageEditView 共用同一条链路，这里不再重复订阅。
+ */
 let tocRaf = 0;
 
-function collectToc() {
-  const root = docBodyRef.value;
+/* ---------- 三栏工作台：左大纲 / 中正文 / 右评论 ---------- */
+const editorSurfaceRef = ref<InstanceType<typeof PageEditorSurface> | null>(null);
+const editorHostRef = ref<HTMLElement | null>(null);
+const outlineColRef = ref<HTMLElement | null>(null);
+const commentsColRef = ref<HTMLElement | null>(null);
+
+/** 共享在线文档的查看页 = 编辑态（Tiptap 协同编辑器） */
+const isEditorHost = computed(() => Boolean(canEdit.value && isCollabDoc.value));
+const slidesEditorMode = computed(() => isEditorHost.value && page.value?.pageType === 'slides');
+/** 全部幻灯片页 id（页面级评论的页码反查与兜底展示用） */
+/**
+ * 页面/文档级评论的归属：
+ * - 演示文稿按页（slide:<页id>），切页即切换列表；
+ * - 流程图/表格对整个文档生效（doc:<文档id>）。
+ */
+const pageCommentsTarget = computed(() => {
+  const type = page.value?.pageType;
+  if (type === 'slides') {
+    return currentSlideId.value
+      ? { marker: `slide:${currentSlideId.value}`, label: '幻灯片评论' }
+      : { marker: '', label: '幻灯片评论' };
+  }
+  if (type === 'diagram') {
+    return page.value ? { marker: `doc:${page.value.id}`, label: '流程图评论' } : { marker: '', label: '流程图评论' };
+  }
+  // 协同表格：查看页即编辑页，编辑器单元格是 textarea 无法划词，
+  // 用整表级评论（对整个文档生效）；普通表格的查看页保留原有的划词评论不动
+  if (type === 'table' && isEditorHost.value) {
+    return page.value ? { marker: `doc:${page.value.id}`, label: '表格评论' } : { marker: '', label: '表格评论' };
+  }
+  return { marker: '', label: '评论' };
+});
+
+const slideIdList = computed<string[]>(() => {
+  const raw = page.value?.pageConfig?.slides as { slides?: { id?: unknown }[] } | undefined;
+  return Array.isArray(raw?.slides) ? raw.slides.map((item) => String(item.id ?? '')) : [];
+});
+
+/** 编辑器实例上的锚点 API（仅块编辑器模式可用） */
+function blockEditorApi() {
+  return editorSurfaceRef.value?.getBlockEditor?.() ?? null;
+}
+
+const tocItems = ref<OutlineItem[]>([]);
+const activeTocKey = ref('');
+/** 当前视口命中的锚点所属评论（评论栏高亮卡片） */
+const activeAnchorCommentId = ref('');
+/** 缓存「大纲 key → 标题元素」，scrollspy 与跳转共用 */
+let headingEls: { key: string; el: HTMLElement }[] = [];
+
+/** 是否显示大纲：富文档/Markdown 才有（阅读态与协同编辑态都显示在左栏） */
+const hasToc = computed(() => {
+  const type = page.value?.pageType ?? 'doc';
+  return tocItems.value.length > 0 && (type === 'doc' || type === 'md' || type === 'universal');
+});
+
+/** 当前标题宿主：编辑态 = Tiptap / 分栏预览；阅读态 = 正文容器 */
+function headingHost(): { root: HTMLElement | null; editorMode: boolean } {
+  if (isEditorHost.value) {
+    // 块编辑器（Tiptap）优先；Markdown 分栏协同则读右侧预览的标题 DOM
+    const pm = editorHostRef.value?.querySelector<HTMLElement>('.ProseMirror');
+    if (pm) return { root: pm, editorMode: true };
+    return {
+      root:
+        editorHostRef.value?.querySelector<HTMLElement>(
+          '.sl-md-split__pane--preview .sl-markdown'
+        ) ?? null,
+      editorMode: false,
+    };
+  }
+  return { root: docBodyRef.value, editorMode: false };
+}
+
+/**
+ * 大纲直接读渲染后的标题 DOM（阅读态 / Markdown 分栏预览）
+ * 或 Tiptap 文档的标题节点（块编辑器协同态）。
+ * 以真实 DOM 为准保证「目录里有的，正文里一定点得到」，并自动跟随渲染器规则。
+ */
+function refreshOutline() {
+  const { root, editorMode } = headingHost();
   if (!root) {
     tocItems.value = [];
+    headingEls = [];
     return;
   }
-  const items: { level: number; text: string; id: string }[] = [];
-  const headings = root.querySelectorAll<HTMLElement>('h1[id], h2[id], h3[id]');
+  const items: OutlineItem[] = [];
+  headingEls = [];
+  const selector = 'h1, h2, h3';
+  const headings = root.querySelectorAll<HTMLElement>(selector);
   for (const heading of headings) {
     const text = heading.textContent?.trim() ?? '';
-    if (!text || !heading.id) continue;
-    // 只列当前文档：跳过拼进来的「子文档」索引及其余文档链接
-    if (text === CHILD_INDEX_HEADING || heading.querySelector('a[href*="/page/"]')) continue;
+    if (!text) continue;
+    if (!editorMode) {
+      // 只列当前文档：跳过拼进来的「子文档」索引及其余文档链接
+      if (text === CHILD_INDEX_HEADING || heading.querySelector('a[href*="/page/"]')) continue;
+    }
     const level = Number(heading.tagName.slice(1));
     if (level > 3) continue;
-    items.push({ level, text, id: heading.id });
+    // 有 id（Markdown 渲染）用 id；无 id（SlDocViewer 结构化渲染）用序号 key
+    const key = heading.id || `idx:${items.length}`;
+    items.push({ key, level, text });
+    headingEls.push({ key, el: heading });
   }
   tocItems.value = items;
 }
 
 function scheduleToc() {
   cancelAnimationFrame(tocRaf);
-  tocRaf = requestAnimationFrame(() => collectToc());
+  tocRaf = requestAnimationFrame(() => {
+    refreshOutline();
+    updateSpy();
+  });
 }
 
-/** 折叠大纲：状态记在本浏览器，默认展开 */
+/** 折叠大纲/评论栏：状态记在本浏览器，默认展开 */
 const tocCollapsed = ref(readTocCollapsed());
 function readTocCollapsed(): boolean {
   try { return localStorage.getItem('iwiki-toc-collapsed') === '1'; } catch { return false; }
@@ -557,25 +696,430 @@ function toggleToc() {
   try { localStorage.setItem('iwiki-toc-collapsed', tocCollapsed.value ? '1' : '0'); } catch { /* ignore */ }
 }
 
+const commentsCollapsed = ref(readCommentsCollapsed());
+function readCommentsCollapsed(): boolean {
+  try { return localStorage.getItem('iwiki-comments-collapsed') === '1'; } catch { return false; }
+}
+function onCommentsCollapse() {
+  setCommentsCollapsed(true);
+  mobileCommentsOpen.value = false;
+}
+
+/** 移动端评论抽屉（<=900px 评论栏改为覆盖式抽屉） */
+const mobileCommentsOpen = ref(false);
+const narrowViewport = ref(false);
+let narrowMq: MediaQueryList | null = null;
+
+function onNarrowChange(event: MediaQueryListEvent) {
+  narrowViewport.value = event.matches;
+  if (!event.matches) mobileCommentsOpen.value = false;
+}
+
+function onReduceMotionChange(event: MediaQueryListEvent) {
+  reduceMotion.value = event.matches;
+}
+
+const commentsFabVisible = computed(
+  () => commentsVisible.value && (narrowViewport.value || commentsCollapsedEffective.value)
+);
+
+/**
+ * 窄屏（≤900px）两栏退化为「大纲横条 + 评论覆盖式抽屉」，收起状态没有意义，
+ * 因此在窄屏下一律按展开处理，避免桌面端遗留的收起状态把内容藏掉。
+ */
+const outlineCollapsed = computed(() => tocCollapsed.value && !narrowViewport.value);
+const commentsCollapsedEffective = computed(() => commentsCollapsed.value && !narrowViewport.value);
+
+function setCommentsCollapsed(next: boolean) {
+  commentsCollapsed.value = next;
+  try { localStorage.setItem('iwiki-comments-collapsed', next ? '1' : '0'); } catch { /* ignore */ }
+}
+
+function onCommentsFab() {
+  if (narrowViewport.value) {
+    mobileCommentsOpen.value = !mobileCommentsOpen.value;
+    return;
+  }
+  setCommentsCollapsed(false);
+}
+
+/** 三栏栅格：按左右栏是否在场（以及是否收起）切换列模板 */
+const workbenchClass = computed(() => ({
+  'doc-page__workbench--outline': canView.value && Boolean(space.value) && hasToc.value,
+  'doc-page__workbench--outline-collapsed': outlineCollapsed.value,
+  'doc-page__workbench--comments': canView.value && Boolean(space.value) && commentsVisible.value,
+  'doc-page__workbench--comments-collapsed': commentsCollapsedEffective.value,
+}));
+
+/* ---------- 大纲跳转的滚动动画（自写缓动，可被用户滚动打断） ---------- */
+/** 系统「减少动效」偏好：开启时直接落位，不做滚动/宽度动画 */
+const reduceMotion = ref(false);
+let reduceMotionMq: MediaQueryList | null = null;
+let gotoRaf = 0;
+
+const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+
+function stopGotoScroll() {
+  if (gotoRaf) cancelAnimationFrame(gotoRaf);
+  gotoRaf = 0;
+}
+
+/** 找元素真正的滚动容器（编辑态正文在编辑器内部滚，阅读态整页滚） */
+function findScrollParent(el: HTMLElement): HTMLElement | null {
+  let node: HTMLElement | null = el.parentElement;
+  while (node && node !== document.body && node !== document.documentElement) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if (
+      (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+      node.scrollHeight > node.clientHeight + 1
+    ) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
+
 /**
  * 跳转到正文标题。
  * 不用 href="#id"：页面存在 <base href="/">，片段链接会被解析成 `/#id`，
  * 触发路由把 `/` 重定向到 `/spaces`，直接把用户带离文档。
+ *
+ * 定位必须**实时重查**标题元素（正文 v-html 重渲染后缓存元素会脱离文档树，
+ * 用缓存 scrollIntoView 会静默失败——「时好时坏」的根源）；滚动用 scrollTo
+ * 精确落到「标题顶部 = 吸顶总高」，不用 scrollIntoView（平滑滚动易被打断、
+ * 且会被 sticky 栏遮挡导致落点偏移）。
  */
-function gotoHeading(event: MouseEvent, id: string) {
-  event.preventDefault();
-  const target = docBodyRef.value?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`);
-  if (!target) return;
-  target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  // 更新地址栏但不触发路由；replaceState 不受 <base> 影响
-  const next = `${location.pathname}${location.search}#${encodeURIComponent(id)}`;
-  window.history.replaceState(window.history.state, '', next);
+function gotoHeading(key: string) {
+  refreshOutline();
+  const entry = headingEls.find((item) => item.key === key);
+  if (!entry) return;
+  outlinePinnedKey = key;
+  // 滚动容器：编辑态正文在编辑器内部滚，阅读态整页滚（不能一律用 window.scrollTo，
+  // 否则协同编辑态点大纲没有任何反应）
+  const container = findScrollParent(entry.el);
+  const rect = entry.el.getBoundingClientRect();
+  const from = container ? container.scrollTop : window.scrollY;
+  let delta: number;
+  if (container) {
+    delta = rect.top - container.getBoundingClientRect().top - 12;
+  } else {
+    // 吸顶总高：应用顶栏（取真实元素高度；CSS 变量是 rem，parseFloat 会解析错）
+    const headerH = document.querySelector<HTMLElement>('.wiki-header')?.offsetHeight ?? 52;
+    delta = rect.top - headerH - 12;
+  }
+  const to = Math.max(0, from + delta);
+  const distance = Math.abs(to - from);
+
+  if (reduceMotion.value || distance < 8) {
+    stopGotoScroll();
+    if (container) container.scrollTop = to;
+    else window.scrollTo({ top: to, behavior: 'auto' });
+    finishGoto(key);
+    return;
+  }
+
+  // 距离越远时长越长，控制在 300–500ms；自写 rAF 缓动而不用 behavior:'smooth'：
+  // 原生平滑滚动时长不可控、会被 sticky 吸顶与其它滚动打断，且中途无法同步右栏评论卡
+  const duration = Math.min(500, Math.max(300, 300 + distance * 0.15));
+  stopGotoScroll();
+  const start = performance.now();
+  const step = (now: number) => {
+    const t = Math.min(1, (now - start) / duration);
+    const current = from + (to - from) * easeOutCubic(t);
+    if (container) container.scrollTop = current;
+    else window.scrollTo({ top: current, behavior: 'auto' });
+    // 每帧刷新：大纲高亮走 pinned 不会跳，右栏评论卡跟着一起平滑移动
+    scheduleSpy();
+    if (t < 1) {
+      gotoRaf = requestAnimationFrame(step);
+      return;
+    }
+    gotoRaf = 0;
+    finishGoto(key);
+  };
+  gotoRaf = requestAnimationFrame(step);
+}
+
+/** 跳转收尾：地址栏锚点 + 再刷一次定位 */
+function finishGoto(key: string) {
+  if (!isEditorHost.value) {
+    // 更新地址栏但不触发路由；replaceState 不受 <base> 影响
+    const next = `${location.pathname}${location.search}#${encodeURIComponent(key)}`;
+    window.history.replaceState(window.history.state, '', next);
+  }
+  scheduleSpy();
+}
+
+/** 用户主动滚动（滚轮/触摸/键盘翻页）解除跳转高亮锁定，恢复中线判定 */
+function unpinOutline() {
+  outlinePinnedKey = '';
+  // 用户自己滚了就立刻停掉跳转动画，别和它抢滚动条
+  stopGotoScroll();
+}
+
+/* ---------- scrollspy：以屏幕中线为基准同步大纲与评论高亮 ---------- */
+let spyRaf = 0;
+
+function scheduleSpy() {
+  cancelAnimationFrame(spyRaf);
+  spyRaf = requestAnimationFrame(updateSpy);
+}
+
+/** 各锚点批注的视口 top（评论卡浮层定位数据源，每帧刷新） */
+const anchorTopsMap = ref<Record<string, number>>({});
+/** 锚点定位器是否就绪：阅读态正文已挂载 / 编辑态块编辑器实例可用。
+ *  传给评论栏做「锚点失效」判定的门控——未就绪时 top 全空是常态，不能判失效。 */
+const anchorSpyReady = ref(false);
+/** 待提交输入卡（锚点评论）的视口 top */
+const pendingTop = ref<number | null>(null);
+/** 待提交锚点：阅读态持有选区 Range（跟踪位置），编辑态持 anchorJson（编辑器解析） */
+const pendingAnchor = ref<{ draft: {
+  text: string;
+  prefix?: string;
+  suffix?: string;
+  startOffset?: number;
+  endOffset?: number;
+  anchorJson?: string;
+}; range?: Range | null } | null>(null);
+
+/* ---------- 万能文档 PDF 嵌入块的按页评论 ---------- */
+/** 只读块编辑器实例：goEmbedPage（点页级评论卡自动翻页） */
+const viewBlockEditorRef = ref<InstanceType<typeof SlBlockEditor> | null>(null);
+/** 各 PDF 嵌入块当前显示页（翻页事件驱动）：页级评论卡的显隐与归属据此切换 */
+const embedCurrentPage = ref<Record<string, number>>({});
+function onEmbedPageChange(payload: { blockId: string; page: number }) {
+  embedCurrentPage.value = { ...embedCurrentPage.value, [payload.blockId]: payload.page };
+}
+/** 「评论当页」按钮：构造按页锚点的待提交输入卡（复用选区评论的同一套提交流程） */
+function onEmbedPageComment(payload: { blockId: string; blockName: string; page: number }) {
+  if (!commentsVisible.value) return;
+  pendingAnchor.value = {
+    draft: {
+      text: `《${payload.blockName}》第 ${payload.page} 页`,
+      anchorJson: buildEmbedPageAnchorJson(payload.blockId, 'pdf', payload.page),
+      startOffset: -1,
+      endOffset: -1,
+    },
+  };
+  ensureCommentsPanelOpen();
+  scheduleSpy();
+}
+/** 按页锚点 → PDF 块的视口 top（浮层定位与 pending 卡共用；阅读态查 DOM 即可） */
+function embedBlockTop(anchorJson: string): number | null {
+  const parsed = parseEmbedPageAnchor(anchorJson);
+  if (!parsed) return null;
+  const host = docBodyRef.value ?? editorHostRef.value;
+  const block = host?.querySelector<HTMLElement>(
+    `[data-embed-block="${CSS.escape(parsed.blockId)}"]`
+  );
+  return block ? block.getBoundingClientRect().top : null;
+}
+
+/** 点击大纲跳转后的高亮锁定：跳到的章节立即高亮，用户主动滚动后才恢复中线判定 */
+let outlinePinnedKey = '';
+
+function updateSpy() {
+  // 跳转锁定：目标章节强制高亮（避免短章节时「中线以上最近」判到下一章）
+  if (outlinePinnedKey) {
+    activeTocKey.value = outlinePinnedKey;
+  } else {
+    const centerLine = window.innerHeight / 2;
+    // 大纲：中线以上最近的标题即当前章节；页面顶部高亮第一个可见标题
+    let active = '';
+    let bestDist = Infinity;
+    for (const { key, el } of headingEls) {
+      const dist = centerLine - el.getBoundingClientRect().top;
+      if (dist >= 0 && dist < bestDist) {
+        bestDist = dist;
+        active = key;
+      }
+    }
+    if (!active && headingEls.length) {
+      const first = headingEls[0]!.el.getBoundingClientRect();
+      if (first.bottom > 0) active = headingEls[0]!.key;
+    }
+    activeTocKey.value = active;
+  }
+  // 评论：锚点视口位置 → 右栏卡片定位数据；离中线最近者高亮
+  const centerLine = window.innerHeight / 2;
+  const blockApi = isEditorHost.value ? blockEditorApi() : null;
+  anchorSpyReady.value = blockApi ? true : !isEditorHost.value && Boolean(docBodyRef.value);
+  const tops: Record<string, number> = {};
+  let nearestId = '';
+  let nearestDist = Infinity;
+  const resolveAnchorTop = (annotation: PageAnnotation): number | null => {
+    // 按页评论：锚定的是 PDF 嵌入块本身——阅读态查 data-embed-block DOM，编辑态问编辑器块锚点矩形
+    if (parseEmbedPageAnchor(annotation.anchorJson)) {
+      if (blockApi?.getAnchorRect) {
+        return blockApi.getAnchorRect(annotation.anchorJson, annotation.quote)?.top ?? null;
+      }
+      return embedBlockTop(annotation.anchorJson);
+    }
+    if (blockApi) {
+      // 编辑态：Yjs 锚点优先；查看态创建的锚点（无 anchorJson）由 quote 文本搜索兜底
+      return blockApi.getAnchorRect?.(annotation.anchorJson, annotation.quote)?.top ?? null;
+    }
+    const mark = docBodyRef.value?.querySelector<HTMLElement>(
+      `mark[data-anno-id="${annotation.id}"]`
+    );
+    return mark ? mark.getBoundingClientRect().top : null;
+  };
+  for (const annotation of [...anchorAnnotations.value, ...embedPageAnnotations.value]) {
+    const top = resolveAnchorTop(annotation);
+    if (top == null) continue;
+    tops[annotation.id] = top;
+    const dist = Math.abs(top - centerLine);
+    if (dist < nearestDist) {
+      nearestDist = dist;
+      nearestId = annotation.commentId ?? '';
+    }
+  }
+  anchorTopsMap.value = tops;
+  activeAnchorCommentId.value = nearestId;
+  // 待提交输入卡位置：阅读态跟选区 Range，编辑态跟 Yjs 锚点
+  const pending = pendingAnchor.value;
+  if (!pending) {
+    pendingTop.value = null;
+  } else if (pending.range) {
+    pendingTop.value = pending.range.getBoundingClientRect().top;
+  } else if (pending.draft.anchorJson) {
+    pendingTop.value =
+      blockApi?.getAnchorRect?.(pending.draft.anchorJson, pending.draft.text)?.top ??
+      embedBlockTop(pending.draft.anchorJson);
+  } else {
+    pendingTop.value = null;
+  }
+}
+
+/** 忽略左右两栏内部的滚动，只响应正文（window / 编辑器内部容器）滚动 */
+function onDocScrollCapture(event: Event) {
+  const target = event.target;
+  if (target instanceof Element) {
+    if (outlineColRef.value?.contains(target) || commentsColRef.value?.contains(target)) return;
+  }
+  scheduleSpy();
+}
+
+/* ---------- 评论联动：选中文本 → 右栏等高输入卡（✅ 发表 / ❌ 取消） ---------- */
+
+/** 阅读态浮条「评论」：记下选区与 Range，右栏在对应行高位置浮出输入卡 */
+function onToolbarComment(selection: SelectionInfo) {
+  if (!commentsVisible.value) return;
+  const domSelection = window.getSelection();
+  const range =
+    domSelection && domSelection.rangeCount > 0 ? domSelection.getRangeAt(0).cloneRange() : null;
+  pendingAnchor.value = {
+    draft: {
+      text: selection.text,
+      prefix: selection.prefix,
+      suffix: selection.suffix,
+      startOffset: selection.startOffset,
+      endOffset: selection.endOffset,
+    },
+    range,
+  };
+  ensureCommentsPanelOpen();
+  scheduleSpy();
+}
+
+/** 协同块编辑器气泡「评论」：选区文本 + Yjs 锚点编码 */
+function onEditorComment(payload: { text: string; anchorJson: string }) {
+  if (!commentsVisible.value) return;
+  pendingAnchor.value = {
+    draft: { text: payload.text, anchorJson: payload.anchorJson, startOffset: -1, endOffset: -1 },
+  };
+  ensureCommentsPanelOpen();
+  scheduleSpy();
+}
+
+/** 输入卡 ✅：创建评论 + 锚点批注（body 为空，只记位置） */
+async function submitPendingAnchor(content: string) {
+  const pending = pendingAnchor.value;
+  const current = page.value;
+  if (!pending || !current) return;
+  try {
+    const { comment } = await api.createPageComment(current.id, content);
+    const draft = pending.draft;
+    await api.createPageAnnotation(current.id, {
+      quote: draft.text,
+      prefix: draft.prefix ?? '',
+      suffix: draft.suffix ?? '',
+      startOffset: draft.startOffset ?? -1,
+      endOffset: draft.endOffset ?? -1,
+      body: '',
+      commentId: comment.id,
+      anchorJson: draft.anchorJson ?? '',
+    });
+    pendingAnchor.value = null;
+    await commentsSidebarRef.value?.reload();
+    await nextTick();
+    commentsSidebarRef.value?.focusComment(comment.id);
+  } catch (e) {
+    window.alert(e instanceof Error ? e.message : '发表评论失败');
+  }
+}
+
+/** 评论栏收起/移动端抽屉关闭时，先展开再定位，保证用户看得到结果 */
+function ensureCommentsPanelOpen() {
+  if (narrowViewport.value) mobileCommentsOpen.value = true;
+  else if (commentsCollapsed.value) setCommentsCollapsed(false);
+}
+
+/** 点正文红虚线 / 评论卡引用：滚动正文到锚点 + 短暂强调 + 评论栏定位 */
+function focusAnchorComment(annotation: PageAnnotation) {
+  if (!annotation.commentId) return;
+  ensureCommentsPanelOpen();
+  commentsSidebarRef.value?.focusComment(annotation.commentId);
+  // 按页评论：滚到 PDF 块 + 自动翻到评论所在页（阅读态走只读编辑器，编辑态走协同编辑器）
+  const embedPage = parseEmbedPageAnchor(annotation.anchorJson);
+  if (embedPage) {
+    const flipped =
+      viewBlockEditorRef.value?.goEmbedPage(embedPage.blockId, embedPage.page) ||
+      blockEditorApi()?.goEmbedPage?.(embedPage.blockId, embedPage.page) ||
+      false;
+    const host = docBodyRef.value ?? editorHostRef.value;
+    const block = host?.querySelector<HTMLElement>(
+      `[data-embed-block="${CSS.escape(embedPage.blockId)}"]`
+    );
+    block?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!flipped && !block) window.alert('该评论锚定的嵌入块已不在正文中');
+    return;
+  }
+  const blockApi = isEditorHost.value ? blockEditorApi() : null;
+  if (blockApi) {
+    if (blockApi.scrollToAnchor?.(annotation.anchorJson, annotation.quote)) {
+      blockApi.flashAnchor?.(annotation.id);
+    }
+    return;
+  }
+  const mark = docBodyRef.value?.querySelector<HTMLElement>(
+    `mark[data-anno-id="${annotation.id}"]`
+  );
+  if (mark) {
+    mark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    mark.classList.add('anno-mark--flash');
+    window.setTimeout(() => mark.classList.remove('anno-mark--flash'), 2200);
+  }
+}
+
+/** 评论卡「引用原文」点击：按评论找锚点 */
+function onLocateAnchor(commentId: string) {
+  const annotation = anchorAnnotations.value.find((item) => item.commentId === commentId);
+  if (annotation) focusAnchorComment(annotation);
+}
+
+/** 点击正文里的锚点标记（Tiptap decoration） */
+function onEditorAnchorClick(annotationId: string) {
+  const annotation = docAnnotations.value.find((item) => item.id === annotationId);
+  if (annotation?.commentId) focusAnchorComment(annotation);
 }
 
 /** 富文档若保存了结构化正文，阅读端直接渲染它，不再走 Markdown 往返 */
 const hasStructuredDoc = computed(() => {
   const type = page.value?.pageType ?? 'doc';
-  if (type !== 'doc') return false;
+  // 富文档与万能文档都是块文档（pageConfig.doc），共用结构化渲染
+  if (type !== 'doc' && type !== 'universal') return false;
   const doc = page.value?.pageConfig?.doc as { content?: unknown } | undefined;
   return Array.isArray(doc?.content);
 });
@@ -628,14 +1172,78 @@ watch(
   { immediate: true }
 );
 
-/** 正文渲染完成后重建大纲：以真实标题 DOM 为准，保证目录项一定可跳转 */
+/** 正文渲染完成后重建大纲：以真实标题 DOM/编辑器文档为准，保证目录项一定可跳转。
+ *  协同编辑态还要跟随本地输入（Markdown 投影）与远端协同事务（collabTick）实时重建。 */
 watch(
-  [() => page.value?.id, displayContent, () => resolving.value],
+  [
+    () => page.value?.id,
+    displayContent,
+    () => resolving.value,
+    isEditorHost,
+    () => pageEditor.content.value,
+    pageEditor.collabTick,
+  ],
   () => scheduleToc(),
   { immediate: true, flush: 'post' }
 );
-onMounted(() => scheduleToc());
-onUnmounted(() => cancelAnimationFrame(tocRaf));
+onMounted(() => {
+  scheduleToc();
+  document.addEventListener('scroll', onDocScrollCapture, { capture: true, passive: true });
+  window.addEventListener('wheel', unpinOutline, { passive: true });
+  window.addEventListener('touchmove', unpinOutline, { passive: true });
+  window.addEventListener('keydown', onScrollKeydown);
+  narrowMq = window.matchMedia('(max-width: 900px)');
+  narrowViewport.value = narrowMq.matches;
+  narrowMq.addEventListener('change', onNarrowChange);
+  reduceMotionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  reduceMotion.value = reduceMotionMq.matches;
+  reduceMotionMq.addEventListener('change', onReduceMotionChange);
+  updateSpy();
+});
+onUnmounted(() => {
+  cancelAnimationFrame(tocRaf);
+  cancelAnimationFrame(spyRaf);
+  stopGotoScroll();
+  document.removeEventListener('scroll', onDocScrollCapture, { capture: true } as EventListenerOptions);
+  window.removeEventListener('wheel', unpinOutline);
+  window.removeEventListener('touchmove', unpinOutline);
+  window.removeEventListener('keydown', onScrollKeydown);
+  narrowMq?.removeEventListener('change', onNarrowChange);
+  narrowMq = null;
+  reduceMotionMq?.removeEventListener('change', onReduceMotionChange);
+  reduceMotionMq = null;
+});
+
+/** 键盘翻页/方向键滚动也解除锁定（普通输入不打扰） */
+function onScrollKeydown(event: KeyboardEvent) {
+  const keys = ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ', 'Spacebar'];
+  if (keys.includes(event.key)) unpinOutline();
+}
+
+/** 批注（含评论锚点）变化后重新渲染高亮并刷新右栏卡片定位 */
+watch(
+  () => docAnnotations.value,
+  () => {
+    scheduleToc();
+    scheduleSpy();
+  },
+  { deep: true }
+);
+
+/** 正文渲染是异步的（SlDocViewer/Markdown 挂载晚于批注加载）：正文变化后补一次高亮重绘 */
+watch(
+  [displayContent, () => page.value?.pageConfig?.doc, isEditorHost],
+  () => {
+    void nextTick(() => annotationLayer.repaint());
+  },
+  { flush: 'post' }
+);
+
+/** 协同编辑态：编辑器重挂载/映射表就绪晚于批注加载，延迟再补一次度量 */
+watch(editorCommentAnchors, () => {
+  scheduleSpy();
+  window.setTimeout(scheduleSpy, 900);
+});
 
 function openEditorsModal() {
   editorsModalOpen.value = true;
@@ -653,18 +1261,18 @@ async function onRolledBack(restoredPage: import('@/stores/wiki').WikiPage) {
   await hydrateEditors();
 }
 
-/** 打开「文档编辑人」时补全编辑人列表（目录元数据里只有创建者，没有协作者） */
+/** 打开「文档编辑人」时总是刷新一次 meta：保证新出现的协同编辑者（编辑过的人）即时入列 */
 async function hydrateEditors() {
   const p = page.value;
   if (!p) return;
   loadingHistory.value = true;
   try {
     const [metaResult, historyResult] = await Promise.all([
-      p.editors?.length ? Promise.resolve(null) : api.getPageMeta(p.id),
+      api.getPageMeta(p.id),
       api.getPageHistory(p.id),
     ]);
     if (page.value?.id !== p.id) return;
-    if (metaResult?.page.editors?.length) editorsDetail.value = metaResult.page.editors;
+    if (metaResult.page.editors?.length) editorsDetail.value = metaResult.page.editors;
     pageHistory.value = historyResult.revisions;
   } catch {
     /* 补全失败不阻塞弹窗，已有创建者兜底 */
@@ -859,13 +1467,65 @@ function formatReadTime(readAt: string): string {
     </ResourceNotFound>
   </div>
   <div v-else-if="page" class="doc-page">
-    <div class="doc-page__scroll">
-      <PermissionGate v-if="!canView" :page="page" />
-      <article v-else-if="space" class="doc-article iwiki-animate-in">
-        <header class="doc-article__header">
+    <!-- 位置面包屑由全局顶栏（WikiHeader）承载，正文区不再单独放一行 -->
+    <div class="doc-page__workbench" :class="workbenchClass">
+      <!-- 左栏：大纲（富文档/Markdown，阅读态与协同编辑态一致）。
+           收起时列宽收窄成一条，只留竖向把手，点击向右拉出 -->
+      <aside
+        v-if="canView && space && hasToc"
+        ref="outlineColRef"
+        class="doc-page__col doc-page__col--outline"
+        :class="{ 'doc-page__col--collapsed': outlineCollapsed }"
+      >
+        <button
+          type="button"
+          class="doc-page__drawer-handle"
+          :class="{ 'doc-page__drawer-handle--hidden': !outlineCollapsed }"
+          :aria-hidden="!outlineCollapsed"
+          :tabindex="outlineCollapsed ? 0 : -1"
+          title="展开大纲"
+          aria-label="展开大纲"
+          @click="toggleToc"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18l6-6-6-6" />
+          </svg>
+          <span class="doc-page__drawer-handle-label">大纲</span>
+        </button>
+        <div
+          class="doc-page__col-body"
+          :class="{ 'doc-page__col-body--hidden': outlineCollapsed }"
+          :aria-hidden="outlineCollapsed"
+        >
+          <DocOutlinePanel
+            :items="tocItems"
+            :active-key="activeTocKey"
+            @jump="gotoHeading($event.key)"
+            @collapse="toggleToc"
+          />
+        </div>
+      </aside>
+
+      <!-- 中栏：正文（阅读渲染 / 协同编辑器） -->
+      <div class="doc-page__main" :class="{ 'doc-page__main--wide': page.pageType === 'slides' }">
+        <PermissionGate v-if="!canView" :page="page" />
+        <article
+          v-else-if="space"
+          class="doc-article iwiki-animate-in"
+          :class="{ 'doc-article--nocopy': disableCopyOn, 'doc-article--wide': page.pageType === 'slides' }"
+        >
+        <!-- 演示文稿编辑态：整行隐藏（标题以首页为准，操作按钮传送到 PPT 工具栏右侧） -->
+        <header
+          v-show="!slidesEditorMode"
+          class="doc-article__header"
+        >
           <div class="doc-article__header-main">
-            <h1 class="doc-article__title">{{ page.title }}</h1>
-            <div class="doc-article__meta">
+            <!-- 标题：协同文档编辑态由编辑器区统一展示；阅读态显示 h1。
+                 普通（normal）文档没有内嵌编辑器，即使可编辑也始终显示 h1，避免标题凭空消失。
+                 标题与正文同用文档字体（含 default 档）：标题是文档内容，两端呈现必须一致 -->
+            <h1 v-if="!canEdit || !isCollabDoc" class="doc-article__title" :data-doc-font="docFont || undefined">{{ page.title }}</h1>
+            <!-- 演示文稿：标题以首页标题为准，且要把标题区空间让给画布 -->
+            <div v-if="!(isEditorHost && page.pageType === 'slides')" class="doc-article__meta">
               <PageTypeBadge :type="page.pageType" />
               <button
                 type="button"
@@ -880,7 +1540,7 @@ function formatReadTime(readAt: string): string {
               <span class="doc-article__dot" />
               <span>{{ page.viewCount }} 次阅读</span>
               <button
-                v-if="page && wiki.canViewReaders(page)"
+                v-if="page && !isPersonalDoc && wiki.canViewReaders(page)"
                 type="button"
                 class="doc-article__readers"
                 @click="openReadersModal"
@@ -890,50 +1550,68 @@ function formatReadTime(readAt: string): string {
               <SlTag>{{ wiki.visibilityLabel(page.visibility) }}</SlTag>
             </div>
           </div>
-          <div class="doc-article__fav">
-            <!-- 分享：复制链接（既有行为）+ 权限快捷切换下拉（需求7，仅可编辑文档） -->
-            <div v-if="page && wiki.canEditPage(page)" ref="shareMenuRef" class="doc-article__share">
-              <button
-                type="button"
-                class="doc-article__fav-btn"
-                :title="shareCopied ? '已复制链接' : '复制文档链接'"
-                @click="onShare"
-              >
-                {{ shareCopied ? '已复制' : '分享' }}
-              </button>
-              <button
-                ref="shareMenuTriggerRef"
-                type="button"
-                class="doc-article__fav-btn"
-                :class="{ 'doc-article__fav-btn--on': shareMenuOpen }"
-                aria-haspopup="menu"
-                :aria-expanded="shareMenuOpen"
-                :aria-busy="Boolean(visibilitySaving)"
-                :disabled="Boolean(visibilitySaving)"
-                :title="`切换可见性（当前：${shareVisibilityLabel(page.visibility)}）`"
-                @click="toggleShareMenu"
-              >
-                {{ visibilitySaving ? '切换中…' : `${shareVisibilityLabel(page.visibility)} ▾` }}
-              </button>
-              <div v-if="shareMenuOpen" class="doc-article__share-menu" role="menu" aria-label="文档可见性">
-                <button
-                  v-for="opt in SHARE_VISIBILITY_OPTIONS"
-                  :key="opt.value"
-                  type="button"
-                  role="menuitemradio"
-                  :aria-checked="page.visibility === opt.value"
-                  class="doc-article__share-item"
-                  :class="{ 'doc-article__share-item--on': page.visibility === opt.value }"
-                  :disabled="Boolean(visibilitySaving)"
-                  @click="onSelectShareVisibility(opt.value)"
-                >
-                  <span class="doc-article__share-item-label">
-                    {{ opt.label }}<template v-if="visibilitySaving === opt.value">（保存中…）</template>
-                  </span>
-                  <span class="doc-article__share-item-hint">{{ opt.hint }}</span>
-                </button>
-              </div>
-            </div>
+          </header>
+        <div v-if="page" class="doc-article__fav" :class="{ 'doc-article__fav--toolbar': slidesEditorMode }">
+            <!-- 编辑入口已收敛到全局顶栏（搜索右侧），正文操作行不再重复；
+                 无编辑权限时保留「申请编辑」 -->
+            <EditRequestButton v-if="!canEdit && page" :page="page" />
+            <!-- 在线状态：仅共享在线文档显示谁在看 / 谁在编辑；点击打开成员面板 -->
+            <OnlineAvatars
+              v-if="page && isSharedPage && isCollabDoc && !isPersonalDoc"
+              :peers="pagePresence.peers.value"
+              :connected="pagePresence.connected.value"
+              @open-members="membersPanelOpen = true"
+            />
+            <!-- 文档成员：非个人空间文档可见 -->
+            <button
+              v-if="page && !isPersonalDoc"
+              type="button"
+              class="doc-article__fav-btn"
+              :class="{ 'doc-article__fav-btn--on': membersPanelOpen }"
+              :title="'查看文档成员'"
+              :aria-pressed="membersPanelOpen"
+              @click="membersPanelOpen = !membersPanelOpen"
+            >
+              成员
+            </button>
+            <DocMembersPanel
+              v-if="!isPersonalDoc"
+              :page-id="page?.id ?? ''"
+              :peers="peersForMembers"
+              :open="membersPanelOpen"
+              @update:open="membersPanelOpen = $event"
+              @close="membersPanelOpen = false"
+            />
+            <!-- 分享：弹窗（复制链接 + 权限四档 + 指定成员），个人空间文档不显示 -->
+            <button
+              v-if="page && !isPersonalDoc"
+              type="button"
+              class="doc-article__fav-btn"
+              :class="{ 'doc-article__fav-btn--on': shareModalOpen }"
+              :title="'分享文档'"
+              :aria-pressed="shareModalOpen"
+              @click="shareModalOpen = true"
+            >
+              分享
+            </button>
+            <ShareModal
+              v-if="page && !isPersonalDoc"
+              :open="shareModalOpen"
+              :page-id="page.id"
+              @update:open="shareModalOpen = $event"
+              @changed="onShareChanged"
+            />
+            <button
+              v-if="canEdit && !isPersonalDoc"
+              type="button"
+              class="doc-article__fav-btn"
+              :class="{ 'doc-article__fav-btn--on': permModalOpen }"
+              :title="'文档权限'"
+              :aria-pressed="permModalOpen"
+              @click="permModalOpen ? (permModalOpen = false) : openPermModal()"
+            >
+              权限 · {{ wiki.visibilityLabel(editVisibility) }}
+            </button>
             <button
               type="button"
               class="doc-article__fav-btn"
@@ -970,6 +1648,7 @@ function formatReadTime(readAt: string): string {
             </button>
             <!-- 导出：Markdown 源文件 / A4 PDF（结构化成文类型导出纯文本投影） -->
             <PageExportMenu
+              v-if="!disableCopyOn || canEdit"
               :title="page.title"
               :markdown="isMarkdownPage ? page.content : undefined"
               :plain-text="plainTextExport"
@@ -977,40 +1656,37 @@ function formatReadTime(readAt: string): string {
               :pdf-exporter="pdfExporter"
             />
           </div>
-        </header>
 
-        <div class="doc-article__body-wrap" :class="{ 'doc-article__body-wrap--single': !hasToc }">
-          <nav v-if="hasToc" class="doc-article__toc" aria-label="文档大纲">
-            <button
-              type="button"
-              class="doc-article__toc-head"
-              :aria-expanded="!tocCollapsed"
-              @click="toggleToc"
-            >
-              <span>大纲</span>
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path :d="tocCollapsed ? 'M9 6l6 6-6 6' : 'M6 9l6 6 6-6'" />
-              </svg>
-            </button>
-            <div v-show="!tocCollapsed" class="doc-article__toc-list">
-              <button
-                v-for="item in tocItems"
-                :key="item.id"
-                type="button"
-                class="doc-article__toc-item"
-                :class="`doc-article__toc-item--l${item.level}`"
-                :title="item.text"
-                @click="gotoHeading($event, item.id)"
-              >
-                {{ item.text }}
-              </button>
-            </div>
-          </nav>
+        <div v-if="someoneEditingBanner && !canEdit" class="doc-article__editing-banner" role="status">
+          <span class="doc-article__editing-dot" />
+          <span>有人正在编辑此文档，内容可能已更新</span>
+          <button type="button" class="doc-article__editing-refresh" @click="reloadForUpdate">刷新</button>
+        </div>
+
+        <!-- 阅读水印：观看者姓名平铺正文（仅阅读态启用） -->
+        <div v-if="watermarkOn && !canEdit" class="doc-article__watermark" aria-hidden="true">
+          <span v-for="n in 24" :key="n" class="doc-article__watermark-line">{{ watermarkText }}</span>
+        </div>
+
+        <!-- 共享在线文档（collab）：有权限时正文即编辑器；普通文档走独立编辑页 -->
+        <div v-if="canEdit && isCollabDoc" ref="editorHostRef" class="doc-article__editor-host">
+          <PageEditorSurface
+            ref="editorSurfaceRef"
+            :editor="pageEditor"
+            :comment-anchors="editorCommentAnchors"
+            :comments-enabled="commentsVisible"
+            @editor-comment="onEditorComment"
+            @anchor-click="onEditorAnchorClick"
+            @slide-change="onSlideChange"
+          />
+        </div>
+
+        <div v-else class="doc-article__body-wrap">
           <div
             ref="docBodyRef"
             class="doc-article__body iwiki-prose anno-host"
             :data-doc-font="docFont || undefined"
-            @mouseup="annotationLayer.onMouseUp"
+            :data-doc-align="docAlign || undefined"
             @click="onClickDocBody"
             @mouseover="onDocBodyMouseOver"
             @mouseleave="glossaryTip = null"
@@ -1019,12 +1695,29 @@ function formatReadTime(readAt: string): string {
           <CanvasViewer v-else-if="page.pageType === 'canvas'" :config="page.pageConfig" />
           <DiagramViewer v-else-if="page.pageType === 'diagram'" :config="page.pageConfig" />
           <TableViewer v-else-if="page.pageType === 'table'" :config="page.pageConfig" :content="page.content" />
-          <SlidesViewer v-else-if="page.pageType === 'slides'" :config="page.pageConfig" />
+          <SlidesViewer
+            v-else-if="page.pageType === 'slides'"
+            :config="page.pageConfig"
+            @slide-change="onSlideChange"
+          />
           <ResumeViewer v-else-if="page.pageType === 'resume'" :config="page.pageConfig" />
-          <div v-else-if="page.pageType && !['doc', 'md', 'canvas', 'diagram', 'table', 'slides', 'resume'].includes(page.pageType)" class="doc-article__type-placeholder">
+          <div v-else-if="page.pageType && !['doc', 'md', 'canvas', 'diagram', 'table', 'slides', 'resume', 'universal'].includes(page.pageType)" class="doc-article__type-placeholder">
             <strong>PPT 文档</strong>
             <p>该文档使用独立结构化编辑器，阅读投影将在对应编辑器完成后启用。</p>
           </div>
+          <!-- 万能文档：复用块编辑器的只读模式渲染 —— 与编辑页同一套 schema/nodeView，
+               嵌入块（PDF 翻页/放映、HTML 内嵌、附件卡）在查看页照常可交互；
+               embed-page-comments：PDF 嵌入块开启「评论当页」（按页评论） -->
+          <SlBlockEditor
+            v-else-if="page.pageType === 'universal' && page.pageConfig?.doc"
+            ref="viewBlockEditorRef"
+            :doc-json="page.pageConfig.doc as Record<string, unknown>"
+            readonly
+            :diagram-node-view="DiagramEmbedNodeView"
+            :embed-page-comments="commentsVisible"
+            @embed-page-comment="onEmbedPageComment"
+            @embed-page-change="onEmbedPageChange"
+          />
           <!-- 有结构化正文时用编辑器同一份 JSON 渲染，保证「发布所见 = 编辑所见」 -->
           <SlDocViewer v-else-if="hasStructuredDoc" :doc="page.pageConfig!.doc as Record<string, unknown>" />
           <SlMarkdownView v-else :content="displayContent" @navigate="onMarkdownNavigate" />
@@ -1051,16 +1744,6 @@ function formatReadTime(readAt: string): string {
           </div>
         </div>
 
-        <section v-if="pageLevelAnnotations.length" class="doc-annotations">
-          <h2 class="doc-annotations__title">本页批注</h2>
-          <AnnotationNotes
-            :annotations="pageLevelAnnotations"
-            :orphan-ids="annotationLayer.orphanIds.value"
-            @edit="openAnnotationEditor"
-            @remove="(annotation: PageAnnotation) => removeDocAnnotation(annotation.id)"
-          />
-        </section>
-
         <!-- 子文档：飞书式「本页目录」，按需加载、可续拉，不整屏罗列 -->
         <section
           v-if="childPages.length || loadingChildren || hasMoreChildren"
@@ -1071,7 +1754,7 @@ function formatReadTime(readAt: string): string {
             <span class="doc-children__count">
               {{ childPages.length }}<template v-if="childTotal > childPages.length"> / {{ childTotal }}</template> 篇
             </span>
-          </header>
+        </header>
           <ul v-if="childPages.length" class="doc-children__list">
             <li v-for="child in childPages" :key="child.id">
               <button
@@ -1102,14 +1785,6 @@ function formatReadTime(readAt: string): string {
           </button>
         </section>
 
-        <!-- 评论区：仅「已发布 + 公开」的文档 -->
-        <PageComments
-          v-if="commentsVisible"
-          ref="commentsRef"
-          :page-id="page.id"
-          :publisher-id="page.editorId"
-          @annotations-loaded="onCommentsAnnotationsLoaded"
-        />
       </article>
       <!-- 页面已取回但空间信息缺失（极端竞态兜底）：给出可重试提示，避免整屏空白 -->
       <div v-else class="doc-page__empty">
@@ -1124,10 +1799,91 @@ function formatReadTime(readAt: string): string {
           <SlButton variant="secondary" @click="goSpaces">返回文档首页</SlButton>
         </ResourceNotFound>
       </div>
+      </div>
+
+      <!-- 右栏：评论（飞书式；含选中文本锚定评论）。
+           收起时列宽收窄成一条（组件保持挂载，滚动位置与展开状态都保留），
+           只留竖向把手，点击向左拉出 -->
+      <aside
+        v-if="canView && space && commentsVisible"
+        ref="commentsColRef"
+        class="doc-page__col doc-page__col--comments"
+        :class="{
+          'doc-page__col--collapsed': commentsCollapsedEffective,
+          'doc-page__col--comments--open': mobileCommentsOpen,
+        }"
+      >
+        <button
+          type="button"
+          class="doc-page__drawer-handle"
+          :class="{ 'doc-page__drawer-handle--hidden': !commentsCollapsedEffective }"
+          :aria-hidden="!commentsCollapsedEffective"
+          :tabindex="commentsCollapsedEffective ? 0 : -1"
+          title="展开评论栏"
+          aria-label="展开评论栏"
+          @click="setCommentsCollapsed(false)"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+          <span class="doc-page__drawer-handle-label">
+            评论<template v-if="commentsSidebarRef?.count || pageLevelCommentsRef?.count"> {{ commentsSidebarRef?.count ?? pageLevelCommentsRef?.count }}</template>
+          </span>
+        </button>
+        <div
+          class="doc-page__col-body"
+          :class="{ 'doc-page__col-body--hidden': commentsCollapsedEffective }"
+          :aria-hidden="commentsCollapsedEffective"
+        >
+          <!-- 演示文稿按页、流程图/协同表格对整个文档生效；底部直接发送 -->
+          <PageLevelComments
+            v-if="pageCommentsTarget.marker"
+            ref="pageLevelCommentsRef"
+            :page-id="page.id"
+            :marker="pageCommentsTarget.marker"
+            :label="pageCommentsTarget.label"
+            :viewer-id="wiki.currentUser.id"
+            :can-moderate="wiki.isPlatformAdmin"
+            @collapse="onCommentsCollapse"
+          />
+          <CommentSidebar
+            v-else
+            ref="commentsSidebarRef"
+            :page-id="page.id"
+            :publisher-id="page.editorId"
+            :active-comment-id="activeAnchorCommentId"
+            :anchor-tops="anchorTopsMap"
+            :anchor-spy-ready="anchorSpyReady"
+            :pending-top="pendingTop"
+            :pending-quote="pendingAnchor?.draft.text ?? ''"
+            :embed-current-page="embedCurrentPage"
+            @annotations-loaded="onCommentsAnnotationsLoaded"
+            @collapse="onCommentsCollapse"
+            @locate-anchor="onLocateAnchor"
+            @pending-submit="submitPendingAnchor"
+            @pending-cancel="pendingAnchor = null"
+          />
+        </div>
+      </aside>
     </div>
 
+    <!-- 评论悬浮按钮：移动端常驻（评论栏为抽屉式） -->
+    <button
+      v-if="canView && space && commentsVisible"
+      v-show="commentsFabVisible && narrowViewport"
+      type="button"
+      class="doc-page__comments-fab"
+      :class="{ 'doc-page__comments-fab--active': mobileCommentsOpen }"
+      @click="onCommentsFab"
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+      </svg>
+      评论
+    </button>
+
     <!-- 选中文本伴写（仅阅读页，§6）：选区浮动工具条 + 流式结果小窗（组件内部 Teleport 到 body） -->
-    <SelectionCompanion v-if="canView" :title="page.title" :page-id="page.id" />
+    <SelectionCompanion v-if="canView && !canEdit" :title="page.title" :page-id="page.id" />
 
     <SlModal v-model="editorsModalOpen" title="协作者与编辑历史" width="520px">
       <div v-if="loadingHistory" class="doc-readers-loading">加载中…</div>
@@ -1161,6 +1917,46 @@ function formatReadTime(readAt: string): string {
       :can-edit="page ? wiki.canEditPage(page) : false"
       @rolled-back="onRolledBack"
     />
+
+    <!-- 文档权限弹窗（编辑态）：可见性四档 + 可查看/可编辑成员 + 用户组授权 -->
+    <SlModal v-model="permModalOpen" title="文档权限" width="480px">
+      <div class="doc-edit__perm-body">
+        <div class="doc-edit__perm-group">
+          <h3 class="doc-edit__perm-label">可见性</h3>
+          <div class="doc-edit__perm-row">
+            <label v-for="opt in PERM_TIERS" :key="opt.key" class="doc-edit__radio">
+              <input type="radio" name="edit-perm" :checked="permTier === opt.key" @change="applyPermTier(opt.key)" />
+              <span>{{ opt.label }}</span>
+            </label>
+          </div>
+          <UserMultiSelect
+            v-if="editVisibility !== 'public'"
+            v-model="viewerMembers"
+            label="可查看成员"
+            placeholder="搜索用户名，添加可查看的成员…"
+          />
+        </div>
+        <div class="doc-edit__perm-group">
+          <h3 class="doc-edit__perm-label">可编辑成员</h3>
+          <p class="doc-edit__perm-hint">当前 {{ editorMembers.length }} 人可编辑</p>
+          <UserMultiSelect
+            v-model="editorMembers"
+            :locked-ids="[creatorId]"
+            placeholder="搜索用户名，添加可编辑的成员…"
+          />
+        </div>
+        <div class="doc-edit__perm-group">
+          <h3 class="doc-edit__perm-label">用户组批量授权</h3>
+          <p class="doc-edit__perm-hint">
+            整组授权：组成员动态生效，后续新入组成员也会自动获得对应权限
+          </p>
+          <TeamAccessSelect v-model="pageTeams" />
+        </div>
+      </div>
+      <template #footer>
+        <SlButton size="sm" :loading="savingMembers" @click="confirmPermModal">完成</SlButton>
+      </template>
+    </SlModal>
 
     <SlModal v-model="readersModalOpen" title="文档读者" width="520px">
       <div v-if="loadingReaders" class="doc-readers-loading">加载中...</div>
@@ -1199,19 +1995,13 @@ function formatReadTime(readAt: string): string {
     </ResourceNotFound>
   </div>
 
+  <!-- 查看页选区气泡：普通文档的编辑者阅读自己的文档时同样需要（协同编辑态用编辑器内气泡） -->
   <AnnotationToolbar
+    v-if="page && canView && !(canEdit && isCollabDoc)"
     :state="annotationLayer.toolbar"
-    @annotate="annotationLayer.annotateSelection"
+    @comment="annotationLayer.commentSelection"
     @copy="annotationLayer.copySelection"
     @cut="annotationLayer.cutSelection"
-    @remove="annotationLayer.removeAnnotation"
-  />
-
-  <AnnotationEditorModal
-    v-model="annotationEditorOpen"
-    :selection="pendingSelection"
-    :initial-body="editingAnnotationId ? editingAnnotationBody : undefined"
-    @submit="submitDocAnnotation"
   />
 </template>
 
@@ -1221,14 +2011,131 @@ function formatReadTime(readAt: string): string {
   min-height: calc(100vh - var(--iwiki-header-h));
   min-height: calc(100dvh - var(--iwiki-header-h));
   background: var(--iwiki-card);
+  /* 历史预留的返回栏高度：返回栏已删除（面包屑由全局顶栏承载），归零保底 */
+  --doc-topbar-h: 0px;
 }
-.doc-page__scroll {
-  min-height: calc(100vh - var(--iwiki-header-h));
-  min-height: calc(100dvh - var(--iwiki-header-h));
+/* 三栏工作台：左大纲 / 中正文 / 右评论（按在场栏位切换列模板） */
+.doc-page__workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  /* 收放动画：与左侧文档目录栏同一组时长/曲线（--iwiki-duration / --iwiki-ease） */
+  transition: grid-template-columns var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease);
+  /* 收起态列宽与左侧文档目录栏一致（2.75rem 的把手条） */
+  --outline-col-w: 12rem;
+  --comments-col-w: 21rem;
+}
+.doc-page__workbench--outline { grid-template-columns: var(--outline-col-w) minmax(0, 1fr); }
+.doc-page__workbench--comments { grid-template-columns: minmax(0, 1fr) var(--comments-col-w); }
+.doc-page__workbench--outline.doc-page__workbench--comments {
+  grid-template-columns: var(--outline-col-w) minmax(0, 1fr) var(--comments-col-w);
+}
+.doc-page__workbench--outline-collapsed { --outline-col-w: 2.75rem; }
+.doc-page__workbench--comments-collapsed { --comments-col-w: 2.75rem; }
+.doc-page__col {
+  position: sticky;
+  top: calc(var(--iwiki-header-h, 3.25rem) + var(--doc-topbar-h));
+  height: calc(100vh - var(--iwiki-header-h, 3.25rem) - var(--doc-topbar-h));
+  height: calc(100dvh - var(--iwiki-header-h, 3.25rem) - var(--doc-topbar-h));
+  align-self: start;
+  min-height: 0;
+}
+.doc-page__col--outline {
+  background: var(--iwiki-card);
+  border-right: 1px solid var(--iwiki-border-subtle);
+}
+.doc-page__col--comments {
+  background: var(--iwiki-card);
+  border-left: 1px solid var(--iwiki-border-subtle);
+}
+/* 演示文稿：把页面留白压到最小，宽度全给画布 */
+.doc-page__main--wide {
+  padding: 0.75rem 0.75rem 2rem;
+}
+.doc-page__main {
+  min-height: calc(100vh - var(--iwiki-header-h) - var(--doc-topbar-h));
+  min-width: 0;
   padding: 2rem 2rem 6rem;
   display: flex;
   justify-content: center;
 }
+/* 收起态：整列只剩一条把手；内容用 opacity/visibility 过渡（组件保持挂载），
+   visibility 延后到淡出结束再切，避免收起瞬间还能点到（点击穿透） */
+.doc-page__col--collapsed { overflow: hidden; }
+.doc-page__col-body {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease), visibility 0s;
+}
+.doc-page__col-body--hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease),
+    visibility 0s linear var(--iwiki-duration, 0.16s);
+}
+/* 抽屉把手：竖向「大纲 / 评论 N」，点击把栏拉回来（仿文档目录栏的展开把手） */
+.doc-page__drawer-handle {
+  /* 绝对定位：隐藏时（visibility:hidden）不占布局，否则展开态列顶会留出把手高度 */
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.85rem 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--iwiki-fg-secondary);
+  font: inherit;
+  cursor: pointer;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease), visibility 0s;
+}
+.doc-page__drawer-handle--hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease),
+    visibility 0s linear var(--iwiki-duration, 0.16s);
+}
+.doc-page__drawer-handle:hover { color: var(--iwiki-primary); }
+.doc-page__drawer-handle-label {
+  writing-mode: vertical-rl;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+}
+
+.doc-page__comments-fab {
+  position: fixed;
+  right: 1rem;
+  bottom: 1.5rem;
+  z-index: 70;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--iwiki-border);
+  border-radius: 999px;
+  background: var(--iwiki-card);
+  color: var(--iwiki-fg);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+  box-shadow: var(--iwiki-shadow-md);
+}
+.doc-page__comments-fab:hover {
+  border-color: var(--iwiki-primary-border);
+  color: var(--iwiki-primary);
+}
+.doc-page__comments-fab--active { border-color: var(--iwiki-primary-border); color: var(--iwiki-primary); }
 .doc-page__empty {
   padding: 4rem 1.25rem;
   display: flex;
@@ -1239,23 +2146,52 @@ function formatReadTime(readAt: string): string {
   font-size: 0.875rem;
   color: var(--iwiki-muted-fg);
 }
-.doc-annotations {
-  margin-top: 1.5rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--iwiki-border-subtle);
-}
-.doc-annotations__title {
-  margin: 0;
-  font-size: 0.95rem;
-  font-weight: 650;
-  color: var(--iwiki-fg);
-}
 .doc-article {
   width: 100%;
   max-width: var(--iwiki-prose-width);
 }
+/* 演示文稿要整幅舞台：正文栏 60rem 会把画布压小 */
+.doc-article--wide {
+  max-width: 100%;
+}
+/* 正文容器还挂着 iwiki-prose（自带 60rem 上限），PPT 下一并放开 */
+.doc-article--wide .doc-article__body {
+  max-width: 100%;
+}
+/* 演示文稿：标题与元信息让位给画布，只留右上角一行操作按钮 */
+.doc-article__header--compact {
+  margin-bottom: 0.4rem;
+  padding-bottom: 0.4rem;
+}
+/* 编辑/查看合一：正文区即编辑器（大纲/评论已上移到页面左右两栏） */
+.doc-article__editor-host {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 60vh;
+}
+.doc-article__editor-host .page-editor {
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 12px;
+  background: var(--iwiki-card, #fff);
+  overflow: hidden;
+  min-width: 0;
+}
 .doc-article__breadcrumb {
   display: none;
+}
+.doc-article__fav {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+/* PPT 编辑态：按钮组对齐到工具栏标签行右侧（编辑器顶部） */
+.doc-article__fav--toolbar {
+  top: 0.45rem;
+  right: 0.9rem;
 }
 .doc-article__header {
   display: flex;
@@ -1365,6 +2301,11 @@ function formatReadTime(readAt: string): string {
   margin: 0 0 0.75rem;
   color: var(--iwiki-fg);
 }
+/* 标题跟随文档字体（含 default 档）：标题是文档内容，须与正文同字族、两端一致 */
+.doc-article__title[data-doc-font] {
+  font-family: var(--iwiki-font);
+  font-style: normal;
+}
 .doc-article__meta {
   display: flex;
   align-items: center;
@@ -1416,28 +2357,72 @@ function formatReadTime(readAt: string): string {
 }
 .doc-article__type-placeholder strong { color: var(--iwiki-fg); }
 .doc-article__type-placeholder p { margin: 0; font-size: .8125rem; }
-/* 大纲是有两列的栅格。没有大纲时（结构化类型、或没有标题的文档）必须收成单列，
-   否则正文只占左半边，画布 / 简历 / 表格这类宽内容会被挤到溢出。 */
-.doc-article__body-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 12rem; gap: 2rem; align-items: start; }
-.doc-article__body-wrap--single { grid-template-columns: minmax(0, 1fr); }
-.doc-article__toc { position: sticky; top: 1rem; order: 2; align-self: start; max-height: calc(100vh - 2rem); overflow: auto; padding: .35rem 0; border-left: 1px solid var(--iwiki-border-subtle); }
-.doc-article__toc-head {
-  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
-  width: 100%; padding: .25rem .65rem .25rem .75rem;
-  border: 0; background: none; cursor: pointer;
-  font: inherit; font-size: .72rem; font-weight: 600; color: var(--iwiki-fg-secondary);
+/* 大纲/评论已迁到页面左右两栏，正文永远是单列居中 */
+.doc-article__body-wrap { display: block; }
+
+/* 他人正在编辑提示条 */
+.doc-article__editing-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0;
+  padding: 0.4rem 0.75rem;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 0.75rem;
 }
-.doc-article__toc-head:hover { color: var(--iwiki-primary); }
-.doc-article__toc-item {
-  display: block; width: 100%; padding: .18rem .65rem;
-  border: 0; background: none; cursor: pointer; text-align: left;
-  font: inherit; font-size: .72rem; line-height: 1.45;
-  color: var(--iwiki-muted-fg);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.doc-article__editing-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #f59e0b;
+  flex: none;
 }
-.doc-article__toc-item:hover { color: var(--iwiki-primary); background: var(--iwiki-primary-soft); }
-.doc-article__toc-item--l2 { padding-left: 1.1rem; }
-.doc-article__toc-item--l3 { padding-left: 1.55rem; }
+.doc-article__editing-refresh {
+  margin-left: auto;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid #d97706;
+  border-radius: 6px;
+  background: #fff;
+  color: #92400e;
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.doc-article__editing-refresh:hover { background: #fef3c7; }
+
+/* 阅读水印：铺满整个正文区，不拦截点击 */
+.doc-article { position: relative; }
+.doc-article__watermark {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 3rem;
+  padding: 6rem 2rem;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.05;
+  transform: rotate(-18deg);
+}
+.doc-article__watermark-line {
+  flex: none;
+  white-space: nowrap;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: #000;
+  letter-spacing: 0.05em;
+  text-align: center;
+}
+
+/* 禁止复制/导出：查看者不可选中文本、右键菜单 */
+.doc-article--nocopy { user-select: none; -webkit-user-select: none; }
+.doc-article--nocopy .doc-article__title,
+.doc-article--nocopy .doc-article__fav,
+.doc-article--nocopy .doc-article__header { user-select: auto; -webkit-user-select: auto; }
 .doc-article__body { min-width: 0; padding: 0; }
 
 /* ---- 公共词库：正文术语高亮 + 悬停提示 ----
@@ -1772,9 +2757,37 @@ function formatReadTime(readAt: string): string {
   color: var(--iwiki-muted-fg);
 }
 @media (max-width: 900px) {
-  .doc-page__scroll { padding: 1.5rem 1.125rem 5rem; }
+  .doc-page__main { padding: 1.5rem 1.125rem 5rem; }
   .doc-article__title { font-size: 1.5rem; }
   .doc-article { min-width: 0; }
+  /* 窄屏退化为单列：大纲变顶部横条，评论改覆盖式抽屉 */
+  .doc-page__workbench,
+  .doc-page__workbench--outline,
+  .doc-page__workbench--comments,
+  .doc-page__workbench--outline.doc-page__workbench--comments { display: block; }
+  .doc-page__col--outline {
+    position: static;
+    height: auto;
+    max-height: 40vh;
+    border-right: 0;
+    border-bottom: 1px solid var(--iwiki-border-subtle);
+  }
+  .doc-page__col--comments {
+    position: fixed;
+    top: var(--iwiki-header-h, 3.25rem);
+    right: 0;
+    bottom: 0;
+    width: min(85vw, 21rem);
+    z-index: 80;
+    border-left: 0;
+    box-shadow: -12px 0 28px rgba(15, 23, 42, 0.16);
+    transform: translateX(105%);
+    transition: transform var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease);
+  }
+  .doc-page__col--comments--open { transform: none; }
+  .doc-page__comments-fab { display: inline-flex; }
+  /* 编辑模式也收成单列 */
+  .doc-article__editor-host { grid-template-columns: minmax(0, 1fr); gap: 0; }
   /* 不要把整篇正文变成横向滚动容器：否则手机上一横向滑动，
      整篇文档跟着位移（表格/代码块已在各自容器内横滚）。
      之前这里是 overflow-x: auto，是"滑动不了/滑错方向"的直接原因。 */
@@ -1801,10 +2814,70 @@ function formatReadTime(readAt: string): string {
   .doc-article__fav { flex-wrap: wrap; }
 }
 @media (max-width: 640px) {
-  .doc-page__scroll { padding: 1.25rem 0.875rem 4rem; }
+  .doc-page__main { padding: 1.25rem 0.875rem 4rem; }
   .doc-article__title { font-size: 1.375rem; }
   .doc-article__header { margin-bottom: 1.25rem; padding-bottom: 1rem; }
   /* 元信息在窄屏过长时换行更自然 */
   .doc-article__meta { gap: 0.375rem 0.5rem; }
+}
+
+/* 文档权限弹窗（编辑态） */
+.doc-edit__perm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.doc-edit__perm-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.doc-edit__perm-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--sl-color-text);
+}
+.doc-edit__perm-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.doc-edit__radio {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--sl-color-gray-300);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.doc-edit__radio:hover {
+  background: var(--sl-color-gray-100);
+}
+.doc-edit__radio input {
+  margin-right: 8px;
+}
+.doc-edit__perm-hint {
+  font-size: 12px;
+  color: var(--sl-color-text-secondary);
+}
+
+/* 打印：只保留正文（大纲/评论两栏与悬浮按钮不参与输出） */
+@media print {
+  .doc-page__col,
+  .doc-page__comments-fab { display: none !important; }
+  .doc-page__workbench { display: block !important; }
+}
+
+/* 系统「减少动效」：收放与抽屉一律瞬时完成，不做宽度/位移过渡 */
+@media (prefers-reduced-motion: reduce) {
+  .doc-page__workbench,
+  .doc-page__col-body,
+  .doc-page__col-body--hidden,
+  .doc-page__drawer-handle,
+  .doc-page__drawer-handle--hidden,
+  .doc-page__col--comments {
+    transition-duration: 0.01ms !important;
+  }
 }
 </style>

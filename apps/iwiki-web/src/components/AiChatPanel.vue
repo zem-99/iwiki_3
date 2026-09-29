@@ -922,6 +922,105 @@ function openUrl(url: string) {
 
 let widthDragging = false;
 
+/* ---- 浮窗整体拖动：按住头部拖到任意位置，位置记忆；双击头部复位 ---- */
+const floatPosStyle = computed(() => {
+  const pos = ui.aiFloatPos;
+  if (!isFloat.value || !pos) return undefined;
+  return { right: 'auto', bottom: 'auto', left: `${Math.round(pos.x)}px`, top: `${Math.round(pos.y)}px` };
+});
+
+/**
+ * 拖动只挂在头部最左侧的专用把手（⠿）上。
+ * 早先绑整个头部 + 用 closest('button') 排除内部元素的做法行不通：
+ * 头部几乎被「历史 / 模型 / 挂载 / 写作」按钮占满，空白命中区极小，
+ * 手势还和按钮的 click 打架 —— 实际几乎拖不动。
+ */
+/**
+ * 收起态入口胶囊的拖动：按住即可拖到任意位置（与展开面板共用同一位置记忆）；
+ * 松手时若几乎没位移则当作点击、正常展开面板。
+ */
+let suppressTriggerClick = false;
+function onTriggerPointerDown(event: PointerEvent) {
+  if (!isFloat.value) return;
+  const handle = event.currentTarget as HTMLElement;
+  const rect = handle.getBoundingClientRect();
+  const pos = ui.aiFloatPos ?? { x: rect.left, y: rect.top };
+  const startX = event.clientX;
+  const startY = event.clientY;
+  let moved = false;
+  try {
+    handle.setPointerCapture(event.pointerId);
+  } catch {
+    /* ignore */
+  }
+  const onMove = (e: PointerEvent) => {
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (!moved && Math.abs(dx) + Math.abs(dy) < 6) return; // 位移阈值：不把点击误判成拖动
+    moved = true;
+    const x = Math.min(Math.max(8, pos.x + dx), Math.max(8, window.innerWidth - rect.width - 8));
+    const y = Math.min(Math.max(8, pos.y + dy), Math.max(8, window.innerHeight - rect.height - 8));
+    ui.setAiFloatPos({ x, y });
+  };
+  const onUp = () => {
+    handle.removeEventListener('pointermove', onMove);
+    handle.removeEventListener('pointerup', onUp);
+    handle.removeEventListener('pointercancel', onUp);
+    if (moved) {
+      // 拖完松手浏览器会补发 click：吞掉这一次，避免拖完面板直接展开
+      suppressTriggerClick = true;
+      window.setTimeout(() => { suppressTriggerClick = false; }, 120);
+    }
+  };
+  handle.addEventListener('pointermove', onMove);
+  handle.addEventListener('pointerup', onUp);
+  handle.addEventListener('pointercancel', onUp);
+}
+
+function onTriggerClick() {
+  if (suppressTriggerClick) return;
+  toggleFloat();
+}
+
+function onDragHandleDown(event: PointerEvent) {
+  if (!isFloat.value) return;
+  const handle = event.currentTarget as HTMLElement;
+  // 没拖过时从当前实际位置接管（右下角定位 → left/top）
+  const rect = panelRef.value?.getBoundingClientRect();
+  const pos = ui.aiFloatPos ?? (rect ? { x: rect.left, y: rect.top } : { x: 0, y: 0 });
+  const startX = event.clientX;
+  const startY = event.clientY;
+  const width = rect?.width ?? 420;
+
+  // setPointerCapture：指针移出把手后事件仍派发给把手，拖动不丢
+  try {
+    handle.setPointerCapture(event.pointerId);
+  } catch {
+    /* ignore */
+  }
+  const onMove = (e: PointerEvent) => {
+    const x = Math.min(Math.max(8, pos.x + e.clientX - startX), Math.max(8, window.innerWidth - width - 8));
+    const y = Math.min(Math.max(8, pos.y + e.clientY - startY), Math.max(8, window.innerHeight - 60));
+    ui.setAiFloatPos({ x, y });
+  };
+  const onUp = () => {
+    handle.removeEventListener('pointermove', onMove);
+    handle.removeEventListener('pointerup', onUp);
+    handle.removeEventListener('pointercancel', onUp);
+    document.body.style.cursor = '';
+  };
+  document.body.style.cursor = 'move';
+  handle.addEventListener('pointermove', onMove);
+  handle.addEventListener('pointerup', onUp);
+  handle.addEventListener('pointercancel', onUp);
+  event.preventDefault();
+}
+
+/** 双击把手：回到右下角默认位置 */
+function onDragHandleDblClick() {
+  if (isFloat.value) ui.setAiFloatPos(null);
+}
+
 function onWidthDragStart(e: MouseEvent) {
   if (!isFloat.value) return;
   e.preventDefault();
@@ -1165,7 +1264,9 @@ onUnmounted(() => {
     class="ai-float-trigger"
     aria-label="打开 AI 问答"
     data-onboarding-target="ai-float"
-    @click="toggleFloat"
+    :style="floatPosStyle"
+    @pointerdown="onTriggerPointerDown"
+    @click="onTriggerClick"
   >
     <span class="ai-float-trigger__icon" aria-hidden="true">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
@@ -1198,7 +1299,10 @@ onUnmounted(() => {
     v-else-if="showPanel"
     ref="panelRef"
     class="ai-panel"
-    :style="isFloat ? { '--ai-float-w': `${ui.aiFloatWidth}px` } : undefined"
+    :style="[
+      isFloat ? { '--ai-float-w': `${ui.aiFloatWidth}px` } : undefined,
+      floatPosStyle,
+    ]"
     :class="{
       'iwiki-surface': isFloat,
       'ai-panel--inline': !isFloat,
@@ -1238,6 +1342,15 @@ onUnmounted(() => {
       />
       <div class="ai-panel__toolbar">
         <div class="ai-panel__head">
+          <button
+            v-if="isFloat"
+            type="button"
+            class="ai-panel__drag"
+            aria-label="拖动移动面板"
+            title="按住拖动移动面板 · 双击回到底部"
+            @pointerdown.stop="onDragHandleDown"
+            @dblclick="onDragHandleDblClick"
+          >⠿</button>
           <div class="ai-panel__head-left">
             <div class="ai-panel__brand">
               <span class="ai-panel__brand-icon" aria-hidden="true">
@@ -2996,6 +3109,27 @@ onUnmounted(() => {
 }
 .ai-panel--float .ai-panel__toolbar { gap: 0.5rem; }
 .ai-panel--float .ai-panel__head { flex-basis: 100%; }
+/* 浮窗拖动手柄：只有按在这里才移动面板，避免和头部的按钮抢手势 */
+.ai-panel__drag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.3rem;
+  height: 1.5rem;
+  margin-right: 0.15rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--iwiki-muted-fg, #94a3b8);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.ai-panel__drag:hover { color: var(--iwiki-primary, #2563eb); }
+.ai-panel__drag:active { cursor: grabbing; }
 .ai-panel--float .ai-panel__mount { width: 100%; }
 .ai-panel--float :is(.ai-panel__sessions-wrap, .ai-panel__model-wrap, .ai-panel__writing-wrap, .ai-panel__mount-wrap) {
   position: static;

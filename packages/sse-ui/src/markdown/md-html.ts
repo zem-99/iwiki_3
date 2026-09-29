@@ -1,6 +1,9 @@
 /** Markdown ↔ HTML（编辑器所见即所得用，覆盖常用块/行内语法 + GFM 表格） */
 import { codeCopyButtonHtml } from '../utils/code-copy';
 import { parseVideoReference, videoEmbedCardHtml } from './video-embed';
+import { embedToMarkdown, parseEmbedMarkdown, type EmbedAttrs } from '../embed/embed-types';
+import { diagramToMarkdown, parseDiagramMarkdown, type DiagramEmbedConfig } from '../embed/diagram-types';
+import { INLINE_ALIGN_SYNTAX, cleanAlignArtifacts } from './inline-align-mark';
 
 function escapeHtml(text: string) {
   return text
@@ -16,14 +19,36 @@ function escapeAttr(text: string) {
     .replace(/</g, '&lt;');
 }
 
+/**
+ * 行内字体（选区级字体标记）的自定义 Markdown 语法：%%font:<档位> <文字>%%
+ * Markdown 没有字体语法，两端（编辑器解析/阅读端 markdown-it）共用这一约定。
+ * 档位与文档级字体一致：yahei / kai / song / hei / tencent。
+ * 分隔符必须用空格不能用 `|`：带竖线的行会被表格解析器误判为表格行。
+ */
+export const INLINE_FONT_SYNTAX = /%%font:([a-zA-Z][a-zA-Z0-9]*) ((?:[^%]|%(?!%))*)%%/;
+
 function inlineMd(text: string): string {
-  let s = escapeHtml(text);
   const slots: string[] = [];
   const park = (html: string) => {
     const i = slots.length;
     slots.push(html);
     return `\u0000${i}\u0000`;
   };
+  // 行内字体必须在 HTML 转义之前切出：内部内容按「原始文本」递归解析，
+  // 否则会二次转义（& → &amp;amp;）；递归返回的是已解析完的 HTML，再整体 park。
+  // 每次调用新建全局正则：递归共享 /g 实例会互相踩 lastIndex。
+  let s = text.replace(
+    new RegExp(INLINE_FONT_SYNTAX.source, 'g'),
+    (_m, f: string, inner: string) => park(`<span data-inline-font="${f}">${inlineMd(inner)}</span>`)
+  );
+  // 行内对齐：与字体同族（%%align:<档位> 文字%%），同样的转义前切出 + 递归解析
+  s = s.replace(
+    new RegExp(INLINE_ALIGN_SYNTAX.source, 'g'),
+    (_m, a: string, inner: string) => park(`<span data-align="${a}">${inlineMd(inner)}</span>`)
+  );
+  // 残缺/嵌套残骸：语法不完整时把代码吃掉，只留文字，别漏到正文里
+  s = cleanAlignArtifacts(s);
+  s = escapeHtml(s);
   s = s.replace(/`([^`]+)`/g, (_m, c: string) => park(`<code>${c}</code>`));
   s = s.replace(/!\[(.*?)\]\(([^)\s]+)\)/g, (_m, alt: string, href: string) =>
     park(`<img src="${escapeAttr(href)}" alt="${escapeAttr(alt)}" />`)
@@ -35,8 +60,11 @@ function inlineMd(text: string): string {
   s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>');
   s = s.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, '$1<em>$2</em>');
   s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
-  s = s.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => slots[Number(i)] ?? '');
-  return s;
+  // 槽位内容里可能还嵌着其他槽位标记（如字体 span 嵌在链接 label 里）：
+  // 递归解析，否则内层标记泄漏成「 0  1 」之类的乱码文字
+  const resolveSlots = (html: string, depth = 0): string =>
+    depth > 8 ? html : html.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => resolveSlots(slots[Number(i)] ?? '', depth + 1));
+  return resolveSlots(s);
 }
 
 function parseTableRow(line: string): string[] {
@@ -84,6 +112,8 @@ export function hasMarkdownStructure(text: string): boolean {
   return (
     /^(#{1,6}\s|[-*+]\s|\d+\.\s|>\s|```)/m.test(src) ||
     /^\{\{video:\S+\}\}$/m.test(src) ||
+    /^\{\{embed:[^}]+\}\}$/m.test(src) ||
+    /^\{\{diagram:[^}]+\}\}$/m.test(src) ||
     /^\|.+\|/m.test(src) ||
     /^---+$/m.test(src.trim()) ||
     /\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|!\[[^\]]*\]\([^)]+\)/.test(src)
@@ -131,6 +161,8 @@ export function looksLikeMarkdownBlock(text: string): boolean {
       /^```/.test(line) ||
       /^---+$/.test(line.trim()) ||
       /^\{\{video:\S+\}\}$/.test(line) ||
+      /^\{\{embed:[^}]+\}\}$/.test(line) ||
+      /^\{\{diagram:[^}]+\}\}$/.test(line) ||
       /\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|!\[[^\]]*\]\([^)]+\)/.test(line)
   );
 }
@@ -159,7 +191,7 @@ function renderCodeBlockHtml(lang: string, body: string): string {
 
 /** Markdown → 可 contenteditable 的 HTML */
 export function markdownToEditableHtml(src: string): string {
-  if (!src.trim()) return '<p><br></p>';
+  if (!src) return '<p><br></p>';
   const lines = src.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   const out: string[] = [];
   let inCode = false;
@@ -230,6 +262,22 @@ export function markdownToEditableHtml(src: string): string {
       continue;
     }
 
+    const diagramSyntax = /^\{\{diagram:([^}]+)\}\}$/.exec(line.trim());
+    if (diagramSyntax) {
+      const cfg = parseDiagramMarkdown(diagramSyntax[1]!);
+      if (cfg) {
+        out.push(`<figure class="sl-md-diagram" data-diagram="${encodeURIComponent(JSON.stringify(cfg))}" contenteditable="false"></figure>`);
+        continue;
+      }
+    }
+    const embedSyntax = /^\{\{embed:([^}]+)\}\}$/.exec(line.trim());
+    if (embedSyntax) {
+      const parsed = parseEmbedMarkdown(embedSyntax[1]!);
+      if (parsed) {
+        out.push(embedFigureHtml(parsed));
+        continue;
+      }
+    }
     const videoSyntax = /^\{\{video:(\S+)\}\}$/.exec(line.trim());
     const videoID = videoSyntax ? parseVideoReference(videoSyntax[1]) : null;
     if (videoID) {
@@ -301,8 +349,8 @@ export function markdownToEditableHtml(src: string): string {
     }
     if (!line.trim()) {
       flushPara();
-      // 统计连续空行：每 2 个空行还原为 1 个空段落（与 blockToMd 的空 <p> → '\n\n' 互逆）。
-      // 末尾空行只是收尾，不算空段落。
+      // 统计连续空行：段间空行与前后段落共享分隔符，每 2 个空行还原为 1 个空段落
+      //（与 blockToMd 的空 <p> → '\n\n' 互逆）。
       let blanks = 1;
       while (i + 1 < lines.length && !lines[i + 1].trim()) {
         blanks += 1;
@@ -311,6 +359,11 @@ export function markdownToEditableHtml(src: string): string {
       if (i < lines.length - 1) {
         const emptyParas = Math.floor(blanks / 2);
         for (let k = 0; k < emptyParas; k += 1) out.push('<p><br></p>');
+      } else {
+        // 尾部空行 = 尾部空段落：末尾有 1 个基线换行（文档结束符），其后每多 1 个换行
+        // 对应 1 个空段落（与 editableHtmlToMarkdown 的 body + '\n'×(1+空段落数) 互逆）。
+        const trailingEmpties = Math.max(0, blanks - 1);
+        for (let k = 0; k < trailingEmpties; k += 1) out.push('<p><br></p>');
       }
       continue;
     }
@@ -351,6 +404,18 @@ function textOf(node: Node): string {
     const href = el.getAttribute('href') || '';
     return href ? `[${inlineChildren(el)}](${href})` : inlineChildren(el);
   }
+  if (tag === 'span' && el.getAttribute('data-inline-font')) {
+    // 行内字体标记：序列化成自定义语法（见 INLINE_FONT_SYNTAX），跨编辑器/阅读端共用
+    const inner = inlineChildren(el);
+    const f = el.getAttribute('data-inline-font') ?? '';
+    return inner ? `%%font:${f} ${inner}%%` : '';
+  }
+  if (tag === 'span' && el.getAttribute('data-align')) {
+    // 行内对齐标记：序列化成自定义语法（见 INLINE_ALIGN_SYNTAX），跨编辑器/阅读端共用
+    const inner = inlineChildren(el);
+    const a = el.getAttribute('data-align') ?? '';
+    return inner ? `%%align:${a} ${inner}%%` : '';
+  }
   if (tag === 'del' || tag === 's') return `~~${inlineChildren(el)}~~`;
   return inlineChildren(el);
 }
@@ -361,8 +426,49 @@ function inlineChildren(el: HTMLElement): string {
   return s;
 }
 
+function embedFigureHtml(attrs: EmbedAttrs): string {
+  return [
+    '<figure class="sl-md-embed"',
+    ` data-embed-kind="${attrs.kind}"`,
+    ` data-embed-file="${attrs.fileId}"`,
+    ` data-embed-src="${attrs.srcFileId}"`,
+    ` data-embed-name="${attrs.name}"`,
+    ` data-embed-mode="${attrs.mode}"`,
+    ` data-embed-size="${attrs.size}"`,
+    ` data-embed-block="${attrs.blockId}"`,
+    ' contenteditable="false"></figure>',
+  ].join('');
+}
+
 function blockToMd(el: HTMLElement): string {
   const tag = el.tagName.toLowerCase();
+  // 富内容嵌入块：直接输出语法，不遍历内部（内部是渲染器 UI，文案不该进投影）
+  if (el.classList.contains('sl-md-embed') || el.hasAttribute('data-embed-kind')) {
+    const attrs: EmbedAttrs = {
+      kind: (el.getAttribute('data-embed-kind') ?? 'file') as EmbedAttrs['kind'],
+      fileId: el.getAttribute('data-embed-file') ?? '',
+      srcFileId: el.getAttribute('data-embed-src') ?? '',
+      name: el.getAttribute('data-embed-name') ?? '',
+      mode: (el.getAttribute('data-embed-mode') === 'render' ? 'render' : 'card') as EmbedAttrs['mode'],
+      size: Number(el.getAttribute('data-embed-size') ?? 0) || 0,
+      blockId: el.getAttribute('data-embed-block') ?? '',
+    };
+    return `${embedToMarkdown(attrs)}\n\n`;
+  }
+  if (el.hasAttribute('data-diagram')) {
+    // 流程图块：data-diagram 可能是 base64（编辑器）或 encodeURIComponent(JSON)（md 解析产物）
+    const raw = el.getAttribute('data-diagram') ?? '';
+    let config: DiagramEmbedConfig | null = parseDiagramMarkdown(raw);
+    if (!config) {
+      try {
+        config = JSON.parse(decodeURIComponent(raw)) as DiagramEmbedConfig;
+      } catch {
+        config = null;
+      }
+    }
+    const md = config ? diagramToMarkdown(JSON.stringify(config)) : '';
+    return md ? `${md}\n\n` : '';
+  }
   if (el.classList.contains('sl-md-video-card')) {
     const videoID = Number(el.getAttribute('data-video-id'));
     return Number.isInteger(videoID) && videoID > 0 ? `{{video:${videoID}}}\n\n` : '';
@@ -485,10 +591,14 @@ export function editableHtmlToMarkdown(root: HTMLElement): string {
       if (t) md += `${t}\n\n`;
     }
   }
-  // 保留段间空行（空段落 = 额外的空行），只去掉末尾多余换行；
-  // 不能再把 \n{3,} 压成 \n\n，否则空段落会在往返中丢失。
+  if (!md) return '';
+  // 每个块（含空段落）都以 '\n\n' 收尾；尾部换行数 T 与尾部空段落数 M 互逆：
+  // T = 2 + 2M → M = floor((T-2)/2)。基线保留 1 个 '\n'（文档结束符，兼容旧数据），
+  // 空段落各补 1 个 '\n'——与 markdownToEditableHtml 的「尾部 blanks-1」规则互逆。
+  const trailing = md.match(/\n+$/)?.[0].length ?? 0;
+  const trailingEmpties = Math.max(0, Math.floor((trailing - 2) / 2));
   const body = md.replace(/\n+$/, '');
-  return body ? `${body}\n` : '';
+  return body + '\n'.repeat(1 + trailingEmpties);
 }
 
 /** 默认空代码块 */

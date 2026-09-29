@@ -868,7 +868,7 @@ function listRecentDocs(userId: string, limit?: number): AgentToolResult {
     const dbRow = db
       .prepare(
         `SELECT id, space_id, parent_id, title, substr(content,1,64) AS content, visibility,
-                editor_id, view_count, updated_at, editor_mode, published
+                editor_id, view_count, updated_at, editor_mode, published, collab_mode, allow_all_edit
          FROM pages WHERE id = ?`
       )
       .get(row.page_id) as Parameters<typeof mapPageForList>[0] | undefined;

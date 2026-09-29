@@ -92,6 +92,7 @@ const router = createRouter({
         {
           path: 'space/:spaceId/page/:pageId/edit',
           name: 'page-edit',
+          // 普通（normal）文档的独立编辑页：发布/暂存、手动保存
           component: () => import('@/views/PageEditView.vue'),
         },
         {

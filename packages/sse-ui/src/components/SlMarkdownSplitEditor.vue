@@ -2,9 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import SlMarkdownView from './SlMarkdownView.vue';
 import SlVideoInsertDialog from './SlVideoInsertDialog.vue';
+import { INLINE_ALIGNS, readAlignMark, stripAlignMarks } from '../markdown/inline-align-mark';
 
 const props = defineProps<{
   modelValue?: string;
+  /** 文档兜底对齐（pageConfig.align）：left/center/right/justify */
+  docAlign?: string;
   placeholder?: string;
   uploadImage?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; alt?: string }>;
   uploadFile?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; filename: string; name: string; type: string }>;
@@ -12,6 +15,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [v: string];
+  'update:docAlign': [value: string];
 }>();
 
 const source = ref(props.modelValue ?? '');
@@ -93,12 +97,15 @@ function onSplitterDown(e: PointerEvent) {
 onMounted(() => {
   initRatio();
   window.addEventListener('keydown', onWindowKeydown);
+  // textarea 的选区变化：Chrome 会在 document 上派发 selectionchange
+  document.addEventListener('selectionchange', updateBubble);
   mql = window.matchMedia('(max-width: 860px)');
   narrow.value = mql.matches;
   mql.addEventListener('change', onNarrowChange);
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown);
+  document.removeEventListener('selectionchange', updateBubble);
   mql?.removeEventListener('change', onNarrowChange);
 });
 
@@ -260,6 +267,69 @@ function clearHeading() {
   source.value = source.value.slice(0, lineStart) + source.value.slice(lineStart + cut);
   el.setSelectionRange(Math.max(lineStart, start - cut), Math.max(lineStart, el.selectionEnd - cut));
   onInput();
+}
+
+/**
+ * 对齐：选中文字 → 用行内语法 %%align:<档位> 文字%% 包裹（与编辑器/阅读端共用）；
+ * 没有选区 → 改全文兜底对齐（pageConfig.align）。
+ *
+ * 写入前先剥掉选区里已有的对齐标记：包裹式语法不能嵌套，反复调整会留下
+ * `align:right …%%%%` 之类的残骸；剥完再包，源码里永远只有一层。
+ * 目标档位与文档兜底一致（都是 left）时干脆不写标记，源码里不留任何语法。
+ */
+function onAlignSelect(align: string) {
+  const el = textareaRef.value;
+  if (!el) return;
+  const start = el.selectionStart;
+  const end = el.selectionEnd;
+  if (start === end) {
+    emit('update:docAlign', align);
+    return;
+  }
+  const base = props.docAlign || 'left';
+  const raw = source.value.slice(start, end);
+  const text = stripAlignMarks(raw);
+  const next = align === base ? text : `%%align:${align} ${text}%%`;
+  if (next === raw) return;
+  source.value = source.value.slice(0, start) + next + source.value.slice(end);
+  onInput();
+  void nextTick(() => {
+    el.focus();
+    el.setSelectionRange(start, start + next.length);
+  });
+}
+
+/**
+ * 选区浮动气泡：textarea 没有选区矩形，按「选区起始行 × 行高」定位到该行上方，
+ * 滚动时同步重算（top 已扣掉 scrollTop）。
+ */
+const bubbleVisible = ref(false);
+const bubbleStyle = ref<Record<string, string>>({});
+/** 选区里当前的对齐档位（供气泡/工具栏回显），无选区或没有标记时为空 */
+const currentAlign = ref('');
+const activeAlign = computed(() => currentAlign.value || props.docAlign || 'left');
+
+function updateBubble() {
+  const el = textareaRef.value;
+  if (!el || document.activeElement !== el) {
+    bubbleVisible.value = false;
+    currentAlign.value = '';
+    return;
+  }
+  const start = el.selectionStart;
+  const end = el.selectionEnd;
+  currentAlign.value = start === end ? '' : readAlignMark(source.value.slice(start, end));
+  if (start === end) {
+    bubbleVisible.value = false;
+    return;
+  }
+  const styles = window.getComputedStyle(el);
+  const lineHeight = parseFloat(styles.lineHeight) || 20;
+  const paddingTop = parseFloat(styles.paddingTop) || 0;
+  const lineIndex = source.value.slice(0, start).split('\n').length - 1;
+  const top = paddingTop + lineIndex * lineHeight - el.scrollTop - 42;
+  bubbleStyle.value = { top: `${Math.max(0, top)}px` };
+  bubbleVisible.value = true;
 }
 
 /** 图片上传成功后插入 Markdown 图片语法 */
@@ -434,6 +504,23 @@ defineExpose({
       <button type="button" class="sl-md-split__btn" title="加粗 · Ctrl+B" @click="wrapSelection('**')">B</button>
       <button type="button" class="sl-md-split__btn" title="斜体 · Ctrl+I" @click="wrapSelection('*')">I</button>
       <button type="button" class="sl-md-split__btn" title="行内代码 · Ctrl+E" @click="wrapSelection('`')">``</button>
+      <!-- 对齐：有选中改选中（%%align: 语法），无选中改全文兜底 -->
+      <span class="sl-md-split__aligns" role="group" aria-label="对齐方式">
+        <button
+          v-for="a in INLINE_ALIGNS"
+          :key="a.value"
+          type="button"
+          class="sl-md-split__btn sl-md-split__btn--align"
+          :class="{ 'sl-md-split__btn--on': activeAlign === a.value }"
+          :title="`${a.label}：有选中改选中，无选中改全文`"
+          :aria-label="a.label"
+          @click="onAlignSelect(a.value)"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path :d="a.icon" />
+          </svg>
+        </button>
+      </span>
       <button
         type="button"
         class="sl-md-split__btn"
@@ -518,8 +605,39 @@ defineExpose({
           @compositionstart="onCompositionStart"
           @compositionend="onCompositionEnd"
           @keydown="onKeydown"
+          @keyup="updateBubble"
+          @pointerup="updateBubble"
+          @scroll.passive="updateBubble"
           @paste="onPaste"
         />
+        <!-- 选区浮动气泡：textarea 取不到选区矩形，按选区所在行定位到该行上方 -->
+        <div
+          v-if="bubbleVisible"
+          class="sl-md-split__bubble"
+          :style="bubbleStyle"
+          role="toolbar"
+          aria-label="选中文字格式"
+          @mousedown.prevent
+        >
+          <button type="button" class="sl-md-split__bubble-btn sl-md-split__bubble-btn--bold" title="加粗 · Ctrl+B" @click="wrapSelection('**')">B</button>
+          <button type="button" class="sl-md-split__bubble-btn sl-md-split__bubble-btn--italic" title="斜体 · Ctrl+I" @click="wrapSelection('*')">I</button>
+          <button type="button" class="sl-md-split__bubble-btn" title="行内代码 · Ctrl+E" @click="wrapSelection('`')">``</button>
+          <span class="sl-md-split__bubble-sep" aria-hidden="true" />
+          <button
+            v-for="a in INLINE_ALIGNS"
+            :key="a.value"
+            type="button"
+            class="sl-md-split__bubble-btn"
+            :title="`${a.label}（选中文字）`"
+            :aria-label="a.label"
+            :class="{ 'sl-md-split__bubble-btn--on': (currentAlign || activeAlign) === a.value }"
+            @click="onAlignSelect(a.value)"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+              <path :d="a.icon" />
+            </svg>
+          </button>
+        </div>
       </div>
       <div
         class="sl-md-split__splitter"
@@ -528,7 +646,7 @@ defineExpose({
         aria-label="调整源码/预览宽度"
         @pointerdown="onSplitterDown"
       ></div>
-      <div class="sl-md-split__pane sl-md-split__pane--preview">
+      <div class="sl-md-split__pane sl-md-split__pane--preview" :data-doc-align="docAlign || undefined">
         <SlMarkdownView :content="preview" />
       </div>
     </div>
@@ -558,27 +676,65 @@ defineExpose({
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem;
-  padding: 0.45rem 0.65rem;
-  border-bottom: 1px solid var(--sl-border-subtle, #eef2f7);
-  background: #f8fafc;
+  gap: 2px;
+  padding: 0.35rem 0.25rem;
+  border-bottom: 1px solid var(--iwiki-border-subtle, #eef0f3);
+  background: #fff;
 }
 .sl-md-split__btn {
   appearance: none;
-  border: 1px solid #e2e8f0;
-  background: #fff;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: transparent;
   color: #334155;
-  font-size: 0.75rem;
+  font-size: 13px;
   font-weight: 600;
-  padding: 0.2rem 0.5rem;
-  border-radius: 0.4rem;
+  padding: 0 8px;
+  border-radius: 4px;
   cursor: pointer;
   line-height: 1.4;
 }
-.sl-md-split__btn:hover {
-  border-color: #93c5fd;
-  color: #1d4ed8;
+.sl-md-split__btn:hover { background: var(--iwiki-muted, #f2f3f5); }
+/* 对齐按钮组（图标按钮） */
+.sl-md-split__aligns { display: inline-flex; align-items: center; gap: 1px; margin-left: 4px; }
+.sl-md-split__btn--align { min-width: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; }
+.sl-md-split__btn--on { background: var(--iwiki-primary-soft, #eef4ff); color: var(--iwiki-primary, #1d4ed8); }
+/* 选区浮动气泡（源码栏内，按选区所在行定位） */
+.sl-md-split__bubble {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0.2rem 0.25rem;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 8px;
+  background: var(--iwiki-card, #fff);
+  box-shadow: 0 6px 20px rgb(15 23 42 / 16%);
 }
+.sl-md-split__bubble-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--iwiki-fg-secondary, #475569);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.sl-md-split__bubble-btn:hover { background: var(--iwiki-muted, #f2f3f5); color: var(--iwiki-fg, #111827); }
+.sl-md-split__bubble-btn--bold { font-weight: 600; }
+.sl-md-split__bubble-btn--italic { font-style: italic; }
+.sl-md-split__bubble-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--iwiki-border-subtle, #e5e7eb); }
 .sl-md-split__hint {
   margin-left: auto;
   font-size: 0.72rem;
@@ -674,6 +830,8 @@ defineExpose({
 .sl-md-split__pane--src {
   border-right: 1px solid var(--sl-border-subtle, #eef2f7);
   background: #fcfdff;
+  /* 选区气泡的定位基准 */
+  position: relative;
 }
 .sl-md-split__pane--preview {
   padding: 1rem 1.15rem;

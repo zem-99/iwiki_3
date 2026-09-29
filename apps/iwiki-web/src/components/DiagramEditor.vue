@@ -43,7 +43,18 @@ import {
   type Point,
 } from '@/types/diagram';
 
-const props = defineProps<{ modelValue?: Record<string, unknown> }>();
+const props = withDefaults(
+  defineProps<{
+    modelValue?: Record<string, unknown>;
+    /** 嵌入正文时用横向紧凑布局（形状面板横排，省纵向空间） */
+    layout?: 'side' | 'top';
+    /** 只读：查看页里只展示画布，不给交互 */
+    readonly?: boolean;
+    /** 工具条里是否显示「导出 SVG/PNG」（嵌入正文的编辑态不需要，查看态用右下角浮动按钮） */
+    showExport?: boolean;
+  }>(),
+  { layout: 'side', readonly: false, showExport: true }
+);
 const emit = defineEmits<{
   'update:modelValue': [value: Record<string, unknown>];
   'update:content': [value: string];
@@ -133,8 +144,14 @@ const editorRef = ref<HTMLElement | null>(null);
  */
 const engaged = ref(false);
 
+/**
+ * 画布四周的留白：编辑时留大片空间方便往右/下继续拖节点；
+ * 只读（查看页）只需要一点呼吸感，留白过大会让「完整显示」时图被缩得很小。
+ */
 const PADDING = { right: 260, bottom: 220 };
+const READONLY_PADDING = { right: 40, bottom: 40 };
 const stage = computed(() => {
+  const padding = props.readonly ? READONLY_PADDING : PADDING;
   let width = 520;
   let height = 380;
   for (const node of config.value.nodes) {
@@ -142,7 +159,7 @@ const stage = computed(() => {
     width = Math.max(width, node.x + node.width + extra);
     height = Math.max(height, node.y + node.height + extra);
   }
-  return { width: width + PADDING.right, height: height + PADDING.bottom };
+  return { width: width + padding.right, height: height + padding.bottom };
 });
 
 const snapValue = (value: number) => (snap.value ? Math.round(value / DIAGRAM_GRID) * DIAGRAM_GRID : Math.round(value));
@@ -150,11 +167,32 @@ const snapValue = (value: number) => (snap.value ? Math.round(value / DIAGRAM_GR
 function fit() {
   const nodes = config.value.nodes;
   if (!nodes.length) { zoom.value = 1; return; }
-  const maxX = Math.max(...nodes.map((n) => n.x + n.width)) + 80;
-  const maxY = Math.max(...nodes.map((n) => n.y + n.height + (n.shape === 'actor' ? 24 : 0))) + 80;
   const box = stageRef.value?.getBoundingClientRect();
   if (!box) return;
-  zoom.value = Math.max(0.3, Math.min(1.4, Math.min(box.width / maxX, box.height / maxY)));
+  // 用「画布实际尺寸」(stage) 作分母：svg 的 width/height 就是 stage × zoom，
+  // 之前按内容包围盒算，而 stage 还含留白，导致算出来的图仍然比容器宽、仍要滚动。
+  const cw = stage.value.width;
+  const ch = stage.value.height;
+  if (!cw || !ch) return;
+  // 只读（查看页）允许缩得更小，让大图也能「一眼看全、不用滚动」；
+  // 编辑页保持 0.3 下限，免得缩到看不清还在画。
+  const minZoom = props.readonly ? 0.1 : 0.3;
+  zoom.value = Math.max(minZoom, Math.min(1.4, Math.min(box.width / cw, box.height / ch)));
+}
+
+/**
+ * 只读模式：进来自动缩放到完整显示，并在容器宽度变化时重新适配。
+ * 用防抖 + 「仅宽度变化才重算」避免滚动条出现/消失导致的抖动循环。
+ */
+let fitObserver: ResizeObserver | null = null;
+let fitTimer: ReturnType<typeof setTimeout> | null = null;
+let lastFitWidth = -1;
+function scheduleFit() {
+  if (fitTimer) clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => {
+    fitTimer = null;
+    fit();
+  }, 120);
 }
 
 function setZoom(next: number) {
@@ -352,6 +390,7 @@ const editorInput = ref<HTMLInputElement | HTMLTextAreaElement | null>(null);
 const editBoxRef = ref<HTMLElement | null>(null);
 
 function onPointerDown(event: PointerEvent) {
+  if (props.readonly) return;
   if (event.button === 2) return;
   // 不阻止默认行为的话，浏览器会在 SVG 文字上开始划选并把指针序列 cancel 掉，
   // 拖拽会中途失效（收不到 pointerup）
@@ -460,6 +499,7 @@ function onPointerDown(event: PointerEvent) {
 }
 
 function onPointerMove(event: PointerEvent) {
+  if (props.readonly) return;
   const point = toCanvas(event);
   if (!interaction.value) {
     const node = hitNode(point);
@@ -686,7 +726,10 @@ function addNode(shape: DiagramShape, at: { x: number; y: number }) {
   commit({ ...config.value, nodes: [...config.value.nodes, node] });
   selectedNodes.value = [node.id];
   selectedEdges.value = [];
-  void nextTick(() => startEditing(node));
+  // 独立流程图页保留"新建即编辑"的顺手体验；
+  // 嵌在正文里时不自动进编辑态（否则形状会被输入框盖住，看起来像凭空冒出个文本框），
+  // 改为只选中，双击再写文字。
+  if (props.layout !== 'top') void nextTick(() => startEditing(node));
 }
 
 function onPaletteDown(shape: DiagramShape, event: PointerEvent) {
@@ -698,17 +741,31 @@ function onPaletteDown(shape: DiagramShape, event: PointerEvent) {
   const up = (upEvent: PointerEvent) => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
-    const box = stageRef.value?.getBoundingClientRect();
+    const stage = stageRef.value?.getBoundingClientRect();
+    // 落点判定放宽：只要松手时还在整个流程图块内就认（此前只认画布框内部，
+    // 稍微拖偏一点就两个分支都不进，用户感觉「拖了没反应」）。
+    const host = editorRef.value?.getBoundingClientRect();
     const dragged = Math.hypot(upEvent.clientX - event.clientX, upEvent.clientY - event.clientY) > 6;
-    const inside = box && upEvent.clientX > box.left && upEvent.clientX < box.right && upEvent.clientY > box.top && upEvent.clientY < box.bottom;
+    const inHost = host && upEvent.clientX > host.left && upEvent.clientX < host.right && upEvent.clientY > host.top && upEvent.clientY < host.bottom;
     paletteDrag.value = null;
-    if (dragged && inside) {
-      const relative = { clientX: upEvent.clientX, clientY: upEvent.clientY };
-      addNode(shape, toCanvas(relative));
+    if (dragged && inHost) {
+      // 松手点若在画布框外（例如落在面板上），夹取到画布可视区内的位置
+      let clientX = upEvent.clientX;
+      let clientY = upEvent.clientY;
+      if (stage) {
+        const outsideX = clientX < stage.left || clientX > stage.right;
+        const outsideY = clientY < stage.top || clientY > stage.bottom;
+        if (outsideX || outsideY) {
+          // 落偏时放到可视区中心，用户一眼能看到刚添加的形状
+          clientX = stage.left + stage.width / 2;
+          clientY = stage.top + stage.height / 2;
+        }
+      }
+      addNode(shape, toCanvas({ clientX, clientY }));
       return;
     }
-    if (!dragged && box) {
-      const relative = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+    if (!dragged && stage) {
+      const relative = { clientX: stage.left + stage.width / 2, clientY: stage.top + stage.height / 2 };
       addNode(shape, toCanvas(relative));
     }
   };
@@ -842,6 +899,7 @@ function commitEdgeEditing() {
 }
 
 function onDoubleClick(event: MouseEvent) {
+  if (props.readonly) return;
   if (!editing.value) {
     const point = toCanvas(event);
     const node = hitNode(point);
@@ -856,6 +914,7 @@ function onDoubleClick(event: MouseEvent) {
 
 /* ---------- 右键菜单 ---------- */
 function onContextMenu(event: MouseEvent) {
+  if (props.readonly) return;
   event.preventDefault();
   const point = toCanvas(event);
   const node = hitNode(point);
@@ -935,6 +994,15 @@ onBeforeUnmount(() => { if (commitTimer) clearTimeout(commitTimer); });
 
 /* ---------- 剪贴板：走系统剪贴板，Ctrl+C/V 与右键菜单共用 ---------- */
 const CLIPBOARD_TYPE = 'iwiki-diagram-nodes';
+/** 剪贴板里的自定义 MIME（带斜杠才是合法 MIME，浏览器才肯收） */
+const CLIPBOARD_MIME = 'application/x-iwiki-diagram-nodes';
+/** 全局粘贴事件名：正文编辑器识别到流程图数据时派发，转交给画布处理 */
+const DIAGRAM_PASTE_EVENT = 'iwiki:diagram-paste';
+/**
+ * 模块级：最近交互过的流程图实例 id。
+ * 一页可能有多个流程图块，粘贴要落到「刚点过的那块」上。
+ */
+let lastActiveDiagramId = '';
 /** Ctrl+V 的兜底：paste 事件没来（没有可粘贴目标等）时用编辑器内部剪贴板 */
 let pasteFallback: ReturnType<typeof setTimeout> | null = null;
 function scheduleFallbackPaste() {
@@ -951,12 +1019,16 @@ function clipboardPayload(): string | null {
   return JSON.stringify({ type: CLIPBOARD_TYPE, nodes: picked });
 }
 
+const instanceId = `dg-${Math.random().toString(36).slice(2, 8)}`;
+
 function onCopy(event: ClipboardEvent) {
   if (!engaged.value) return;
   if ((event.target as HTMLElement | null)?.closest('input, textarea, [contenteditable="true"]')) return;
   const payload = clipboardPayload();
   if (!payload) return;
   copySelection();
+  // 同时写自定义 MIME：正文编辑器据此识别「这是流程图数据」，避免当普通文本插进正文
+  event.clipboardData?.setData(CLIPBOARD_MIME, payload);
   event.clipboardData?.setData('text/plain', payload);
   event.preventDefault();
 }
@@ -966,6 +1038,7 @@ function onCut(event: ClipboardEvent) {
   if ((event.target as HTMLElement | null)?.closest('input, textarea, [contenteditable="true"]')) return;
   const payload = clipboardPayload();
   if (!payload) return;
+  event.clipboardData?.setData(CLIPBOARD_MIME, payload);
   event.clipboardData?.setData('text/plain', payload);
   event.preventDefault();
   deleteSelection();
@@ -996,8 +1069,20 @@ function pasteNodes(payload: string | null): boolean {
 
 function onPaste(event: ClipboardEvent) {
   if (pasteFallback) { clearTimeout(pasteFallback); pasteFallback = null; }
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('input, textarea')) return;
+  // 流程图结构化数据：即使焦点在正文里（点过正文后 engaged=false），
+  // 只要本实例是「最近交互过的那块」就接管，避免 JSON 被当文本插进正文。
+  const structured =
+    event.clipboardData?.getData(CLIPBOARD_MIME) ||
+    event.clipboardData?.getData('text/plain') ||
+    '';
+  if (structured && lastActiveDiagramId === instanceId && pasteNodes(structured)) {
+    event.preventDefault();
+    return;
+  }
   if (!engaged.value) return;
-  if ((event.target as HTMLElement | null)?.closest('input, textarea, [contenteditable="true"]')) return;
+  if (target?.closest('[contenteditable="true"]')) return;
   const text = event.clipboardData?.getData('text/plain') ?? null;
   // 外部复制过来的普通文本不拦，交给浏览器；只有本编辑器自己的结构化内容才接管
   if (pasteNodes(text)) event.preventDefault();
@@ -1005,18 +1090,49 @@ function onPaste(event: ClipboardEvent) {
 
 function onGlobalPointerDown(event: PointerEvent) {
   engaged.value = Boolean(editorRef.value?.contains(event.target as Node));
+  if (engaged.value) lastActiveDiagramId = instanceId;
+}
+
+/** 正文编辑器识别到流程图数据后转交过来（见 SlBlockEditor.handlePaste） */
+function onTransferPaste(event: Event) {
+  if (lastActiveDiagramId !== instanceId) return;
+  const payload = (event as CustomEvent<string>).detail;
+  if (typeof payload === 'string' && payload) pasteNodes(payload);
 }
 
 onMounted(() => {
+  if (props.readonly) {
+    // 首帧布局完成后再 fit（此时 stage 才有真实尺寸）
+    void nextTick(() => {
+      fit();
+      scheduleFit();
+    });
+    const host = editorRef.value;
+    if (host && typeof ResizeObserver !== 'undefined') {
+      fitObserver = new ResizeObserver(() => {
+        const width = Math.round(host.clientWidth);
+        if (width === lastFitWidth) return;
+        lastFitWidth = width;
+        scheduleFit();
+      });
+      fitObserver.observe(host);
+    }
+  }
   window.addEventListener('keydown', onKeyDown);
+  window.addEventListener(DIAGRAM_PASTE_EVENT, onTransferPaste);
   window.addEventListener('copy', onCopy);
   window.addEventListener('cut', onCut);
   window.addEventListener('paste', onPaste);
   document.addEventListener('pointerdown', onGlobalPointerDown, true);
 });
 onBeforeUnmount(() => {
+  fitObserver?.disconnect();
+  fitObserver = null;
+  if (fitTimer) clearTimeout(fitTimer);
+  fitTimer = null;
   if (pasteFallback) clearTimeout(pasteFallback);
   window.removeEventListener('keydown', onKeyDown);
+  window.removeEventListener(DIAGRAM_PASTE_EVENT, onTransferPaste);
   window.removeEventListener('copy', onCopy);
   window.removeEventListener('cut', onCut);
   window.removeEventListener('paste', onPaste);
@@ -1053,7 +1169,9 @@ function download(blob: Blob, extension: string) {
 }
 
 function exportSvg() {
-  const source = stageSvgRef.value?.querySelector('svg');
+  // stageSvgRef 本身就是那块 <svg>（DiagramCanvas 渲染的是 <g>，内部没有嵌套 svg），
+  // 之前写成 querySelector('svg') 永远拿到 null → 导出静默失败（按钮能点但没反应）。
+  const source = stageSvgRef.value ?? (editorRef.value?.querySelector('.diagram-editor__svg') as SVGSVGElement | null);
   if (!source) return;
   const clone = source.cloneNode(true) as SVGSVGElement;
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
@@ -1070,7 +1188,9 @@ function exportSvg() {
 }
 
 async function exportPng() {
-  const source = stageSvgRef.value?.querySelector('svg');
+  // stageSvgRef 本身就是那块 <svg>（DiagramCanvas 渲染的是 <g>，内部没有嵌套 svg），
+  // 之前写成 querySelector('svg') 永远拿到 null → 导出静默失败（按钮能点但没反应）。
+  const source = stageSvgRef.value ?? (editorRef.value?.querySelector('.diagram-editor__svg') as SVGSVGElement | null);
   if (!source) return;
   const scale = 2;
   const clone = source.cloneNode(true) as SVGSVGElement;
@@ -1219,7 +1339,11 @@ onMounted(() => { if (config.value.nodes.length) void nextTick(fit); });
 </script>
 
 <template>
-  <div ref="editorRef" class="diagram-editor">
+  <div
+    ref="editorRef"
+    class="diagram-editor"
+    :class="[`diagram-editor--${props.layout}`, { 'is-readonly': props.readonly }]"
+  >
     <!-- 形状面板 -->
     <aside class="diagram-editor__palette" aria-label="形状面板">
       <p class="diagram-editor__palette-hint">拖到画布，或点一下直接添加</p>
@@ -1283,11 +1407,19 @@ onMounted(() => { if (config.value.nodes.length) void nextTick(fit); });
         <button type="button" title="放大" @click="setZoom(zoom * 1.15)">＋</button>
         <button type="button" @click="fit">适应</button>
         <span class="diagram-editor__sep" aria-hidden="true" />
-        <button type="button" :disabled="!config.nodes.length" @click="exportSvg">导出 SVG</button>
-        <button type="button" :disabled="!config.nodes.length" @click="exportPng">导出 PNG</button>
+        <template v-if="props.showExport">
+          <button type="button" :disabled="!config.nodes.length" @click="exportSvg">导出 SVG</button>
+          <button type="button" :disabled="!config.nodes.length" @click="exportPng">导出 PNG</button>
+        </template>
       </div>
 
       <p v-if="notice" class="diagram-editor__notice" :class="`is-${notice.kind}`" role="status">{{ notice.text }}</p>
+
+      <!-- 查看页（只读）：右下角浮动导出，正文里编辑时不需要 -->
+      <div v-if="props.readonly && config.nodes.length" class="diagram-editor__float-export">
+        <button type="button" @click="exportSvg">导出 SVG</button>
+        <button type="button" @click="exportPng">导出 PNG</button>
+      </div>
 
       <div
         ref="stageRef"
@@ -1511,7 +1643,7 @@ onMounted(() => { if (config.value.nodes.length) void nextTick(fit); });
           @keydown.esc="editingEdge = null"
         />
 
-        <div v-if="showHint" class="diagram-editor__hint">
+        <div v-if="showHint && !props.readonly" class="diagram-editor__hint">
           <span>
             <strong>怎么连线：</strong>把鼠标移到节点上 → 四边出现小圆点 → 按住圆点拖到另一个节点松手。选中一条线后：两端圆点可换接节点、中间圆点可拖走线位置、右键可反转箭头方向。类图的正文区在双击后单独编辑，每行一个属性或方法。
           </span>
@@ -1520,7 +1652,7 @@ onMounted(() => { if (config.value.nodes.length) void nextTick(fit); });
 
         <div v-if="isEmpty" class="diagram-editor__empty">
           <h3>画一张流程图</h3>
-          <p>从左侧把形状拖进来，拖动节点四边的圆点连到另一个节点即成箭头；连线可拖动、可反转方向。</p>
+          <p>从{{ props.layout === 'top' ? '上方' : '左侧' }}面板把形状拖进来（或点一下直接添加），拖动节点四边的圆点连到另一个节点即成箭头；连线可拖动、可反转方向。</p>
         </div>
 
         <!-- 旧版 Mermaid 文档：保留源码，可一键转成画布 -->
@@ -1576,7 +1708,7 @@ onMounted(() => { if (config.value.nodes.length) void nextTick(fit); });
         {{ config.nodes.length }} 个节点 · {{ config.edges.length }} 条连线
         <span v-if="selectedEdge">（连线已选中：两端圆点换接节点、中间圆点拖位置、右键反转箭头）</span>
         <span v-else-if="selectedCount">（已选中 {{ selectedCount }} 项）</span>
-        <span class="diagram-editor__status-hint">Delete 删除 · Ctrl+C/V 复制粘贴 · Ctrl+Z 撤销 · Ctrl+滚轮缩放</span>
+        <span v-if="!props.readonly" class="diagram-editor__status-hint">Delete 删除 · Ctrl+C/V 复制粘贴 · Ctrl+Z 撤销 · Ctrl+滚轮缩放</span>
       </p>
     </div>
 
@@ -1595,6 +1727,68 @@ onMounted(() => { if (config.value.nodes.length) void nextTick(fit); });
 
 <style scoped>
 .diagram-editor { display: flex; height: 100%; min-height: 0; background: #fff; color: var(--iwiki-fg, #111827); }
+
+/* ---------- 嵌入模式：横向紧凑布局（形状面板横排到顶部） ---------- */
+.diagram-editor--top { flex-direction: column; }
+.diagram-editor--top .diagram-editor__palette {
+  flex: 0 0 auto; width: auto; overflow: visible;
+  display: flex; flex-wrap: wrap; gap: .5rem; align-items: center;
+  padding: .45rem .55rem;
+  border-right: 0; border-bottom: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+}
+.diagram-editor--top .diagram-editor__palette section {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .3rem;
+}
+.diagram-editor--top .diagram-editor__palette h4 { margin: 0 .15rem 0 0; }
+.diagram-editor--top .diagram-editor__shapes { display: flex; flex-wrap: wrap; gap: .25rem; }
+.diagram-editor--top .diagram-editor__connectors { display: flex; flex-wrap: wrap; gap: .25rem; }
+/* 嵌入里省掉说明文字，只留形状与连线样式 */
+.diagram-editor--top .diagram-editor__palette-hint,
+.diagram-editor--top .diagram-editor__palette-note { display: none; }
+.diagram-editor--top .diagram-editor__main { flex: 1; min-height: 0; }
+.diagram-editor--top .diagram-editor__bar { flex-wrap: wrap; }
+
+/* 只读模式的右下角浮动导出 */
+.diagram-editor { position: relative; }
+.diagram-editor__float-export {
+  position: absolute;
+  right: .5rem;
+  bottom: .5rem;
+  z-index: 8;
+  pointer-events: auto;
+  display: flex;
+  gap: .3rem;
+  padding: .2rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--iwiki-card, #fff) 88%, transparent);
+  backdrop-filter: blur(2px);
+  box-shadow: 0 2px 10px rgb(15 23 42 / 12%);
+  opacity: .55;
+  transition: opacity .15s ease;
+}
+.diagram-editor__float-export:hover { opacity: 1; }
+.diagram-editor__float-export button {
+  padding: .2rem .5rem;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 6px;
+  background: var(--iwiki-card, #fff);
+  font: inherit;
+  font-size: .72rem;
+  color: var(--iwiki-fg-secondary, #475569);
+  cursor: pointer;
+}
+.diagram-editor__float-export button:hover { border-color: var(--iwiki-primary-border, #c7d9ff); color: var(--iwiki-primary, #2563eb); }
+
+/* ---------- 只读：查看页只展示画布 ---------- */
+.diagram-editor.is-readonly .diagram-editor__palette,
+.diagram-editor.is-readonly .diagram-editor__bar { display: none; }
+/* 注意：不能给整个 main 加 pointer-events:none —— 那会把浮动导出按钮和
+   画布下方的横向滚动条一起禁掉（表现为"导出点不动、滚动条拖不动"）。
+   只屏蔽画布上的编辑手势层，滚动与缩放（浏览行为）保留。 */
+.diagram-editor.is-readonly .diagram-editor__svg,
+.diagram-editor.is-readonly .diagram-editor__overlay { pointer-events: none; }
+.diagram-editor.is-readonly .diagram-editor__stage { cursor: default; }
+.diagram-editor.is-readonly .diagram-editor__float-export { pointer-events: auto; }
 
 /* ---------- 形状面板 ---------- */
 .diagram-editor__palette {

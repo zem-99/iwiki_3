@@ -7,6 +7,29 @@
   --sl-prose-line-height: 1.45;
   --sl-prose-para-gap: 0.4rem;
   /*
+   * 文档正文排版刻度（唯一真源）：阅读端 SlMarkdownView、富文本编辑器、
+   * 块编辑器、iwiki-prose 四处共用同一组值，编辑/阅读逐段等高对齐。
+   * 数值对齐 master 的新层级：每级标题不小于正文、字重统一 700（650 非标准值，
+   * 单一字重字体下会被浏览器四舍五入掉粗细差异）。
+   */
+  --sl-doc-font-size: 15px;
+  --sl-doc-letter-spacing: -0.01em;
+  --sl-doc-heading-weight: 700;
+  --sl-doc-heading-letter-spacing: -0.02em;
+  --sl-doc-h1: 1.75rem;
+  --sl-doc-h2: 1.375rem;
+  --sl-doc-h3: 1.1875rem;
+  --sl-doc-h4: 1.0625rem;
+  --sl-doc-h5: 1rem;
+  --sl-doc-h6: 0.9375rem;
+  /* 移动端（<=900px）与阅读端 SlMarkdownView 的移动端刻度一致 */
+  --sl-doc-font-size-mobile: 16px;
+  --sl-doc-line-height-mobile: 1.8;
+  --sl-doc-h1-mobile: 1.5rem;
+  --sl-doc-h2-mobile: 1.25rem;
+  --sl-doc-h3-mobile: 1.0625rem;
+  --sl-doc-h4-mobile: 1rem;
+  /*
    * 正文里图片的显示上限：全站统一按这两个值缩放（宽高比不变、不裁切）。
    * 宽度改为 100%（跟随版心），具体宽度由 utils/content-image-fit 按 naturalWidth
    * 算好后写成内联样式：大图缩到通栏，小图最多放大到原宽 120%，一律居中。

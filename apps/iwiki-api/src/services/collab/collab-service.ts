@@ -23,6 +23,7 @@ import { enqueueWrite } from './write-queue.js';
 import { setPublished } from '../page-state.js';
 import { MAX_LINES } from './types.js';
 import { hasStructuredConfig, normalizePageConfig, PAGE_TYPES, type PageType } from '../page-types.js';
+import { broadcastCatalogChange, broadcastPageMetaChange } from '../../websocket-server-new.js';
 
 function assertEditable(pageId: string, userId: string, userRole?: string) {
   const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(pageId) as
@@ -84,6 +85,7 @@ export type SavePageInput = {
   draftContent: string;
   title?: string;
   visibility?: Visibility;
+  allowAllEdit?: boolean;
   allowedUserIds?: string[];
   allowedTeams?: { teamId: string; role: SpaceAccessRole }[];
   editorUserIds?: string[];
@@ -206,11 +208,14 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
         vis === 'public'
           ? []
           : withCreatorAllowed(page.editorId, input.allowedUserIds ?? page.allowedUserIds);
-      db.prepare('UPDATE pages SET title = ?, visibility = ? WHERE id = ?').run(
-        title,
-        vis,
-        input.pageId
-      );
+      // 不传即不动：缺省 allowAllEdit 时保留原值
+      const nextAllowAllEdit =
+        input.allowAllEdit === undefined
+          ? Boolean(page.allowAllEdit)
+          : Boolean(input.allowAllEdit);
+      db.prepare(
+        'UPDATE pages SET title = ?, visibility = ?, allow_all_edit = CASE WHEN ? = ? THEN ? ELSE 0 END WHERE id = ?'
+      ).run(title, vis, vis, 'public', nextAllowAllEdit ? 1 : 0, input.pageId);
       setAllowedUsers('page', input.pageId, allowed);
     }
 
@@ -231,6 +236,8 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
     // 成员移除/管理走专门的 PUT /pages/:pageId/members 接口。
     recordPageEditors(input.pageId, page.editorId, input.userId);
     for (const uid of input.editorUserIds ?? []) addPageEditor(input.pageId, uid);
+    // 编辑人可能新增 → 打开该文档的其他客户端重拉 meta 保持「编辑人」一致
+    broadcastPageMetaChange(input.pageId);
     db.prepare('DELETE FROM page_drafts WHERE page_id = ? AND user_id = ?').run(
       input.pageId,
       input.userId
@@ -244,6 +251,17 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
       >[0]
     );
     indexPageAsync(updated.id, updated.title, updated.content);
+
+    // 标题/可见性随保存可能变化 → 目录实时刷新；pageConfig 变化 → 打开端实时应用（字体等）
+    if (
+      (input.title !== undefined || input.visibility !== undefined || input.allowedUserIds) &&
+      (updated.title !== page.title || updated.visibility !== page.visibility)
+    ) {
+      broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
+    }
+    if (input.pageType !== undefined || input.pageConfig !== undefined) {
+      broadcastPageMetaChange(input.pageId);
+    }
 
     return { code: 0, msg: '保存成功', newRevNo, page: updated };
   });
@@ -319,6 +337,7 @@ export function resolveConflictSave(
     }
 
     recordPageEditors(pageId, page.editorId, userId);
+    broadcastPageMetaChange(pageId);
     db.prepare('DELETE FROM page_drafts WHERE page_id = ? AND user_id = ?').run(pageId, userId);
     setPublished(pageId, true);
 
@@ -326,6 +345,12 @@ export function resolveConflictSave(
       db.prepare('SELECT * FROM pages WHERE id = ?').get(pageId) as Parameters<typeof mapPage>[0]
     );
     indexPageAsync(updated.id, updated.title, updated.content);
+    // 冲突处理可能改标题/可见性 → 目录实时刷新
+    if (meta?.title !== undefined || meta?.visibility !== undefined || meta?.allowedUserIds) {
+      if (updated.title !== page.title || updated.visibility !== page.visibility) {
+        broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
+      }
+    }
     return { code: 0, msg: '冲突处理完成，保存成功', newRevNo, page: updated };
   });
 }

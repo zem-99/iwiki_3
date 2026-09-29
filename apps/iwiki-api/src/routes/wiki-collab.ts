@@ -47,6 +47,7 @@ router.post('/:pageId/save', authMiddleware, async (req, res) => {
       draftContent?: string;
       title?: string;
       visibility?: Visibility;
+      allowAllEdit?: boolean;
       allowedUserIds?: string[];
       allowedTeams?: { teamId: string; role: SpaceAccessRole }[];
       editorUserIds?: string[];
@@ -81,6 +82,7 @@ router.post('/:pageId/save', authMiddleware, async (req, res) => {
       draftContent: body.draftContent,
       title: body.title,
       visibility: body.visibility,
+      allowAllEdit: body.allowAllEdit,
       allowedUserIds: body.allowedUserIds,
       allowedTeams: body.allowedTeams,
       editorUserIds: body.editorUserIds,

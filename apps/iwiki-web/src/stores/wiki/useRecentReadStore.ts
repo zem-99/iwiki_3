@@ -38,9 +38,14 @@ export const useRecentReadStore = defineStore('recentRead', () => {
     return recentReadCache.value.slice(0, limit);
   }
 
+  /** 本地移除一篇文档的阅读记录（如主页删除文档后即时从「最近访问」消失） */
+  function forgetPage(pageId: string) {
+    recentReadCache.value = recentReadCache.value.filter((e) => e.page.id !== pageId);
+  }
+
   function reset() {
     recentReadCache.value = [];
   }
 
-  return { recentReadCache, refreshRecentRead, markRead, getRecentRead, reset };
+  return { recentReadCache, refreshRecentRead, markRead, getRecentRead, forgetPage, reset };
 });

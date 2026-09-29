@@ -82,7 +82,7 @@ export function usePageConflict() {
       });
       clearConflictSession(pageId.value);
       await router.replace({
-        name: 'page-edit',
+        name: 'page',
         params: { spaceId: spaceId.value, pageId: pageId.value },
       });
     } catch (e) {
@@ -94,7 +94,7 @@ export function usePageConflict() {
 
   function goBackEdit() {
     router.push({
-      name: 'page-edit',
+      name: 'page',
       params: { spaceId: spaceId.value, pageId: pageId.value },
     });
   }

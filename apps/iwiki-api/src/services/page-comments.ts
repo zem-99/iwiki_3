@@ -30,6 +30,7 @@ interface AnnotationRow {
   start_offset: number;
   end_offset: number;
   body: string;
+  anchor_json: string;
   created_at: string;
   updated_at: string;
 }
@@ -155,6 +156,7 @@ function mapAnnotation(
     startOffset: row.start_offset,
     endOffset: row.end_offset,
     body: row.body,
+    anchorJson: row.anchor_json ?? '',
     // scope 只用于「高亮配色」：author=发布者批注（全员可见）；own 才是权限判断
     scope: row.user_id === publisherId ? 'author' : 'mine',
     own: row.user_id === viewerId,
@@ -172,7 +174,7 @@ export function listVisibleAnnotations(
   const rows = db
     .prepare(
       `SELECT * FROM page_annotations
-       WHERE page_id = ? AND (user_id = ? OR user_id = ?)
+       WHERE page_id = ? AND (user_id = ? OR user_id = ? OR comment_id IS NOT NULL)
        ORDER BY created_at ASC
        LIMIT ?`
     )
@@ -297,6 +299,8 @@ export interface AnnotationInput {
   startOffset?: number;
   endOffset?: number;
   body?: string;
+  /** 评论锚点：协同文档存 Yjs 相对位置编码（JSON 字符串），渲染端优先用它定位 */
+  anchorJson?: string;
 }
 
 export function createAnnotation(input: AnnotationInput, publisherId: string, viewerId: string) {
@@ -304,8 +308,8 @@ export function createAnnotation(input: AnnotationInput, publisherId: string, vi
   const id = `ann-${nanoid(10)}`;
   db.prepare(
     `INSERT INTO page_annotations
-       (id, page_id, comment_id, user_id, quote, prefix, suffix, start_offset, end_offset, body, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, page_id, comment_id, user_id, quote, prefix, suffix, start_offset, end_offset, body, anchor_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     input.pageId,
@@ -317,6 +321,7 @@ export function createAnnotation(input: AnnotationInput, publisherId: string, vi
     Math.trunc(input.startOffset ?? -1),
     Math.trunc(input.endOffset ?? -1),
     input.body ?? '',
+    input.anchorJson ?? '',
     now,
     now
   );

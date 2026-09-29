@@ -27,6 +27,7 @@ const overlayEl = ref<HTMLElement | null>(null);
 const cursors = ref<RenderedCursor[]>([]);
 let boundTextarea: HTMLTextAreaElement | null = null;
 let raf = 0;
+let resizeObserver: ResizeObserver | null = null;
 
 /** 用镜像 div 测量 textarea 中第 index 个字符的插入符位置（字符可比对，兼容任意字体） */
 function measureCaret(
@@ -107,6 +108,9 @@ function recompute(): void {
     boundTextarea?.removeEventListener('scroll', scheduleRecompute);
     textarea.addEventListener('scroll', scheduleRecompute);
     boundTextarea = textarea;
+    // 内容折行/字体加载/分栏拖拽都会改变 textarea 尺寸 → 尺寸一变就重测镜像位置
+    resizeObserver?.disconnect();
+    resizeObserver?.observe(textarea);
   }
 
   const taRect = textarea.getBoundingClientRect();
@@ -131,14 +135,19 @@ function recompute(): void {
 watch(() => [props.tick, props.peers] as const, scheduleRecompute, { deep: true });
 
 onMounted(() => {
+  resizeObserver = new ResizeObserver(() => scheduleRecompute());
   scheduleRecompute();
   window.addEventListener('resize', scheduleRecompute);
+  // webfont swap 完成后字体度量会变，补测一次（swap 期间测的坐标是旧字体的）
+  document.fonts?.ready.then(() => scheduleRecompute());
 });
 
 onBeforeUnmount(() => {
   if (raf) window.cancelAnimationFrame(raf);
   boundTextarea?.removeEventListener('scroll', scheduleRecompute);
   window.removeEventListener('resize', scheduleRecompute);
+  resizeObserver?.disconnect();
+  resizeObserver = null;
 });
 </script>
 
