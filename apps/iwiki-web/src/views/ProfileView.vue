@@ -688,7 +688,9 @@ onBeforeUnmount(() => {
           <div class="profile-tokens__usage-body">
             <p>
               iWiki 内置 MCP Server：创建一个 Token，AI 客户端就能搜索你的知识库、读取文档、
-              写 AI 笔记、追加内容到文档末尾。<strong>用谁的 Token，AI 就只能读写谁有权限的内容</strong>，
+              写 AI 笔记、追加 / 改写富文档正文，甚至直接编辑简历、PPT、表格、流程图的
+              内容（走三路合并、可在历史版本回滚）。
+              <strong>用谁的 Token，AI 就只能读写谁有权限的内容</strong>，
               与你在网页端的权限完全一致。
             </p>
 

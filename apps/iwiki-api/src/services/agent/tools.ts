@@ -19,6 +19,7 @@ import { assertSpaceQuota } from '../space-quota.js';
 import { indexPageAsync } from '../rag-index.js';
 import { broadcastCatalogChange } from '../../websocket-server-new.js';
 import { normalizeMarkdownContent } from '../markdown-normalize.js';
+import { normalizePageConfig, pageTypeLabel } from '../page-types.js';
 import { webSearch, isWebSearchConfigured, type WebSearchHit } from '../web-search.js';
 import { fetchUrlText, FetchUrlError, FETCH_URL_MAX_CHARS } from '../url-fetch.js';
 import type { Page, Space } from '../../types.js';
@@ -97,6 +98,9 @@ export type AgentToolName =
   | 'list_recent_docs'
   | 'write_note'
   | 'append_to_doc'
+  | 'edit_doc'
+  | 'get_page_config'
+  | 'edit_page_config'
   | 'ask_clarify';
 
 /* ------------------------------------------------------------------ */
@@ -273,6 +277,60 @@ export const AGENT_TOOLS: ChatToolDefinition[] = [
   {
     type: 'function',
     function: {
+      name: 'edit_doc',
+      description:
+        '整体替换文档正文为新的 Markdown（当前文档或指定 doc_id），可选顺带改标题。这是全量覆盖写：调用前必须先 read_doc 拿到当前内容，在其基础上改写后提交完整正文（content 是整篇，不是补丁）。走与人工编辑相同的三路合并保存（并发冲突会返回错误），改动可在「历史版本」回滚。需要文档编辑权限。用户说「改写 / 更新 / 替换这篇文档」时调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          doc_id: { type: 'string', description: '文档 id（可选，缺省编辑当前打开文档）' },
+          content: {
+            type: 'string',
+            description: '替换后的完整 Markdown 正文（整篇，不是增量；空内容会被拒绝）',
+          },
+          title: { type: 'string', description: '新标题（可选，不传保持原标题）' },
+        },
+        required: ['content'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_page_config',
+      description:
+        '读取结构化文档（简历 / PPT / 表格 / 画布 / 流程图）的完整配置 JSON。调用 edit_page_config 前必须先用它拿到当前配置，在其基础上修改后整体提交。富文档 / Markdown 的正文不在这里——用 read_doc 读取、edit_doc 修改。',
+      parameters: {
+        type: 'object',
+        properties: {
+          doc_id: { type: 'string', description: '文档 id（可选，缺省取当前打开文档）' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'edit_page_config',
+      description:
+        '整体替换结构化文档（简历 / PPT / 表格 / 画布 / 流程图）的配置 JSON——例如改简历的姓名与经历、增删 PPT 页面、改表格数据。调用前必须先 get_page_config 拿到当前配置，在其基础上修改后把完整配置作为 config 提交（不是补丁）。服务端按文档类型做结构规范化（缺省字段自动补齐），保存走版本链可回滚。富文档 / Markdown 正文请用 edit_doc。需要文档编辑权限。',
+      parameters: {
+        type: 'object',
+        properties: {
+          doc_id: { type: 'string', description: '文档 id（可选，缺省编辑当前打开文档）' },
+          config: {
+            type: 'object',
+            description: '替换后的完整配置对象（结构与 get_page_config 返回一致，可缺省字段）',
+          },
+          title: { type: 'string', description: '新标题（可选，不传保持原标题）' },
+        },
+        required: ['config'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'ask_clarify',
       description:
         '向用户反问以澄清关键信息（如「要总结哪个空间？」「要写进哪个空间？」）。调用后本轮结束、等待用户回答；只在信息确实不足时使用。',
@@ -438,6 +496,18 @@ export function validateToolArgs(name: string, args: Record<string, unknown>): s
     case 'append_to_doc':
       if (!s(args.content)?.trim()) return '缺少必填参数 content';
       return null;
+    case 'edit_doc':
+      if (!s(args.content)?.trim()) return '缺少必填参数 content（edit_doc 是整篇替换，空内容会被拒绝）';
+      return null;
+    case 'get_page_config':
+      return null;
+    case 'edit_page_config': {
+      const cfg = args.config;
+      if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) {
+        return '缺少 config（必须是配置对象；先 get_page_config 拿到当前配置再整体提交）';
+      }
+      return null;
+    }
     case 'ask_clarify':
       if (!s(args.question)?.trim()) return '缺少必填参数 question';
       return null;
@@ -509,6 +579,24 @@ export async function executeTool(
         });
       case 'append_to_doc':
         return appendToDoc(userId, ctx, args.doc_id ? String(args.doc_id) : undefined, String(args.content ?? ''));
+      case 'edit_doc':
+        return await editDoc(
+          userId,
+          ctx,
+          args.doc_id ? String(args.doc_id) : undefined,
+          String(args.content ?? ''),
+          args.title ? String(args.title) : undefined
+        );
+      case 'get_page_config':
+        return getPageConfig(userId, ctx, args.doc_id ? String(args.doc_id) : undefined);
+      case 'edit_page_config':
+        return await editPageConfig(
+          userId,
+          ctx,
+          args.doc_id ? String(args.doc_id) : undefined,
+          (args.config ?? {}) as Record<string, unknown>,
+          args.title ? String(args.title) : undefined
+        );
       case 'ask_clarify':
         return {
           ok: true,
@@ -898,5 +986,135 @@ async function appendToDoc(
     ok: true,
     data: { doc_id: page.id, title: page.title, new_rev_no: result.newRevNo, appended_chars: content.trim().length },
     summary: `已追加 ${content.trim().length} 字到《${page.title}》`,
+  };
+}
+
+/**
+ * 整体替换文档正文（edit_doc）。全量覆盖属于高风险写操作，刻意设了三层护栏：
+ * 1. 空内容直接拒绝——防止模型幻觉输出把整篇文档清空（清空只能人工操作）；
+ * 2. 走 savePageWithMerge 三路合并 + 版本链——覆盖错了可在「历史版本」回滚；
+ * 3. 权限校验与 append_to_doc 相同：用户必须对该文档有编辑权。
+ * description 里要求模型先 read_doc 再改写，减少「凭想象覆盖」的概率。
+ */
+async function editDoc(
+  userId: string,
+  ctx: AgentToolContext,
+  docId: string | undefined,
+  content: string,
+  title?: string
+): Promise<AgentToolResult> {
+  if (!content.trim()) return err('edit_doc 缺少 content；拒绝空内容（清空文档请人工操作）');
+  const targetId = docId ?? ctx.currentDocId;
+  if (!targetId) return err('edit_doc 需要 doc_id（或会话附带当前文档）');
+
+  const { page, error } = loadVisiblePage(userId, targetId);
+  if (!page) return err(error ?? '文档不存在或无权访问');
+  const space = spaceById(page.spaceId);
+  if (!space) return err('空间不存在');
+  if (!canEditPage(page, space, userId)) return err('无权编辑该文档');
+
+  const draftContent = normalizeMarkdownContent(content);
+  const baseRevNo = getLatestRevNo(page.id);
+  const result = await savePageWithMerge({
+    pageId: page.id,
+    userId,
+    baseRevNo,
+    draftContent,
+    ...(title?.trim() ? { title: title.trim() } : {}),
+  });
+
+  if (result.code === 409) {
+    return err(`编辑遇到并发冲突（他人正在编辑）：${result.msg}；可稍后重试`);
+  }
+
+  const nextTitle = title?.trim() || page.title;
+  indexPageAsync(page.id, nextTitle, draftContent);
+  return {
+    ok: true,
+    data: {
+      doc_id: page.id,
+      title: nextTitle,
+      new_rev_no: result.newRevNo,
+      old_chars: page.content.length,
+      new_chars: draftContent.length,
+    },
+    summary: `已改写《${page.title}》${title?.trim() ? `（标题更新为「${nextTitle}」）` : ''}`,
+  };
+}
+
+/** 读取结构化文档的完整配置（get_page_config）。富文档 / Markdown 的正文不在这里，明确指路。 */
+function getPageConfig(userId: string, ctx: AgentToolContext, docId?: string): AgentToolResult {
+  const targetId = docId ?? ctx.currentDocId;
+  if (!targetId) return err('get_page_config 需要 doc_id（或会话附带当前文档）');
+  const { page, error } = loadVisiblePage(userId, targetId);
+  if (!page) return err(error ?? '文档不存在或无权访问');
+
+  const type = page.pageType ?? 'doc';
+  if (type === 'doc' || type === 'md') {
+    return err(
+      `《${page.title}》是${pageTypeLabel(type)}文档：正文用 read_doc 读取、edit_doc 修改（page_config 里只有呈现设置，没有内容）`
+    );
+  }
+  return {
+    ok: true,
+    data: { doc_id: page.id, page_type: type, page_config: page.pageConfig ?? {} },
+    summary: `已返回《${page.title}》（${pageTypeLabel(type)}）的配置`,
+  };
+}
+
+/**
+ * 整体替换结构化文档的配置（edit_page_config）——简历 / PPT / 表格 / 画布 / 流程图
+ * 的真实内容都存在 pageConfig 里（edit_doc 改的是 pages.content，管不到它们）。
+ * 护栏与 edit_doc 一致：权限校验、三路合并 + 版本链可回滚；
+ * 另有 normalizePageConfig 按类型兜底（缺省字段自动补齐，AI 少传字段不会弄坏渲染）。
+ */
+async function editPageConfig(
+  userId: string,
+  ctx: AgentToolContext,
+  docId: string | undefined,
+  config: Record<string, unknown>,
+  title?: string
+): Promise<AgentToolResult> {
+  const targetId = docId ?? ctx.currentDocId;
+  if (!targetId) return err('edit_page_config 需要 doc_id（或会话附带当前文档）');
+  const { page, error } = loadVisiblePage(userId, targetId);
+  if (!page) return err(error ?? '文档不存在或无权访问');
+  const space = spaceById(page.spaceId);
+  if (!space) return err('空间不存在');
+  if (!canEditPage(page, space, userId)) return err('无权编辑该文档');
+
+  const type = page.pageType ?? 'doc';
+  if (type === 'doc' || type === 'md') {
+    return err(`《${page.title}》是${pageTypeLabel(type)}文档：正文用 edit_doc 修改，page_config 不承载内容`);
+  }
+
+  const nextConfig = normalizePageConfig(type, config);
+  const baseRevNo = getLatestRevNo(page.id);
+  const result = await savePageWithMerge({
+    pageId: page.id,
+    userId,
+    baseRevNo,
+    // 正文保持不变：这些类型的正文只是说明文字，真实内容在配置里
+    draftContent: page.content,
+    pageConfig: nextConfig,
+    ...(title?.trim() ? { title: title.trim() } : {}),
+  });
+
+  if (result.code === 409) {
+    return err(`编辑遇到并发冲突（他人正在编辑）：${result.msg}；可稍后重试`);
+  }
+
+  const nextTitle = title?.trim() || page.title;
+  indexPageAsync(page.id, nextTitle, page.content);
+  return {
+    ok: true,
+    data: {
+      doc_id: page.id,
+      page_type: type,
+      title: nextTitle,
+      new_rev_no: result.newRevNo,
+      config_keys: Object.keys(nextConfig),
+    },
+    summary: `已改写《${page.title}》的${pageTypeLabel(type)}配置${title?.trim() ? `（标题更新为「${nextTitle}」）` : ''}`,
   };
 }
