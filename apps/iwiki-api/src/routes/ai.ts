@@ -21,7 +21,7 @@ import {
   isModelConfigured,
 } from '../services/platform-settings.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
-import { runAgentStream } from '../services/agent/loop.js';
+import { runAgentStream, type AgentSseEvent } from '../services/agent/loop.js';
 import {
   AGENT_TOOLS,
   executeTool,
@@ -149,6 +149,8 @@ type AskBody = {
   pageIds?: string[];
   searchQuery?: string;
   history?: { role: 'user' | 'assistant'; content: string }[];
+  /** 是否允许 Agent 联网（search_web / fetch_url），缺省允许 */
+  allowWeb?: boolean;
 };
 
 const ASK_SCOPES = new Set<AskScope>(['global', 'document', 'space', 'pages']);
@@ -185,6 +187,7 @@ function validateAskBody(body: AskBody, isAdmin: boolean) {
     pageIds,
     searchQuery,
     history = [],
+    allowWeb,
   } = body;
 
   if (!question?.trim()) {
@@ -222,6 +225,7 @@ function validateAskBody(body: AskBody, isAdmin: boolean) {
     pageIds: cleanedPageIds,
     searchQuery,
     history,
+    allowWeb,
   };
 }
 
@@ -327,19 +331,6 @@ router.post('/ask/stream', authMiddleware, async (req, res) => {
   }
 
   const userId = req.user!.id;
-  const built = await buildChatMessages(userId, validated.question, {
-    scope: validated.scope,
-    pageId: validated.pageId,
-    spaceId: validated.spaceId,
-    pageIds: validated.pageIds,
-    searchQuery: validated.searchQuery,
-    history: validated.history,
-  });
-
-  if ('error' in built) {
-    res.status(built.status ?? 403).json({ error: built.error });
-    return;
-  }
 
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -347,44 +338,95 @@ router.post('/ask/stream', authMiddleware, async (req, res) => {
   res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders?.();
 
-  // 先告诉用户检索了什么、读了哪些文档，再开始生成：
-  // 不展示过程的话，用户只能看到答案，无法判断依据来自哪几篇。
-  writeSse(res, {
-    type: 'retrieval',
-    query: validated.question,
-    scope: validated.scope,
-    documents: built.citations.slice(0, 8).map((citation) => ({
-      pageId: citation.pageId,
-      spaceId: citation.spaceId,
-      title: citation.title,
-    })),
-  });
-  writeSse(res, { type: 'meta', citations: built.citations, model: validated.model });
+  /*
+   * 「AI 问答」已从写死的「检索 → 生成」升级为 Agent 工具循环（runAgentStream）：
+   * 模型自主决定调 search_kb / read_doc / read_current_doc / search_web + fetch_url /
+   * list_doc_tree / write_note 等工具，多步完成任务。
+   * 这里把 Agent 的 SSE 事件**转换**成旧协议（meta/retrieval/thinking/delta/done/error），
+   * 前端按 type 白名单分发、未知事件静默忽略——因此旧客户端零改动可用；
+   * 过程可见性通过把工具调用折叠进 thinking 区实现。
+   */
+  writeSse(res, { type: 'meta', citations: [], model: validated.model });
 
   let clientAborted = false;
   req.on('aborted', () => {
     clientAborted = true;
   });
 
-  try {
-    await streamChatCompletion(
-      built.messages,
-      {
-        onContent: (delta) => {
-          if (clientAborted) return;
-          writeSse(res, { type: 'delta', content: delta });
-        },
-        onThinking: (thinking) => {
-          if (clientAborted) return;
-          writeSse(res, { type: 'thinking', content: thinking });
-        },
-      },
-      validated.model
-    );
-
-    if (!clientAborted) {
-      writeSse(res, { type: 'done' });
+  const convert = (event: AgentSseEvent) => {
+    if (clientAborted) return;
+    switch (event.type) {
+      case 'thinking':
+      case 'interlude':
+        writeSse(res, { type: 'thinking', content: event.content });
+        break;
+      case 'tool_call':
+        writeSse(res, {
+          type: 'thinking',
+          content: `调用工具 ${event.name}${event.argsSummary ? `（${event.argsSummary}）` : ''}…`,
+        });
+        break;
+      case 'tool_result': {
+        const status = event.ok ? '完成' : `失败：${event.error ?? event.summary}`;
+        writeSse(res, {
+          type: 'thinking',
+          content: `${event.name} ${status}${event.ms ? `（${(event.ms / 1000).toFixed(1)}s）` : ''}`,
+        });
+        // 知识库命中同步到「检索了什么」卡片，保持与旧版一致的过程可见性
+        if (event.kbHits?.length) {
+          writeSse(res, {
+            type: 'retrieval',
+            query: event.summary,
+            scope: 'agent',
+            documents: event.kbHits.slice(0, 8).map((h) => ({
+              pageId: h.pageId,
+              spaceId: h.spaceId,
+              title: h.title,
+            })),
+          });
+        }
+        break;
+      }
+      case 'clarify':
+        writeSse(res, { type: 'delta', content: event.question });
+        writeSse(res, { type: 'done' });
+        break;
+      case 'done':
+        // 引用来源在收尾时下发（Agent 是多轮工具调用，开头无法预知引用了哪些）
+        writeSse(res, {
+          type: 'meta',
+          citations: event.kbCitations.slice(0, 12).map((h) => ({
+            pageId: h.pageId,
+            spaceId: h.spaceId,
+            title: h.title,
+            score: h.score,
+            excerpt: h.excerpt,
+          })),
+        });
+        writeSse(res, { type: 'done' });
+        break;
+      case 'error':
+        writeSse(res, { type: 'error', message: event.message });
+        break;
+      default:
+        break; // ping / progress / cancelled / meta：旧协议无需感知
     }
+  };
+
+  try {
+    await runAgentStream({
+      userId,
+      ctx: {
+        currentDocId: validated.pageId,
+        currentSpaceId: validated.spaceId,
+      },
+      question: validated.question,
+      model: validated.model,
+      history: validated.history ?? [],
+      allowWeb: validated.allowWeb !== false,
+      write: convert,
+      isAborted: () => clientAborted,
+    });
   } catch (e) {
     const message = e instanceof Error ? e.message : 'AI 服务暂时不可用';
     if (!clientAborted) {

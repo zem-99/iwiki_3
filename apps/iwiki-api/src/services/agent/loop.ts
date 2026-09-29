@@ -145,6 +145,8 @@ function summarizeArgs(name: string, args: Record<string, unknown>): string {
       return s(args.doc_id) || '当前文档';
     case 'get_doc_outline':
       return s(args.doc_id) || '当前文档';
+    case 'list_doc_tree':
+      return '整棵可读文档树';
     case 'ask_clarify':
       return s(args.question).slice(0, 40);
     default:
@@ -197,8 +199,18 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     ? SYSTEM_PROMPT
     : `${SYSTEM_PROMPT}\n9. 本次任务用户未开启「含全网」，联网工具不可用，仅依据知识库内容回答；知识库没有的内容如实说明。`;
 
+  /*
+   * 挂载文档必须显式告知，否则模型不知道「当前文档」存在——
+   * 用户挂了文档问「描述当前文档内容」，模型只会看到问题文本，
+   * 之前直接走检索然后回答「没有命中」，就是缺了这段提示。
+   */
+  const mountedDocHint = ctx.currentDocId
+    ? `\n\n用户当前挂载了一篇文档（doc_id: ${ctx.currentDocId}）。凡涉及「当前文档 / 这篇文档 / 本文 / 刚才那篇」的问题，必须先调用 read_current_doc 读取全文（或先 get_doc_outline 看大纲再按需 read_doc），基于真实内容回答，禁止凭空描述，也不要只做关键词检索。`
+    : '';
+  const fullSystemPrompt = `${systemPrompt}${mountedDocHint}`;
+
   const messages: ChatMessage[] = [
-    { role: 'system', content: systemPrompt },
+    { role: 'system', content: fullSystemPrompt },
     ...prior,
     { role: 'user', content: opts.question },
   ];
