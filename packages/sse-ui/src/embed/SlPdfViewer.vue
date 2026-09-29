@@ -10,9 +10,16 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import * as pdfjsLib from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
+/**
+ * pdfjs worker：指向前端 public/ 下的 pdf.worker.min.mjs（随构建自动复制、随 dist 一起部署）。
+ *
+ * 之前用 `?url` 让 Vite 输出到 assets/，部署时一旦漏掉该文件（或前端挂在子路径下
+ * 导致路径算错），worker 就 404，PDF 直接报 "Setting up fake worker failed" 整块打不开；
+ * 尝试 `?worker&inline` 内联也被 Vite 对含动态导入的 ESM worker 回退成独立文件。
+ * 放 public/ 根目录并用 document.baseURI 解析：文件必然随 dist 一起同步，且子路径部署也正确。
+ */
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.mjs', document.baseURI).href;
 
 const props = withDefaults(
   defineProps<{

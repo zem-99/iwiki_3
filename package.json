@@ -18,7 +18,9 @@
     "build:web": "npm run build -w iwiki-web",
     "build": "npm run build:web && npm run build:api",
     "pack:split": "node scripts/pack-deploy-split.mjs",
-    "pack:prod": "node scripts/pack-deploy-split.mjs --no-data"
+    "pack:prod": "node scripts/pack-deploy-split.mjs --no-data",
+    "predev:web": "node scripts/copy-pdf-worker.mjs",
+    "prebuild:web": "node scripts/copy-pdf-worker.mjs"
   },
   "optionalDependencies": {
     "@rollup/rollup-linux-x64-gnu": "^4.63.0"

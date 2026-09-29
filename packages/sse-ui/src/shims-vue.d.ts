@@ -9,3 +9,9 @@ declare module '*?url' {
   const src: string;
   export default src;
 }
+
+/** Vite 的「内联 worker」导入（vite/client 只声明了 ?worker，没覆盖 &inline） */
+declare module '*?worker&inline' {
+  const workerConstructor: new () => Worker;
+  export default workerConstructor;
+}
