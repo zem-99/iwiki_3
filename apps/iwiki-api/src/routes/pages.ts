@@ -1005,9 +1005,11 @@ router.post('/', authMiddleware, (req, res) => {
     spaceId,
     title,
     parentId = null,
-    visibility = 'public',
-    allowedUserIds = [],
-    allowedTeams = [],
+    // 不给 visibility 默认值：未显式指定时走「继承父文档/所属空间」，
+    // 否则继承分支是死代码，裸 API 建出来的文档一律 public（越权泄漏面）
+    visibility,
+    allowedUserIds,
+    allowedTeams,
     editorUserIds = [],
     content = '',
     editorMode,
@@ -1068,9 +1070,18 @@ router.post('/', authMiddleware, (req, res) => {
     visibility ?? (inherited.visibility === 'public' ? 'private' : inherited.visibility);
   const permissionMode: PermissionMode =
     visibility === undefined && vis === inherited.visibility ? 'inherit' : 'custom';
+  /*
+   * 区分「没传」与「传了空数组」：前端建文档不应再固定传 allowedUserIds=[]，
+   * 那会把继承来的白名单 / 用户组授权静默清空——组成员自己都看不了
+   * （历史反向 bug 的根源）。只有显式传了数组才覆盖继承值。
+   */
   const allowed =
-    vis === 'public' ? [] : withCreatorAllowed(userId, allowedUserIds ?? inherited.allowedUserIds);
-  const teams = normalizeTeamGrants(allowedTeams ?? inherited.allowedTeams);
+    vis === 'public'
+      ? []
+      : withCreatorAllowed(userId, Array.isArray(allowedUserIds) ? allowedUserIds : inherited.allowedUserIds);
+  const teams = normalizeTeamGrants(
+    Array.isArray(allowedTeams) ? allowedTeams : inherited.allowedTeams
+  );
   const rawContent = typeof content === 'string' ? content : '';
   const normalizedContent = normalizeMarkdownContent(rawContent);
   const mode = resolveCreateEditorMode(editorMode, normalizedContent);

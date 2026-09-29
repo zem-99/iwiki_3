@@ -1,4 +1,5 @@
 import { db } from '../db/init.js';
+import { DEFAULT_TEAM_ID } from './default-team.js';
 import type { Page, Space, SpaceAccessRole, TeamMemberRole, User, Visibility } from '../types.js';
 import { isPlatformAdmin } from './platform-admin.js';
 import { parseEditorMode } from './markdown-normalize.js';
@@ -586,7 +587,8 @@ export function canDeleteSpace(space: Space, userId: string): boolean {
  * 可见性判定的唯一实现：入参把「用户组授权 / 空间是否可见 / 是否平台管理员」
  * 这些可能触发额外查询的值外置，便于批量场景复用（避免逐页 N+1）。
  */
-function canViewPageCore(
+/** 判权唯一实现（导出供权限矩阵测试使用） */
+export function canViewPageCore(
   page: Page,
   space: Space,
   userId: string,
@@ -607,18 +609,22 @@ function canViewPageCore(
   // 文档级授权：访问申请审批通过后写入 access_grants，
   // 被授权用户可越过空间/页面可见性限制查看该文档（不含编辑权）
   const isGranted = granted.has(page.id);
-  /*
-   * 文档自己的权限设置要能突破「空间对这个人不可见」。
-   * 原先这里是个硬闸门：个人空间 / 私密空间里的文档，无论 owner 在权限弹窗里把
-   * 它设成公开还是把对方加进白名单，对方点链接都被挡在这两行之外——
-   * 权限设置等于形同虚设。空间闸门仍然管「空间列表与目录对谁可见」，
-   * 只是不再压过文档自身的设置。
-   */
-  const pageAllowsSelf =
-    page.visibility === 'public' || page.allowedUserIds.includes(userId) || Boolean(teamAccess);
-  if (space.isPersonal && space.ownerId !== userId && !isGranted && !pageAllowsSelf) return false;
-  if (!isGranted && !spaceVisible && !pageAllowsSelf) return false;
+  // 平台管理员可见一切**已发布**内容（草稿除外，见上）。
+  // 必须放在空间闸门之前——否则管理员在非成员身份下会被闸门误挡。
   if (isAdmin) return true;
+  /*
+   * 文档自身的**显式授权**（权限弹窗把某人加进白名单、把某个用户组授权到页面）
+   * 要能突破「空间对这个人不可见」——否则权限弹窗里的设置形同虚设。
+   * 但 visibility=public 不属于显式授权：它只表达「空间内所有人可见」，
+   * 不能再代表「全平台可见」。原先 public 计入穿透条件，导致用户组空间里
+   * 任何一篇 public 文档都能被非组成员凭分享链接打开（越权泄漏）。
+   * 个人空间例外保留 public 穿透：个人空间的「公开分享」是产品上有意的语义。
+   */
+  const explicitlyAllowed =
+    page.allowedUserIds.includes(userId) || Boolean(teamAccess);
+  const pageAllowsSelf = page.visibility === 'public' || explicitlyAllowed;
+  if (space.isPersonal && space.ownerId !== userId && !isGranted && !pageAllowsSelf) return false;
+  if (!space.isPersonal && !isGranted && !spaceVisible && !explicitlyAllowed) return false;
   if (page.editorId === userId) return true;
   if (page.editorUserIds?.includes(userId)) return true;
   if (teamAccess) return true;
@@ -718,13 +724,24 @@ export function resolveInheritedPermission(args: {
   if (space.isPersonal) {
     return { visibility: 'private', allowedUserIds: [], allowedTeams: [] };
   }
-  // 空间的 team 可见性在文档上没有对应分支，落到 restricted + 白名单
+  // 空间的 team 可见性在文档上没有对应分支，落到 restricted
   const visibility =
     space.visibility === 'team' ? 'restricted' : parseVisibilityValue(space.visibility);
+  /*
+   * 用户组空间里的文档必须「默认只有用户组（和空间白名单）能看到」：
+   * 把空间所属的用户组物化成页面级授权——否则 restricted + 空白名单会让
+   * 组成员自己都看不了（历史反向 bug），而组外的人却可能经 public 穿透看到。
+   * 占位的 team-default（个人空间 / 无主共享空间）不是真实用户组，不挂。
+   */
+  const spaceTeamGrant =
+    space.teamId && space.teamId !== DEFAULT_TEAM_ID
+      ? [{ teamId: space.teamId, role: 'viewer' as SpaceAccessRole }]
+      : [];
+  const allowedTeams = space.allowedTeams?.length ? space.allowedTeams : spaceTeamGrant;
   return {
     visibility,
     allowedUserIds: space.allowedUserIds,
-    allowedTeams: space.allowedTeams ?? [],
+    allowedTeams,
   };
 }
 

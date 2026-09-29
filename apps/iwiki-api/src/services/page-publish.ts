@@ -6,6 +6,8 @@ import {
   getSpaceRow,
   mapPage,
   mapSpace,
+  resolveInheritedPermission,
+  setAllowedPageTeams,
   setAllowedUsers,
   withCreatorAllowed,
 } from './permission.js';
@@ -17,8 +19,8 @@ export function publishPageToSpace(
   pageId: string,
   userId: string,
   targetSpaceId: string,
-  visibility: Visibility = 'public',
-  allowedUserIds: string[] = []
+  visibility?: Visibility,
+  allowedUserIds?: string[]
 ) {
   const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(pageId) as
     | Parameters<typeof mapPage>[0]
@@ -47,14 +49,21 @@ export function publishPageToSpace(
     throw new Error('无权在该空间发布');
   }
 
+  /*
+   * 发布到用户组空间时不能默认 public（否则非组成员凭链接就能看）：
+   * 未显式指定权限时，继承目标空间的权限并把所属用户组物化到页面上。
+   */
+  const inherited = resolveInheritedPermission({ space: targetSpace });
+  const vis = visibility ?? inherited.visibility;
   const allowed =
-    visibility === 'public' ? [] : withCreatorAllowed(userId, allowedUserIds);
+    vis === 'public' ? [] : withCreatorAllowed(userId, allowedUserIds ?? inherited.allowedUserIds);
   const now = new Date().toISOString().slice(0, 10);
 
   db.prepare(
     'UPDATE pages SET space_id = ?, visibility = ?, editor_id = ?, updated_at = ? WHERE id = ?'
-  ).run(targetSpaceId, visibility, userId, now, pageId);
+  ).run(targetSpaceId, vis, userId, now, pageId);
   setAllowedUsers('page', pageId, allowed);
+  setAllowedPageTeams(pageId, inherited.allowedTeams);
   db.prepare('UPDATE spaces SET updated_at = ? WHERE id = ?').run(now, targetSpaceId);
 
   return mapPage(
