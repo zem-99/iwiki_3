@@ -1,5 +1,6 @@
 import { db } from '../db/init.js';
 import { DEFAULT_TEAM_ID } from './default-team.js';
+import { getAssignmentViewerPageIds, getAssignmentViewerRole } from './assignments.js';
 import type { Page, Space, SpaceAccessRole, TeamMemberRole, User, Visibility } from '../types.js';
 import { isPlatformAdmin } from './platform-admin.js';
 import { parseEditorMode } from './markdown-normalize.js';
@@ -444,7 +445,14 @@ export function buildAccessContext(user: { id: string }): AccessContext {
     allowedUserIdsByPage: getAllowedUserIdsByPage(),
     allowedTeamsByPage: getAllowedPageTeamsByPage(),
     editorIdsByPage: getPageEditorIdsByPage(),
-    teamAccessByPage: getPageTeamAccessByUser(user.id),
+    teamAccessByPage: (() => {
+      const map = getPageTeamAccessByUser(user.id);
+      // 作业收集：老师 / 批改同学对其空间内学生作业的动态查看权
+      for (const [pageId, role] of getAssignmentViewerPageIds(user.id)) {
+        if (!map.has(pageId)) map.set(pageId, role);
+      }
+      return map;
+    })(),
     userNames: getUserNameMap(),
   };
 }
@@ -649,8 +657,9 @@ export function canViewPage(
     space,
     userId,
     new Set(grantedIds),
-    // 用户组授权（动态）：editor 组视为编辑者，viewer/editor 组均可见
-    getPageTeamAccess(page.id, userId),
+    // 用户组授权（动态）：editor 组视为编辑者，viewer/editor 组均可见；
+    // 作业收集：指定老师 / 批改同学对学生作业的动态查看权（两者均只读）
+    getPageTeamAccess(page.id, userId) ?? getAssignmentViewerRole(page.id, userId),
     canViewSpace(space, userId),
     isPlatformAdmin(userId)
   );

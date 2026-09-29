@@ -47,6 +47,40 @@ export function initSchema() {
       description TEXT NOT NULL DEFAULT ''
     );
 
+    /* ---- 作业收集：老师发起收集，学生在收集下各写一篇文档提交 ---- */
+    CREATE TABLE IF NOT EXISTS assignment_collections (
+      id TEXT PRIMARY KEY,
+      space_id TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      /* 截止修改时间（ISO 字符串）；NULL = 不限时。过期后学生不能再提交/修改 */
+      due_at TEXT,
+      created_by TEXT NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL
+    );
+    /* 一篇文档即一份作业；每人每收集只有一份（重复提交=更新同一篇） */
+    CREATE TABLE IF NOT EXISTS assignment_submissions (
+      id TEXT PRIMARY KEY,
+      collection_id TEXT NOT NULL REFERENCES assignment_collections(id) ON DELETE CASCADE,
+      page_id TEXT NOT NULL UNIQUE REFERENCES pages(id) ON DELETE CASCADE,
+      student_id TEXT NOT NULL REFERENCES users(id),
+      submitted_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_assignment_submissions_collection
+      ON assignment_submissions(collection_id);
+    /* 空间级作业角色：谁是指定老师、谁是批改同学（teacher 隐含 reviewer） */
+    CREATE TABLE IF NOT EXISTS space_assignment_roles (
+      space_id TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      role TEXT NOT NULL CHECK (role IN ('teacher', 'reviewer')),
+      PRIMARY KEY (space_id, user_id, role)
+    );
+    CREATE INDEX IF NOT EXISTS idx_assignment_submissions_page
+      ON assignment_submissions(page_id);
+    CREATE INDEX IF NOT EXISTS idx_assignment_roles_space
+      ON space_assignment_roles(space_id);
+
     CREATE TABLE IF NOT EXISTS document_templates (
       id TEXT PRIMARY KEY,
       team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
@@ -881,6 +915,9 @@ export function resetDatabase() {
     'page_editors',
     'page_allowed_users',
     'page_allowed_teams',
+    'assignment_submissions',
+    'assignment_collections',
+    'space_assignment_roles',
     'pages',
     'space_quotas',
     'space_allowed_users',

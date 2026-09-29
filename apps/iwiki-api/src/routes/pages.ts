@@ -35,6 +35,7 @@ import {
 import { isPlatformAdmin } from '../services/platform-admin.js';
 import type { PermissionMode, SpaceAccessRole, Visibility } from '../types.js';
 import { deleteOwnPage, publishPageToSpace } from '../services/page-publish.js';
+import { getAssignmentEditLock } from './assignments.js';
 import { broadcastCatalogChange, broadcastPageMetaChange } from '../websocket-server-new.js';
 import { indexPageAsync, getRagIndexQueueStatus } from '../services/rag-index.js';
 import { setPublished } from '../services/page-state.js';
@@ -1485,6 +1486,12 @@ router.patch('/:pageId/meta', authMiddleware, (req, res) => {
 });
 
 router.put('/:pageId', authMiddleware, (req, res) => {
+  // 作业收集：截止修改时间过后，学生不能再修改自己的作业（指定老师不受限）
+  const assignmentLock = getAssignmentEditLock(req.params.pageId, req.user!.id);
+  if (assignmentLock.locked) {
+    res.status(403).json({ error: assignmentLock.reason });
+    return;
+  }
   const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(req.params.pageId) as
     | Parameters<typeof mapPage>[0]
     | undefined;
@@ -1577,6 +1584,12 @@ router.put('/:pageId', authMiddleware, (req, res) => {
 
 router.delete('/:pageId', authMiddleware, (req, res) => {
   try {
+    // 作业收集：截止后学生不能删除自己的作业提交（防止截止前误删、截止后毁证）
+    const assignmentLock = getAssignmentEditLock(req.params.pageId, req.user!.id);
+    if (assignmentLock.locked) {
+      res.status(403).json({ error: assignmentLock.reason });
+      return;
+    }
     const result = deleteOwnPage(req.params.pageId, req.user!.id);
     res.json(result);
   } catch (e) {

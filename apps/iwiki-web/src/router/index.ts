@@ -80,6 +80,11 @@ const router = createRouter({
           component: () => import('@/views/SpaceView.vue'),
         },
         {
+          path: 'space/:spaceId/assignments',
+          name: 'space-assignments',
+          component: () => import('@/views/AssignmentsView.vue'),
+        },
+        {
           path: 'space/:spaceId/catalog',
           name: 'space-catalog',
           component: () => import('@/views/SpaceCatalogView.vue'),
