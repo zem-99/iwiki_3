@@ -134,19 +134,25 @@ const canCreateHere = computed(() => {
   return wiki.canCreatePageInSpace(s);
 });
 
-/** 文档页的编辑入口收敛到顶栏，正文区不再悬浮第二个「编辑」按钮 */
+/** 文档页的编辑入口收敛到顶栏（搜索右侧，对标生产站），正文操作行不再重复 */
 const canEditCurrent = computed(() => {
-  // 阅读页的编辑按钮已移到正文操作行最前，顶栏不再重复显示
-  if (route.name === 'page') return false;
   const p = page.value;
-  return Boolean(p && wiki.canEditPage(p));
+  if (!p) return false;
+  // 文档阅读页：仅普通文档提供顶栏编辑入口（进独立编辑页）；
+  // 共享在线文档的查看页即编辑态，无需编辑按钮
+  if (route.name === 'page') return wiki.canEditPage(p) && p.collabMode === 'normal';
+  return wiki.canEditPage(p);
 });
 
 function goEdit() {
   const p = page.value;
   if (!p) return;
-  // 编辑/查看合一：直接进入文档页（有权限时即编辑态）
-  router.push({ name: 'page', params: { spaceId: p.spaceId, pageId: p.id } });
+  // 普通文档进独立编辑页（发布/暂存）；共享在线文档进文档页（查看页即编辑态）
+  if (p.collabMode === 'normal') {
+    router.push({ name: 'page-edit', params: { spaceId: p.spaceId, pageId: p.id } });
+  } else {
+    router.push({ name: 'page', params: { spaceId: p.spaceId, pageId: p.id } });
+  }
 }
 
 function goProfile() {

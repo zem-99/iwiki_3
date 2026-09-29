@@ -62,7 +62,6 @@ const {
   reloadForUpdate,
   retryLoad,
   goSpaces,
-  goEdit,
 } = usePageReader();
 
 /* ---------- 编辑/查看合一：有权限时直接在当前页编辑（对标腾讯文档） ---------- */
@@ -796,10 +795,9 @@ function gotoHeading(key: string) {
   if (container) {
     delta = rect.top - container.getBoundingClientRect().top - 12;
   } else {
-    // 吸顶总高：应用顶栏 + 返回栏（取真实元素高度；CSS 变量是 rem，parseFloat 会解析错）
+    // 吸顶总高：应用顶栏（取真实元素高度；CSS 变量是 rem，parseFloat 会解析错）
     const headerH = document.querySelector<HTMLElement>('.wiki-header')?.offsetHeight ?? 52;
-    const topbarH = document.querySelector<HTMLElement>('.doc-page__topbar')?.offsetHeight ?? 43;
-    delta = rect.top - headerH - topbarH - 12;
+    delta = rect.top - headerH - 12;
   }
   const to = Math.max(0, from + delta);
   const distance = Math.abs(to - from);
@@ -1237,20 +1235,6 @@ function openChild(child: { spaceId: string; id: string }) {
   router.push({ name: 'page', params: { spaceId: child.spaceId, pageId: child.id } });
 }
 
-/** 阅读页左上角「返回」：有父文档回父文档，否则回所在空间 */
-function goBackToParent() {
-  const p = page.value;
-  if (!p) return;
-  if (p.parentId) {
-    const parent = wiki.getPage(p.parentId);
-    if (parent) {
-      router.push({ name: 'page', params: { spaceId: parent.spaceId, pageId: parent.id } });
-      return;
-    }
-  }
-  router.push({ name: 'space', params: { spaceId: p.spaceId } });
-}
-
 function onMarkdownNavigate(path: string) {
   const clean = path.split('?')[0].split('#')[0];
   // 附件/上传文件下载链接：直接走浏览器下载，不走 SPA 路由
@@ -1406,9 +1390,7 @@ function formatReadTime(readAt: string): string {
     </ResourceNotFound>
   </div>
   <div v-else-if="page" class="doc-page">
-    <div class="doc-page__topbar">
-      <button type="button" class="doc-page__back" @click="goBackToParent">← 返回</button>
-    </div>
+    <!-- 位置面包屑由全局顶栏（WikiHeader）承载，正文区不再单独放一行 -->
     <div class="doc-page__workbench" :class="workbenchClass">
       <!-- 左栏：大纲（富文档/Markdown，阅读态与协同编辑态一致）。
            收起时列宽收窄成一条，只留竖向把手，点击向右拉出 -->
@@ -1493,20 +1475,9 @@ function formatReadTime(readAt: string): string {
           </div>
           </header>
         <div v-if="page" class="doc-article__fav" :class="{ 'doc-article__fav--toolbar': slidesEditorMode }">
-            <!-- 普通文档：进入独立编辑页（发布/暂存）；无权限显示「申请编辑」 -->
-            <button
-              v-if="canEdit && !isCollabDoc"
-              type="button"
-              class="doc-article__fav-btn doc-article__fav-btn--edit"
-              title="编辑文档"
-              @click="goEdit"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z" />
-              </svg>
-              编辑
-            </button>
-            <EditRequestButton v-else-if="!canEdit && page" :page="page" />
+            <!-- 编辑入口已收敛到全局顶栏（搜索右侧），正文操作行不再重复；
+                 无编辑权限时保留「申请编辑」 -->
+            <EditRequestButton v-if="!canEdit && page" :page="page" />
             <!-- 在线状态：仅共享在线文档显示谁在看 / 谁在编辑；点击打开成员面板 -->
             <OnlineAvatars
               v-if="page && isSharedPage && isCollabDoc && !isPersonalDoc"
@@ -1957,8 +1928,8 @@ function formatReadTime(readAt: string): string {
   min-height: calc(100vh - var(--iwiki-header-h));
   min-height: calc(100dvh - var(--iwiki-header-h));
   background: var(--iwiki-card);
-  /* 返回栏高度：左右两栏 sticky 顶部对齐它下缘（padding 10px×2 + 行高 + 边框） */
-  --doc-topbar-h: 43px;
+  /* 历史预留的返回栏高度：返回栏已删除（面包屑由全局顶栏承载），归零保底 */
+  --doc-topbar-h: 0px;
 }
 /* 三栏工作台：左大纲 / 中正文 / 右评论（按在场栏位切换列模板） */
 .doc-page__workbench {
@@ -2150,30 +2121,6 @@ function formatReadTime(readAt: string): string {
   border-bottom: 1px solid var(--iwiki-border-subtle);
 }
 .doc-article__header-main { min-width: 0; }
-.doc-page__topbar {
-  position: sticky;
-  top: var(--iwiki-header-h, 3.25rem);
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--iwiki-border-subtle, #eef0f3);
-  background: var(--iwiki-card, #fff);
-}
-.doc-page__back {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 8px;
-  border: none;
-  background: none;
-  color: var(--iwiki-fg, #111827);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-  border-radius: 4px;
-}
-.doc-page__back:hover { background: var(--iwiki-muted, #f3f4f6); }
 .doc-article__fav {
   display: flex;
   gap: 0.4rem;
@@ -2197,20 +2144,6 @@ function formatReadTime(readAt: string): string {
   border-color: var(--iwiki-primary-border);
   background: var(--iwiki-primary-soft);
   color: var(--iwiki-primary);
-}
-/* 编辑按钮置顶：作为操作行主按钮，用主色强调 */
-.doc-article__fav-btn--edit {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  border-color: var(--iwiki-primary-border);
-  background: var(--iwiki-primary);
-  color: #fff;
-}
-.doc-article__fav-btn--edit:hover {
-  border-color: var(--iwiki-primary);
-  background: var(--iwiki-primary-strong, var(--iwiki-primary));
-  color: #fff;
 }
 /* 需求7：分享（复制链接）+ 可见性下拉 */
 .doc-article__share {
@@ -2775,7 +2708,6 @@ function formatReadTime(readAt: string): string {
   .doc-article__body { overflow-x: visible; }
 }
 @media (max-width: 640px) {
-  .doc-page__topbar { padding: 10px 12px; }
   .doc-page__main { padding: 1.25rem 0.875rem 4rem; }
   .doc-article__title { font-size: 1.375rem; }
   .doc-article__header { margin-bottom: 1.25rem; padding-bottom: 1rem; }
