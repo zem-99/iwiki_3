@@ -7,12 +7,12 @@ export type VideoEmbedRenderMode = {
 
 export function renderVideoEmbedNodeHtml(
   videoID: number,
-  { readonly = false }: VideoEmbedRenderMode = {},
+  { readonly = false, caption = '' }: VideoEmbedRenderMode & { caption?: string } = {},
 ): DOMOutputSpec | null {
   if (!Number.isInteger(videoID) || videoID <= 0) return null;
 
   if (readonly) {
-    return [
+    const iframe: DOMOutputSpec = [
       'iframe',
       {
         class: 'sl-md-video-embed',
@@ -23,6 +23,15 @@ export function renderVideoEmbedNodeHtml(
         allow: 'fullscreen; picture-in-picture',
         referrerpolicy: 'strict-origin-when-cross-origin',
       },
+    ];
+    // 阅读态：有视频注就包成 figure，图注显示在播放器下方
+    const cap = caption.trim();
+    if (!cap) return iframe;
+    return [
+      'figure',
+      { class: 'sl-md-figure sl-md-figure--video' },
+      iframe,
+      ['figcaption', { class: 'sl-md-figure__cap', contenteditable: 'false' }, cap],
     ];
   }
 
@@ -62,6 +71,13 @@ export const VideoEmbed = Node.create<{ readonly?: boolean }>({
         parseHTML: (element) => Number(element.getAttribute('data-video-id')),
         renderHTML: (attributes) => ({ 'data-video-id': attributes.videoID }),
       },
+      /** 视频注：与图注 / 表注同一套观感，显示在播放器下方居中 */
+      caption: {
+        default: null,
+        parseHTML: (element) => element.getAttribute('data-caption'),
+        renderHTML: (attributes) =>
+          attributes.caption ? { 'data-caption': attributes.caption } : {},
+      },
     };
   },
 
@@ -71,7 +87,10 @@ export const VideoEmbed = Node.create<{ readonly?: boolean }>({
 
   renderHTML({ node }) {
     return (
-      renderVideoEmbedNodeHtml(Number(node.attrs.videoID), this.options) ?? [
+      renderVideoEmbedNodeHtml(Number(node.attrs.videoID), {
+        ...this.options,
+        caption: String(node.attrs.caption ?? ''),
+      }) ?? [
         'figure',
         { class: 'sl-md-video-card', contenteditable: 'false', 'data-video-id': '' },
       ]

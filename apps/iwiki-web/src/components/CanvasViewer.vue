@@ -38,4 +38,8 @@ const canvas = (): CanvasConfig => {
 .canvas-viewer__element--divider { padding: 0; background: #cbd5e1; }
 .canvas-viewer__element--icon { justify-content: center; font-size: 2rem; }
 .canvas-viewer__element--skill { border-radius: 4px; background: #dbeafe; color: #1d4ed8; }
+/* 移动端：viewport 的 2rem 内边距在手机上吃掉 64px 可视宽度，收紧 */
+@media (max-width: 900px) {
+  .canvas-viewer__viewport { padding: 0.75rem; }
+}
 </style>

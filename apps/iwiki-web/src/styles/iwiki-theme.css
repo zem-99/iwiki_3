@@ -71,15 +71,30 @@
 }
 
 /* ---- 腾讯体（TencentSans W7）：自托管 woff2 ----
- * 只有一个字重（OS/2 标 700），声明成 400~700 覆盖区间：
- * 正文用 400 时浏览器不会再叠加合成加粗，标题用 700 也命中同一份字形。
+ * 只有一个字重（OS/2 标 700 的粗体字形）。
+ *
+ * 这里**必须**声明成单一字重 400，不能写成 `font-weight: 400 700`：
+ * 区间声明等于告诉浏览器「这份字形覆盖 400 到 700」，于是正文 400 和加粗 700
+ * 都会命中同一份字形，<strong>、标题加粗全部看不出区别——
+ * 这正是「选了腾讯体后加粗没效果」的原因。
+ * 声明成 400 之后，浏览器发现没有 700 的字形，才会去合成加粗（faux bold）。
+ *
  * @font-face 是惰性的——页面上没有元素用到该字族时不会下载这 3.3MB。 */
 @font-face {
   font-family: 'Tencent Sans W7';
   src: url('../assets/fonts/tencent-sans-w7.woff2') format('woff2');
-  font-weight: 400 700;
+  font-weight: 400;
   font-style: normal;
   font-display: swap;
+}
+
+/*
+ * 只有一个字重的字体还要靠合成来区分粗细，得确保浏览器没被关掉合成。
+ * 部分环境/扩展会设 font-synthesis: none，这里对用了腾讯体的容器显式打开。
+ */
+[data-font-pref='tencent'],
+[data-doc-font='tencent'] {
+  font-synthesis: weight style;
 }
 
 /* ---- 用户字体偏好（个人主页可选，挂 html[data-font-pref]）----
@@ -438,7 +453,7 @@ html, body {
 .iwiki-prose h4,
 .iwiki-prose h5,
 .iwiki-prose h6 {
-  font-weight: var(--sl-doc-heading-weight, 650);
+  font-weight: var(--sl-doc-heading-weight, 700);
   letter-spacing: var(--sl-doc-heading-letter-spacing, -0.02em);
   font-style: normal;
   font-family: inherit;
@@ -455,36 +470,75 @@ html, body {
 }
 
 .iwiki-prose h2 {
-  font-size: var(--sl-doc-h2, 1.35rem);
+  font-size: var(--sl-doc-h2, 1.375rem);
   margin: 2rem 0 0.75rem;
   color: var(--iwiki-fg);
   line-height: 1.35;
 }
 
 .iwiki-prose h3 {
-  font-size: var(--sl-doc-h3, 1.1rem);
-  margin: 1.5rem 0 0.55rem;
-  color: var(--iwiki-fg);
+  font-size: var(--sl-doc-h3, 1.1875rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
+  margin: 1.5rem 0 0.5rem;
+  color: #0f172a;
 }
 
 .iwiki-prose h4 {
-  font-size: var(--sl-doc-h4, 0.98rem);
-  margin: 1.25rem 0 0.45rem;
-  color: #334155;
+  font-size: var(--sl-doc-h4, 1.0625rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
+  margin: 1.25rem 0 0.4rem;
+  color: #0f172a;
 }
 
 .iwiki-prose h5 {
-  font-size: var(--sl-doc-h5, 0.9rem);
+  font-size: var(--sl-doc-h5, 1rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
   margin: 1.1rem 0 0.35rem;
-  color: #475569;
+  color: #0f172a;
 }
 
 .iwiki-prose h6 {
-  font-size: var(--sl-doc-h6, 0.82rem);
+  font-size: var(--sl-doc-h6, 0.9375rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
   margin: 1rem 0 0.3rem;
-  color: #64748b;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  color: #1f2937;
+}
+
+/*
+ * ---- 移动端：正文排版统一收紧 ----
+ * 富文档（SlDocViewer）的内容和所有回落到 .iwiki-prose 的元素，
+ * 在小屏下靠这里统一降字号 / 内边距并防溢出，不再依赖各组件自己的媒体查询。
+ */
+@media (max-width: 900px) {
+  .iwiki-prose {
+    font-size: var(--sl-doc-font-size-mobile, 15px);
+  }
+  .iwiki-prose table {
+    font-size: 0.8125rem;
+  }
+  .iwiki-prose th,
+  .iwiki-prose td {
+    padding: 0.45rem 0.5rem;
+    min-width: 4.5rem;
+    overflow-wrap: anywhere;
+  }
+  .iwiki-prose pre {
+    padding: 0.7rem 0.8rem;
+    font-size: 0.75rem;
+  }
+  .iwiki-prose blockquote {
+    padding-left: 0.75rem;
+  }
+  .iwiki-prose p,
+  .iwiki-prose li {
+    overflow-wrap: anywhere;
+  }
+  .iwiki-prose h1 { font-size: var(--sl-doc-h1-mobile, 1.5rem); }
+  .iwiki-prose h2 { font-size: var(--sl-doc-h2-mobile, 1.25rem); }
+  .iwiki-prose h3 { font-size: var(--sl-doc-h3-mobile, 1.125rem); }
+  .iwiki-prose h4 { font-size: var(--sl-doc-h4-mobile, 1.0625rem); }
+  .iwiki-prose h5 { font-size: var(--sl-doc-h5, 1rem); }
+  .iwiki-prose h6 { font-size: var(--sl-doc-h6, 0.9375rem); }
 }
 
 .iwiki-prose p { margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
@@ -576,9 +630,11 @@ html, body {
 }
 .iwiki-prose img {
   /*
-   * 图片统一缩到「不超过版心、也不超过 --sl-content-img-max-*」的大小：
-   * 截图动辄 1920px 宽，直接按版心铺满会又宽又高、把正文挤没。
-   * 只设上限、width/height 都 auto，所以宽高比不变、小图也不会被放大。
+   * 图片宽度不超过版心（--sl-content-img-max-width 已改为 100%）：
+   * 截图动辄 1920px 宽，按原尺寸铺出来会把正文挤没。
+   * 只设上限、width/height 都 auto，所以宽高比不变。
+   * 不再设高度上限——原先的 540px 会把竖长流程图压成中间一条窄条。
+   * 小图放大到原宽 120% 由 utils/content-image-fit 按 naturalWidth 写成内联样式。
    * 这里不改 display（正文里可能有行内小图标），块级图片的居中交给各编辑器自己处理。
    */
   max-width: min(100%, var(--sl-content-img-max-width, 720px));

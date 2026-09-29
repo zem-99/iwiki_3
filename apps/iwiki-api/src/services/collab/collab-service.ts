@@ -65,6 +65,18 @@ export function getPageEditInfo(pageId: string, userId: string, userRole?: strin
   };
 }
 
+/**
+ * 读某个版本的正文；读不到（增量链被维护任务清理过等）返回 null，
+ * 由调用方按「不知道服务端内容」处理，而不是直接抛「基线过期」。
+ */
+function tryLoadRevisionText(pageId: string, revNo: number): string | null {
+  try {
+    return loadRevisionText(pageId, revNo);
+  } catch {
+    return null;
+  }
+}
+
 export type SavePageInput = {
   pageId: string;
   userId: string;
@@ -119,7 +131,20 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
       || hasStructuredConfig(config) || hasStructuredConfig(page.pageConfig)
       || (input.pageType !== undefined && input.pageType !== page.pageType);
     if (structured && input.baseRevNo !== latestRevNo) {
-      throw Object.assign(new Error('页面已有新版本，结构化配置无法自动合并；本地草稿已保留，请刷新后核对再发布'), { status: 409 });
+      /*
+       * 在线协同每 2 秒落一次盘（yjs-server 的 SAVE_DEBOUNCE_MS），会把服务端版本号
+       * 一路推高，而客户端基线只在「发布成功」时才推进——单人编辑必然命中这里的
+       * 「我的基线落后」。但那通常不是冲突：服务端最新正文就是我刚敲进去、
+       * 被 Yjs 顺手写进版本链的那一版。
+       * 所以只在「服务端正文和我这次要提交的确实不一样」时才算真冲突，
+       * 否则单人编辑会永远卡在这个 409 上，刷新也没用。
+       */
+      const latestText = tryLoadRevisionText(input.pageId, latestRevNo);
+      const serverText = latestText === null ? null : normalizeMarkdownContent(latestText);
+      const draftText = normalizeMarkdownContent(input.draftContent);
+      if (serverText === null || serverText !== draftText) {
+        throw Object.assign(new Error('页面已有新版本，结构化配置无法自动合并；本地草稿已保留，请刷新后核对再发布'), { status: 409 });
+      }
     }
 
     if (input.baseRevNo > latestRevNo) {
@@ -262,11 +287,38 @@ export function resolveConflictSave(
     }
 
     const page = assertEditable(pageId, userId, userRole);
+    const latestRevNo = getLatestRevNo(pageId);
     const draft = getConflictDraft(pageId, userId);
-    if (!draft || draft.baseRevNo !== getLatestRevNo(pageId)) {
-      throw Object.assign(new Error('冲突处理期间页面已有新版本，请重新保存并合并'), { status: 409 });
+    let finalText = normalizeMarkdownContent(finalContent);
+
+    /*
+     * 原先要求 draft.baseRevNo 严格等于最新版本号：只要用户逐块处理冲突期间
+     * 服务端又多了一个版本（别人保存 / 自己另一个标签页 / 在线协同落盘），
+     * 就直接 409——挑了半天的成果全部作废，回去重新保存，很可能再撞一次冲突。
+     *
+     * 用户在冲突页看到的「对方内容」就是 draft.baseRevNo 那一版，他的处理结果
+     * 已经吸收过它，所以这里拿这份结果跟服务端最新内容再做一次三路合并：
+     * 没冲突就直接通过，有冲突才重新生成冲突草稿让他再确认一遍。
+     */
+    if (draft && draft.baseRevNo !== latestRevNo) {
+      const baseText = tryLoadRevisionText(pageId, draft.baseRevNo);
+      const theirsText = tryLoadRevisionText(pageId, latestRevNo);
+      // 版本链读不出来（增量被清理等）就退化为「以用户处理的结果为准」，
+      // 总好过把人卡在这个页面上反复重来
+      if (baseText !== null && theirsText !== null) {
+        const merge = threeWayMerge(baseText, finalText, theirsText);
+        if (merge.hasConflict) {
+          saveConflictDraft(pageId, userId, latestRevNo, merge.mergedText, merge.conflictList);
+          throw Object.assign(
+            new Error('处理期间文档又有新改动，已重新生成冲突，请再确认一遍后提交'),
+            { status: 409 }
+          );
+        }
+        finalText = merge.mergedText;
+      }
     }
-    const { newRevNo } = appendRevision(pageId, userId, normalizeMarkdownContent(finalContent));
+    // draft 不存在（5 分钟过期等）：用户已经逐块处理完，直接以他的结果保存
+    const { newRevNo } = appendRevision(pageId, userId, finalText);
     deleteConflictDraft(pageId, userId);
 
     if (meta?.title !== undefined || meta?.visibility !== undefined || meta?.allowedUserIds) {

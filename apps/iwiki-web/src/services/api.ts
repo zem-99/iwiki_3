@@ -1,4 +1,4 @@
-import { apiUrl } from '@/config/api-base';
+import { apiUrl } from '@/config/api-base';
 import { setFileBasePath } from '@sse/ui';
 
 /** 让嵌入块的文件直链跟随同一环境前缀（dev=/api，生产=/iwiki-api） */
@@ -1230,7 +1230,27 @@ export const api = {
     };
   },
 
-  /** 上传任意文件到后端 upload 目录，返回下载链接 */
+  /**
+   * 一次提交权限弹窗里的全部设置：可见性 + 可查看成员 + 可编辑成员 + 用户组授权。
+   * 弹窗点「完成」走这里，四项立刻落库，不用等下一次「保存 / 发布」。
+   * allowAllEdit 即「所有人可编辑」（仅 public 生效，后端不传即不动）。
+   */
+  updatePagePermissions(
+    pageId: string,
+    body: {
+      visibility?: 'public' | 'private' | 'restricted';
+      allowedUserIds?: string[];
+      editorUserIds?: string[];
+      allowedTeams?: { teamId: string; role: 'viewer' | 'editor' }[];
+      allowAllEdit?: boolean;
+    }
+  ) {
+    return request<{ page: import('@/stores/wiki').WikiPage }>(
+      `/pages/${encodeURIComponent(pageId)}/permissions`,
+      { method: 'PUT', body: JSON.stringify(body) }
+    );
+  },
+
   /**
    * Office（ppt/pptx/doc/docx）→ PDF：由服务端 LibreOffice 转换，返回转换后 PDF 的文件信息。
    * 未安装 LibreOffice 时抛错（调用方降级为附件卡片模式）。
@@ -1296,6 +1316,7 @@ export const api = {
     return { url: path, filename: data.filename, name: data.name ?? fileName };
   },
 
+  /** 上传任意文件到后端 upload 目录，返回下载链接 */
   async uploadFile(
     file: File,
     onProgress?: (percent: number) => void

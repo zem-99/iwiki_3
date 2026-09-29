@@ -74,8 +74,18 @@ export function canViewPage(
   userId = ctx.currentUserId
 ): boolean {
   const space = ctx.getSpace(page.spaceId);
-  if (space && isPersonalSpace(space) && space.ownerId !== userId) return false;
-  if (!space || !canViewSpace(space, ctx, userId)) return false;
+  if (!space) return false;
+  /*
+   * 文档自己的权限设置要能突破「空间对这个人不可见」（与后端 canViewPageCore 一致）：
+   * 个人空间 / 私密空间里的文档，只要 owner 把它设成公开或把对方加进白名单，
+   * 对方就该能看——否则权限弹窗里的设置形同虚设，设了也进不来。
+   */
+  const pageAllowsSelf =
+    page.visibility === 'public' ||
+    page.allowedUserIds.includes(userId) ||
+    Boolean(pageTeamAccess(page, ctx, userId));
+  if (isPersonalSpace(space) && space.ownerId !== userId && !pageAllowsSelf) return false;
+  if (!canViewSpace(space, ctx, userId) && !pageAllowsSelf) return false;
   if (ctx.isPlatformAdmin && space && !isPersonalSpace(space)) return true;
   if (page.editorId === userId) return true;
   if (pageTeamAccess(page, ctx, userId)) return true;

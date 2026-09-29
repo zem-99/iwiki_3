@@ -1319,8 +1319,27 @@ function deleteRowAt() {
   const rows = table ? tableRows(table) : [];
   const target = rows[menu?.row ?? -1];
   tableMenu.value = null;
-  if (!table || !target || rows.length <= 1) return;
+  if (!table || !target) return;
   target.remove();
+  // 删到最后一行时把空壳一起删掉：没有单元格的表格再也点不进去，等于删不掉
+  if (!tableRows(table).length) removeWholeTable(table);
+  emitFromDom();
+}
+
+/**
+ * 删掉整个表格（连同外层 wrap）。
+ * 表格是块级元素、没有「选中整表」这回事，光标永远落在单元格里，
+ * 所以删除必须有一个显式入口（右键菜单），否则用户只能删字符删不到表。
+ */
+function removeWholeTable(table: HTMLTableElement) {
+  (table.closest('.sl-md-table-wrap') ?? table).remove();
+}
+
+function deleteTableAt() {
+  const table = caretCell()?.closest('table') as HTMLTableElement | null;
+  tableMenu.value = null;
+  if (!table) return;
+  removeWholeTable(table);
   emitFromDom();
 }
 
@@ -1714,6 +1733,9 @@ onBeforeUnmount(() => {
       <button type="button" role="menuitem" @click="insertRowAt(-1)">在上方插入行</button>
       <button type="button" role="menuitem" @click="insertRowAt(1)">在下方插入行</button>
       <button type="button" role="menuitem" @click="deleteRowAt">删除本行</button>
+      <button type="button" role="menuitem" class="sl-live__table-menu-danger" @click="deleteTableAt">
+        删除整个表格
+      </button>
     </div>
   </Teleport>
   <SlVideoInsertDialog
@@ -1777,6 +1799,13 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .sl-live__table-menu button:hover { background: var(--iwiki-primary-soft, #eef4ff); color: var(--iwiki-primary, #3370ff); }
+.sl-live__table-menu-danger {
+  margin-top: .15rem;
+  border-top: 1px solid #eef2f7;
+  border-radius: 0 0 4px 4px !important;
+  color: #b91c1c !important;
+}
+.sl-live__table-menu-danger:hover { background: #fef2f2 !important; color: #b91c1c !important; }
 .sl-live__select {
   height: 28px;
   border: none; border-radius: 4px;
@@ -1979,35 +2008,48 @@ onBeforeUnmount(() => {
   line-height: 1.3;
 }
 
+/*
+ * 字重统一用 700：650 / 680 都不是标准值，浏览器会按自己的规则取整，
+ * 碰到只有单一字重的字体（腾讯体）时这点差异会直接消失，标题看起来和正文一样。
+ * 颜色也统一加深，并让每一级都不小于正文字号。
+ */
 .sl-live__editor :deep(h2) {
-  font-size: var(--sl-doc-h2, 1.35rem);
-  margin: 2rem 0 0.75rem;
+  font-size: var(--sl-doc-h2, 1.45rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
+  margin: 1.75rem 0 0.7rem;
   line-height: 1.35;
+  color: #0f172a;
 }
 
 .sl-live__editor :deep(h3) {
-  font-size: var(--sl-doc-h3, 1.1rem);
-  margin: 1.5rem 0 0.55rem;
+  font-size: var(--sl-doc-h3, 1.18rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
+  margin: 1.4rem 0 0.55rem;
+  color: #0f172a;
 }
 
 .sl-live__editor :deep(h4) {
-  font-size: var(--sl-doc-h4, 0.98rem);
-  margin: 1.25rem 0 0.45rem;
-  color: #334155;
+  font-size: var(--sl-doc-h4, 1.05rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
+  margin: 1.2rem 0 0.45rem;
+  color: #0f172a;
 }
 
 .sl-live__editor :deep(h5) {
-  font-size: var(--sl-doc-h5, 0.9rem);
-  margin: 1.1rem 0 0.35rem;
-  color: #475569;
+  font-size: var(--sl-doc-h5, 0.98rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
+  margin: 1.05rem 0 0.4rem;
+  color: #0f172a;
 }
 
 .sl-live__editor :deep(h6) {
-  font-size: var(--sl-doc-h6, 0.82rem);
-  margin: 1rem 0 0.3rem;
-  color: #64748b;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  /* 原先 0.9rem 比正文还小——标题比正文小就完全认不出是标题了 */
+  font-size: var(--sl-doc-h6, 0.9375rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
+  margin: 0.95rem 0 0.35rem;
+  color: #1f2937;
+  text-transform: none;
+  letter-spacing: 0.01em;
 }
 
 .sl-live__editor :deep(p) {

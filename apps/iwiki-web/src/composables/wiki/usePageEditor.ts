@@ -118,6 +118,12 @@ export function usePageEditor() {
       name: wiki.currentUser.name,
       avatarUrl: wiki.currentUser.avatarUrl,
     }),
+    /*
+     * 打开编辑页的顺序是「先恢复未发布草稿 → 再连 Yjs」。
+     * 协同握手时若一律以服务端为准，草稿会在这一瞬间被冲掉，
+     * 用户上次没发布就关页面的改动就彻底没了（本地草稿随后还会被自动保存覆盖）。
+     */
+    preferLocal: () => hasDraft.value || hasLocalDraft.value,
   });
 
   /* ---- 文档字体实时同步：awareness 即时链路 + page_meta_change 兜底链路 ----
@@ -281,6 +287,43 @@ export function usePageEditor() {
       }
     } catch (e) {
       window.alert(e instanceof Error ? e.message : '保存成员失败');
+    } finally {
+      savingMembers.value = false;
+    }
+  }
+
+  /**
+   * 权限弹窗「完成」：可见性 + 可查看成员 + 可编辑成员 + 用户组授权，一次落库。
+   *
+   * 原先只调 setPageMembers（后端只写 page_editors），另外三项要等到用户下一次
+   * 「保存 / 发布」才生效——用户以为设好了，刷新一看全没了。
+   * 走 PUT /pages/:id/permissions 之后，弹窗关掉即生效。
+   */
+  async function savePermissions() {
+    if (!pageId.value) return;
+    savingMembers.value = true;
+    try {
+      const { page: updated } = await api.updatePagePermissions(pageId.value, {
+        // 弹窗只提供这三种可见性；PageVisibility 里多出来的取值不会从这里进来
+        visibility: visibility.value as 'public' | 'private' | 'restricted',
+        allowedUserIds: parseAllowedIds(),
+        editorUserIds: editorMemberIds(),
+        allowedTeams: parseAllowedTeams(),
+        // 「所有人可编辑」随权限弹窗一起落库（仅 public 生效，后端不传即不动）
+        allowAllEdit: visibility.value === 'public' ? allowAllEdit.value : undefined,
+      });
+      wiki.upsertPage(updated);
+      visibility.value = updated.visibility;
+      allowAllEdit.value = Boolean(updated.allowAllEdit);
+      viewerMembers.value = toMembers(updated.allowedUserIds.filter((id) => id !== updated.editorId));
+      editorMembers.value = toMembers([updated.editorId, ...(updated.editorUserIds ?? [])]);
+      pageTeams.value = (updated.allowedTeams ?? []).map((t) => ({
+        teamId: t.teamId,
+        name: t.teamId,
+        role: t.role,
+      }));
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : '保存权限失败');
     } finally {
       savingMembers.value = false;
     }
@@ -460,7 +503,11 @@ export function usePageEditor() {
       // 不允许把旧字体/旧类型带回编辑器（否则阅读端字体被草稿悄悄覆盖）。
       pageType.value = p.pageType ?? draft.pageType ?? pageType.value;
       pageConfig.value = withServerFont(draft.pageConfig ?? pageConfig.value, p.pageConfig);
-      baseRevNo.value = draft.baseRevNo ?? (isStructured.value ? 0 : baseRevNo.value);
+      /*
+       * 草稿没记基线时，用加载编辑信息时拿到的最新基线，不要置 0（master !37 修复，
+       * 置 0 会让服务端以「缺少有效的基线版本」直接 409，之后每次保存都失败）。
+       */
+      baseRevNo.value = draft.baseRevNo ?? baseRevNo.value;
       visibility.value = draft.visibility;
       viewerMembers.value = toMembers(draft.allowedUserIds.filter((id) => id !== p.editorId));
       if (draft.allowedTeams?.length) applyDraftTeams(draft.allowedTeams);
@@ -480,7 +527,8 @@ export function usePageEditor() {
         content.value = local.content;
         pageType.value = p.pageType ?? (local.pageType as typeof pageType.value) ?? pageType.value;
         pageConfig.value = withServerFont(local.pageConfig ?? pageConfig.value, p.pageConfig);
-        baseRevNo.value = local.baseRevNo ?? (isStructured.value ? 0 : baseRevNo.value);
+        // 同上：本地草稿没记基线就沿用加载时拿到的基线，不置 0
+        baseRevNo.value = local.baseRevNo ?? baseRevNo.value;
         visibility.value = (local.visibility as PageVisibility) || visibility.value;
         viewerMembers.value = toMembers(local.allowedUserIds.filter((id) => id !== p.editorId));
         if (local.allowedTeams?.length) applyDraftTeams(local.allowedTeams);
@@ -965,6 +1013,7 @@ watch(
     pageTeams,
     savingMembers,
     saveMembers,
+    savePermissions,
     refreshMembers,
     creatorId,
     draftSavedAt,

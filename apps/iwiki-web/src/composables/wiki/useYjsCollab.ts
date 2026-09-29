@@ -64,6 +64,13 @@ export function useYjsCollab(opts: {
   content: Ref<string>;
   enabled: Ref<boolean>;
   user: () => CollabUser;
+  /**
+   * 首次同步时是否优先保留本地内容。
+   * 打开编辑页会先恢复「上次没发布就关掉的草稿」，随后才连 Yjs；
+   * 若这里一律以服务端为准，草稿会在握手瞬间被冲掉，用户的改动就凭空消失了。
+   * 由调用方按「草稿是否比服务端更新」决定。
+   */
+  preferLocal?: () => boolean;
 }) {
   const connected = ref(false);
   const synced = ref(false);
@@ -252,6 +259,15 @@ export function useYjsCollab(opts: {
         return;
       }
       if (remote !== opts.content.value) {
+        if (opts.preferLocal?.()) {
+          // 本地是刚恢复的未发布草稿：保留它，并把差异推给服务端，
+          // 让「我上次没发布的内容」真正同步上去，而不是被服务端正文覆盖掉。
+          collab.doc.transact(
+            () => applyTextDiff(collab.text, remote, opts.content.value),
+            LOCAL_ORIGIN
+          );
+          return;
+        }
         opts.content.value = remote;
       }
     });

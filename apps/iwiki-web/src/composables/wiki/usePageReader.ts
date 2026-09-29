@@ -18,6 +18,12 @@ export function usePageReader() {
   const staleUpdate = ref(false);
   /** 非 404 的加载失败（网络中断/超时/5xx）：可重试，不能与「页面不存在」混为一谈 */
   const loadError = ref('');
+  /**
+   * 403：文档存在但你没权限。这既不是「页面不存在」也不是「加载失败」，
+   * 重试一万次也一样，所以要单独给出口（联系负责人 / 申请访问），
+   * 而不是甩一个「文档加载失败 + 重试」按钮。
+   */
+  const permissionDenied = ref(false);
 
   let versionTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -45,6 +51,7 @@ export function usePageReader() {
     staleUpdate.value = false;
     notFound.value = false;
     loadError.value = '';
+    permissionDenied.value = false;
 
     try {
       const loaded = await wiki.loadPageContent(id, { force });
@@ -76,6 +83,12 @@ export function usePageReader() {
         wiki.recordPageView(id);
       }
     } catch (e) {
+      // 403 = 文档存在但没权限：单独成态，别混进「加载失败」让用户反复重试
+      const { ApiError } = await import('@/services/api');
+      if (e instanceof ApiError && e.status === 403) {
+        permissionDenied.value = true;
+        return;
+      }
       // 只有真正的 404 才是「页面不存在」，其余走可重试的错误态
       loadError.value = describeError(e);
     } finally {
@@ -155,6 +168,7 @@ export function usePageReader() {
     resolving,
     notFound,
     loadError,
+    permissionDenied,
     staleUpdate,
     reloadForUpdate,
     retryLoad,

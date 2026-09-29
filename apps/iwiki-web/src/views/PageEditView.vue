@@ -45,6 +45,7 @@ const {
   pageTeams,
   savingMembers,
   saveMembers,
+  savePermissions,
   refreshMembers,
   creatorId,
   baseRevNo,
@@ -140,22 +141,9 @@ async function openPermModal() {
 }
 
 async function confirmPermModal() {
-  if (!isDraftNew.value) {
-    try {
-      const current = page.value;
-      const vis: 'public' | 'private' | 'restricted' =
-        visibility.value === 'public' || visibility.value === 'private' || visibility.value === 'restricted'
-          ? visibility.value
-          : 'private';
-      if (current && (current.visibility !== vis || Boolean(current.allowAllEdit) !== allowAllEdit.value)) {
-        const updated = await wiki.updatePageVisibility(current.id, vis, vis === 'public' && allowAllEdit.value);
-        if (updated) wiki.upsertPage(updated);
-      }
-    } catch (e) {
-      window.alert(e instanceof Error ? e.message : '保存可见性失败');
-    }
-    await saveMembers();
-  }
+  // 弹窗里的可见性 / 可查看成员 / 可编辑成员 / 用户组 / 所有人可编辑一次落库，
+  // 不用等下一次保存或发布（以前点「完成」只提交可编辑成员，其余三项刷新就丢）
+  if (!isDraftNew.value) await savePermissions();
   showPermModal.value = false;
 }
 

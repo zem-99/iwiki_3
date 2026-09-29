@@ -129,7 +129,17 @@ export interface Page {
   collabMode?: CollabMode;
   pageType?: PageType;
   pageConfig?: Record<string, unknown>;
+  /**
+   * 权限来源：
+   * - `inherit`＝跟随父文档 / 所属空间，创建与移动时自动重算成自己的权限字段；
+   * - `custom`＝用户在权限弹窗里手动设置过，之后移动文档不再被自动覆盖。
+   * 存量数据默认 `custom`：不改变任何现有文档的权限，避免一次性放开。
+   */
+  permissionMode?: PermissionMode;
 }
+
+/** inherit=跟随父文档/空间（自动重算）；custom=用户手动设置过 */
+export type PermissionMode = 'inherit' | 'custom';
 
 export interface Draft {
   pageId: string;

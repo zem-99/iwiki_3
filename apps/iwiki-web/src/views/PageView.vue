@@ -58,6 +58,7 @@ const {
   resolving,
   notFound,
   loadError,
+  permissionDenied,
   staleUpdate,
   reloadForUpdate,
   retryLoad,
@@ -1377,6 +1378,16 @@ function formatReadTime(readAt: string): string {
   </div>
   <!-- 加载失败优先于 page 分支：侧栏目录树会把文档骨架写进 store（有标题、无正文），
        若先命中 page 分支，正文会静默渲染成空白，且用户看不到任何错误与重试入口。 -->
+  <!-- 403：文档存在但没权限。重试没有任何意义，所以要单独给出口 -->
+  <div v-else-if="permissionDenied" class="doc-page__empty">
+    <ResourceNotFound
+      title="无权查看此文档"
+      description="这篇文档对你不可见。可以联系文档负责人开通权限，或请对方把文档设为公开后重新打开链接。"
+      :code="null"
+    >
+      <SlButton variant="secondary" @click="goSpaces">返回文档首页</SlButton>
+    </ResourceNotFound>
+  </div>
   <div v-else-if="loadError" class="doc-page__empty">
     <ResourceNotFound
       title="文档加载失败"
@@ -2705,7 +2716,30 @@ function formatReadTime(readAt: string): string {
   .doc-page__comments-fab { display: inline-flex; }
   /* 编辑模式也收成单列 */
   .doc-article__editor-host { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  /* 不要把整篇正文变成横向滚动容器：否则手机上一横向滑动，
+     整篇文档跟着位移（表格/代码块已在各自容器内横滚）。
+     之前这里是 overflow-x: auto，是"滑动不了/滑错方向"的直接原因。 */
+  .doc-article__body-wrap { display: block; }
+  .doc-article__toc { position: static; margin: 0 0 1rem; border-left: 0; border-bottom: 1px solid var(--iwiki-border-subtle); }
+  /*
+   * 小屏大纲改成「chip 横条」：原先这条写的是 `.doc-article__toc a`，
+   * 但大纲项其实是 button（doc-article__toc-item），这条规则从来没有命中过——
+   * 于是小屏上大纲是一整列竖向按钮（width:100%），把正文顶出第一屏。
+   * 顺带把 toc-list 从纵向改成可换行的横向排列。
+   */
+  .doc-article__toc-list { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+  .doc-article__toc-item {
+    width: auto;
+    padding: 0.25rem 0.55rem;
+    border: 1px solid var(--iwiki-border-subtle);
+    border-radius: 999px;
+  }
+  .doc-article__toc-item--l2,
+  .doc-article__toc-item--l3 { padding-left: 0.55rem; }
   .doc-article__body { overflow-x: visible; }
+  /* 六个操作按钮（分享/可见性/收藏/置顶/网格/导出）放不下时换行，
+     而不是把整页拖出横向滚动条 */
+  .doc-article__fav { flex-wrap: wrap; }
 }
 @media (max-width: 640px) {
   .doc-page__main { padding: 1.25rem 0.875rem 4rem; }

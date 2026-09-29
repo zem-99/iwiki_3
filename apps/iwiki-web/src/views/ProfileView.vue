@@ -14,6 +14,7 @@ import {
   computeCodeWikiStageLabel,
 } from '@/utils/code-wiki-progress';
 import { FONT_PREFS, loadFontPref, saveFontPref, type FontPref } from '@/services/font-pref';
+import { getApiBase } from '@/config/app-base';
 
 const router = useRouter();
 const {
@@ -64,6 +65,25 @@ const {
   closeTokenModal,
   markTokenCopied,
 } = useApiTokens();
+
+/*
+ * MCP 接入说明的数据：地址跟随当前环境（getApiBase 已含 origin，见 app-base.ts:41，
+ * 返回形如 https://iwiki.ssemarket.cn/iwiki-api 的绝对地址），让用户复制到 AI
+ * 客户端里就能用，不用关心部署在哪个域名下。
+ */
+const mcpEndpoint = `${getApiBase().replace(/\/$/, '')}/mcp`;
+const mcpConfigSample = JSON.stringify(
+  {
+    mcpServers: {
+      iwiki: {
+        url: mcpEndpoint,
+        headers: { Authorization: 'Bearer iwk_你的令牌' },
+      },
+    },
+  },
+  null,
+  2
+);
 
 const avatarUrl = useUserAvatar();
 const showCodeWikiModal = ref(false);
@@ -658,6 +678,47 @@ onBeforeUnmount(() => {
           </li>
         </ul>
         <p v-else-if="!tokensLoading" class="profile-tokens__empty">暂无 Token</p>
+
+        <!--
+          使用说明：做了功能但用户不知道怎么用等于没做。折叠面板默认收起，
+          不干扰只想拿个 Token 的用户；点开就是可直接复制的接入配置。
+        -->
+        <details class="profile-tokens__usage">
+          <summary>怎么用？—— 把 iWiki 接入 Claude Desktop / Cursor 等 AI 客户端</summary>
+          <div class="profile-tokens__usage-body">
+            <p>
+              iWiki 内置 MCP Server：创建一个 Token，AI 客户端就能搜索你的知识库、读取文档、
+              写 AI 笔记、追加 / 改写富文档正文，甚至直接编辑简历、PPT、表格、流程图的
+              内容（走三路合并、可在历史版本回滚）。
+              <strong>用谁的 Token，AI 就只能读写谁有权限的内容</strong>，
+              与你在网页端的权限完全一致。
+            </p>
+
+            <h4>方式一：远程接入（推荐，无需本地代码）</h4>
+            <p class="profile-tokens__usage-hint">MCP 服务地址（复制进客户端配置）：</p>
+            <SlCopyField label="MCP 端点" :value="mcpEndpoint" />
+            <p class="profile-tokens__usage-hint">
+              Claude Desktop / Cursor 的 <code>mcpServers</code> 配置示例（把令牌换成你刚创建的）：
+            </p>
+            <pre class="profile-tokens__usage-code">{{ mcpConfigSample }}</pre>
+
+            <h4>方式二：本机直连（开发者，与后端同机时）</h4>
+            <p class="profile-tokens__usage-hint">
+              本机 clone 仓库后运行 <code>apps/iwiki-mcp/bin/iwiki-mcp</code>（stdio 直读同一数据库），
+              配置方法见仓库 <code>apps/iwiki-mcp/README.md</code>。
+            </p>
+
+            <h4>方式三：HTTP API 直调（写脚本 / 自动化）</h4>
+            <p class="profile-tokens__usage-hint">
+              请求头携带 <code>Authorization: Bearer iwk_...</code> 即可调用 REST API
+              与 <code>POST {{ mcpEndpoint }}</code>（JSON-RPC）。
+            </p>
+
+            <p class="profile-tokens__usage-warn">
+              注意：Token 等同于你的账号操作权限，请勿分享给不受信任的人；一旦泄露，立即在上方吊销并重建。
+            </p>
+          </div>
+        </details>
       </div>
     </section>
     </div>
@@ -669,6 +730,10 @@ onBeforeUnmount(() => {
         </p>
         <SlCopyField :label="createdToken.name" :value="createdToken.token" @copy="markTokenCopied" />
         <p v-if="tokenCopied" class="profile-tokens__modal-copied">已复制到剪贴板</p>
+        <p class="profile-tokens__modal-next">
+          下一步：把它填进 AI 客户端的 MCP 配置即可让 AI 使用你的知识库——具体配置见
+          「API Token」区块下方的使用说明。
+        </p>
       </template>
       <template #footer>
         <SlButton @click="closeTokenModal">我已保存</SlButton>
@@ -1124,5 +1189,62 @@ onBeforeUnmount(() => {
   margin: 0.5rem 0 0;
   font-size: 0.75rem;
   color: #059669;
+}
+.profile-tokens__modal-next {
+  margin: 0.75rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--iwiki-fg-secondary);
+  line-height: 1.6;
+}
+/* ---- Token 使用说明（折叠面板）---- */
+.profile-tokens__usage {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--iwiki-border-subtle);
+}
+.profile-tokens__usage summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--iwiki-primary);
+  user-select: none;
+}
+.profile-tokens__usage summary:hover { text-decoration: underline; }
+.profile-tokens__usage-body {
+  margin-top: 0.75rem;
+  display: grid;
+  gap: 0.55rem;
+  font-size: 0.8125rem;
+  line-height: 1.65;
+  color: var(--iwiki-fg-secondary);
+}
+.profile-tokens__usage-body p { margin: 0; }
+.profile-tokens__usage-body h4 {
+  margin: 0.4rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--iwiki-fg);
+}
+.profile-tokens__usage-body code {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--iwiki-muted, #f1f5f9);
+  font-size: 0.75rem;
+}
+.profile-tokens__usage-hint { margin: 0; }
+.profile-tokens__usage-code {
+  margin: 0.35rem 0 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 6px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: var(--sl-font-mono, 'JetBrains Mono', Consolas, monospace);
+  font-size: 0.75rem;
+  line-height: 1.55;
+  overflow-x: auto;
+  white-space: pre;
+}
+.profile-tokens__usage-warn {
+  margin: 0.35rem 0 0;
+  color: #b45309;
 }
 </style>
