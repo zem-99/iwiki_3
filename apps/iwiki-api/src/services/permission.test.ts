@@ -30,6 +30,7 @@ const ADMIN = 'u_admin';
 const OWNER = 'u_owner';
 const MEMBER = 'u_member';
 const OUTSIDER = 'u_outsider';
+const REVIEWER = 'u_reviewer';
 
 function makeSpace(overrides: Partial<Space> = {}): Space {
   return {
@@ -222,4 +223,166 @@ test('继承：Visibility 未知值回落 private', () => {
   const s = makeSpace({ visibility: 'bogus' as Visibility });
   const result = resolveInheritedPermission({ space: s });
   assert.equal(result.visibility, 'private');
+});
+
+/* ================================================================== */
+/* 集成测试：真实 sqlite 链路（seed → mapPage 装载 → canViewPage 判定）      */
+/* 目的：纯函数矩阵测试绕过了 mapPage 的字段装载，这里用真实库验证            */
+/* 「添加了就能看 / 没添加就不能看 / 删了就失去」的双向正确性                  */
+/* ================================================================== */
+
+const { initSchema } = await import('../db/init.js');
+initSchema(); // 在临时 IWIKI_DATA_DIR 里跑完整迁移
+
+const { mapPage, canEditPage, mapSpace, canViewPage } = await import('./permission.js');
+const dbi = (await import('../db/init.js')).db;
+
+// 老师 = 张老师；学生 A / 学生 B 是班级成员；路人不在组里
+const T_TEACHER = 'u_teacher';
+const T_STUDENT_A = 'u_stua';
+const T_STUDENT_B = 'u_stub';
+const T_OUTSIDER = 'u_out2';
+const T_CLASS = 'team_class';
+const S_CLASS = 's_class_hw';
+const S_PER_A = 's_per_a';
+
+function seed() {
+  const insUser = dbi.prepare('INSERT INTO users (id, name, role) VALUES (?, ?, ?)');
+  insUser.run(T_TEACHER, '张老师', '编辑者');
+  insUser.run(T_STUDENT_A, '学生A', '编辑者');
+  insUser.run(T_STUDENT_B, '学生B', '编辑者');
+  insUser.run(T_OUTSIDER, '路人', '编辑者');
+  // 平台管理员的判定走 oauth_id + platform_admins（见 platform-admin.ts）
+  insUser.run(ADMIN, '平台管理员', '平台管理员');
+  dbi.prepare('UPDATE users SET oauth_id = ? WHERE id = ?').run('oa_admin', ADMIN);
+  dbi.prepare('INSERT INTO platform_admins (oauth_id, added_at) VALUES (?, ?)').run('oa_admin', '2026-09-30');
+
+  // 批改同学（课代表）：可看全部作业但不可编辑
+  insUser.run(REVIEWER, '课代表', '编辑者');
+
+  dbi.prepare('INSERT INTO teams (id, name) VALUES (?, ?)').run(T_CLASS, '软件工程1班');
+  // 线上个人空间 / 无主共享空间的 team_id 都指向这个占位组（见 default-team.ts）
+  dbi.prepare('INSERT INTO teams (id, name) VALUES (?, ?)').run('team-default', '默认');
+  const insMember = dbi.prepare(
+    'INSERT INTO team_members (team_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)'
+  );
+  insMember.run(T_CLASS, T_TEACHER, 'owner', '2026-09-01');
+  insMember.run(T_CLASS, T_STUDENT_A, 'member', '2026-09-01');
+  insMember.run(T_CLASS, T_STUDENT_B, 'member', '2026-09-01');
+  insMember.run(T_CLASS, REVIEWER, 'member', '2026-09-01');
+
+  const insSpace = dbi.prepare(
+    'INSERT INTO spaces (id, team_id, name, visibility, updated_at, owner_id, is_personal) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  );
+  insSpace.run(S_CLASS, T_CLASS, '课程空间', 'team', '2026-09-30', T_TEACHER, 0);
+  insSpace.run(S_PER_A, 'team-default', '学生A的个人空间', 'private', '2026-09-30', T_STUDENT_A, 1);
+
+  const insPage = dbi.prepare(
+    `INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count, updated_at)
+     VALUES (?, ?, NULL, ?, ?, ?, ?, 0, '2026-09-30')`
+  );
+  insPage.run('p_notice', S_CLASS, '班级公告', '公告正文', 'public', T_TEACHER);
+  insPage.run('p_hw_a', S_CLASS, '学生A的作业', 'A 的解答', 'private', T_STUDENT_A);
+  insPage.run('p_per_public', S_PER_A, 'A 的公开笔记', '笔记', 'public', T_STUDENT_A);
+
+  // 学生A的作业白名单只有自己；登记提交记录；张老师是指定老师
+  dbi.prepare('INSERT INTO page_allowed_users (page_id, user_id) VALUES (?, ?)').run('p_hw_a', T_STUDENT_A);
+  dbi.prepare(
+    `INSERT INTO assignment_collections (id, space_id, title, description, due_at, created_by, created_at)
+     VALUES ('c_hw1', ?, '第一次作业', '', NULL, ?, '2026-09-30T10:00:00.000Z')`
+  ).run(S_CLASS, T_TEACHER);
+  dbi.prepare(
+    `INSERT INTO assignment_submissions (id, collection_id, page_id, student_id, submitted_at, updated_at)
+     VALUES ('sub_a', 'c_hw1', 'p_hw_a', ?, '2026-09-30T10:05:00.000Z', '2026-09-30T10:05:00.000Z')`
+  ).run(T_STUDENT_A);
+  dbi.prepare('INSERT INTO space_assignment_roles (space_id, user_id, role) VALUES (?, ?, ?)').run(S_CLASS, T_TEACHER, 'teacher');
+  dbi.prepare('INSERT INTO space_assignment_roles (space_id, user_id, role) VALUES (?, ?, ?)').run(S_CLASS, REVIEWER, 'reviewer');
+}
+seed();
+
+/** 从库里读原始行 → mapPage 装载 → canViewPage 判定（与线上 GET /pages/:id 完全同构） */
+function canViewReal(pageId: string, userId: string): boolean {
+  const row = dbi.prepare('SELECT * FROM pages WHERE id = ?').get(pageId) as Parameters<typeof mapPage>[0];
+  const page = mapPage(row);
+  const space = mapSpace(dbi.prepare('SELECT * FROM spaces WHERE id = ?').get(page.spaceId) as Parameters<typeof mapSpace>[0]);
+  return canViewPage(page, space, userId, []);
+}
+
+test('集成：学生A能看到自己的作业（本人白名单）', () => {
+  assert.equal(canViewReal('p_hw_a', T_STUDENT_A), true);
+});
+
+test('集成：学生B（普通同学）看不到学生A的作业（互相不可见）', () => {
+  assert.equal(canViewReal('p_hw_a', T_STUDENT_B), false);
+});
+
+test('集成：指定老师能看到学生作业（动态放行，无需改白名单）', () => {
+  assert.equal(canViewReal('p_hw_a', T_TEACHER), true);
+});
+
+test('集成：与班级无关的路人看不到作业', () => {
+  assert.equal(canViewReal('p_hw_a', T_OUTSIDER), false);
+});
+
+test('集成：组空间 public 的班级公告，组成员可见', () => {
+  assert.equal(canViewReal('p_notice', T_STUDENT_A), true);
+});
+
+test('泄漏回归：组空间 public 的班级公告，无关路人不可见', () => {
+  assert.equal(canViewReal('p_notice', T_OUTSIDER), false);
+});
+
+test('泄漏回归：组空间 public 的班级公告，平台管理员可见', () => {
+  assert.equal(canViewReal('p_notice', ADMIN), true);
+});
+
+test('个人空间 public 文档：非成员可看（个人空间公开分享语义）', () => {
+  assert.equal(canViewReal('p_per_public', T_TEACHER), true);
+});
+
+test('集成：mapPage 正确装载白名单（防装载回归）', () => {
+  const row = dbi.prepare('SELECT * FROM pages WHERE id = ?').get('p_hw_a') as Parameters<typeof mapPage>[0];
+  const page = mapPage(row);
+  assert.deepEqual(page.allowedUserIds, [T_STUDENT_A]);
+});
+
+test('集成：动态添加白名单后立即可见，移除后立即失效（双向）', () => {
+  // 「添加了就能看」
+  dbi.prepare('INSERT INTO page_allowed_users (page_id, user_id) VALUES (?, ?)').run('p_notice', T_OUTSIDER);
+  assert.equal(canViewReal('p_notice', T_OUTSIDER), true);
+  // 「删了就失效」
+  dbi.prepare('DELETE FROM page_allowed_users WHERE page_id = ? AND user_id = ?').run('p_notice', T_OUTSIDER);
+  assert.equal(canViewReal('p_notice', T_OUTSIDER), false);
+});
+
+test('集成：编辑权限——学生A能改自己的作业', () => {
+  const hwRow = dbi.prepare('SELECT * FROM pages WHERE id = ?').get('p_hw_a') as Parameters<typeof mapPage>[0];
+  const hw = mapPage(hwRow);
+  const space = mapSpace(dbi.prepare('SELECT * FROM spaces WHERE id = ?').get(S_CLASS) as Parameters<typeof mapSpace>[0]);
+  assert.equal(canEditPage(hw, space, T_STUDENT_A), true);
+});
+
+test('集成：编辑权限——学生B（普通同学）不能改别人的作业', () => {
+  const hwRow = dbi.prepare('SELECT * FROM pages WHERE id = ?').get('p_hw_a') as Parameters<typeof mapPage>[0];
+  const hw = mapPage(hwRow);
+  const space = mapSpace(dbi.prepare('SELECT * FROM spaces WHERE id = ?').get(S_CLASS) as Parameters<typeof mapSpace>[0]);
+  assert.equal(canEditPage(hw, space, T_STUDENT_B), false);
+});
+
+test('集成：批改同学（非组管理）不能编辑学生作业', () => {
+  const hwRow = dbi.prepare('SELECT * FROM pages WHERE id = ?').get('p_hw_a') as Parameters<typeof mapPage>[0];
+  const hw = mapPage(hwRow);
+  const space = mapSpace(dbi.prepare('SELECT * FROM spaces WHERE id = ?').get(S_CLASS) as Parameters<typeof mapSpace>[0]);
+  assert.equal(canEditPage(hw, space, REVIEWER), false);
+});
+
+test('集成：批改同学能看到学生作业（动态放行）', () => {
+  assert.equal(canViewReal('p_hw_a', REVIEWER), true);
+});
+
+test('集成：组 owner（老师）本就拥有空间内文档的管理编辑权（组管理语义，非作业功能所授）', () => {
+  const hwRow = dbi.prepare('SELECT * FROM pages WHERE id = ?').get('p_hw_a') as Parameters<typeof mapPage>[0];
+  const hw = mapPage(hwRow);
+  const space = mapSpace(dbi.prepare('SELECT * FROM spaces WHERE id = ?').get(S_CLASS) as Parameters<typeof mapSpace>[0]);
+  assert.equal(canEditPage(hw, space, T_TEACHER), true);
 });

@@ -171,7 +171,14 @@ function formatDue(value: string | null): string {
   return `截止 ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-onMounted(load);
+onMounted(async () => {
+  await load();
+  // 从「我的作业」入口直达某个收集的详情
+  const focus = typeof route.query.collection === 'string' ? route.query.collection : '';
+  if (focus && collections.value.some((c) => c.id === focus)) {
+    await openDetail(focus);
+  }
+});
 </script>
 
 <template>

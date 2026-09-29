@@ -1002,6 +1002,28 @@ export const api = {
     );
   },
 
+  /** 主页侧栏「作业」入口：跨空间列出与我相关的收集（可见空间的全部收集 + 我的提交状态） */
+  getMyAssignments() {
+    return request<{
+      items: Array<{
+        id: string;
+        spaceId: string;
+        spaceName: string;
+        title: string;
+        description: string;
+        dueAt: string | null;
+        pastDue: boolean;
+        creatorName: string;
+        createdAt: string;
+        submissionCount: number;
+        myPageId: string | null;
+        mySubmittedAt: string | null;
+        myRole?: 'teacher' | 'reviewer';
+        canManage: boolean;
+      }>;
+    }>('/assignments/my');
+  },
+
   /** 元数据轻量自动保存（去发布化）：标题 / 可见性 / 所有人可编辑 / pageConfig，不动正文不写版本 */
   updatePageMeta(
     pageId: string,
