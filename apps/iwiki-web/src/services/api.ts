@@ -902,6 +902,14 @@ export const api = {
     );
   },
 
+  /** 手动重建某篇文档的 RAG 向量索引（阅读页「更新检索」按钮；需编辑权限） */
+  reindexPageRag(pageId: string) {
+    return request<{
+      queued: boolean;
+      queue: { active: number; queued: number; concurrency: number; indexed: number; failed: number };
+    }>(`/pages/${encodeURIComponent(pageId)}/reindex`, { method: 'POST' });
+  },
+
   /** 元数据轻量自动保存（去发布化）：标题 / 可见性 / 所有人可编辑 / pageConfig，不动正文不写版本 */
   updatePageMeta(
     pageId: string,

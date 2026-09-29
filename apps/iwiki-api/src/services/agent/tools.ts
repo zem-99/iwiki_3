@@ -101,6 +101,7 @@ export type AgentToolName =
   | 'edit_doc'
   | 'get_page_config'
   | 'edit_page_config'
+  | 'list_doc_tree'
   | 'ask_clarify';
 
 /* ------------------------------------------------------------------ */
@@ -331,6 +332,15 @@ export const AGENT_TOOLS: ChatToolDefinition[] = [
   {
     type: 'function',
     function: {
+      name: 'list_doc_tree',
+      description:
+        '一次性返回当前用户可读的整棵文档树（按空间分组、含父子层级：id / 标题 / 类型 / children）。适合「我们有哪些文档」「整个知识库结构」「某主题的文档大概在哪」这类需要全局视野的问题；节点多时会截断，常规找文档优先 search_kb / list_docs。',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'ask_clarify',
       description:
         '向用户反问以澄清关键信息（如「要总结哪个空间？」「要写进哪个空间？」）。调用后本轮结束、等待用户回答；只在信息确实不足时使用。',
@@ -501,6 +511,8 @@ export function validateToolArgs(name: string, args: Record<string, unknown>): s
       return null;
     case 'get_page_config':
       return null;
+    case 'list_doc_tree':
+      return null;
     case 'edit_page_config': {
       const cfg = args.config;
       if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) {
@@ -589,6 +601,8 @@ export async function executeTool(
         );
       case 'get_page_config':
         return getPageConfig(userId, ctx, args.doc_id ? String(args.doc_id) : undefined);
+      case 'list_doc_tree':
+        return listDocTree(userId, isAdmin);
       case 'edit_page_config':
         return await editPageConfig(
           userId,
@@ -1116,5 +1130,70 @@ async function editPageConfig(
       config_keys: Object.keys(nextConfig),
     },
     summary: `已改写《${page.title}》的${pageTypeLabel(type)}配置${title?.trim() ? `（标题更新为「${nextTitle}」）` : ''}`,
+  };
+}
+
+/**
+ * 整棵可读文档树（list_doc_tree）：按空间分组、父子层级一次性返回。
+ * 解决「Agent 只能两级两级试探（list_spaces → list_docs）」的视野问题；
+ * 节点总量封顶（防长文档树的 token 爆炸），超出标记 truncated。
+ */
+function listDocTree(userId: string, isAdmin: boolean): AgentToolResult {
+  void isAdmin;
+  const MAX_NODES = 400;
+  const MAX_DEPTH = 8;
+  type DocNode = { id: string; title: string; page_type: string; children?: DocNode[] };
+
+  const visible = accessiblePages(userId).filter(
+    (p) => !p.deletedAt && (p.published ?? true)
+  );
+  const bySpace = new Map<string, Page[]>();
+  for (const p of visible) {
+    const list = bySpace.get(p.spaceId) ?? [];
+    list.push(p);
+    bySpace.set(p.spaceId, list);
+  }
+
+  let used = 0;
+  let truncated = false;
+  const spaces: { space_id: string; space_name: string; docs: DocNode[] }[] = [];
+
+  for (const [spaceId, list] of bySpace) {
+    const space = spaceById(spaceId);
+    if (!space) continue;
+    const byParent = new Map<string, Page[]>();
+    for (const p of list) {
+      const key = p.parentId ?? '';
+      const arr = byParent.get(key) ?? [];
+      arr.push(p);
+      byParent.set(key, arr);
+    }
+    const build = (parentKey: string, depth: number): DocNode[] => {
+      const nodes: DocNode[] = [];
+      for (const p of byParent.get(parentKey) ?? []) {
+        if (used >= MAX_NODES) {
+          truncated = true;
+          return nodes;
+        }
+        used += 1;
+        const node: DocNode = { id: p.id, title: p.title, page_type: p.pageType ?? 'doc' };
+        if (depth < MAX_DEPTH) {
+          const children = build(p.id, depth + 1);
+          if (children.length) node.children = children;
+        } else if ((byParent.get(p.id) ?? []).length) {
+          truncated = true;
+        }
+        nodes.push(node);
+      }
+      return nodes;
+    };
+    spaces.push({ space_id: spaceId, space_name: space.name, docs: build('', 0) });
+  }
+
+  spaces.sort((a, b) => a.space_name.localeCompare(b.space_name, 'zh-Hans-CN'));
+  return {
+    ok: true,
+    data: { spaces, total_docs: used, truncated },
+    summary: `共 ${spaces.length} 个空间、${used} 篇可读文档${truncated ? '（树已截断）' : ''}`,
   };
 }
