@@ -15,6 +15,7 @@ import CommentAnchorCard from '@/components/CommentAnchorCard.vue';
 import CommentLimitDialog from '@/components/CommentLimitDialog.vue';
 import MentionTextarea from '@/components/MentionTextarea.vue';
 import { useWikiStore } from '@/stores/wiki';
+import { parseEmbedPageAnchor } from '@/utils/embed-page-anchor';
 import type { PageCommentLimits } from '@/types/comment';
 
 const props = defineProps<{
@@ -37,6 +38,12 @@ const props = defineProps<{
   pendingTop?: number | null;
   /** 待提交锚点显示的引用文本 */
   pendingQuote?: string;
+  /**
+   * PDF 嵌入块「按页评论」的当前显示页（blockId → 页码）。
+   * 传入时页级评论卡只显示「正在查看的那一页」（翻页即切换，没评论自动消失）；
+   * 不传（如协同编辑态）则该块的各页评论全部平铺显示。
+   */
+  embedCurrentPage?: Record<string, number>;
 }>();
 const emit = defineEmits<{
   /** 把整份批注回传父组件渲染正文高亮，避免文档页重复请求一次 */
@@ -105,6 +112,12 @@ const floatingComments = computed(() =>
 const groupKeyByComment = computed(() => {
   const map = new Map<string, string>();
   for (const [commentId, anchor] of anchorByComment.value) {
+    // 页级评论：按「块 + 页」分组——不同嵌入块的同名文件、同块的不同页都绝不并组
+    const embedPage = parseEmbedPageAnchor(anchor.anchorJson);
+    if (embedPage) {
+      map.set(commentId, `embedpage:${embedPage.blockId}:p${embedPage.page}`);
+      continue;
+    }
     const base = anchor.quote.replace(/\s+/g, '');
     const pos =
       anchor.anchorJson || anchor.startOffset < 0
@@ -135,6 +148,18 @@ function toggleGroup(key: string) {
   else next.add(key);
   expandedGroups.value = next;
 }
+/**
+ * 页级评论组按「块的当前显示页」过滤：只留正被查看的那一页（没评论的页自然没有组 → 卡消失）。
+ * 宿主没传 embedCurrentPage（如协同编辑态）时不过滤，各页评论平铺。
+ */
+const pageVisibleGroups = computed(() =>
+  anchoredGroups.value.filter((group) => {
+    const parsed = parseEmbedPageAnchor(group.anchor.anchorJson);
+    if (!parsed) return true;
+    const current = props.embedCurrentPage?.[parsed.blockId];
+    return current === undefined ? true : current === parsed.page;
+  })
+);
 /** 回复折叠：按顶层评论 id 记录展开状态 */
 const expandedReplies = ref(new Set<string>());
 function toggleReplies(commentId: string) {
@@ -187,7 +212,7 @@ watch(
   (tops) => {
     // 定位器未就绪（编辑器还没初始化/正文未渲染）：top 全空是常态，不判失效
     if (!props.anchorSpyReady) return;
-    const ids = anchoredGroups.value.map((group) => group.anchor.id);
+    const ids = pageVisibleGroups.value.map((group) => group.anchor.id);
     if (!ids.length) return;
     const hasData = Boolean(tops && Object.keys(tops).length);
     const next: Record<string, number> = {};
@@ -202,9 +227,9 @@ watch(
 const isStale = (group: { anchor: PageAnnotation }) =>
   (missingFrames.value[group.anchor.id] ?? 0) >= MISSING_FRAMES;
 /** 能在正文里定位到锚点的组：浮层定位，随正文滚动 */
-const locatedGroups = computed(() => anchoredGroups.value.filter((g) => !isStale(g)));
+const locatedGroups = computed(() => pageVisibleGroups.value.filter((g) => !isStale(g)));
 /** 锚点已失效的组：顺序展示，不再浮层定位 */
-const orphanGroups = computed(() => anchoredGroups.value.filter((g) => isStale(g)));
+const orphanGroups = computed(() => pageVisibleGroups.value.filter((g) => isStale(g)));
 
 function measureHeights() {
   const canvas = canvasRef.value;

@@ -93,8 +93,13 @@ const props = withDefaults(
     readonly?: boolean;
     /** 流程图嵌入块的 nodeView（由 app 注入平台完整流程图编辑器；不传则静态渲染） */
     diagramNodeView?: Component;
+    /**
+     * 开启 PDF 嵌入块的「按页评论」入口（评论当页按钮 / 翻页上报 / goEmbedPage）。
+     * 默认关闭：编辑页不传即完全不生效，查看页按需打开。
+     */
+    embedPageComments?: boolean;
   }>(),
-  { modelValue: '', docJson: null, collabFragment: null, seedAllowed: false, docFont: '', docAlign: '', placeholder: '开始输入，或粘贴 Markdown…', commentAnchors: () => [], commentsEnabled: false, collabEditor: false }
+  { modelValue: '', docJson: null, collabFragment: null, seedAllowed: false, docFont: '', docAlign: '', placeholder: '开始输入，或粘贴 Markdown…', commentAnchors: () => [], commentsEnabled: false, collabEditor: false, embedPageComments: false }
 );
 
 const emit = defineEmits<{
@@ -108,6 +113,10 @@ const emit = defineEmits<{
   anchorClick: [annotationId: string];
   /** 嵌入块右键「评论这块内容」：交给宿主打开评论输入（锚点=块 id） */
   embedComment: [payload: { blockId: string; blockName: string; kind: string }];
+  /** PDF 嵌入块「评论当页」：把块 + 当前页码交给宿主发起页级评论 */
+  embedPageComment: [payload: { blockId: string; blockName: string; kind: string; page: number }];
+  /** PDF 嵌入块翻页：宿主据此切换页级评论卡的归属页 */
+  embedPageChange: [payload: { blockId: string; page: number }];
 }>();
 const lowlight = createLowlight(common);
 
@@ -398,6 +407,19 @@ function htmlToMarkdown() {
   return editableHtmlToMarkdown(host);
 }
 
+/* ---------- PDF 嵌入块的按页评论（embedPageComments 开启时才启用） ---------- */
+/** 块 id → 翻页接口（nodeView 挂载登记、卸载注销）；goEmbedPage 据此翻页 */
+const embedViewers = new Map<string, { go: (page: number) => void }>();
+function onEmbedPageComment(payload: { blockId: string; blockName: string; kind: string; page: number }) {
+  emit('embedPageComment', payload);
+}
+function goEmbedPage(blockId: string, page: number): boolean {
+  const viewer = embedViewers.get(blockId);
+  if (!viewer) return false;
+  viewer.go(page);
+  return true;
+}
+
 const editor = useEditor({
   content: initialContent(),
   // 只读模式：查看页渲染万能文档时复用同一套 schema 与 nodeView（PDF 翻页等照常可用），
@@ -424,6 +446,24 @@ const editor = useEditor({
           blockName: attrs.name || '嵌入内容',
           kind: attrs.kind,
         });
+          }
+        : undefined,
+      // 按页评论：仅在 embedPageComments 开启时接通（编辑页不传即零波及）
+      onCommentPage: props.embedPageComments
+        ? (attrs, blockId, page) =>
+            onEmbedPageComment({ blockId, blockName: attrs.name || '嵌入内容', kind: attrs.kind, page })
+        : undefined,
+      onPageChange: props.embedPageComments
+        ? (blockId, page) => emit('embedPageChange', { blockId, page })
+        : undefined,
+      registerViewer: props.embedPageComments
+        ? (blockId, api) => {
+            embedViewers.set(blockId, api);
+          }
+        : undefined,
+      unregisterViewer: props.embedPageComments
+        ? (blockId) => {
+            embedViewers.delete(blockId);
           }
         : undefined,
     }),
@@ -752,10 +792,10 @@ function getAnchorRect(anchorJson: string, quote?: string): DOMRect | null {
   const instance = editor.value;
   if (!instance || instance.isDestroyed) return null;
 
-  // 块级锚点（万能文档的嵌入块评论）：按块 id 找 nodeView DOM 取位置
+  // 块级锚点（万能文档的嵌入块评论 / PDF 按页评论）：按块 id 找 nodeView DOM 取位置
   try {
     const parsed = JSON.parse(anchorJson) as { kind?: string; blockId?: string };
-    if (parsed && parsed.kind === 'block' && parsed.blockId) {
+    if (parsed && (parsed.kind === 'block' || parsed.kind === 'embed-page') && parsed.blockId) {
       const el = root.value?.querySelector<HTMLElement>(
         `[data-embed-block=${CSS.escape(parsed.blockId)}]`
       );
@@ -1783,6 +1823,8 @@ defineExpose({
   flashAnchor,
   /** 锚点当前视口矩形（scrollspy 用） */
   getAnchorRect,
+  /** PDF 嵌入块翻到指定页（embedPageComments 开启时有效；false = 没有该块的可翻页渲染器） */
+  goEmbedPage: (blockId: string, page: number) => goEmbedPage(blockId, page),
   getMarkdownCaretRect: (offset: number) => {
     const instance = editor.value;
     if (!instance || instance.isDestroyed || !root.value?.querySelector('.ProseMirror')) return null;

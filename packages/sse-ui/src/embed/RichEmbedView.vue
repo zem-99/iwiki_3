@@ -8,7 +8,7 @@
  *
  * 右键任意嵌入块 → 气泡菜单：评论（交给宿主编辑器走块级评论）/ 下载 / 切换渲染模式 / 移除。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { NodeViewWrapper, type NodeViewProps } from '@tiptap/vue-3';
 import SlPdfViewer from './SlPdfViewer.vue';
 import SlOfficeViewer from './SlOfficeViewer.vue';
@@ -16,6 +16,10 @@ import { fileUrlById, formatFileSize, type EmbedAttrs } from './embed-types';
 
 const props = defineProps<NodeViewProps>();
 const attrs = computed(() => props.node.attrs as EmbedAttrs);
+
+/** 页内 PDF 渲染器引用（翻页接口登记用）与当前显示页码 */
+const viewerRef = ref<InstanceType<typeof SlPdfViewer> | null>(null);
+const currentPage = ref(1);
 
 const renderUrl = computed(() => fileUrlById(attrs.value.fileId, attrs.value.kind));
 const sourceUrl = computed(() =>
@@ -68,6 +72,34 @@ function commentBlock() {
   closeMenu();
   props.extension.options.onComment?.(attrs.value, attrs.value.blockId);
 }
+
+/* ---------------- 按页评论（仅 PDF 页内渲染模式） ---------------- */
+/** 老数据可能没有 blockId：没有块 id 就没有锚定主体，评论入口不出现 */
+const canCommentPage = computed(() => isPdfLike.value && Boolean(attrs.value.blockId));
+
+function commentCurrentPage() {
+  closeMenu();
+  props.extension.options.onCommentPage?.(attrs.value, attrs.value.blockId, currentPage.value);
+}
+function onViewerPageChange(page: number) {
+  currentPage.value = page;
+  props.extension.options.onPageChange?.(attrs.value.blockId, page);
+}
+/** 登记/注销本块翻页接口：宿主点页级评论卡时按 blockId 自动翻页 */
+function syncViewerRegistration() {
+  const register = props.extension.options.registerViewer;
+  const unregister = props.extension.options.unregisterViewer;
+  const blockId = attrs.value.blockId;
+  if (!blockId || !register || !unregister) return;
+  unregister(blockId);
+  if (isPdfLike.value) register(blockId, { go: (page: number) => viewerRef.value?.go(page) });
+}
+watch(() => [attrs.value.blockId, isPdfLike.value], syncViewerRegistration);
+onMounted(syncViewerRegistration);
+onBeforeUnmount(() => {
+  const unregister = props.extension.options.unregisterViewer;
+  if (attrs.value.blockId && unregister) unregister(attrs.value.blockId);
+});
 function toggleMode() {
   closeMenu();
   props.updateAttributes({ mode: attrs.value.mode === 'render' ? 'card' : 'render' });
@@ -103,7 +135,15 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
     <p v-if="isMissingFile && attrs.mode === 'render'" class="sl-embed__missing">
       文件信息缺失（上传未完成）。右键可移除这块内容。
     </p>
-    <SlPdfViewer v-else-if="isPdfLike" :url="renderUrl" :name="attrs.name" :readonly="props.editor.isEditable === false" />
+    <SlPdfViewer
+      v-else-if="isPdfLike"
+      ref="viewerRef"
+      :url="renderUrl"
+      :name="attrs.name"
+      :readonly="props.editor.isEditable === false"
+      :on-comment-page="canCommentPage && extension.options.onCommentPage ? commentCurrentPage : undefined"
+      @page-change="onViewerPageChange"
+    />
     <SlOfficeViewer
       v-else-if="isOfficeDoc"
       :src-file-id="attrs.srcFileId"
@@ -160,6 +200,13 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
       >
         <button v-if="extension.options.onComment" type="button" @click="commentBlock">
           评论这块内容
+        </button>
+        <button
+          v-if="canCommentPage && extension.options.onCommentPage"
+          type="button"
+          @click="commentCurrentPage"
+        >
+          评论当前页（第 {{ currentPage }} 页）
         </button>
         <button type="button" @click="toggleMode">
           {{ attrs.mode === 'render' ? '改为附件卡片' : '改为页面内渲染' }}

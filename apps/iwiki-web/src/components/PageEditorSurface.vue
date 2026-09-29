@@ -62,6 +62,8 @@ interface BlockEditorApi {
   scrollToAnchor: (anchorJson: string, quote?: string) => boolean;
   flashAnchor: (annotationId: string) => void;
   getAnchorRect: (anchorJson: string, quote?: string) => DOMRect | null;
+  /** PDF 嵌入块翻到指定页（按页评论：点评论卡自动翻页） */
+  goEmbedPage?: (blockId: string, page: number) => boolean;
 }
 function onEditorComment(payload: { text: string; anchorJson: string }) {
   emit('editor-comment', payload);

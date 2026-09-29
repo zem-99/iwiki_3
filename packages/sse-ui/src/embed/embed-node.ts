@@ -10,6 +10,16 @@ export interface RichEmbedOptions {
   readonly?: boolean;
   /** 块右键菜单里的「评论」：把块锚点交给宿主编辑器处理 */
   onComment?: (attrs: EmbedAttrs, blockId: string) => void;
+  /** 「评论当页」（仅 PDF 渲染模式出现）：把当前页码连同块锚点交给宿主，发起页级评论 */
+  onCommentPage?: (attrs: EmbedAttrs, blockId: string, page: number) => void;
+  /** 嵌入 PDF 翻页时上报（滚轮/按键/按钮/放映统一入口），宿主据此切换页级评论卡 */
+  onPageChange?: (blockId: string, page: number) => void;
+  /**
+   * 登记/注销本块的翻页接口：宿主点页级评论卡时按 blockId 调 go(page) 自动翻页。
+   * nodeView 挂载即登记、卸载即注销；查看页同一时刻只有一个块编辑器实例，按块 id 键即无歧义。
+   */
+  registerViewer?: (blockId: string, api: { go: (page: number) => void }) => void;
+  unregisterViewer?: (blockId: string) => void;
 }
 
 export const RichEmbed = Node.create<RichEmbedOptions>({
@@ -20,7 +30,14 @@ export const RichEmbed = Node.create<RichEmbedOptions>({
   draggable: true,
 
   addOptions() {
-    return { readonly: false };
+    return {
+      readonly: false,
+      onComment: undefined,
+      onCommentPage: undefined,
+      onPageChange: undefined,
+      registerViewer: undefined,
+      unregisterViewer: undefined,
+    };
   },
 
   addAttributes() {

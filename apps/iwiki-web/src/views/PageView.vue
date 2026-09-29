@@ -44,6 +44,7 @@ import PageTypeBadge from '@/components/PageTypeBadge.vue';
 import PageExportMenu from '@/components/PageExportMenu.vue';
 import { useDiagramGrid } from '@/composables/wiki/useDiagramGrid';
 import { PAGE_TYPE_OPTIONS } from '@/types/page-type';
+import { parseEmbedPageAnchor, buildEmbedPageAnchorJson } from '@/utils/embed-page-anchor';
 
 // 必须在任何 watch/函数之前初始化（setup 顺序执行，后面的 immediate watch 会立即读取 route）
 const router = useRouter();
@@ -128,8 +129,15 @@ const docAnnotations = ref<PageAnnotation[]>([]);
 const pageLevelAnnotations = computed(() =>
   docAnnotations.value.filter((item) => !item.commentId)
 );
-/** 评论锚点批注（body 为空、挂在评论上）：正文里渲染红虚线，交互走评论栏 */
-const anchorAnnotations = computed(() => docAnnotations.value.filter((item) => item.commentId));
+/** 评论锚点批注（body 为空、挂在评论上）：正文里渲染红虚线，交互走评论栏。
+ *  按页评论（embed-page）不在此列——它锚定 PDF 块本身，不走正文标记，见 embedPageAnnotations */
+const anchorAnnotations = computed(() =>
+  docAnnotations.value.filter((item) => item.commentId && !parseEmbedPageAnchor(item.anchorJson))
+);
+/** PDF 嵌入块的按页评论批注：以「块顶位置」参与评论栏浮层（updateSpy 单独取位） */
+const embedPageAnnotations = computed(() =>
+  docAnnotations.value.filter((item) => item.commentId && parseEmbedPageAnchor(item.anchorJson))
+);
 /** 协同块编辑器（Tiptap）用的锚点列表：Yjs 相对位置编码驱动红虚线 decoration；
  *  查看态创建的锚点没有 anchorJson，由编辑器用 quote 文本搜索兜底定位 */
 const editorCommentAnchors = computed(() =>
@@ -875,6 +883,39 @@ const pendingAnchor = ref<{ draft: {
   anchorJson?: string;
 }; range?: Range | null } | null>(null);
 
+/* ---------- 万能文档 PDF 嵌入块的按页评论 ---------- */
+/** 只读块编辑器实例：goEmbedPage（点页级评论卡自动翻页） */
+const viewBlockEditorRef = ref<InstanceType<typeof SlBlockEditor> | null>(null);
+/** 各 PDF 嵌入块当前显示页（翻页事件驱动）：页级评论卡的显隐与归属据此切换 */
+const embedCurrentPage = ref<Record<string, number>>({});
+function onEmbedPageChange(payload: { blockId: string; page: number }) {
+  embedCurrentPage.value = { ...embedCurrentPage.value, [payload.blockId]: payload.page };
+}
+/** 「评论当页」按钮：构造按页锚点的待提交输入卡（复用选区评论的同一套提交流程） */
+function onEmbedPageComment(payload: { blockId: string; blockName: string; page: number }) {
+  if (!commentsVisible.value) return;
+  pendingAnchor.value = {
+    draft: {
+      text: `《${payload.blockName}》第 ${payload.page} 页`,
+      anchorJson: buildEmbedPageAnchorJson(payload.blockId, 'pdf', payload.page),
+      startOffset: -1,
+      endOffset: -1,
+    },
+  };
+  ensureCommentsPanelOpen();
+  scheduleSpy();
+}
+/** 按页锚点 → PDF 块的视口 top（浮层定位与 pending 卡共用；阅读态查 DOM 即可） */
+function embedBlockTop(anchorJson: string): number | null {
+  const parsed = parseEmbedPageAnchor(anchorJson);
+  if (!parsed) return null;
+  const host = docBodyRef.value ?? editorHostRef.value;
+  const block = host?.querySelector<HTMLElement>(
+    `[data-embed-block="${CSS.escape(parsed.blockId)}"]`
+  );
+  return block ? block.getBoundingClientRect().top : null;
+}
+
 /** 点击大纲跳转后的高亮锁定：跳到的章节立即高亮，用户主动滚动后才恢复中线判定 */
 let outlinePinnedKey = '';
 
@@ -907,17 +948,25 @@ function updateSpy() {
   const tops: Record<string, number> = {};
   let nearestId = '';
   let nearestDist = Infinity;
-  for (const annotation of anchorAnnotations.value) {
-    let top: number | null = null;
+  const resolveAnchorTop = (annotation: PageAnnotation): number | null => {
+    // 按页评论：锚定的是 PDF 嵌入块本身——阅读态查 data-embed-block DOM，编辑态问编辑器块锚点矩形
+    if (parseEmbedPageAnchor(annotation.anchorJson)) {
+      if (blockApi?.getAnchorRect) {
+        return blockApi.getAnchorRect(annotation.anchorJson, annotation.quote)?.top ?? null;
+      }
+      return embedBlockTop(annotation.anchorJson);
+    }
     if (blockApi) {
       // 编辑态：Yjs 锚点优先；查看态创建的锚点（无 anchorJson）由 quote 文本搜索兜底
-      top = blockApi.getAnchorRect?.(annotation.anchorJson, annotation.quote)?.top ?? null;
-    } else {
-      const mark = docBodyRef.value?.querySelector<HTMLElement>(
-        `mark[data-anno-id="${annotation.id}"]`
-      );
-      top = mark ? mark.getBoundingClientRect().top : null;
+      return blockApi.getAnchorRect?.(annotation.anchorJson, annotation.quote)?.top ?? null;
     }
+    const mark = docBodyRef.value?.querySelector<HTMLElement>(
+      `mark[data-anno-id="${annotation.id}"]`
+    );
+    return mark ? mark.getBoundingClientRect().top : null;
+  };
+  for (const annotation of [...anchorAnnotations.value, ...embedPageAnnotations.value]) {
+    const top = resolveAnchorTop(annotation);
     if (top == null) continue;
     tops[annotation.id] = top;
     const dist = Math.abs(top - centerLine);
@@ -935,7 +984,9 @@ function updateSpy() {
   } else if (pending.range) {
     pendingTop.value = pending.range.getBoundingClientRect().top;
   } else if (pending.draft.anchorJson) {
-    pendingTop.value = blockApi?.getAnchorRect?.(pending.draft.anchorJson, pending.draft.text)?.top ?? null;
+    pendingTop.value =
+      blockApi?.getAnchorRect?.(pending.draft.anchorJson, pending.draft.text)?.top ??
+      embedBlockTop(pending.draft.anchorJson);
   } else {
     pendingTop.value = null;
   }
@@ -1020,6 +1071,21 @@ function focusAnchorComment(annotation: PageAnnotation) {
   if (!annotation.commentId) return;
   ensureCommentsPanelOpen();
   commentsSidebarRef.value?.focusComment(annotation.commentId);
+  // 按页评论：滚到 PDF 块 + 自动翻到评论所在页（阅读态走只读编辑器，编辑态走协同编辑器）
+  const embedPage = parseEmbedPageAnchor(annotation.anchorJson);
+  if (embedPage) {
+    const flipped =
+      viewBlockEditorRef.value?.goEmbedPage(embedPage.blockId, embedPage.page) ||
+      blockEditorApi()?.goEmbedPage?.(embedPage.blockId, embedPage.page) ||
+      false;
+    const host = docBodyRef.value ?? editorHostRef.value;
+    const block = host?.querySelector<HTMLElement>(
+      `[data-embed-block="${CSS.escape(embedPage.blockId)}"]`
+    );
+    block?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!flipped && !block) window.alert('该评论锚定的嵌入块已不在正文中');
+    return;
+  }
   const blockApi = isEditorHost.value ? blockEditorApi() : null;
   if (blockApi) {
     if (blockApi.scrollToAnchor?.(annotation.anchorJson, annotation.quote)) {
@@ -1640,13 +1706,18 @@ function formatReadTime(readAt: string): string {
             <p>该文档使用独立结构化编辑器，阅读投影将在对应编辑器完成后启用。</p>
           </div>
           <!-- 万能文档：复用块编辑器的只读模式渲染 —— 与编辑页同一套 schema/nodeView，
-               嵌入块（PDF 翻页/放映、HTML 内嵌、附件卡）在查看页照常可交互 -->
+               嵌入块（PDF 翻页/放映、HTML 内嵌、附件卡）在查看页照常可交互；
+               embed-page-comments：PDF 嵌入块开启「评论当页」（按页评论） -->
           <SlBlockEditor
             v-else-if="page.pageType === 'universal' && page.pageConfig?.doc"
+            ref="viewBlockEditorRef"
             :doc-json="page.pageConfig.doc as Record<string, unknown>"
             readonly
-                      :diagram-node-view="DiagramEmbedNodeView"
-/>
+            :diagram-node-view="DiagramEmbedNodeView"
+            :embed-page-comments="commentsVisible"
+            @embed-page-comment="onEmbedPageComment"
+            @embed-page-change="onEmbedPageChange"
+          />
           <!-- 有结构化正文时用编辑器同一份 JSON 渲染，保证「发布所见 = 编辑所见」 -->
           <SlDocViewer v-else-if="hasStructuredDoc" :doc="page.pageConfig!.doc as Record<string, unknown>" />
           <SlMarkdownView v-else :content="displayContent" @navigate="onMarkdownNavigate" />
@@ -1785,6 +1856,7 @@ function formatReadTime(readAt: string): string {
             :anchor-spy-ready="anchorSpyReady"
             :pending-top="pendingTop"
             :pending-quote="pendingAnchor?.draft.text ?? ''"
+            :embed-current-page="embedCurrentPage"
             @annotations-loaded="onCommentsAnnotationsLoaded"
             @collapse="onCommentsCollapse"
             @locate-anchor="onLocateAnchor"

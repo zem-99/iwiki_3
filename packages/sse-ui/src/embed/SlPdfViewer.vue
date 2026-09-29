@@ -31,9 +31,29 @@ const props = withDefaults(
     name?: string;
     /** 只读（查看页）下依然允许翻页/放映，只是不显示「移除」类操作 */
     readonly?: boolean;
+    /** 传入即显示「评论当页」按钮（宿主的页级评论入口），不传不渲染 */
+    onCommentPage?: () => void;
   }>(),
   { name: '', readonly: false }
 );
+
+/** 翻页即上报（含滚轮/按键/按钮/放映全部入口）：宿主用它驱动「按页评论」的显隐 */
+const emit = defineEmits<{ 'page-change': [page: number] }>();
+
+/**
+ * 懒加载前收到翻页请求（点页级评论卡时 PDF 可能还没进过视口）：
+ * 先记下，加载完成后补跳，避免被 maxPage=1 钳到第 1 页而丢目标。
+ */
+let pendingGo: number | null = null;
+function goToPage(target: number) {
+  if (!doc.value) {
+    pendingGo = target;
+    return;
+  }
+  go(target);
+}
+/** 供宿主跳转（点击页级评论卡 → 翻到对应页） */
+defineExpose({ go: goToPage });
 
 const wrapRef = ref<HTMLElement | null>(null);
 const canvasARef = ref<HTMLCanvasElement | null>(null);
@@ -82,6 +102,12 @@ async function load() {
     numPages.value = loaded.numPages;
     page.value = 1;
     await render();
+    // 懒加载期间收到过的跳页请求：现在页数已知，补跳到位
+    if (pendingGo !== null) {
+      const target = pendingGo;
+      pendingGo = null;
+      goToPage(target);
+    }
   } catch (e) {
     const msg = e instanceof Error ? e.message : '';
     failed.value = /expected either|Missing PDF|Invalid PDF/i.test(msg)
@@ -156,6 +182,7 @@ function go(target: number) {
   page.value = next;
   renderTick.value += 1;
   void render();
+  emit('page-change', next);
 }
 function prev() {
   go(page.value - 1);
@@ -305,6 +332,9 @@ watch(() => props.url, load);
       <span class="sl-pdf__count">{{ page }} / {{ maxPage }}</span>
       <button type="button" class="sl-pdf__btn" :disabled="page >= maxPage" title="下一页" @click="next">›</button>
       <span class="sl-pdf__hint">悬停滚轮翻页</span>
+      <button v-if="props.onCommentPage" type="button" class="sl-pdf__btn" title="评论当前显示的这一页" @click="props.onCommentPage()">
+        💬 评论当页
+      </button>
       <button type="button" class="sl-pdf__btn" title="全屏放映" @click="present">▶ 放映</button>
       <a class="sl-pdf__btn sl-pdf__btn--link" :href="url" :download="name || ''" title="下载源文件">下载</a>
     </div>
