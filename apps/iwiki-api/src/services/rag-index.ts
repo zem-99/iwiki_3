@@ -313,6 +313,9 @@ export function loadChunksForPages(pageIds: string[]): StoredRagChunk[] {
       .all(...ids) as RagChunkRow[];
   }) as RagChunkRow[];
 
+  // 内存层二次过滤：只保留调用方（权限过滤后的 candidates）传入的 pageId，
+  // 即使 SQL IN 出现任何意外也绝不让越权 chunk 流出
+  const allowed = new Set(pageIds);
   return rows
     .map((row) => ({
       id: row.id,
@@ -324,7 +327,7 @@ export function loadChunksForPages(pageIds: string[]): StoredRagChunk[] {
       chunkVersion: row.chunk_version ?? 1,
       embedding: parseEmbedding(row.embedding),
     }))
-    .filter((row) => row.embedding.length > 0);
+    .filter((row) => row.embedding.length > 0 && allowed.has(row.pageId));
 }
 
 /** 用 sqlite-vec 做 KNN 召回，返回按距离升序的 chunk id（限定在 pageIds 范围内）。

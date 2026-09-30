@@ -72,7 +72,7 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
     } catch {
       /* ignore */
     }
-    return 640;
+    return 560;
   })());
   function setAiFloatHeight(px: number) {
     aiFloatHeight.value = Math.min(920, Math.max(420, Math.round(px)));
