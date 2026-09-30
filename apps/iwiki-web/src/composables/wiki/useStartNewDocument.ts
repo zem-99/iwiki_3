@@ -103,6 +103,16 @@ export function useStartNewDocument() {
 
     starting.value = true;
     try {
+      // 三选弹窗会把焦点抢到弹窗按钮上：之后类型菜单的焦点兜底就会锚到
+      // 弹窗按钮（菜单弹在页面中间而不是「新建」按钮下）。这里在弹窗打开前
+      // 记下入口锚点——调用方显式传的 anchor，或刚被点击的「新建」按钮——
+      // 放弃草稿继续新建时菜单仍从原入口位置弹出。
+      const entryAnchor =
+        options.anchor && options.anchor.isConnected
+          ? options.anchor
+          : document.activeElement instanceof HTMLElement && document.activeElement.isConnected
+            ? document.activeElement
+            : null;
       // 未发布草稿恢复（对标朋友圈「保留内容」）：有可恢复的草稿时先弹窗问用户，
       // 「回到草稿」才沿用草稿里的上下文（标题/正文/类型/所在空间）。
       // 不能静默跳回：用户点「新建」却被带进旧草稿，看起来像按钮失灵；
@@ -143,7 +153,7 @@ export function useStartNewDocument() {
       // 否则选了富文档却被带进上次的表格草稿，且菜单不再出现。
       const selected = await typeChoice.choose(
         Boolean(wiki.getSpace(resolved)?.isPersonal),
-        options.anchor,
+        entryAnchor,
         options.actions ?? []
       );
       if (!selected) return null;
