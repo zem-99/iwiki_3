@@ -307,14 +307,19 @@ function getRoom(pageId: string, user: CollabUser): CollabRoom {
   return createRoom(pageId, user);
 }
 
-function handleMessage(conn: WebSocket, room: CollabRoom, message: Uint8Array): void {
+function handleMessage(
+  conn: WebSocket,
+  room: CollabRoom,
+  /** 每条消息实时解析传入（调用方 resolveCollabRole），权限撤销即时生效 */
+  role: CollabRole,
+  message: Uint8Array
+): void {
   const encoder = encoding.createEncoder();
   const decoder = decoding.createDecoder(message);
   const messageType = decoding.readVarUint(decoder);
 
   // viewer 只读在线状态：只处理 awareness，绝不处理 sync（不下载正文、不能写共享 doc）。
   // 这样 viewer 连接零内容流量，且任何伪造的 sync 写入都被直接丢弃。
-  const role = room.connRoles.get(conn) ?? 'editor';
   if (role === 'viewer') {
     switch (messageType) {
       case messageQueryAwareness: {
@@ -433,18 +438,21 @@ function setupConnection(conn: WebSocket, pageId: string, user: CollabUser, role
       discardCollabRoom(pageId);
       return;
     }
-    if (!resolveCollabRole(pageId, user)) {
+    // 权限每条消息实时重算：被移出白名单 / 文档改回 private 后，已连接会话立即降级或断开
+    const freshRole = resolveCollabRole(pageId, user);
+    if (!freshRole) {
       conn.close(1008, 'Document unavailable');
       return;
     }
+    room.connRoles.set(conn, freshRole);
     try {
       const raw = Array.isArray(data)
         ? Buffer.concat(data as Buffer[])
         : data instanceof ArrayBuffer
           ? Buffer.from(data)
           : Buffer.from(data as Buffer);
-      if (user.id && role === 'editor') room.lastEditorUid = user.id;
-      handleMessage(conn, room, new Uint8Array(raw));
+      if (user.id && freshRole === 'editor') room.lastEditorUid = user.id;
+      handleMessage(conn, room, freshRole, new Uint8Array(raw));
     } catch (e) {
       console.warn('[collab] 处理消息失败:', e instanceof Error ? e.message : e);
     }

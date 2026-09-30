@@ -42,8 +42,7 @@ const defaultExpanded = computed(() => {
   if (props.step.status === 'running') return true;
   if (props.step.status === 'error') return true;
   if (props.step.name === 'search_kb' && (props.step.kbHits?.length ?? 0) > 0) return true;
-  // 读取/检索类有结果详情时默认展开——让用户直接看到「工具拿到了什么」
-  if (props.step.status === 'ok' && Boolean(props.step.detail)) return true;
+  // 读取/检索类的结果详情**默认收起**：卡片保持紧凑，点击展开查看
   return false;
 });
 const expanded = ref(defaultExpanded.value);
