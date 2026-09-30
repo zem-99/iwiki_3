@@ -73,6 +73,24 @@ export function removeLocalDraft(pageId: string, userId: string) {
   }
 }
 
+/**
+ * 读取「新建未发布草稿」（pageId='new'），顺带清理历史 bug 的污染残留。
+ *
+ * 曾经的卸载兜底用「已切换后的路由 pageId」做草稿 key，把上一篇文档的全文
+ * 误写进 ::new。这类假草稿带着 >0 的 baseRevNo——合法的新建会话从未进过
+ * 服务端，baseRevNo 恒为 0/未定义——据此识别并直接删除，否则「新建」会一直
+ * 被劫持进他人文档的副本（发布即产生重复文章）。
+ */
+export function loadRecoverableNewDraft(userId: string): LocalDraft | null {
+  const draft = loadLocalDraft('new', userId);
+  if (!draft) return null;
+  if (typeof draft.baseRevNo === 'number' && draft.baseRevNo > 0) {
+    removeLocalDraft('new', userId);
+    return null;
+  }
+  return draft;
+}
+
 export function formatLocalDraftTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';

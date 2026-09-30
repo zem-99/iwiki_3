@@ -8,6 +8,7 @@ import { saveConflictSession } from '@/utils/conflict-session';
 import {
   draftHasUserContent,
   loadLocalDraft,
+  loadRecoverableNewDraft,
   saveLocalDraft,
   removeLocalDraft,
   formatLocalDraftTime,
@@ -97,6 +98,15 @@ export function usePageEditor() {
   let editorReady = false;
   /** 发布成功 / 主动丢弃草稿后置 true：阻止卸载前的兜底保存把草稿写回 */
   let suppressDraftSave = false;
+  /**
+   * 本次编辑会话的草稿 key 快照（loadEditor 开头赋值）。persistDraft 一律用它，
+   * 不用实时的 route.params：卸载兜底 / 防抖回调触发时路由可能已经切走
+   * （典型：从文档页切到 pageId='new' 的新建编辑页），用实时路由值会把
+   * 上一篇文档的全文写进新目标的草稿槽位，「新建」从此被这份假草稿劫持。
+   */
+  let sessionPageId = '';
+  let sessionSpaceId = '';
+  let sessionParentId: string | null = null;
   /** 新建草稿会话的初始快照：persistDraft 以「是否偏离快照」判定用户是否真的写过内容 */
   let newDraftSnapshot = { title: '', content: '' };
   /** 正文/元数据加载完成后才为 true —— 编辑区据此延迟挂载，避免先以默认模式渲染再切换造成正文丢失 */
@@ -345,11 +355,20 @@ export function usePageEditor() {
     // 先停上一篇的协同句柄：watch(pageId) 期间旧 Y.Text 仍在监听 content，
     // 新正文会写进旧文档（跨文档污染）；stop 内部会把最后一拍改动 flush 进旧 Y.Text。
     collab.stop();
+    // 会话 key 快照 + 清掉上一篇挂着的防抖保存：导航后这两个回调再触发时
+    // 路由已经是新页面的了，用实时路由值会串 key（见 sessionPageId 注释）。
+    if (draftTimer) {
+      clearTimeout(draftTimer);
+      draftTimer = null;
+    }
+    sessionPageId = pageId.value || '';
+    sessionSpaceId = spaceId.value || '';
+    sessionParentId = parentId.value;
     if (!pageId.value) return;
 
     // 新建未发布草稿：页面尚未入库，全部状态来自本地草稿 / 路由参数，不请求服务端
     if (isDraftNew.value) {
-      const local = loadLocalDraft('new', wiki.currentUser.id);
+      const local = loadRecoverableNewDraft(wiki.currentUser.id);
       const queryMode: EditorMode =
         route.query.mode === 'markdown' ? 'markdown' : route.query.mode === 'block' ? 'block' : 'rich';
       const sp = wiki.getSpace(spaceId.value);
@@ -637,7 +656,7 @@ export function usePageEditor() {
 
   /** 自动保存：只写本地（localStorage），零请求。点「暂存」才进服务端云草稿 */
   async function persistDraft(opts?: { force?: boolean }) {
-    if (suppressDraftSave) {
+    if (suppressDraftSave || !sessionPageId) {
       return { updatedAt: localDraftSavedAt.value ?? new Date().toISOString() };
     }
     let touched: boolean | undefined;
@@ -654,7 +673,7 @@ export function usePageEditor() {
     if (!isDraftNew.value && !content.value.trim() && !isStructured.value) {
       return { updatedAt: localDraftSavedAt.value ?? new Date().toISOString() };
     }
-    const entry = saveLocalDraft(pageId.value, wiki.currentUser.id, {
+    const entry = saveLocalDraft(sessionPageId, wiki.currentUser.id, {
       title: title.value,
       content: content.value,
       visibility: visibility.value,
@@ -665,8 +684,8 @@ export function usePageEditor() {
       pageType: pageType.value,
       pageConfig: pageConfig.value,
       baseRevNo: baseRevNo.value,
-      spaceId: spaceId.value,
-      parentId: parentId.value,
+      spaceId: sessionSpaceId,
+      parentId: sessionParentId,
       touched,
     });
     localDraftSavedAt.value = entry.savedAt;

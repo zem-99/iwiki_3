@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>iwiki基建一轮交付文档</title>
+<style>
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "SimSun", sans-serif;
+    color: #2b2b2b;
+    font-size: 10.5pt;
+    line-height: 1.7;
+    margin: 0;
+    padding: 0 4mm;
+  }
+  .cover {
+    text-align: center;
+    padding: 28mm 0 14mm 0;
+  }
+  .cover h1.ct {
+    font-size: 22pt;
+    font-weight: 700;
+    color: #1a2b4a;
+    margin: 0 0 6mm 0;
+    letter-spacing: 1px;
+  }
+  .cover .sub {
+    font-size: 13pt;
+    font-weight: 400;
+    color: #555;
+    margin: 0 0 16mm 0;
+  }
+  table.cover-tbl {
+    border-collapse: collapse;
+    margin: 0 auto;
+    width: 88%;
+    font-size: 10pt;
+  }
+  table.cover-tbl th, table.cover-tbl td {
+    border: 1px solid #b9c4d6;
+    padding: 5px 8px;
+    text-align: left;
+  }
+  table.cover-tbl th {
+    background: #eef3fb;
+    font-weight: 600;
+    width: 22%;
+    color: #1a2b4a;
+  }
+  .lead {
+    margin: 4mm 0 8mm 0;
+    color: #444;
+    text-align: justify;
+  }
+  h1.doc-title {
+    font-size: 17pt;
+    font-weight: 700;
+    color: #1a2b4a;
+    border-bottom: 2px solid #2563EB;
+    padding-bottom: 3mm;
+    margin: 10mm 0 6mm 0;
+  }
+  h2.sec {
+    font-size: 14pt;
+    font-weight: 700;
+    color: #2563EB;
+    margin: 8mm 0 4mm 0;
+  }
+  h3.sub {
+    font-size: 11.5pt;
+    font-weight: 700;
+    color: #1a1a1a;
+    margin: 5mm 0 2mm 0;
+  }
+  p { margin: 2mm 0; text-align: justify; }
+  ul { margin: 2mm 0 3mm 0; padding-left: 6mm; }
+  li { margin: 1.2mm 0; }
+  table.tbl {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 3mm 0 5mm 0;
+    font-size: 9.5pt;
+  }
+  table.tbl th, table.tbl td {
+    border: 1px solid #b9c4d6;
+    padding: 4px 7px;
+    text-align: left;
+    vertical-align: top;
+  }
+  table.tbl th { background: #eef3fb; font-weight: 600; color: #1a2b4a; }
+  .divider { border: none; border-top: 1px solid #d8dee8; margin: 6mm 0; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1 class="ct">iwiki 基建一轮交付文档</h1>
+  <div class="sub">需求细化 · 一轮交付与验收依据</div>
+  <table class="cover-tbl">
+    <tr><th>文档版本</th><td>V1.0</td><th>编制日期</th><td>2026 年 9 月 29 日</td></tr>
+    <tr><th>所属项目</th><td>iwiki V1.0 知识库项目</td><th>对接模块</th><td>基础 CRUD 与协作基建</td></tr>
+    <tr><th>编制人</th><td>陈子睿（CylA）</td><th>总排期要求</th><td>2026 年 10 月 7 日前完成上线</td></tr>
+  </table>
+</div>
+
+<h1 class="doc-title">iwiki 基建一轮交付文档</h1>
+
+<p class="lead">本文档为 iwiki V1.0「基础 CRUD 与协作基建」模块一轮交付的总结性文档，对照《iwiki V1.0 基础 CRUD 与协作基建模块补充需求说明书》中的需求条目，逐项说明已实现功能、当前不足与待实现功能，作为一轮交付与验收依据。</p>
+
+<hr class="divider">
+
+<h2 class="sec">一、已实现功能</h2>
+<p>本阶段围绕侧边栏交互重构、万能文档类型、全文评论三条主线推进，其中侧边栏三栏布局、万能文档类型、评论锚定能力已落地。</p>
+
+<h3 class="sub">1.1 侧边栏目录交互重构（三栏式布局、评论栏与大纲栏构建）</h3>
+<p>对照需求说明书 3.1 节，完成页面整体布局的重构，桌面端形成稳定的三栏结构：</p>
+<ul>
+  <li><b>三栏式布局</b>（对应 3.1.3 布局整体规则）：左侧目录侧边栏 + 中间正文区 + 右侧评论区，三栏常驻、互不遮挡。</li>
+  <li><b>大纲栏构建</b>（对应 3.1.2 布局位置调整）：将原文档内置 / 右侧目录统一迁移至页面左侧常驻侧边栏，作为一级导航区域，与文档列表导航统一左侧交互区域，支持多级目录折叠展开。</li>
+  <li><b>评论栏构建</b>（对应 3.4.2 桌面端布局）：评论面板固定展示在页面右侧区域，与左侧目录、中间正文形成三栏布局。</li>
+  <li><b>滚动高亮联动</b>（对应 3.1.2 功能细节）：以屏幕中心显示的正文内容为基准，自动定位并高亮侧边栏中对应的目录章节，页面滚动时实时同步高亮状态。</li>
+</ul>
+
+<h3 class="sub">1.2 万能文档类型新增（对应需求说明书 3.2 全部）</h3>
+<p>对照需求说明书 3.2 节，新增「万能文档」类型并落地全部功能细节：</p>
+<ul>
+  <li><b>新建入口新增</b>：在原有新建文档下拉菜单中新增「万能文档」选项，原有富文档、Markdown、表格、PPT、流程图等新建功能保持不变。</li>
+  <li><b>多格式混排能力</b>：支持在单篇万能文档中穿插插入 PDF、PPT、流程图、HTML 等多种格式的内容块，用户可自主选择每种内容的渲染方式。</li>
+  <li><b>双模式插入机制</b>：
+    <ul>
+      <li>直接预览模式：插入的内容直接在当前文档内渲染预览，无需跳转页面，支持内联浏览。</li>
+      <li>附件模式：插入后以附件卡片形式展示在文档中，点击可跳转至新页面全屏预览，并提供源文件下载入口。</li>
+    </ul>
+  </li>
+</ul>
+
+<h3 class="sub">1.3 全文评论功能（对应需求说明书 3.4 选中文本发起评论、评论锚定原文本）</h3>
+<p>对照需求说明书 3.4 节，完成评论的核心交互能力：</p>
+<ul>
+  <li><b>选中文本发起评论</b>：支持选中任意文本 / 语句后添加评论，满足多人协作批注、课件答疑的场景需求。</li>
+  <li><b>评论锚定原文本</b>：评论与原文位置锚定对应，评论创建后可在原文对应位置回溯，桌面端与移动端均支持。</li>
+</ul>
+
+<h2 class="sec">二、不足之处</h2>
+
+<h3 class="sub">2.1 PPT 在线预览延迟</h3>
+<ul>
+  <li>为绕开部署环境主站 Nginx 的静态服务配置限制，PPT 在线预览采用微软 Office 在线预览（Office Online Viewer）方式承载。</li>
+  <li>该方式需跨公网加载微软服务，首次预览通常需要等待较久，弱网环境下体验更明显。</li>
+  <li>相较之下，PDF 预览已通过 CDN 加载 pdf.js worker 的方式解决渲染组件加载问题，可正常在线预览。</li>
+</ul>
+
+<h3 class="sub">2.2 遗留小 bug</h3>
+<ul>
+  <li>部分交互细节（如移动端侧边栏按钮）可能存在未修复的小 bug。</li>
+  <li>如需解决，可返回上游找陈子睿（CylA）处理。</li>
+</ul>
+
+<h2 class="sec">三、待实现功能</h2>
+
+<h3 class="sub">3.1 手机端适配（对应需求说明书 3.1 及 3.4）</h3>
+<ul>
+  <li><b>侧边栏目录移动端适配</b>：将桌面端的高亮目录选择迁移到移动端，并支持收起；需一并修复移动端按钮异常（需求说明书图 3-3 所示 bug）。</li>
+  <li><b>评论功能移动端适配</b>：适配移动端交互逻辑，支持选中文本后唤起评论入口。</li>
+</ul>
+
+<h3 class="sub">3.2 文档编辑页预设格式选择（本轮新增功能）</h3>
+<ul>
+  <li>在文档编辑页面内允许用户选择预设格式（如预设排版 / 模板），降低排版门槛，提升批量文档的样式一致性。</li>
+</ul>
+
+<h3 class="sub">3.3 课件上传与智能解析（对应需求说明书 3.3 全部）</h3>
+<p>对照需求说明书 3.3 节，上传链路基础已具备，但完整能力尚未闭环：</p>
+<ul>
+  <li><b>课件拖拽上传</b>：支持上传 PPT、PDF 格式课件文件，对接底层存储模块。</li>
+  <li><b>源文件留存与下载</b>：生成的万能文档附件中保留原始 PPT / PDF 源文件，支持用户随时下载。</li>
+  <li><b>在线预览</b>：支持 PPT、PDF 源文件在线预览（其中 PDF 预览已可用，PPT 预览受 2.1 延迟问题影响）。</li>
+  <li><b>智能总结生成</b>：文件上传解析后自动生成文档内容总结，固定展示在文档正文最前方；该能力需与课件解析 / OCR 模块联调实现，本轮尚未完成。</li>
+</ul>
+
+<h3 class="sub">3.4 空文件清理（对应原有基础需求）</h3>
+<ul>
+  <li>原有基础需求要求彻底排查空文件及报错异常，保证文档增删改查全链路可用。</li>
+  <li>本轮遗留的空文件尚未全部清理，需在后续版本中排查并删除，保证全链路稳定。</li>
+</ul>
+
+</body>
+</html>

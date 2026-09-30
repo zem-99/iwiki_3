@@ -2,7 +2,12 @@ import { ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
 import { usePageTypeChoice, type PageCreateAction } from '@/composables/wiki/usePageTypeChoice';
-import { draftHasUserContent, loadLocalDraft } from '@/services/local-draft';
+import { useDraftResumeChoice } from '@/composables/wiki/useDraftResumeChoice';
+import {
+  draftHasUserContent,
+  loadRecoverableNewDraft,
+  removeLocalDraft,
+} from '@/services/local-draft';
 import type { PageType } from '@/stores/wiki';
 
 /**
@@ -16,6 +21,7 @@ export function useStartNewDocument() {
   const router = useRouter();
   const wiki = useWikiStore();
   const typeChoice = usePageTypeChoice();
+  const draftResume = useDraftResumeChoice();
   const starting = ref(false);
 
   function resolveSpaceId(): string | null {
@@ -97,35 +103,57 @@ export function useStartNewDocument() {
 
     starting.value = true;
     try {
-      // 未发布草稿恢复（对标朋友圈「保留内容」）：有可恢复的草稿时跳过类型菜单，
-      // 直接回到上次的编辑页，标题/正文/类型/所在空间全部沿用草稿里的上下文。
+      // 三选弹窗会把焦点抢到弹窗按钮上：之后类型菜单的焦点兜底就会锚到
+      // 弹窗按钮（菜单弹在页面中间而不是「新建」按钮下）。这里在弹窗打开前
+      // 记下入口锚点——调用方显式传的 anchor，或刚被点击的「新建」按钮——
+      // 放弃草稿继续新建时菜单仍从原入口位置弹出。
+      const entryAnchor =
+        options.anchor && options.anchor.isConnected
+          ? options.anchor
+          : document.activeElement instanceof HTMLElement && document.activeElement.isConnected
+            ? document.activeElement
+            : null;
+      // 未发布草稿恢复（对标朋友圈「保留内容」）：有可恢复的草稿时先弹窗问用户，
+      // 「回到草稿」才沿用草稿里的上下文（标题/正文/类型/所在空间）。
+      // 不能静默跳回：用户点「新建」却被带进旧草稿，看起来像按钮失灵；
+      // 也不能默认覆盖：new 槽位只有一份，新建会把旧草稿冲掉，放弃必须经确认。
       // 只认「用户真的写过内容」的草稿：模板默认内容（如 PPT 的占位标题）不算，
       // 否则一个没写过的草稿会把「新建」永久劫持进同一份模板。
-      const pendingDraft = loadLocalDraft(NEW_DRAFT_PAGE_ID, wiki.currentUser.id);
+      const pendingDraft = loadRecoverableNewDraft(wiki.currentUser.id);
       const draftRecoverable = draftHasUserContent(pendingDraft);
       if (draftRecoverable && pendingDraft) {
-        const draftMode: 'rich' | 'markdown' | 'block' =
-          pendingDraft.editorMode === 'markdown'
-            ? 'markdown'
-            : pendingDraft.editorMode === 'rich'
-              ? 'rich'
-              : 'block';
-        const draftType = (pendingDraft.pageType ?? 'doc') as PageType;
-        await openNewDraftEditor(
-          pendingDraft.spaceId ?? resolved,
-          pendingDraft.parentId ?? parentId,
-          draftMode,
-          'normal',
-          draftType
-        );
-        return null;
+        const resumed = await draftResume.ask({
+          title: pendingDraft.title,
+          savedAt: pendingDraft.savedAt,
+          pageType: pendingDraft.pageType,
+        });
+        if (resumed === 'cancel') return null;
+        if (resumed === 'resume') {
+          const draftMode: 'rich' | 'markdown' | 'block' =
+            pendingDraft.editorMode === 'markdown'
+              ? 'markdown'
+              : pendingDraft.editorMode === 'rich'
+                ? 'rich'
+                : 'block';
+          const draftType = (pendingDraft.pageType ?? 'doc') as PageType;
+          await openNewDraftEditor(
+            pendingDraft.spaceId ?? resolved,
+            pendingDraft.parentId ?? parentId,
+            draftMode,
+            'normal',
+            draftType
+          );
+          return null;
+        }
+        // resumed === 'discard'：删除草稿，继续走下方的新建类型菜单
+        removeLocalDraft(NEW_DRAFT_PAGE_ID, wiki.currentUser.id);
       }
 
       // 每次都让用户选类型：不能再让「上次遗留的本地草稿」静默决定类型，
       // 否则选了富文档却被带进上次的表格草稿，且菜单不再出现。
       const selected = await typeChoice.choose(
         Boolean(wiki.getSpace(resolved)?.isPersonal),
-        options.anchor,
+        entryAnchor,
         options.actions ?? []
       );
       if (!selected) return null;
