@@ -926,7 +926,8 @@ let widthDragging = false;
 const floatPosStyle = computed(() => {
   const pos = ui.aiFloatPos;
   if (!isFloat.value || !pos) return undefined;
-  return { right: 'auto', bottom: 'auto', left: `${Math.round(pos.x)}px`, top: `${Math.round(pos.y)}px` };
+  // 相对右下定位：视口变化时面板始终贴着拖放过的角落，不会跑到屏幕中上部
+  return { right: `${Math.round(pos.br)}px`, bottom: `${Math.round(pos.bb)}px` };
 });
 
 /**
@@ -944,7 +945,8 @@ function onTriggerPointerDown(event: PointerEvent) {
   if (!isFloat.value) return;
   const handle = event.currentTarget as HTMLElement;
   const rect = handle.getBoundingClientRect();
-  const pos = ui.aiFloatPos ?? { x: rect.left, y: rect.top };
+  const pos = ui.aiFloatPos
+    ?? { br: Math.max(0, window.innerWidth - rect.right), bb: Math.max(0, window.innerHeight - rect.bottom) };
   const startX = event.clientX;
   const startY = event.clientY;
   let moved = false;
@@ -958,9 +960,16 @@ function onTriggerPointerDown(event: PointerEvent) {
     const dy = e.clientY - startY;
     if (!moved && Math.abs(dx) + Math.abs(dy) < 6) return; // 位移阈值：不把点击误判成拖动
     moved = true;
-    const x = Math.min(Math.max(8, pos.x + dx), Math.max(8, window.innerWidth - rect.width - 8));
-    const y = Math.min(Math.max(8, pos.y + dy), Math.max(8, window.innerHeight - rect.height - 8));
-    ui.setAiFloatPos({ x, y });
+    // 相对右下偏移：指针右移/下移 = 偏移变小；夹在视口内
+    const br = Math.min(
+      Math.max(8, pos.br - dx),
+      Math.max(8, window.innerWidth - rect.width - 8)
+    );
+    const bb = Math.min(
+      Math.max(8, pos.bb - dy),
+      Math.max(8, window.innerHeight - rect.height - 8)
+    );
+    ui.setAiFloatPos({ br, bb });
   };
   const onUp = () => {
     handle.removeEventListener('pointermove', onMove);
@@ -985,12 +994,16 @@ function onTriggerClick() {
 function onDragHandleDown(event: PointerEvent) {
   if (!isFloat.value) return;
   const handle = event.currentTarget as HTMLElement;
-  // 没拖过时从当前实际位置接管（右下角定位 → left/top）
+  // 没拖过时从当前实际位置接管（CSS 默认右下角 → 距右/底偏移）
   const rect = panelRef.value?.getBoundingClientRect();
-  const pos = ui.aiFloatPos ?? (rect ? { x: rect.left, y: rect.top } : { x: 0, y: 0 });
+  const pos = ui.aiFloatPos
+    ?? (rect
+      ? { br: Math.max(0, window.innerWidth - rect.right), bb: Math.max(0, window.innerHeight - rect.bottom) }
+      : { br: 20, bb: 20 });
   const startX = event.clientX;
   const startY = event.clientY;
   const width = rect?.width ?? 420;
+  const height = rect?.height ?? 480;
 
   // setPointerCapture：指针移出把手后事件仍派发给把手，拖动不丢
   try {
@@ -999,9 +1012,16 @@ function onDragHandleDown(event: PointerEvent) {
     /* ignore */
   }
   const onMove = (e: PointerEvent) => {
-    const x = Math.min(Math.max(8, pos.x + e.clientX - startX), Math.max(8, window.innerWidth - width - 8));
-    const y = Math.min(Math.max(8, pos.y + e.clientY - startY), Math.max(8, window.innerHeight - 60));
-    ui.setAiFloatPos({ x, y });
+    // 指针右移/下移 = 面板靠右下更多 = 偏移变小；并夹在视口内（至少露出把手可拖回）
+    const br = Math.min(
+      Math.max(8, pos.br - (e.clientX - startX)),
+      Math.max(8, window.innerWidth - Math.min(width, window.innerWidth) - 8)
+    );
+    const bb = Math.min(
+      Math.max(8, pos.bb - (e.clientY - startY)),
+      Math.max(8, window.innerHeight - Math.min(height, window.innerHeight) - 8)
+    );
+    ui.setAiFloatPos({ br, bb });
   };
   const onUp = () => {
     handle.removeEventListener('pointermove', onMove);
