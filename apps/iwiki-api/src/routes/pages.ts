@@ -25,6 +25,7 @@ import {
   setPageEditors,
   recordPageEditors,
   getPageEditorsForDisplay,
+  getPageEditorIdsByPage,
   withCreatorAllowed,
   getTeamMemberRole,
   normalizeTeamGrants,
@@ -526,7 +527,7 @@ router.post('/batch-content', authMiddleware, (req, res) => {
   const placeholders = unique.map(() => '?').join(',');
   const rows = db
     .prepare(
-      `SELECT id, space_id, title, content, visibility, editor_id, updated_at
+      `SELECT id, space_id, title, content, visibility, editor_id, updated_at, published, deleted_at
        FROM pages WHERE id IN (${placeholders})`
     )
     .all(...unique) as {
@@ -537,10 +538,13 @@ router.post('/batch-content', authMiddleware, (req, res) => {
     visibility: Visibility;
     editor_id: string;
     updated_at: string;
+    published: number | null;
+    deleted_at: string | null;
   }[];
 
   const allowedByPage = getAllowedUserIdsByPage();
   const teamsByPage = getAllowedPageTeamsByPage();
+  const editorIdsByPage = getPageEditorIdsByPage();
   const spaceCache = getSpacesMap();
   const out: { id: string; content: string; updatedAt: string }[] = [];
 
@@ -559,9 +563,14 @@ router.post('/batch-content', authMiddleware, (req, res) => {
       visibility: row.visibility,
       allowedUserIds: allowedByPage.get(row.id) ?? [],
       allowedTeams: teamsByPage.get(row.id) ?? [],
-      editorUserIds: [] as string[],
+      // 协同编辑者必须装载：否则 private 文档的协作者在此接口会被误判不可见
+      editorUserIds: editorIdsByPage.get(row.id) ?? [],
       editors: [] as { id: string; name: string }[],
       viewCount: 0,
+      // 草稿与删除闸门：缺了这两字段，canViewPageCore 的 published/deleted 检查全部短路——
+      // 未发布草稿与回收站文档会经此接口泄漏内容
+      published: row.published === null || row.published === undefined ? true : Boolean(row.published),
+      deletedAt: row.deleted_at,
     };
     if (canViewPage(page, space, userId, granted)) {
       out.push({ id: row.id, content: row.content, updatedAt: row.updated_at });

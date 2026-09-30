@@ -31,6 +31,48 @@ function getDbSetting(key: string): string | null {
   return value || null;
 }
 
+/* ---- Agent 上下文窗口（管理员按模型设置；达到阈值触发压缩） ---- */
+
+const CONTEXT_WINDOWS_KEY = 'agent_context_windows';
+export const DEFAULT_CONTEXT_WINDOW_TOKENS = 32768;
+
+export type AgentContextWindows = {
+  /** 全局默认窗口（tokens） */
+  default: number;
+  /** 按模型 id 覆盖 */
+  models: Record<string, number>;
+};
+
+export function getAgentContextWindows(): AgentContextWindows {
+  const raw = getDbSetting(CONTEXT_WINDOWS_KEY);
+  const fallback: AgentContextWindows = { default: DEFAULT_CONTEXT_WINDOW_TOKENS, models: {} };
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw) as Partial<AgentContextWindows>;
+    return {
+      default: Number(parsed.default) > 0 ? Math.floor(Number(parsed.default)) : DEFAULT_CONTEXT_WINDOW_TOKENS,
+      models: parsed.models && typeof parsed.models === 'object' ? parsed.models : {},
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function setAgentContextWindows(windows: AgentContextWindows, updatedBy: string | null) {
+  db.prepare(
+    `INSERT INTO platform_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
+  ).run(CONTEXT_WINDOWS_KEY, JSON.stringify(windows), new Date().toISOString(), updatedBy);
+}
+
+/** 某模型的上下文窗口（tokens）：模型级覆盖 → 全局默认 */
+export function getModelContextWindow(modelId: string): number {
+  const windows = getAgentContextWindows();
+  const specific = windows.models[modelId];
+  const n = Number(specific);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : windows.default;
+}
+
 /** 读取并解密供应商 Key（历史明文自动兼容） */
 function getDbProviderKey(provider: BuiltinAiProviderId): string | null {
   return decryptSecret(getDbSetting(PROVIDER_KEYS[provider]));
@@ -163,6 +205,7 @@ export function getAiSettingsForAdmin() {
     configured: isAiConfigured(),
     defaultModel: getModelDefault(),
     effectiveDefaultModel: pickDefaultModel(availableIds, getModelDefault()),
+    contextWindows: getAgentContextWindows(),
     providers: {
       deepseek: getProviderAdminStatus('deepseek'),
     },

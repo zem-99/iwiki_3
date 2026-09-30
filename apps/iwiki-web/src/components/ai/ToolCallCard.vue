@@ -42,6 +42,7 @@ const defaultExpanded = computed(() => {
   if (props.step.status === 'running') return true;
   if (props.step.status === 'error') return true;
   if (props.step.name === 'search_kb' && (props.step.kbHits?.length ?? 0) > 0) return true;
+  // 读取/检索类的结果详情**默认收起**：卡片保持紧凑，点击展开查看
   return false;
 });
 const expanded = ref(defaultExpanded.value);
@@ -185,6 +186,9 @@ const runningHint = computed(() => {
               </button>
             </li>
           </ul>
+
+          <!-- 读取 / 检索 / 大纲 / 树等工具的结果详情（人类可读文本） -->
+          <pre v-if="step.detail" class="tcc__detail">{{ step.detail }}</pre>
         </div>
       </div>
     </div>
@@ -353,6 +357,21 @@ const runningHint = computed(() => {
   font-size: 0.8125rem;
   line-height: 1.55;
   color: var(--iwiki-text-secondary, var(--iwiki-text-2, #6b7280));
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.tcc__detail {
+  margin: 0.375rem 0 0.25rem;
+  padding: 0.5rem 0.625rem;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--iwiki-primary, #4f6ef7) 3%, transparent);
+  color: var(--iwiki-fg);
+  font-family: ui-monospace, 'SFMono-Regular', Consolas, 'Courier New', monospace;
+  font-size: 0.75rem;
+  line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
 }

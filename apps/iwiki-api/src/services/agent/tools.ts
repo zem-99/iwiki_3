@@ -15,6 +15,7 @@ import { ensurePersonalSpace, personalSpaceId } from '../personal-space.js';
 import { savePageWithMerge } from '../collab/collab-service.js';
 import { getLatestRevNo } from '../collab/revision-loader.js';
 import { setPublished } from '../page-state.js';
+import { setAllowedUsers } from '../permission.js';
 import { assertSpaceQuota } from '../space-quota.js';
 import { indexPageAsync } from '../rag-index.js';
 import { broadcastCatalogChange } from '../../websocket-server-new.js';
@@ -1002,10 +1003,16 @@ async function writeNote(
 
   const id = `page-${nanoid(8)}`;
   const today = now.toISOString().slice(0, 10);
+  /*
+   * Agent 笔记一律 private + 白名单仅创建者：这是个人知识沉淀，
+   * 默认公开会让共享空间里的 AI 笔记被全空间成员甚至（个人空间 public
+   * 穿透场景）无关用户看到——权限泄漏。需要分享时在权限弹窗手动加人。
+   */
   db.prepare(
     `INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count, updated_at, editor_mode, published, collab_mode)
-     VALUES (?, ?, NULL, ?, ?, ?, ?, 0, ?, 'rich', 0, 'collab')`
-  ).run(id, target.id, opts.title.trim().slice(0, 200), content, target.isPersonal ? 'private' : 'public', userId, today);
+     VALUES (?, ?, NULL, ?, ?, 'private', ?, 0, ?, 'rich', 0, 'collab')`
+  ).run(id, target.id, opts.title.trim().slice(0, 200), content, userId, today);
+  setAllowedUsers('page', id, [userId]);
   setPublished(id, true);
   indexPageAsync(id, opts.title.trim().slice(0, 200), content);
   broadcastCatalogChange(target.id, null);

@@ -45,6 +45,8 @@ export interface AgentStep {
   kbHits?: AgentKbHit[];
   webHits?: AgentWebHit[];
   noteRef?: AgentNoteRef;
+  /** 人类可读的工具结果详情（读取/检索类的正文或条目文本），卡片展开查看 */
+  detail?: string;
   startedAt?: number;
   progress?: string;
   linkIndex?: number;
@@ -69,6 +71,7 @@ export type AgentStreamEvent = (
       kbHits?: AgentKbHit[];
       webHits?: AgentWebHit[];
       noteRef?: AgentNoteRef;
+      detail?: string;
     }
   | { type: 'clarify'; question: string }
   | {

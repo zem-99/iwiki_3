@@ -1361,103 +1361,6 @@ onUnmounted(() => {
               <span class="ai-panel__title">AI 问答</span>
             </div>
 
-            <div class="ai-panel__sessions-wrap">
-              <button
-                type="button"
-                class="ai-panel__tool-btn"
-                :aria-expanded="sessionsOpen"
-                title="历史对话"
-                @click="sessionsOpen = !sessionsOpen; mountOpen = false; modelOpen = false; writingOpen = false"
-              >
-                历史
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M6 9l6 6 6-6"/>
-                </svg>
-              </button>
-              <div v-if="sessionsOpen" class="ai-panel__sessions-menu">
-                <button
-                  type="button"
-                  class="ai-panel__session-new"
-                  :disabled="streaming"
-                  @click="createNewChat"
-                >
-                  + 新建对话
-                </button>
-                <div class="ai-panel__session-list">
-                  <div
-                    v-for="s in chat.sessionList"
-                    :key="s.id"
-                    class="ai-panel__session-item"
-                    :class="{
-                      'ai-panel__session-item--active': s.id === chat.activeSessionId,
-                      'ai-panel__session-item--disabled': streaming,
-                    }"
-                    role="button"
-                    tabindex="0"
-                    @click="!streaming && switchToSession(s.id)"
-                    @keydown.enter.prevent="!streaming && switchToSession(s.id)"
-                  >
-                    <span class="ai-panel__session-title">{{ s.title }}</span>
-                    <button
-                      type="button"
-                      class="ai-panel__session-del"
-                      title="删除"
-                      aria-label="删除对话"
-                      :disabled="streaming"
-                      @click="removeSession(s.id, $event)"
-                    >
-                      ×
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              class="ai-panel__tool-btn ai-panel__tool-btn--primary"
-              :disabled="streaming"
-              title="新建对话"
-              @click="createNewChat"
-            >
-              新建
-            </button>
-
-            <div v-if="canUseWriting" class="ai-panel__writing-wrap">
-              <button
-                type="button"
-                class="ai-panel__tool-btn"
-                :class="{ 'ai-panel__tool-btn--on': writingOpen }"
-                :aria-expanded="writingOpen"
-                title="写作助手"
-                @click="toggleWriting"
-              >
-                写作
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                  <path d="M6 9l6 6 6-6"/>
-                </svg>
-              </button>
-              <div v-if="writingOpen" class="ai-panel__writing-menu">
-                <p class="ai-panel__writing-title">对《{{ docTitle }}》执行</p>
-                <button
-                  v-for="t in WRITING_TASKS"
-                  :key="t.value"
-                  type="button"
-                  class="ai-panel__writing-item"
-                  :disabled="writingRunning || streaming"
-                  @click="runWriting(t.value)"
-                >
-                  {{ t.label }}
-                </button>
-                <div class="ai-panel__writing-lang">
-                  <span>目标语言</span>
-                  <select v-model="writingLang" :disabled="writingRunning || streaming">
-                    <option v-for="lang in WRITING_LANGUAGES" :key="lang" :value="lang">{{ lang }}</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
             <div v-if="modelOptions.length > 0" class="ai-panel__model-wrap">
               <button
                 type="button"
@@ -1538,6 +1441,103 @@ onUnmounted(() => {
         </div>
 
         <div class="ai-panel__mount">
+          <div class="ai-panel__sessions-wrap">
+              <button
+                type="button"
+                class="ai-panel__tool-btn"
+                :aria-expanded="sessionsOpen"
+                title="历史对话"
+                @click="sessionsOpen = !sessionsOpen; mountOpen = false; modelOpen = false; writingOpen = false"
+              >
+                历史
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M6 9l6 6 6-6"/>
+                </svg>
+              </button>
+            <div v-if="sessionsOpen" class="ai-panel__sessions-menu">
+                <button
+                  type="button"
+                  class="ai-panel__session-new"
+                  :disabled="streaming"
+                  @click="createNewChat"
+                >
+                  + 新建对话
+                </button>
+              <div class="ai-panel__session-list">
+                <div
+                    v-for="s in chat.sessionList"
+                    :key="s.id"
+                    class="ai-panel__session-item"
+                    :class="{
+                      'ai-panel__session-item--active': s.id === chat.activeSessionId,
+                      'ai-panel__session-item--disabled': streaming,
+                    }"
+                    role="button"
+                    tabindex="0"
+                    @click="!streaming && switchToSession(s.id)"
+                    @keydown.enter.prevent="!streaming && switchToSession(s.id)"
+                  >
+                    <span class="ai-panel__session-title">{{ s.title }}</span>
+                    <button
+                      type="button"
+                      class="ai-panel__session-del"
+                      title="删除"
+                      aria-label="删除对话"
+                      :disabled="streaming"
+                      @click="removeSession(s.id, $event)"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              class="ai-panel__tool-btn ai-panel__tool-btn--primary"
+              :disabled="streaming"
+              title="新建对话"
+              @click="createNewChat"
+            >
+              新建
+            </button>
+
+          <div v-if="canUseWriting" class="ai-panel__writing-wrap">
+              <button
+                type="button"
+                class="ai-panel__tool-btn"
+                :class="{ 'ai-panel__tool-btn--on': writingOpen }"
+                :aria-expanded="writingOpen"
+                title="写作助手"
+                @click="toggleWriting"
+              >
+                写作
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M6 9l6 6 6-6"/>
+                </svg>
+              </button>
+            <div v-if="writingOpen" class="ai-panel__writing-menu">
+                <p class="ai-panel__writing-title">对《{{ docTitle }}》执行</p>
+                <button
+                  v-for="t in WRITING_TASKS"
+                  :key="t.value"
+                  type="button"
+                  class="ai-panel__writing-item"
+                  :disabled="writingRunning || streaming"
+                  @click="runWriting(t.value)"
+                >
+                  {{ t.label }}
+                </button>
+              <div class="ai-panel__writing-lang">
+                  <span>目标语言</span>
+                  <select v-model="writingLang" :disabled="writingRunning || streaming">
+                    <option v-for="lang in WRITING_LANGUAGES" :key="lang" :value="lang">{{ lang }}</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
           <div class="ai-panel__mount-wrap">
             <button
               type="button"
@@ -1952,9 +1952,12 @@ onUnmounted(() => {
   width: var(--ai-float-w, 28rem);
   min-width: min(20rem, calc(100vw - 2rem));
   max-width: calc(100vw - 2.5rem);
-  max-height: min(40rem, calc(100vh - 5rem));
+  max-height: min(46rem, calc(100vh - 4.5rem));
   z-index: 90;
-  box-shadow: var(--iwiki-shadow-lg);
+  border-radius: 14px;
+  box-shadow:
+    0 18px 50px -12px rgba(15, 23, 42, 0.22),
+    0 4px 16px -4px rgba(15, 23, 42, 0.1);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -2140,9 +2143,10 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.375rem 1rem;
-  padding: 0.75rem 1rem;
+  gap: 0.375rem 0.75rem;
+  padding: 0.625rem 0.875rem;
   border-bottom: 1px solid var(--iwiki-border-subtle);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--iwiki-primary, #4f6ef7) 4%, transparent), transparent);
   background: color-mix(in srgb, var(--iwiki-muted) 45%, var(--iwiki-card));
   flex-shrink: 0;
   position: relative;

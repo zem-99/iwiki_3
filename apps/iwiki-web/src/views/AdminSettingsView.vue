@@ -25,6 +25,12 @@ const {
   agentSearchWebApiKey,
   agentSaving,
   saveAgentSettings,
+  contextWindowDefault,
+  contextWindowModels,
+  contextWindowSaving,
+  saveContextWindows,
+  contextWindowFor,
+  setContextWindowFor,
   setModelEnabledForUsers,
   modelAccessSaving,
   defaultModelOptions,
@@ -585,6 +591,45 @@ watch(activeSection, (section) => {
                   <SlButton type="submit" size="sm" :disabled="agentSaving">保存 Agent 配置</SlButton>
                 </div>
               </form>
+            </div>
+          </div>
+
+          <!-- 上下文窗口：达到 95% 触发压缩并沉淀个人知识库 -->
+          <div class="admin-agent__web">
+            <h4 class="admin-agent__sub">上下文窗口（tokens）</h4>
+            <p class="admin-hint admin-hint--tight">
+              Agent 对话的上下文窗口按模型设置。对话估算 token 达到窗口的
+              <strong>95%</strong> 时自动压缩：中段对话整理为摘要，原文沉淀到用户的
+              个人知识库《AI 对话沉淀（自动 · 压缩上下文）》文档并进入检索索引。
+              未单独设置的模型使用全局默认。
+            </p>
+            <div class="admin-form admin-form--stack">
+              <label class="admin-agent__sub">全局默认（tokens，不小于 1024）</label>
+              <input
+                v-model.number="contextWindowDefault"
+                type="number"
+                min="1024"
+                step="1024"
+                class="admin-form__input"
+              />
+              <label class="admin-agent__sub">按模型覆盖（留空使用全局默认）</label>
+              <div v-for="model in aiSettings?.models ?? []" :key="model.id" class="admin-agent__cw-row">
+                <span class="admin-agent__cw-label">{{ model.label }}（{{ model.id }}）</span>
+                <input
+                  type="number"
+                  min="1024"
+                  step="1024"
+                  class="admin-form__input admin-agent__cw-input"
+                  :value="contextWindowFor(model.id)"
+                  :placeholder="`默认 ${contextWindowDefault}`"
+                  @input="setContextWindowFor(model.id, Number(($event.target as HTMLInputElement).value))"
+                />
+              </div>
+              <div class="admin-form__actions">
+                <SlButton type="button" size="sm" :disabled="contextWindowSaving" @click="saveContextWindows">
+                  {{ contextWindowSaving ? '保存中…' : '保存窗口设置' }}
+                </SlButton>
+              </div>
             </div>
           </div>
         </section>
@@ -1236,6 +1281,30 @@ watch(activeSection, (section) => {
   border-top: 1px solid var(--iwiki-border-subtle);
   padding-top: 0.875rem;
   max-width: 560px;
+}
+.admin-agent__cw-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+.admin-agent__cw-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  color: var(--iwiki-fg-secondary);
+}
+.admin-agent__cw-input {
+  flex: none;
+  width: 9.5rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.8125rem;
 }
 .admin-agent__sub {
   margin: 0 0 0.25rem;

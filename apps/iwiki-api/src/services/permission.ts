@@ -293,7 +293,8 @@ export function getParentIdsWithChildren(pageIds: string[]): Set<string> {
 /** SQLite 变量上限保护：IN (...) 列表超过此值就分批查询 */
 const SQL_VAR_CHUNK = 500;
 
-function chunkIds(ids: string[]): string[][] {
+/** 导出供 RAG 索引查询复用（pageIds 全量传入时会超 SQLite 变量上限） */
+export function chunkIds(ids: string[]): string[][] {
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += SQL_VAR_CHUNK) chunks.push(ids.slice(i, i + SQL_VAR_CHUNK));
   return chunks;

@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid';
 import { db, isVec0Available } from '../db/init.js';
-import { mapPage } from './permission.js';
+import { chunkIds, mapPage } from './permission.js';
 import { buildPageChunks, RAG_CHUNK_VERSION } from './rag-chunk.js';
 import { isRagVectorConfigured } from './rag-settings.js';
 import { createEmbeddings } from './siliconflow.js';
@@ -301,12 +301,17 @@ export function countStaleChunks(): number {
 export function loadChunksForPages(pageIds: string[]): StoredRagChunk[] {
   if (!pageIds.length) return [];
 
-  const placeholders = pageIds.map(() => '?').join(',');
-  const rows = db
-    .prepare(`SELECT c.* FROM page_rag_chunks c
+  // pageIds 可能是用户全部可访问文档（数千），必须分批 IN 查询（SQLite 变量上限）
+  const rows = chunkIds(pageIds).flatMap((ids) => {
+    const placeholders = ids.map(() => '?').join(',');
+    return db
+      .prepare(
+        `SELECT c.* FROM page_rag_chunks c
       JOIN pages p ON p.id = c.page_id AND p.deleted_at IS NULL
-      WHERE c.page_id IN (${placeholders})`)
-    .all(...pageIds) as RagChunkRow[];
+      WHERE c.page_id IN (${placeholders})`
+      )
+      .all(...ids) as RagChunkRow[];
+  }) as RagChunkRow[];
 
   return rows
     .map((row) => ({
@@ -322,7 +327,8 @@ export function loadChunksForPages(pageIds: string[]): StoredRagChunk[] {
     .filter((row) => row.embedding.length > 0);
 }
 
-/** 用 sqlite-vec 做 KNN 召回，返回按距离升序的 chunk id（限定在 pageIds 范围内） */
+/** 用 sqlite-vec 做 KNN 召回，返回按距离升序的 chunk id（限定在 pageIds 范围内）。
+ * pageIds 分批查询后合并重排取前 k（整表 IN 会超 SQLite 变量上限导致整条语句失败）。 */
 export function searchChunksKnn(
   pageIds: string[],
   queryVector: number[],
@@ -331,10 +337,12 @@ export function searchChunksKnn(
   if (!pageIds.length || !queryVector.length) return [];
   if (!isVec0Available() || !hasVec0Table()) return [];
 
-  const pagePlaceholders = pageIds.map(() => '?').join(',');
-  const vecRows = db
-    .prepare(
-      `SELECT rowid, distance
+  const all: { rowid: number; distance: number }[] = [];
+  for (const ids of chunkIds(pageIds)) {
+    const pagePlaceholders = ids.map(() => '?').join(',');
+    const vecRows = db
+      .prepare(
+        `SELECT rowid, distance
        FROM rag_chunks_vec0
        WHERE embedding MATCH ?
          AND rowid IN (SELECT c.rowid FROM page_rag_chunks c
@@ -342,18 +350,24 @@ export function searchChunksKnn(
            WHERE c.page_id IN (${pagePlaceholders}))
        ORDER BY distance
        LIMIT ?`
-    )
-    .all(toF32(queryVector), ...pageIds, k) as { rowid: number; distance: number }[];
+      )
+      .all(toF32(queryVector), ...ids, k) as { rowid: number; distance: number }[];
+    all.push(...vecRows);
+  }
 
-  if (!vecRows.length) return [];
+  if (!all.length) return [];
 
-  const rowidPlaceholders = vecRows.map(() => '?').join(',');
+  // 各批 top-k 合并后按距离重排，取全局前 k
+  all.sort((a, b) => a.distance - b.distance);
+  const top = all.slice(0, k);
+
+  const rowidPlaceholders = top.map(() => '?').join(',');
   const idRows = db
     .prepare(`SELECT rowid, id FROM page_rag_chunks WHERE rowid IN (${rowidPlaceholders})`)
-    .all(...vecRows.map((r) => r.rowid)) as { rowid: number; id: string }[];
+    .all(...top.map((r) => r.rowid)) as { rowid: number; id: string }[];
 
   const idByRowid = new Map(idRows.map((r) => [r.rowid, r.id]));
-  return vecRows
+  return top
     .map((r) => idByRowid.get(r.rowid))
     .filter((id): id is string => Boolean(id));
 }
@@ -375,10 +389,13 @@ export function cosineSimilarity(a: number[], b: number[]): number {
 export function getPageMapForIds(pageIds: string[]) {
   if (!pageIds.length) return new Map<string, ReturnType<typeof mapPage>>();
 
-  const placeholders = pageIds.map(() => '?').join(',');
-  const rows = db
-    .prepare(`SELECT * FROM pages WHERE deleted_at IS NULL AND id IN (${placeholders})`)
-    .all(...pageIds) as Parameters<typeof mapPage>[0][];
+  // 同样分批：pageIds 为用户全部可访问文档时可能超 SQLite 变量上限
+  const rows = chunkIds(pageIds).flatMap((ids) => {
+    const placeholders = ids.map(() => '?').join(',');
+    return db
+      .prepare(`SELECT * FROM pages WHERE deleted_at IS NULL AND id IN (${placeholders})`)
+      .all(...ids) as Parameters<typeof mapPage>[0][];
+  });
 
   return new Map(rows.map((row) => [row.id, mapPage(row)]));
 }

@@ -54,14 +54,14 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
   const aiFloatWidth = ref((() => {
     try {
       const n = Number(localStorage.getItem('iwiki-ai-float-width'));
-      if (Number.isFinite(n) && n >= 320 && n <= 680) return Math.round(n);
+      if (Number.isFinite(n) && n >= 320 && n <= 760) return Math.round(n);
     } catch {
       /* ignore */
     }
-    return 420;
+    return 480;
   })());
   function setAiFloatWidth(px: number) {
-    aiFloatWidth.value = Math.min(680, Math.max(320, Math.round(px)));
+    aiFloatWidth.value = Math.min(760, Math.max(320, Math.round(px)));
     saveItem('iwiki-ai-float-width', String(aiFloatWidth.value));
   }
 
@@ -105,10 +105,8 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
     return undefined;
   });
 
-  /** 文档页、空间目录页、搜索时使用右下角浮窗 */
-  const aiFloating = computed(
-    () => searchOpen.value || isReadingDoc.value || isSpaceBrowse.value
-  );
+  /** AI 助手统一使用右下角浮窗（含主页）：不再区分内嵌/浮动两种形态 */
+  const aiFloating = computed(() => true);
 
   const aiContext = computed((): AiContext => {
     if (searchOpen.value) return 'search';

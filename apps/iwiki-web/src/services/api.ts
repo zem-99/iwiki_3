@@ -1682,6 +1682,14 @@ export const api = {
     });
   },
 
+  /** Agent 上下文窗口（tokens）：全局默认 + 按模型覆盖；达窗口 95% 触发压缩并沉淀个人知识库 */
+  saveAdminContextWindows(data: { default: number; models: Record<string, number> }) {
+    return request<AiSettingsStatus>('/admin/settings/ai', {
+      method: 'PUT',
+      body: JSON.stringify({ contextWindows: data }),
+    });
+  },
+
   clearAdminAiSettings(provider: AiProviderId = 'deepseek') {
     return request<AiSettingsStatus>('/admin/settings/ai', {
       method: 'DELETE',
@@ -2166,6 +2174,11 @@ export type AiSettingsStatus = {
       configured: boolean;
       maskedKey: string | null;
     };
+  };
+  /** Agent 上下文窗口（tokens）：全局默认 + 按模型覆盖（达到 95% 触发压缩） */
+  contextWindows?: {
+    default: number;
+    models: Record<string, number>;
   };
 };
 
