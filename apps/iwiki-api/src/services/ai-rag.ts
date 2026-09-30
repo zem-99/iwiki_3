@@ -1,7 +1,9 @@
 import { db, isVec0Available } from '../db/init.js';
 import {
   buildAccessContext,
+  canViewPage,
   canViewPageInContext,
+  getGrantedPageIds,
   getSpacesMap,
   mapPage,
   mapPageForList,
@@ -279,6 +281,36 @@ type PickedChunk = ScorableChunk & { score: number };
 /**
  * 组装最终结果：同页相邻块合并 → 按分数排序 → 生成带来源编号的上下文块和引用
  */
+/**
+ * 【出口兜底】对最终命中要进上下文的文档，逐篇用**单页全链路判权**复核
+ * （mapPage 完整装载 + canViewPage，与 GET /pages/:id 完全同构）。
+ *
+ * 上游批量判定（getAccessiblePages → canViewPageInContext）理应已过滤，
+ * 但权限是红线：任何未知的批量装载/判定漏洞都不允许把无权限文档的
+ * chunk 内容送进模型上下文——在此用独立路径再拦一道，宁可多查几十次。
+ */
+function enforceExitPermission(userId: string, picked: PickedChunk[]): PickedChunk[] {
+  if (!picked.length) return picked;
+  const pageIds = [...new Set(picked.map((c) => c.pageId))];
+  const pageMap = getPageMapForIds(pageIds);
+  const spaceMap = getSpacesMap();
+  const granted = getGrantedPageIds(userId);
+  const allowed = new Set<string>();
+  for (const page of pageMap.values()) {
+    if (page.deletedAt) continue;
+    const space = spaceMap.get(page.spaceId);
+    if (!space) continue;
+    if (canViewPage(page, space, userId, granted)) allowed.add(page.id);
+  }
+  const filtered = picked.filter((c) => allowed.has(c.pageId));
+  if (filtered.length !== picked.length) {
+    console.warn(
+      `[rag] 出口权限复核拦截 ${picked.length - filtered.length} 个无权限 chunk（user=${userId}）`
+    );
+  }
+  return filtered;
+}
+
 function buildResultFromChunks(
   picked: PickedChunk[],
   mode: 'vector' | 'keyword'
@@ -416,7 +448,7 @@ function retrieveWithKeywords(
   }
 
   return {
-    ...buildResultFromChunks(picked, 'keyword'),
+    ...buildResultFromChunks(enforceExitPermission(userId, picked), 'keyword'),
     scopePage,
   };
 }
@@ -504,7 +536,7 @@ async function retrieveWithVectors(
   }
 
   return {
-    ...buildResultFromChunks(picked, 'vector'),
+    ...buildResultFromChunks(enforceExitPermission(userId, picked), 'vector'),
     scopePage: scopePage && getPageMapForIds([scopePage.id]).has(scopePage.id) ? scopePage : undefined,
   };
 }
