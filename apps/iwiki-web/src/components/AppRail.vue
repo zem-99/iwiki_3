@@ -31,7 +31,7 @@ const items = computed<RailItem[]>(() => {
   const list: RailItem[] = [
     { key: 'spaces', label: '知识库', to: 'spaces', icon: NAV_ICON_SPACES },
     { key: 'my-documents', label: '我的文档', to: 'my-documents', icon: NAV_ICON_DOCUMENTS },
-    { key: 'assignments', label: '作业', to: 'my-assignments', icon: NAV_ICON_ASSIGNMENTS },
+    { key: 'assignments', label: '收集', to: 'my-assignments', icon: NAV_ICON_ASSIGNMENTS },
     { key: 'teams', label: '用户组', to: 'teams', icon: NAV_ICON_TEAMS },
   ];
   if (wiki.isPlatformAdmin) {

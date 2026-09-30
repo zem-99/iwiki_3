@@ -56,7 +56,9 @@ export function initSchema() {
       /* 截止修改时间（ISO 字符串）；NULL = 不限时。过期后学生不能再提交/修改 */
       due_at TEXT,
       created_by TEXT NOT NULL REFERENCES users(id),
-      created_at TEXT NOT NULL
+      created_at TEXT NOT NULL,
+      /* 可选：模板文档（发起者选一篇文档，提交时其内容作为作业初始内容） */
+      template_page_id TEXT REFERENCES pages(id) ON DELETE SET NULL
     );
     /* 一篇文档即一份作业；每人每收集只有一份（重复提交=更新同一篇） */
     CREATE TABLE IF NOT EXISTS assignment_submissions (
@@ -307,6 +309,7 @@ export function initSchema() {
   ensurePageEditorModeColumn();
   ensurePagePermissionModeColumn();
   ensurePageTrashColumn();
+  ensureAssignmentColumns();
   ensurePageTypeColumns();
   ensurePageDraftTeamsColumn();
   ensurePageRagChunksTable();
@@ -457,6 +460,16 @@ function ensurePageTrashColumn() {
     db.exec(`ALTER TABLE pages ADD COLUMN deletion_batch_id TEXT DEFAULT NULL`);
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_pages_deleted_at ON pages(deleted_at)');
+}
+
+/** 作业收集表加列：模板文档（存量库兼容） */
+function ensureAssignmentColumns() {
+  const hasTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='assignment_collections'").get();
+  if (!hasTable) return;
+  const cols = db.prepare('PRAGMA table_info(assignment_collections)').all() as { name: string }[];
+  if (!cols.some((c) => c.name === 'template_page_id')) {
+    db.exec(`ALTER TABLE assignment_collections ADD COLUMN template_page_id TEXT REFERENCES pages(id) DEFAULT NULL`);
+  }
 }
 
 /** 页面类型配置：旧页面统一视为富文档，结构化配置与正文分离。 */

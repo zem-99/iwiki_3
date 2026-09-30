@@ -64,6 +64,20 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
     aiFloatWidth.value = Math.min(760, Math.max(320, Math.round(px)));
     saveItem('iwiki-ai-float-width', String(aiFloatWidth.value));
   }
+  /** 浮窗高度（px）：底缘 / 右下角手柄拖拽调整 */
+  const aiFloatHeight = ref((() => {
+    try {
+      const n = Number(localStorage.getItem('iwiki-ai-float-height'));
+      if (Number.isFinite(n) && n >= 420 && n <= 920) return Math.round(n);
+    } catch {
+      /* ignore */
+    }
+    return 640;
+  })());
+  function setAiFloatHeight(px: number) {
+    aiFloatHeight.value = Math.min(920, Math.max(420, Math.round(px)));
+    saveItem('iwiki-ai-float-height', String(aiFloatHeight.value));
+  }
 
   /** 浮窗自由定位：拖动头部后记忆（null = 默认右下角） */
   const aiFloatPos = ref<{ x: number; y: number } | null>((() => {
@@ -254,6 +268,8 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
     setAiPinned,
     aiFloatWidth,
     setAiFloatWidth,
+    aiFloatHeight,
+    setAiFloatHeight,
     aiFloatPos,
     setAiFloatPos,
     aiFloating,

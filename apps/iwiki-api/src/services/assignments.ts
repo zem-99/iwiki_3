@@ -19,6 +19,7 @@ export type CollectionRow = {
   due_at: string | null;
   created_by: string;
   created_at: string;
+  template_page_id?: string | null;
 };
 
 export type SubmissionRow = {

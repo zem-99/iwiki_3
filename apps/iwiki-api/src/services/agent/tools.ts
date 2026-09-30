@@ -856,10 +856,12 @@ async function searchWeb(query: string, signal?: AbortSignal): Promise<AgentTool
       webHits: [],
     };
   }
+  const via = hits[0]?.via;
+  const viaNote = via === 'bing' ? '（免费搜索引擎，结果质量有限，建议 fetch_url 精读原文）' : '';
   return {
     ok: true,
     data: { hits },
-    summary: `全网搜索「${query.slice(0, 24)}」：${hits.length} 条结果`,
+    summary: `全网搜索「${query.slice(0, 24)}」：${hits.length} 条结果${viaNote}`,
     webHits: hits,
   };
 }

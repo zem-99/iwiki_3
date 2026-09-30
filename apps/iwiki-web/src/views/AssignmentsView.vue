@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- * 空间作业收集：老师发起收集、学生提交作业、老师/批改同学查看全部提交。
+ * 空间收集收集：老师发起收集、学生提交收集、老师/批改同学查看全部提交。
  *
  * 可见性模型（与后端一致）：
- * - 作业文档 private + 白名单仅本人，普通同学互相看不到；
- * - 指定老师与批改同学（空间级作业角色）在判权层动态放行查看全部提交；
+ * - 收集文档 private + 白名单仅本人，普通同学互相看不到；
+ * - 指定老师与批改同学（空间级收集角色）在判权层动态放行查看全部提交；
  * - 截止修改时间过后学生不能再提交 / 修改（老师不受限）。
  */
 import { computed, onMounted, ref } from 'vue';
@@ -65,7 +65,7 @@ const teachersText = ref('');
 const reviewersText = ref('');
 const savingRoles = ref(false);
 
-// 提交作业
+// 提交收集
 const submitTitle = ref('');
 const submitContent = ref('');
 const submitting = ref(false);
@@ -157,7 +157,7 @@ async function submitWork() {
       title: submitTitle.value,
       content: submitContent.value,
     });
-    // 直接进入作业文档编辑
+    // 直接进入收集文档编辑
     window.location.href = appPath(`space/${spaceId.value}/page/${pageId}/edit`);
   } catch (e) {
     error.value = e instanceof Error ? e.message : '提交失败';
@@ -173,7 +173,7 @@ function formatDue(value: string | null): string {
 
 onMounted(async () => {
   await load();
-  // 从「我的作业」入口直达某个收集的详情
+  // 从「我的收集」入口直达某个收集的详情
   const focus = typeof route.query.collection === 'string' ? route.query.collection : '';
   if (focus && collections.value.some((c) => c.id === focus)) {
     await openDetail(focus);
@@ -185,8 +185,8 @@ onMounted(async () => {
   <div class="assignments">
     <header class="assignments__head">
       <div>
-        <p class="iwiki-eyebrow">作业收集</p>
-        <h1 class="iwiki-page-title">空间作业</h1>
+        <p class="iwiki-eyebrow">收集收集</p>
+        <h1 class="iwiki-page-title">空间收集</h1>
         <p v-if="myRole" class="assignments__role">
           你在该空间的身份：{{ myRole === 'teacher' ? '指定老师' : '批改同学' }}
         </p>
@@ -203,7 +203,7 @@ onMounted(async () => {
     <!-- 收集列表 -->
     <div v-else-if="!detail" class="assignments__list">
       <p v-if="!collections.length" class="assignments__empty">
-        还没有作业收集{{ canManage ? '，点击右上角「发起收集」创建' : '' }}。
+        还没有收集收集{{ canManage ? '，点击右上角「发起收集」创建' : '' }}。
       </p>
       <button
         v-for="item in collections"
@@ -236,22 +236,22 @@ onMounted(async () => {
 
         <!-- 我的提交 -->
         <section class="assignments__section">
-          <h3>我的作业</h3>
+          <h3>我的收集</h3>
           <p v-if="detail.mySubmission" class="assignments__mine">
             已提交 ·
             <router-link
               :to="appPath(`space/${spaceId}/page/${detail.mySubmission.pageId}`)"
               class="assignments__link"
             >
-              打开我的作业文档
+              打开我的收集文档
             </router-link>
             <span v-if="detail.locked" class="assignments__locked">（已过截止时间，不能修改）</span>
           </p>
           <template v-else>
             <p v-if="detail.locked" class="assignments__locked">已过截止时间，不能再提交。</p>
             <template v-else>
-              <p class="assignments__hint">填写标题（默认「你的名字 + 的作业」），可直接提交后进入文档编辑。</p>
-              <input v-model="submitTitle" class="assignments__input" placeholder="作业标题（可留空）" />
+              <p class="assignments__hint">填写标题（默认「你的名字 + 的收集」），可直接提交后进入文档编辑。</p>
+              <input v-model="submitTitle" class="assignments__input" placeholder="收集标题（可留空）" />
               <textarea
                 v-model="submitContent"
                 class="assignments__textarea"
@@ -259,7 +259,7 @@ onMounted(async () => {
                 placeholder="初始内容（可留空，提交后在文档里继续写）"
               />
               <SlButton size="sm" :disabled="submitting" @click="submitWork">
-                {{ submitting ? '提交中…' : '提交作业' }}
+                {{ submitting ? '提交中…' : '提交收集' }}
               </SlButton>
             </template>
           </template>
@@ -292,12 +292,12 @@ onMounted(async () => {
     </div>
 
     <!-- 发起收集 -->
-    <SlModal :model-value="showCreate" title="发起作业收集" width="440px" @update:model-value="showCreate = false">
+    <SlModal :model-value="showCreate" title="发起收集收集" width="440px" @update:model-value="showCreate = false">
       <div class="assignments__form">
         <label>标题</label>
-        <input v-model="newTitle" class="assignments__input" placeholder="如：第三次作业" />
+        <input v-model="newTitle" class="assignments__input" placeholder="如：第三次收集" />
         <label>说明（可选）</label>
-        <textarea v-model="newDesc" class="assignments__textarea" rows="3" placeholder="作业要求" />
+        <textarea v-model="newDesc" class="assignments__textarea" rows="3" placeholder="收集要求" />
         <label>截止修改时间（可选，过后学生不能提交 / 修改）</label>
         <input v-model="newDue" type="datetime-local" class="assignments__input" />
       </div>
@@ -313,7 +313,7 @@ onMounted(async () => {
     <SlModal :model-value="showRoles" title="批改设置" width="440px" @update:model-value="showRoles = false">
       <div class="assignments__form">
         <p class="assignments__hint">
-          指定老师可发起收集、查看并修改截止时间；批改同学只能查看全部作业。
+          指定老师可发起收集、查看并修改截止时间；批改同学只能查看全部收集。
           两者按用户名填写（用顿号或逗号分隔）。
         </p>
         <label>指定老师</label>
