@@ -678,6 +678,11 @@ export const useWikiStore = defineStore('wiki', () => {
     const parentPageId = opts?.parentPageId ?? null;
     const key = catalogKey(spaceId, parentPageId);
     const offset = opts?.offset ?? 0;
+    // 同 loadSpaceTree：空间对我不可见时不请求（分享单篇文档场景），返回空目录
+    const guard = spaceId ? getSpace(spaceId) : undefined;
+    if (guard && !canViewSpace(guard)) {
+      return { hasMore: false, total: 0 };
+    }
     if (!opts?.force && !opts?.append && catalogLoaded.value.has(key) && offset === 0) {
       return {
         hasMore: Boolean(catalogHasMore.value[key]),
@@ -750,6 +755,13 @@ export const useWikiStore = defineStore('wiki', () => {
    */
   async function loadSpaceTree(spaceId: string, opts?: { force?: boolean }) {
     if (!spaceId) return false;
+    /*
+     * 别人分享给我的单篇文档：正文可见，但它所在的空间（例如对方的个人空间）对我不可见。
+     * 这时候拉目录树/目录会被后端 403「无权查看该空间」，异步抛出还会冒成未捕获错误。
+     * 空间不可见就别请求——侧栏照常显示当前这篇文档。
+     */
+    const guard = getSpace(spaceId);
+    if (guard && !canViewSpace(guard)) return false;
     if (!opts?.force && treeLoaded.value.has(spaceId)) return true;
     if (catalogLoading.value.has(catalogKey(spaceId, null))) return false;
 

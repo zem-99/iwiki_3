@@ -162,6 +162,43 @@ test('个人空间 private 文档，无关登录用户不可见', () => {
   assert.equal(core(p, s, OUTSIDER), false);
 });
 
+test('个人空间 private 文档，所有者本人可见', () => {
+  const s = makeSpace({ id: 's_personal', isPersonal: true, ownerId: MEMBER, teamId: 'team-default' });
+  const p = makePage({ spaceId: 's_personal', visibility: 'private', editorId: MEMBER });
+  assert.equal(core(p, s, MEMBER), true);
+});
+
+test('泄漏回归：他人个人空间的 private 文档，平台管理员不可见', () => {
+  // 管理员放行只覆盖非个人空间；个人空间是「本人的私密文稿」，
+  // 连平台管理员也不能凭身份直读（前端镜像判权同样排除个人空间）。
+  const s = makeSpace({ id: 's_personal', isPersonal: true, ownerId: MEMBER, teamId: 'team-default' });
+  const p = makePage({ spaceId: 's_personal', visibility: 'private', editorId: MEMBER });
+  assert.equal(core(p, s, ADMIN, { isAdmin: true }), false);
+});
+
+test('个人空间 private 文档：白名单里的他人可见（显式授权穿透）', () => {
+  const s = makeSpace({ id: 's_personal', isPersonal: true, ownerId: MEMBER, teamId: 'team-default' });
+  const p = makePage({
+    spaceId: 's_personal',
+    visibility: 'private',
+    editorId: MEMBER,
+    allowedUserIds: [OUTSIDER],
+  });
+  assert.equal(core(p, s, OUTSIDER), true);
+});
+
+test('个人空间 private 文档：访问申请获批（grant）可越闸门', () => {
+  const s = makeSpace({ id: 's_personal', isPersonal: true, ownerId: MEMBER, teamId: 'team-default' });
+  const p = makePage({ spaceId: 's_personal', visibility: 'private', editorId: MEMBER });
+  assert.equal(core(p, s, OUTSIDER, { granted: ['p1'] }), true);
+});
+
+test('个人空间 public 文档，平台管理员可见（公开分享语义不变）', () => {
+  const s = makeSpace({ id: 's_personal', isPersonal: true, ownerId: MEMBER, teamId: 'team-default' });
+  const p = makePage({ spaceId: 's_personal', editorId: MEMBER });
+  assert.equal(core(p, s, ADMIN, { isAdmin: true }), true);
+});
+
 /* ------------------------------------------------------------------ */
 /* 草稿与删除                                                           */
 /* ------------------------------------------------------------------ */
@@ -284,6 +321,7 @@ function seed() {
   insPage.run('p_notice', S_CLASS, '班级公告', '公告正文', 'public', T_TEACHER);
   insPage.run('p_hw_a', S_CLASS, '学生A的作业', 'A 的解答', 'private', T_STUDENT_A);
   insPage.run('p_per_public', S_PER_A, 'A 的公开笔记', '笔记', 'public', T_STUDENT_A);
+  insPage.run('p_per_private', S_PER_A, 'A 的私密笔记', '私密正文', 'private', T_STUDENT_A);
 
   // 学生A的作业白名单只有自己；登记提交记录；张老师是指定老师
   dbi.prepare('INSERT INTO page_allowed_users (page_id, user_id) VALUES (?, ?)').run('p_hw_a', T_STUDENT_A);
@@ -338,6 +376,20 @@ test('泄漏回归：组空间 public 的班级公告，平台管理员可见', 
 
 test('个人空间 public 文档：非成员可看（个人空间公开分享语义）', () => {
   assert.equal(canViewReal('p_per_public', T_TEACHER), true);
+});
+
+test('集成：个人空间 private 文档，所有者本人可见', () => {
+  assert.equal(canViewReal('p_per_private', T_STUDENT_A), true);
+});
+
+test('泄漏回归：他人个人空间的 private 文档，平台管理员也不可见（本轮泄漏）', () => {
+  // 复现路径：平台管理员打开他人个人空间的文档链接 → 页面显示「无权查看此文档」，
+  // 但 AI 浮窗的 read_current_doc 与 search_kb 仍能读到内容（管理员放行排在个人空间闸门之前）。
+  assert.equal(canViewReal('p_per_private', ADMIN), false);
+});
+
+test('集成：他人个人空间的 private 文档，同组同学不可见', () => {
+  assert.equal(canViewReal('p_per_private', T_STUDENT_B), false);
 });
 
 test('集成：mapPage 正确装载白名单（防装载回归）', () => {
