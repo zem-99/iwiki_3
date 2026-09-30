@@ -19,6 +19,30 @@ const emit = defineEmits<{
   (e: 'retry', step: AgentStep): void;
 }>();
 
+/** 每类工具的语义图标（24 网格描边路径） */
+const TOOL_ICONS: Record<string, string[]> = {
+  search_kb: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M21 21l-4.35-4.35'],
+  search_web: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M3 12h18', 'M12 3c2.5 2.6 3.8 5.7 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.7-3.8-9s1.3-6.4 3.8-9z'],
+  fetch_url: ['M14 3v4a1 1 0 0 0 1 1h4', 'M5 3h9l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M9 13h6'],
+  read_doc: ['M13.6 3.2H7.4A2.4 2.4 0 0 0 5 5.6v12.8a2.4 2.4 0 0 0 2.4 2.4h9.2a2.4 2.4 0 0 0 2.4-2.4V8.6z', 'M13.6 3.2v4.2a1.2 1.2 0 0 0 1.2 1.2h4.2', 'M9 13.4h6', 'M9 17h4'],
+  read_current_doc: ['M13.6 3.2H7.4A2.4 2.4 0 0 0 5 5.6v12.8a2.4 2.4 0 0 0 2.4 2.4h9.2a2.4 2.4 0 0 0 2.4-2.4V8.6z', 'M13.6 3.2v4.2a1.2 1.2 0 0 0 1.2 1.2h4.2', 'M9 13.4h6', 'M9 17h4'],
+  get_doc_outline: ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3.5 6h.01', 'M3.5 12h.01', 'M3.5 18h.01'],
+  list_spaces: ['M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'],
+  list_docs: ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3.5 6h.01', 'M3.5 12h.01', 'M3.5 18h.01'],
+  list_doc_tree: ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3.5 6h.01', 'M3.5 12h.01', 'M3.5 18h.01'],
+  list_recent_docs: ['M3 12a9 9 0 1 0 3-6.7L3 8', 'M3 3v5h5', 'M12 7v5l3 3'],
+  write_note: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'],
+  append_to_doc: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'],
+  edit_doc: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'],
+  edit_page_config: ['M4 21V8l8-5 8 5v13', 'M9 21v-6h6v6'],
+  get_page_config: ['M4 21V8l8-5 8 5v13', 'M9 21v-6h6v6'],
+  remember_user: ['M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z'],
+  recall_user: ['M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z'],
+  ask_clarify: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M9.5 9a2.5 2.5 0 0 1 4.9.8c0 1.7-2.4 2.2-2.4 3.7', 'M12 17h.01'],
+  list_doc_tree_alt: [],
+};
+const toolIcon = computed(() => TOOL_ICONS[props.step.name] ?? ['M4 5h16v14H4z']);
+
 const TOOL_LABELS: Record<string, string> = {
   list_spaces: '浏览空间',
   list_docs: '列出文档',
@@ -110,24 +134,24 @@ const runningHint = computed(() => {
 
   <div v-else class="tcc" :class="[`tcc--${step.status}`, { 'tcc--degraded': isDegraded }]">
     <button type="button" class="tcc__head" :aria-expanded="expanded" @click="toggle">
-      <span class="tcc__state" aria-hidden="true">
-        <span v-if="step.status === 'running'" class="tcc__spinner" />
+      <span class="tcc__icon" aria-hidden="true">
         <svg
-          v-else-if="step.status === 'ok'"
-          width="12"
-          height="12"
+          width="13"
+          height="13"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          stroke-width="2.5"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
         >
-          <path d="M20 6 9 17l-5-5" />
-        </svg>
-        <svg v-else width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-          <path d="M18 6 6 18M6 6l12 12" />
+          <path v-for="(d, i) in toolIcon" :key="i" :d="d" />
         </svg>
       </span>
       <span class="tcc__name">{{ label }}</span>
+      <span class="tcc__state" :class="`tcc__state--${step.status}`" aria-hidden="true">
+        <span v-if="step.status === 'running'" class="tcc__spinner" />
+      </span>
       <span v-if="step.argsSummary" class="tcc__args">{{ step.argsSummary }}</span>
       <span v-if="runningHint" class="tcc__hint">{{ runningHint }}</span>
       <span
@@ -209,13 +233,16 @@ const runningHint = computed(() => {
   word-break: break-word;
 }
 .tcc {
-  border: 1px solid var(--iwiki-border-subtle);
   border-radius: 8px;
-  background: var(--iwiki-card);
+  background: color-mix(in srgb, var(--iwiki-muted, #f1f2f4) 55%, transparent);
   margin-bottom: 0.25rem;
   min-width: 0;
   color: var(--iwiki-fg);
   overflow: hidden;
+  transition: background 0.15s ease;
+}
+.tcc:hover {
+  background: color-mix(in srgb, var(--iwiki-muted, #f1f2f4) 85%, transparent);
 }
 .tcc--running {
   border-color: color-mix(in srgb, var(--iwiki-primary, #4f6ef7) 40%, transparent);
@@ -247,20 +274,36 @@ const runningHint = computed(() => {
   font: inherit;
   color: inherit;
 }
+.tcc__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 6px;
+  color: var(--iwiki-text-secondary, #6b7280);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.tcc--running .tcc__icon {
+  color: var(--iwiki-primary, #4f6ef7);
+}
+.tcc--error .tcc__icon {
+  color: #c62828;
+}
 .tcc__state {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 8px;
+  height: 8px;
   flex: none;
+  margin-left: auto;
   border-radius: 50%;
-  color: #2e7d32;
-  background: color-mix(in srgb, currentColor 12%, transparent);
 }
-.tcc--error .tcc__state {
-  color: #c62828;
-}
+.tcc__state--ok { background: #34a853; }
+.tcc__state--error { background: #ea4335; }
+.tcc__state--running { background: transparent; }
 .tcc__spinner {
   width: 11px;
   height: 11px;
@@ -300,7 +343,6 @@ const runningHint = computed(() => {
   margin-left: auto;
 }
 .tcc__ms {
-  margin-left: auto;
   flex: none;
   font-size: 0.6875rem;
   color: var(--iwiki-text-secondary, var(--iwiki-text-2, #6b7280));

@@ -311,7 +311,7 @@ const mountedPageChips = computed(() => {
 
 function isThinkingExpanded(msg: RagMessage) {
   if (!msg.thinking) return false;
-  if (msg.streaming && !msg.content.trim()) return true;
+  // 思考过程默认收起（流式中也不自动展开），点击「思考过程」条查看
   return thinkingExpanded.value[msg.id] ?? false;
 }
 
@@ -1041,6 +1041,43 @@ function onWidthDragStart(e: MouseEvent) {
   window.addEventListener('mouseup', onUp);
 }
 
+/** 底缘拖拽调高度：向下拖 = 变高 */
+function onHeightDragStart(e: MouseEvent) {
+  if (!isFloat.value) return;
+  e.preventDefault();
+  const startY = e.clientY;
+  const startHeight = ui.aiFloatHeight;
+  const onMove = (ev: MouseEvent) => {
+    ui.setAiFloatHeight(startHeight + (ev.clientY - startY));
+  };
+  const onUp = () => {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+  };
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+
+/** 右下角斜向手柄：同时调宽高 */
+function onCornerDragStart(e: MouseEvent) {
+  if (!isFloat.value) return;
+  e.preventDefault();
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const startWidth = ui.aiFloatWidth;
+  const startHeight = ui.aiFloatHeight;
+  const onMove = (ev: MouseEvent) => {
+    ui.setAiFloatWidth(startWidth + (startX - ev.clientX));
+    ui.setAiFloatHeight(startHeight + (ev.clientY - startY));
+  };
+  const onUp = () => {
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onUp);
+  };
+  window.addEventListener('mousemove', onMove);
+  window.addEventListener('mouseup', onUp);
+}
+
 function onGlobalKeydown(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && (e.key === 'j' || e.key === 'J')) {
     if (!isFloat.value) return;
@@ -1300,7 +1337,7 @@ onUnmounted(() => {
     ref="panelRef"
     class="ai-panel"
     :style="[
-      isFloat ? { '--ai-float-w': `${ui.aiFloatWidth}px` } : undefined,
+      isFloat ? { '--ai-float-w': `${ui.aiFloatWidth}px`, '--ai-float-h': `${ui.aiFloatHeight}px` } : undefined,
       floatPosStyle,
     ]"
     :class="{
@@ -1339,6 +1376,21 @@ onUnmounted(() => {
         aria-orientation="vertical"
         title="拖拽调整宽度"
         @mousedown="onWidthDragStart"
+      />
+      <div
+        v-if="isFloat"
+        class="ai-panel__resize ai-panel__resize--h"
+        role="separator"
+        aria-orientation="horizontal"
+        title="拖拽调整高度"
+        @mousedown="onHeightDragStart"
+      />
+      <div
+        v-if="isFloat"
+        class="ai-panel__corner"
+        role="separator"
+        title="拖拽调整大小"
+        @mousedown="onCornerDragStart"
       />
       <div class="ai-panel__toolbar">
         <div class="ai-panel__head">
@@ -1952,7 +2004,8 @@ onUnmounted(() => {
   width: var(--ai-float-w, 28rem);
   min-width: min(20rem, calc(100vw - 2rem));
   max-width: calc(100vw - 2.5rem);
-  max-height: min(46rem, calc(100vh - 4.5rem));
+  max-height: var(--ai-float-h, 40rem);
+  height: var(--ai-float-h, 40rem);
   z-index: 90;
   border-radius: 14px;
   box-shadow:
@@ -1974,6 +2027,42 @@ onUnmounted(() => {
   z-index: 5;
   background: transparent;
   transition: background 0.15s ease;
+}
+.ai-panel__resize--h {
+  left: 12px;
+  right: 12px;
+  top: auto;
+  bottom: 0;
+  width: auto;
+  height: 6px;
+  cursor: ns-resize;
+}
+.ai-panel__corner {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  z-index: 6;
+  background: linear-gradient(
+    135deg,
+    transparent 0 50%,
+    color-mix(in srgb, var(--iwiki-text-secondary, #6b7280) 45%, transparent) 50% 58%,
+    transparent 58% 66%,
+    color-mix(in srgb, var(--iwiki-text-secondary, #6b7280) 45%, transparent) 66% 74%,
+    transparent 74%
+  );
+}
+.ai-panel__corner:hover {
+  background: linear-gradient(
+    135deg,
+    transparent 0 50%,
+    var(--iwiki-primary, #4f6ef7) 50% 58%,
+    transparent 58% 66%,
+    var(--iwiki-primary, #4f6ef7) 66% 74%,
+    transparent 74%
+  );
 }
 .ai-panel__resize:hover,
 .ai-panel__resize:active {

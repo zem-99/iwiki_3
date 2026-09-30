@@ -928,6 +928,13 @@ export const api = {
     }>(`/assignments/spaces/${encodeURIComponent(spaceId)}/collections`);
   },
 
+  /** 我可发起收集的目标（我管理的用户组团队空间 + 指定为老师的空间） */
+  getAssignmentManagedTargets() {
+    return request<{
+      targets: Array<{ teamId: string; teamName: string; spaceId: string; spaceName: string }>;
+    }>('/assignments/managed-targets');
+  },
+
   getAssignmentCollection(collectionId: string) {
     return request<{
       collection: {
@@ -940,6 +947,8 @@ export const api = {
         createdBy: string;
         creatorName: string;
         createdAt: string;
+        templatePageId: string | null;
+        templateTitle: string | null;
       };
       mySubmission: { pageId: string; submittedAt: string; updatedAt: string } | null;
       locked: boolean;
@@ -956,7 +965,7 @@ export const api = {
 
   createAssignmentCollection(
     spaceId: string,
-    body: { title: string; description?: string; dueAt?: string | null }
+    body: { title: string; description?: string; dueAt?: string | null; templatePageId?: string | null }
   ) {
     return request<{
       collection: {

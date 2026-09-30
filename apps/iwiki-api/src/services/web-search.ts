@@ -25,6 +25,8 @@ export type WebSearchHit = {
   title: string;
   url: string;
   snippet: string;
+  /** 结果来源引擎：provider=付费 API；bing=免费抓取兜底 */
+  via?: 'provider' | 'bing';
 };
 
 export function getWebSearchConfig(): WebSearchConfig {
@@ -113,43 +115,94 @@ function normalizeHits(payload: ProviderPayload): WebSearchHit[] {
   return hits;
 }
 
-/** 执行全网搜索；未配置抛错由调用方转为工具结果 */
-export async function webSearch(query: string, limit = 6, signal?: AbortSignal): Promise<WebSearchHit[]> {
-  const cfg = getWebSearchConfig();
-  const apiKey = decryptSecret(cfg.apiKeyEncrypted)?.trim();
-  if (!cfg.enabled || !cfg.baseUrl || !apiKey) {
-    throw new Error('请到平台管理 → AI 问答 配置搜索服务（接口地址、API Key 和启用开关）');
-  }
-  const count = Math.min(10, Math.max(1, Number.isFinite(limit) ? Math.floor(limit) : 6));
+/** 廉价兜底：抓取 Bing（国内版）搜索结果页解析标题/链接/摘要——无需 API Key */
+async function scrapeBingSearch(query: string, limit: number, signal?: AbortSignal): Promise<WebSearchHit[]> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort', abort, { once: true });
-  const timeout = setTimeout(abort, 10_000);
+  const timeout = setTimeout(abort, 8_000);
   try {
-    const isBocha = new URL(cfg.baseUrl).hostname === 'api.bochaai.com';
-    const res = await fetch(cfg.baseUrl, {
-      method: 'POST',
-      redirect: 'error',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify(isBocha
-        ? { query, count, summary: true }
-        : { query, max_results: count, include_answer: false }),
+    const url = `https://cn.bing.com/search?q=${encodeURIComponent(query)}&count=${Math.max(10, limit)}&mkt=zh-CN`;
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept-Language': 'zh-CN,zh;q=0.9',
+        Accept: 'text/html',
+      },
+      redirect: 'follow',
       signal: controller.signal,
     });
-    if (!res.ok) {
-      await res.body?.cancel();
-      // 不把上游响应体回显到聊天：部分供应商会在报错中包含请求凭据。
-      throw new Error(`搜索 API 请求失败 (${res.status})`);
+    if (!res.ok) throw new Error(`Bing 结果页请求失败 (${res.status})`);
+    const html = await res.text();
+
+    const hits: WebSearchHit[] = [];
+    const strip = (s: string) => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    const blockRe = /<li class="b_algo"[\s\S]*?<\/li>/g;
+    for (const block of html.match(blockRe) ?? []) {
+      const link = block.match(/<h2[^>]*><a[^>]+href="(http[^"]+)"[^>]*>([\s\S]*?)<\/a><\/h2>/);
+      if (!link) continue;
+      const href = link[1]!.replace(/&amp;/g, '&');
+      if (!/^https?:\/\//.test(href)) continue;
+      const title = strip(link[2] ?? '') || href;
+      const snippet = strip(block.match(/<p[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? '').slice(0, 300);
+      hits.push({ title, url: href, snippet, via: 'bing' });
+      if (hits.length >= limit) break;
     }
-    const json = (await res.json()) as ProviderPayload;
-    return normalizeHits(json).slice(0, count);
+    return hits;
   } catch (error) {
-    if (signal?.aborted) throw new Error('已停止');
-    if (controller.signal.aborted) throw new Error('搜索服务响应超时（10 秒）');
-    throw error;
+    if (signal?.aborted || controller.signal.aborted) throw new Error('免费搜索响应超时（8 秒）');
+    throw error instanceof Error ? error : new Error('免费搜索失败');
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener('abort', abort);
   }
+}
+
+/** 执行全网搜索：已配置付费 API 用之；未配置（或付费失败）时自动降级为 Bing 抓取兜底 */
+export async function webSearch(query: string, limit = 6, signal?: AbortSignal): Promise<WebSearchHit[]> {
+  const cfg = getWebSearchConfig();
+  const apiKey = decryptSecret(cfg.apiKeyEncrypted)?.trim();
+  const count = Math.min(10, Math.max(1, Number.isFinite(limit) ? Math.floor(limit) : 6));
+
+  if (cfg.enabled && cfg.baseUrl && apiKey) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, { once: true });
+    const timeout = setTimeout(abort, 10_000);
+    try {
+      const isBocha = new URL(cfg.baseUrl).hostname === 'api.bochaai.com';
+      const res = await fetch(cfg.baseUrl, {
+        method: 'POST',
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify(isBocha
+          ? { query, count, summary: true }
+          : { query, max_results: count, include_answer: false }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        await res.body?.cancel();
+        // 不把上游响应体回显到聊天：部分供应商会在报错中包含请求凭据。
+        throw new Error(`搜索 API 请求失败 (${res.status})`);
+      }
+      const json = (await res.json()) as ProviderPayload;
+      const hits = normalizeHits(json).slice(0, count);
+      if (hits.length) return hits.map((h) => ({ ...h, via: 'provider' as const }));
+      // 付费端点返回空（配额/风控等）→ 降级 Bing 兜底
+    } catch (error) {
+      if (signal?.aborted) throw new Error('已停止');
+      if (controller.signal.aborted) throw new Error('搜索服务响应超时（10 秒）');
+      // 付费搜索失败不直接抛：降级免费引擎，保证 Agent 链路可用
+      console.warn('[web-search] 付费搜索失败，降级 Bing 抓取：', error instanceof Error ? error.message : error);
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', abort);
+    }
+  }
+
+  // 未配置 / 付费失败 / 空结果 → Bing 抓取兜底（廉价引擎，无需 Key）
+  return scrapeBingSearch(query, count, signal);
 }
