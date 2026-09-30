@@ -386,9 +386,14 @@ router.put('/:teamId', authMiddleware, (req, res) => {
 router.delete('/:teamId', authMiddleware, (req, res) => {
   const id = req.params.teamId;
   if (!teamExists(id)) return void res.status(404).json({ error: '用户组不存在' });
-  if (!isPlatformAdmin(req.user!.id) && roleFor(id, req.user!.id) !== 'owner') return void res.status(403).json({ error: '仅所有者可删除用户组' });
+  const role = roleFor(id, req.user!.id);
+  // 所有者与组管理员可解散；平台管理员兜底
+  if (!isPlatformAdmin(req.user!.id) && role !== 'owner' && role !== 'admin') {
+    return void res.status(403).json({ error: '仅所有者或组管理员可删除用户组' });
+  }
   const count = (db.prepare('SELECT COUNT(*) c FROM spaces WHERE team_id = ?').get(id) as { c: number }).c;
   if (count) return void res.status(409).json({ error: '请先删除或转移该用户组的团队空间' });
+  // 成员、邀请码、入组申请、空间/页面的用户组授权均随外键级联清理
   db.prepare('DELETE FROM teams WHERE id = ?').run(id);
   res.json({ ok: true });
 });

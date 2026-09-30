@@ -1219,7 +1219,7 @@ export const useWikiStore = defineStore('wiki', () => {
     title: string,
     parentId: string | null = null,
     visibility?: PageVisibility,
-    allowedUserIds: string[] = [],
+    allowedUserIds?: string[],
     content = '',
     editorUserIds: string[] = [],
     editorMode?: EditorMode,
@@ -1228,14 +1228,18 @@ export const useWikiStore = defineStore('wiki', () => {
     pageConfig?: Record<string, unknown>,
     allowAllEdit?: boolean
   ) {
-    const vis = visibility ?? 'private';
+    /*
+     * 权限交给后端继承：不再强制 visibility ?? 'private'、也不再固定传
+     * allowedUserIds=[]——那会让用户组空间的新建文档丢掉「仅用户组可见」的
+     * 继承（组成员自己都看不了）。显式传了才覆盖。
+     */
     const { page } = await api.createPage({
       spaceId,
       title,
       parentId,
-      visibility: vis,
+      ...(visibility ? { visibility } : {}),
       allowAllEdit,
-      allowedUserIds,
+      ...(allowedUserIds?.length ? { allowedUserIds } : {}),
       editorUserIds,
       content,
       editorMode,

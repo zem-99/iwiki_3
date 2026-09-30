@@ -35,6 +35,7 @@ import {
 import { isPlatformAdmin } from '../services/platform-admin.js';
 import type { PermissionMode, SpaceAccessRole, Visibility } from '../types.js';
 import { deleteOwnPage, publishPageToSpace } from '../services/page-publish.js';
+import { getAssignmentEditLock } from './assignments.js';
 import { broadcastCatalogChange, broadcastPageMetaChange } from '../websocket-server-new.js';
 import { indexPageAsync, getRagIndexQueueStatus } from '../services/rag-index.js';
 import { setPublished } from '../services/page-state.js';
@@ -1005,9 +1006,11 @@ router.post('/', authMiddleware, (req, res) => {
     spaceId,
     title,
     parentId = null,
-    visibility = 'public',
-    allowedUserIds = [],
-    allowedTeams = [],
+    // 不给 visibility 默认值：未显式指定时走「继承父文档/所属空间」，
+    // 否则继承分支是死代码，裸 API 建出来的文档一律 public（越权泄漏面）
+    visibility,
+    allowedUserIds,
+    allowedTeams,
     editorUserIds = [],
     content = '',
     editorMode,
@@ -1068,9 +1071,18 @@ router.post('/', authMiddleware, (req, res) => {
     visibility ?? (inherited.visibility === 'public' ? 'private' : inherited.visibility);
   const permissionMode: PermissionMode =
     visibility === undefined && vis === inherited.visibility ? 'inherit' : 'custom';
+  /*
+   * 区分「没传」与「传了空数组」：前端建文档不应再固定传 allowedUserIds=[]，
+   * 那会把继承来的白名单 / 用户组授权静默清空——组成员自己都看不了
+   * （历史反向 bug 的根源）。只有显式传了数组才覆盖继承值。
+   */
   const allowed =
-    vis === 'public' ? [] : withCreatorAllowed(userId, allowedUserIds ?? inherited.allowedUserIds);
-  const teams = normalizeTeamGrants(allowedTeams ?? inherited.allowedTeams);
+    vis === 'public'
+      ? []
+      : withCreatorAllowed(userId, Array.isArray(allowedUserIds) ? allowedUserIds : inherited.allowedUserIds);
+  const teams = normalizeTeamGrants(
+    Array.isArray(allowedTeams) ? allowedTeams : inherited.allowedTeams
+  );
   const rawContent = typeof content === 'string' ? content : '';
   const normalizedContent = normalizeMarkdownContent(rawContent);
   const mode = resolveCreateEditorMode(editorMode, normalizedContent);
@@ -1474,6 +1486,12 @@ router.patch('/:pageId/meta', authMiddleware, (req, res) => {
 });
 
 router.put('/:pageId', authMiddleware, (req, res) => {
+  // 作业收集：截止修改时间过后，学生不能再修改自己的作业（指定老师不受限）
+  const assignmentLock = getAssignmentEditLock(req.params.pageId, req.user!.id);
+  if (assignmentLock.locked) {
+    res.status(403).json({ error: assignmentLock.reason });
+    return;
+  }
   const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(req.params.pageId) as
     | Parameters<typeof mapPage>[0]
     | undefined;
@@ -1566,6 +1584,12 @@ router.put('/:pageId', authMiddleware, (req, res) => {
 
 router.delete('/:pageId', authMiddleware, (req, res) => {
   try {
+    // 作业收集：截止后学生不能删除自己的作业提交（防止截止前误删、截止后毁证）
+    const assignmentLock = getAssignmentEditLock(req.params.pageId, req.user!.id);
+    if (assignmentLock.locked) {
+      res.status(403).json({ error: assignmentLock.reason });
+      return;
+    }
     const result = deleteOwnPage(req.params.pageId, req.user!.id);
     res.json(result);
   } catch (e) {

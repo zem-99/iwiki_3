@@ -372,6 +372,33 @@ function openTemplateLibrary() {
   router.push({ name: 'team-templates', params: { teamId: selected.value.id } });
 }
 
+/*
+ * 删除（解散）用户组：所有者 / 组管理员 / 平台管理员。
+ * 成员、邀请码、入组申请与各处的用户组授权随外键级联清理；
+ * 用户组名下还有团队空间时后端返回 409，提示先删除或转移空间。
+ */
+const deletingTeam = ref(false);
+async function onDeleteTeam() {
+  const team = selected.value;
+  if (!team || deletingTeam.value) return;
+  if (
+    !window.confirm(
+      `确定删除用户组「${team.name}」吗？\n成员、邀请码与入组申请将一并清除；若名下还有团队空间，请先删除或转移。`
+    )
+  )
+    return;
+  deletingTeam.value = true;
+  try {
+    await api.deleteTeam(team.id);
+    selected.value = null;
+    await loadTeams();
+  } catch (e) {
+    error.value = message(e);
+  } finally {
+    deletingTeam.value = false;
+  }
+}
+
 onMounted(async () => {
   const focusTeam = typeof route.query.team === 'string' ? route.query.team : undefined;
   await loadTeams(focusTeam);
@@ -478,6 +505,17 @@ onMounted(async () => {
           <div class="team-title-actions">
             <SlButton size="sm" variant="secondary" @click="openTemplateLibrary">文档模板库</SlButton>
             <SlTag>{{ selected.myRole ? ROLE_LABEL[selected.myRole] : '平台管理员' }}</SlTag>
+            <!-- 所有者 / 组管理员可解散用户组；有团队空间时后端会拒绝并提示先处理空间 -->
+            <SlButton
+              v-if="canManage"
+              size="sm"
+              variant="secondary"
+              class="team-delete-btn"
+              :disabled="deletingTeam"
+              @click="onDeleteTeam"
+            >
+              {{ deletingTeam ? '删除中…' : '删除用户组' }}
+            </SlButton>
           </div>
         </div>
 

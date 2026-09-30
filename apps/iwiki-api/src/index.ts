@@ -15,6 +15,7 @@ import teamsRoutes from './routes/teams.js';
 import pagesRoutes from './routes/pages.js';
 import draftsRoutes from './routes/drafts.js';
 import permissionsRoutes from './routes/permissions.js';
+import assignmentsRoutes from './routes/assignments.js';
 import postsRoutes from './routes/posts.js';
 import aiRoutes from './routes/ai.js';
 import { mcpHttpRouter } from './mcp/http.js';
@@ -114,6 +115,7 @@ app.use('/api/teams', teamsRoutes);
 app.use('/api/pages', pagesRoutes);
 app.use('/api/pages', draftsRoutes);
 app.use('/api/permissions', permissionsRoutes);
+app.use('/api/assignments', assignmentsRoutes);
 app.use('/api/posts', postsRoutes);
 app.use('/api/ai', aiRoutes);
 // MCP Server（Streamable HTTP）：自带 Bearer 鉴权（会话 token / iwk_ API Token），不依赖全局 authMiddleware

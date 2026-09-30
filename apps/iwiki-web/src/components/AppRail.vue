@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
 import { IWIKI_LOGO_URL } from '@/config/brand';
 import {
+  NAV_ICON_ASSIGNMENTS,
   NAV_ICON_DOCUMENTS,
   NAV_ICON_SETTINGS,
   NAV_ICON_SPACES,
@@ -30,6 +31,7 @@ const items = computed<RailItem[]>(() => {
   const list: RailItem[] = [
     { key: 'spaces', label: '知识库', to: 'spaces', icon: NAV_ICON_SPACES },
     { key: 'my-documents', label: '我的文档', to: 'my-documents', icon: NAV_ICON_DOCUMENTS },
+    { key: 'assignments', label: '作业', to: 'my-assignments', icon: NAV_ICON_ASSIGNMENTS },
     { key: 'teams', label: '用户组', to: 'teams', icon: NAV_ICON_TEAMS },
   ];
   if (wiki.isPlatformAdmin) {
@@ -46,9 +48,12 @@ const items = computed<RailItem[]>(() => {
 
 /** 文档相关路由都算「知识库」的激活态 */
 const DOC_ROUTES = ['spaces', 'space', 'space-catalog', 'page', 'page-edit', 'page-conflict'];
+/** 作业相关路由（全局入口与空间内作业页）都算「作业」的激活态 */
+const ASSIGNMENT_ROUTES = ['my-assignments', 'space-assignments'];
 
 const isActive = (item: RailItem) => {
   if (item.key === 'spaces') return DOC_ROUTES.includes(String(route.name));
+  if (item.key === 'assignments') return ASSIGNMENT_ROUTES.includes(String(route.name));
   return route.name === item.to;
 };
 

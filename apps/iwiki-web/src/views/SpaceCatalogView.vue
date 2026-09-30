@@ -86,6 +86,9 @@ function leaveFocusMode() {
             </p>
           </div>
           <div class="space-catalog__actions">
+            <SlButton size="sm" variant="secondary" @click="router.push({ name: 'space-assignments', params: { spaceId } })">
+              作业收集
+            </SlButton>
             <SlButton
               v-if="space && wiki.canManageSpace(space)"
               size="sm"

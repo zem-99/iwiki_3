@@ -910,6 +910,120 @@ export const api = {
     }>(`/pages/${encodeURIComponent(pageId)}/reindex`, { method: 'POST' });
   },
 
+  /* ---- 作业收集（教学场景） ---- */
+
+  listAssignmentCollections(spaceId: string) {
+    return request<{
+      collections: Array<{
+        id: string;
+        spaceId: string;
+        title: string;
+        description: string;
+        dueAt: string | null;
+        pastDue: boolean;
+        creatorName: string;
+        createdAt: string;
+        submissionCount: number;
+      }>;
+    }>(`/assignments/spaces/${encodeURIComponent(spaceId)}/collections`);
+  },
+
+  getAssignmentCollection(collectionId: string) {
+    return request<{
+      collection: {
+        id: string;
+        spaceId: string;
+        title: string;
+        description: string;
+        dueAt: string | null;
+        pastDue: boolean;
+        createdBy: string;
+        creatorName: string;
+        createdAt: string;
+      };
+      mySubmission: { pageId: string; submittedAt: string; updatedAt: string } | null;
+      locked: boolean;
+      submissions?: Array<{
+        pageId: string;
+        studentId: string;
+        studentName: string;
+        title: string;
+        submittedAt: string;
+        updatedAt: string;
+      }>;
+    }>(`/assignments/collections/${encodeURIComponent(collectionId)}`);
+  },
+
+  createAssignmentCollection(
+    spaceId: string,
+    body: { title: string; description?: string; dueAt?: string | null }
+  ) {
+    return request<{
+      collection: {
+        id: string;
+        spaceId: string;
+        title: string;
+        description: string;
+        dueAt: string | null;
+        pastDue: boolean;
+        createdBy: string;
+        creatorName: string;
+        createdAt: string;
+      };
+    }>(`/assignments/spaces/${encodeURIComponent(spaceId)}/collections`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  },
+
+  submitAssignment(collectionId: string, body: { title?: string; content?: string }) {
+    return request<{ pageId: string; title: string }>(
+      `/assignments/collections/${encodeURIComponent(collectionId)}/submit`,
+      { method: 'POST', body: JSON.stringify(body) }
+    );
+  },
+
+  getAssignmentRoles(spaceId: string) {
+    return request<{
+      teachers: Array<{ id: string; name: string }>;
+      reviewers: Array<{ id: string; name: string }>;
+      myRole?: 'teacher' | 'reviewer';
+      canManage: boolean;
+    }>(`/assignments/spaces/${encodeURIComponent(spaceId)}/roles`);
+  },
+
+  updateAssignmentRoles(
+    spaceId: string,
+    body: { teachers: string[]; reviewers: string[] }
+  ) {
+    return request<{ ok: boolean }>(
+      `/assignments/spaces/${encodeURIComponent(spaceId)}/roles`,
+      { method: 'PUT', body: JSON.stringify(body) }
+    );
+  },
+
+  /** 主页侧栏「作业」入口：跨空间列出与我相关的收集（可见空间的全部收集 + 我的提交状态） */
+  getMyAssignments() {
+    return request<{
+      items: Array<{
+        id: string;
+        spaceId: string;
+        spaceName: string;
+        title: string;
+        description: string;
+        dueAt: string | null;
+        pastDue: boolean;
+        creatorName: string;
+        createdAt: string;
+        submissionCount: number;
+        myPageId: string | null;
+        mySubmittedAt: string | null;
+        myRole?: 'teacher' | 'reviewer';
+        canManage: boolean;
+      }>;
+    }>('/assignments/my');
+  },
+
   /** 元数据轻量自动保存（去发布化）：标题 / 可见性 / 所有人可编辑 / pageConfig，不动正文不写版本 */
   updatePageMeta(
     pageId: string,
