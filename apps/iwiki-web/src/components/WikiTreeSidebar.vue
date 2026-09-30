@@ -201,8 +201,19 @@ watch(
   [scopedRootId, isHome, () => wiki.initialized],
   async ([id, home, ready]) => {
     if (home || !id || !ready) return;
-    await wiki.loadSpaceTree(id);
-    expanded.value = new Set([...expanded.value, id]);
+    /*
+     * 别人分享给我的文档：正文可见，但它所在的空间（如对方的个人空间）对我不可见，
+     * 拿整棵树会被后端 403「无权查看该空间」，冒成未捕获的报错。这里先判一次
+     * 可见性，不可见就不拉树——侧栏仍能显示当前这篇文档。
+     */
+    const space = wiki.getSpace(id);
+    if (space && !wiki.canViewSpace(space)) return;
+    try {
+      await wiki.loadSpaceTree(id);
+      expanded.value = new Set([...expanded.value, id]);
+    } catch {
+      /* 拿不到目录树不影响正文阅读（分享文档场景），静默降级 */
+    }
   },
   { immediate: true }
 );
@@ -243,7 +254,11 @@ onMounted(() => {
   unsubCatalog = onCatalogChange(() => {
     const rootId = scopedRootId.value;
     // force：loadSpaceTree 命中缓存会直接 return，不强制就永远不会刷新
-    if (rootId && !isHome.value) void wiki.loadSpaceTree(rootId, { force: true });
+    if (!rootId || isHome.value) return;
+    // 分享文档场景：空间对我不可见，拉树会被 403，直接跳过（同上）
+    const space = wiki.getSpace(rootId);
+    if (space && !wiki.canViewSpace(space)) return;
+    void wiki.loadSpaceTree(rootId, { force: true }).catch(() => {});
   });
 });
 onBeforeUnmount(() => {

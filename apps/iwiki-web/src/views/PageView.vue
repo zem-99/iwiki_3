@@ -331,6 +331,17 @@ const PERM_TIERS: { key: string; label: string }[] = [
   { key: 'public-edit', label: '所有人可编辑' },
   { key: 'restricted', label: '指定人可编辑' },
 ];
+/**
+ * 个人空间（个人私密文稿）只保留「私密 / 拿到链接的人可查看」两档：
+ * - 空间本身对其他人不可见，没有「空间内成员」这个概念，编辑权也无从授予外人
+ *   （陌生人即使被写进可编辑成员，后端 canEditPage 仍会因「进不了这个空间」拒绝）；
+ * - 所以个人文档的分享 = 把白名单里的人加进来查看，或直接给出链接。
+ */
+const PERM_TIERS_PERSONAL: { key: string; label: string }[] = [
+  { key: 'private', label: '私密（仅指定成员可见）' },
+  { key: 'public-view', label: '拿到链接的人可查看' },
+];
+const permTiers = computed(() => (isPersonalDoc.value ? PERM_TIERS_PERSONAL : PERM_TIERS));
 const permTier = computed(() => {
   if (editVisibility.value === 'public') return editAllowAllEdit.value ? 'public-edit' : 'public-view';
   return editVisibility.value;
@@ -352,20 +363,40 @@ async function openPermModal() {
   permModalOpen.value = true;
 }
 async function confirmPermModal() {
-  try {
-    const current = page.value;
-    const vis: 'public' | 'private' | 'restricted' =
-      editVisibility.value === 'public' || editVisibility.value === 'private' || editVisibility.value === 'restricted'
-        ? editVisibility.value
-        : 'private';
-    if (current && (current.visibility !== vis || Boolean(current.allowAllEdit) !== editAllowAllEdit.value)) {
-      const updated = await wiki.updatePageVisibility(current.id, vis, vis === 'public' && editAllowAllEdit.value);
-      if (updated) wiki.upsertPage(updated);
-    }
-  } catch (e) {
-    window.alert(e instanceof Error ? e.message : '保存可见性失败');
+  const current = page.value;
+  if (!current) {
+    permModalOpen.value = false;
+    return;
   }
-  await saveMembers();
+  const vis: 'public' | 'private' | 'restricted' =
+    editVisibility.value === 'public' || editVisibility.value === 'private' || editVisibility.value === 'restricted'
+      ? editVisibility.value
+      : 'private';
+  savingMembers.value = true;
+  try {
+    /*
+     * 一次写全：可见性 + 可查看成员 + 可编辑成员 + 用户组授权。
+     * 之前这里只调「改可见性」+「存可编辑成员」，弹窗里辛苦加的「可查看成员」
+     * 会被静默丢弃（刷新就没了）——个人空间文档的分享正是靠这份白名单。
+     * 个人文档只提交白名单：可编辑成员对它无效（空间不可见 → canEditPage 一律拒绝），
+     * 前端已把该分组隐藏，这里也不传，避免把无效授权写进库。
+     */
+    const payload: Parameters<typeof api.updatePagePermissions>[1] = {
+      visibility: vis,
+      allowAllEdit: vis === 'public' ? editAllowAllEdit.value : undefined,
+      allowedUserIds: viewerMembers.value.map((u) => u.id),
+    };
+    if (!isPersonalDoc.value) {
+      payload.editorUserIds = editorMembers.value.map((u) => u.id).filter((id) => id !== creatorId.value);
+      payload.allowedTeams = pageTeams.value.map((t) => ({ teamId: t.teamId, role: t.role }));
+    }
+    const { page: updated } = await api.updatePagePermissions(current.id, payload);
+    if (updated) wiki.upsertPage(updated);
+  } catch (e) {
+    window.alert(e instanceof Error ? e.message : '保存权限失败');
+  } finally {
+    savingMembers.value = false;
+  }
   permModalOpen.value = false;
 }
 
@@ -1616,9 +1647,10 @@ function formatReadTime(readAt: string): string {
               @update:open="membersPanelOpen = $event"
               @close="membersPanelOpen = false"
             />
-            <!-- 分享：弹窗（复制链接 + 权限四档 + 指定成员），个人空间文档不显示 -->
+            <!-- 分享：弹窗（复制链接 + 权限档位 + 指定成员）。
+                 个人空间文档同样开放：把对方加进「可查看成员」，或直接给对方链接。 -->
             <button
-              v-if="page && !isPersonalDoc"
+              v-if="page"
               type="button"
               class="doc-article__fav-btn"
               :class="{ 'doc-article__fav-btn--on': shareModalOpen }"
@@ -1629,14 +1661,14 @@ function formatReadTime(readAt: string): string {
               分享
             </button>
             <ShareModal
-              v-if="page && !isPersonalDoc"
+              v-if="page"
               :open="shareModalOpen"
               :page-id="page.id"
               @update:open="shareModalOpen = $event"
               @changed="onShareChanged"
             />
             <button
-              v-if="canEdit && !isPersonalDoc"
+              v-if="canEdit"
               type="button"
               class="doc-article__fav-btn"
               :class="{ 'doc-article__fav-btn--on': permModalOpen }"
@@ -1970,7 +2002,7 @@ function formatReadTime(readAt: string): string {
         <div class="doc-edit__perm-group">
           <h3 class="doc-edit__perm-label">可见性</h3>
           <div class="doc-edit__perm-row">
-            <label v-for="opt in PERM_TIERS" :key="opt.key" class="doc-edit__radio">
+            <label v-for="opt in permTiers" :key="opt.key" class="doc-edit__radio">
               <input type="radio" name="edit-perm" :checked="permTier === opt.key" @change="applyPermTier(opt.key)" />
               <span>{{ opt.label }}</span>
             </label>
@@ -1982,7 +2014,9 @@ function formatReadTime(readAt: string): string {
             placeholder="搜索用户名，添加可查看的成员…"
           />
         </div>
-        <div class="doc-edit__perm-group">
+        <!-- 个人空间文档：编辑权无法授予空间外的人（后端 canEditPage 要求能进空间），
+             这两个分组一并隐藏，避免「设置了却无效」 -->
+        <div v-if="!isPersonalDoc" class="doc-edit__perm-group">
           <h3 class="doc-edit__perm-label">可编辑成员</h3>
           <p class="doc-edit__perm-hint">当前 {{ editorMembers.length }} 人可编辑</p>
           <UserMultiSelect
@@ -1991,7 +2025,7 @@ function formatReadTime(readAt: string): string {
             placeholder="搜索用户名，添加可编辑的成员…"
           />
         </div>
-        <div class="doc-edit__perm-group">
+        <div v-if="!isPersonalDoc" class="doc-edit__perm-group">
           <h3 class="doc-edit__perm-label">用户组批量授权</h3>
           <p class="doc-edit__perm-hint">
             整组授权：组成员动态生效，后续新入组成员也会自动获得对应权限

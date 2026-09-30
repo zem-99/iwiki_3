@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useWikiStore } from '@/stores/wiki';
 import { useFavoriteStore } from '@/stores/wiki/useFavoriteStore';
+import { isPersonalSpace } from '@/composables/wiki/permission';
 import UserMultiSelect from '@/components/UserMultiSelect.vue';
 import { api } from '@/services/api';
 import type { PageVisibility } from '@/stores/wiki';
@@ -17,6 +18,14 @@ const link = computed(() =>
   page.value ? `${location.origin}/space/${page.value.spaceId}/page/${page.value.id}` : ''
 );
 
+/** 个人空间（个人私密文稿）文档：没有「空间成员」概念，只有私密 / 拿到链接可看两档 */
+const isPersonal = computed(() => {
+  const p = page.value;
+  if (!p) return false;
+  const space = wiki.getSpace(p.spaceId);
+  return Boolean(space && isPersonalSpace(space));
+});
+
 /** 权限四档（对标腾讯文档） */
 type PermTier = 'private' | 'public-view' | 'public-edit' | 'restricted';
 const PERM_OPTIONS: { key: PermTier; label: string; hint: string }[] = [
@@ -25,6 +34,11 @@ const PERM_OPTIONS: { key: PermTier; label: string; hint: string }[] = [
   { key: 'public-edit', label: '所有人可编辑', hint: '能进入该空间的人可编辑' },
   { key: 'restricted', label: '指定人可编辑', hint: '仅指定成员可编辑' },
 ];
+const PERM_OPTIONS_PERSONAL: { key: PermTier; label: string; hint: string }[] = [
+  { key: 'private', label: '私密', hint: '仅「可查看成员」里的人可见' },
+  { key: 'public-view', label: '拿到链接的人可查看', hint: '登录后打开链接即可查看' },
+];
+const permOptions = computed(() => (isPersonal.value ? PERM_OPTIONS_PERSONAL : PERM_OPTIONS));
 
 const tier = ref<PermTier>('private');
 const saving = ref(false);
@@ -35,8 +49,12 @@ const editors = ref<{ id: string; name: string }[]>([]);
 function currentTier(): PermTier {
   const p = page.value;
   if (!p) return 'private';
-  if (p.visibility === 'public') return p.allowAllEdit ? 'public-edit' : 'public-view';
-  if (p.visibility === 'restricted') return 'restricted';
+  if (p.visibility === 'public') {
+    if (isPersonal.value) return 'public-view';
+    return p.allowAllEdit ? 'public-edit' : 'public-view';
+  }
+  // 个人文档没有「可编辑档」：restricted 与 private 都只表达「白名单里的人可见」
+  if (p.visibility === 'restricted') return isPersonal.value ? 'private' : 'restricted';
   return 'private';
 }
 
@@ -161,7 +179,7 @@ function close() {
       <p class="share-modal__label">谁能访问</p>
       <div class="share-modal__tiers">
         <label
-          v-for="opt in PERM_OPTIONS"
+          v-for="opt in permOptions"
           :key="opt.key"
           class="share-modal__tier"
           :class="{ 'share-modal__tier--on': tier === opt.key }"
@@ -174,7 +192,11 @@ function close() {
         </label>
       </div>
 
-      <template v-if="tier === 'restricted' && canEdit">
+      <p v-if="isPersonal && canEdit" class="share-modal__hint">
+        个人空间的文档默认只有自己可见：把对方加进「权限」弹窗的「可查看成员」即可让对方查看，或选「拿到链接的人可查看」后把链接发出去。
+      </p>
+
+      <template v-if="tier === 'restricted' && canEdit && !isPersonal">
         <div v-if="!showMembers" class="share-modal__members-toggle">
           <button type="button" class="share-modal__linkbtn" @click="showMembers = true">设置可编辑成员…</button>
         </div>
