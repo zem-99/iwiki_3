@@ -781,6 +781,15 @@ const hoverBlock = ref<HTMLElement | null>(null);
 
 type InsertItem = { key: string; icon: string; label: string; run: () => void };
 
+/** 「+」的挂靠对象：段落/标题/列表项，以及表格、代码块这类整块容器 */
+function isInsertAnchor(el: HTMLElement): boolean {
+  return (
+    isBlockElement(el) ||
+    el.classList.contains('sl-md-table-wrap') ||
+    el.classList.contains('sl-md-codeblock')
+  );
+}
+
 /** 光标所在块（判断是否空行用） */
 function caretBlock(range: Range): HTMLElement | null {
   const root = editorEl.value;
@@ -810,26 +819,35 @@ function caretOnEmptyLine(range: Range): boolean {
   return (block.textContent ?? '').replace(/[​\s]/g, '') === '';
 }
 
-/** 把「+」摆到某个盒子的行首（用画布内的绝对坐标） */
-function positionPlus(box: { top: number; left: number }) {
+/** 把「+」摆到某个盒子的行首（用画布内的绝对坐标，左移到正文栏外侧的留白里） */
+function positionPlus(box: { top: number; left: number; height?: number }) {
   const base = editorEl.value?.parentElement ?? editorEl.value;
   if (!base) return;
   const baseRect = base.getBoundingClientRect();
+  const size = 22;
+  const firstLineOffset = Math.min(Math.max(0, ((box.height ?? size) - size) / 2), 4);
   plusStyle.value = {
-    top: `${Math.max(0, box.top - baseRect.top + (base.scrollTop ?? 0) - 2)}px`,
-    left: `${Math.max(0, box.left - baseRect.left - 32)}px`,
+    top: `${Math.max(0, box.top - baseRect.top + (base.scrollTop ?? 0) + firstLineOffset)}px`,
+    left: `${Math.max(0, box.left - baseRect.left - 30)}px`,
   };
   plusVisible.value = true;
 }
 
-/** 鼠标划过正文：飞书式「靠近哪一行，哪一行行首出现 +」 */
+/**
+ * 鼠标划过正文：飞书式「靠近哪一段，哪一段行首出现 +」。
+ * 监听挂在画布上（含正文外侧的留白），否则鼠标移向「+」时会先离开正文，
+ * 把刚出现的按钮又收起来。
+ */
 function onEditorMouseMove(e: MouseEvent) {
   if (!props.insertFlow || insertPanel.value) return;
-  const root = editorEl.value;
   const target = e.target as HTMLElement | null;
-  if (!root || !target || !root.contains(target)) return;
+  if (target?.closest('.sl-live__plus')) return; // 落在「+」上：保持当前段落
+  const root = editorEl.value;
+  const canvas = root?.parentElement;
+  if (!root || !canvas || !target || !canvas.contains(target)) return;
+  if (!root.contains(target)) return; // 正文留白区不算任何一段
   let el: HTMLElement | null = target;
-  while (el && el !== root && !isBlockElement(el)) el = el.parentElement;
+  while (el && el !== root && !isInsertAnchor(el)) el = el.parentElement;
   if (!el || el === root) return;
   if (hoverBlock.value === el) return;
   hoverBlock.value = el;
@@ -867,15 +885,7 @@ function refreshInsertAffordance() {
     plusVisible.value = false;
     return;
   }
-  // 与选区气泡同一套定位基准：滚动容器（.sl-live__canvas）内的绝对坐标
-  const base = editorEl.value?.parentElement ?? editorEl.value;
-  if (!base) return;
-  const baseRect = base.getBoundingClientRect();
-  plusStyle.value = {
-    top: `${Math.max(0, rect.top - baseRect.top + (base.scrollTop ?? 0) - 2)}px`,
-    left: `${Math.max(0, rect.left - baseRect.left - 32)}px`,
-  };
-  plusVisible.value = true;
+  positionPlus(rect);
 }
 
 function openInsertPanel() {
@@ -1863,7 +1873,12 @@ onBeforeUnmount(() => {
       @change="onFilePicked"
     />
 
-    <div class="sl-live__canvas" @click="focusEditor">
+    <div
+      class="sl-live__canvas"
+      @click="focusEditor"
+      @mousemove="onEditorMouseMove"
+      @mouseleave="onEditorMouseLeave"
+    >
       <div
         ref="editorEl"
         class="sl-live__editor sl-markdown"
@@ -1879,8 +1894,6 @@ onBeforeUnmount(() => {
         @paste="onPaste"
         @click="onEditorClick"
         @keydown="onKeydown"
-        @mousemove="onEditorMouseMove"
-        @mouseleave="onEditorMouseLeave"
         @contextmenu="onTableContextMenu"
       />
 
@@ -2039,7 +2052,7 @@ onBeforeUnmount(() => {
   background: #fff;
 }
 
-/* 插入流：空行行首的「+」——只占行首一小格，不占正文版面 */
+/* 插入流：「+」——飞书式的极简圆角块，平时无边框无阴影，悬停才浮出色底 */
 .sl-live__plus {
   position: absolute;
   z-index: 4;
@@ -2048,19 +2061,20 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  padding: 0;
+  border: none;
   border-radius: 6px;
-  background: #fff;
-  color: #64748b;
-  font-size: 1rem;
+  background: transparent;
+  color: #98a2b3;
+  font-size: 1.0625rem;
+  font-weight: 400;
   line-height: 1;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 .sl-live__plus:hover {
+  background: var(--iwiki-muted, #f2f4f7);
   color: var(--iwiki-primary, #3370ff);
-  border-color: var(--iwiki-primary-soft, #c7dbff);
-  background: var(--iwiki-primary-soft, #f2f6ff);
 }
 
 /* 插入面板（Teleport 到 body，固定定位，不随正文滚动） */
