@@ -1691,6 +1691,18 @@ export const api = {
     });
   },
 
+  /** 【全站权限强制重置】按空间类型归位可见性，清空页面白名单/组授权（破坏性） */
+  resetAllPermissions() {
+    return request<{
+      personal: number;
+      team: number;
+      publicSpace: number;
+      whitelistBefore: number;
+      whitelistAfter: number;
+      teamGrantsCleared: number;
+    }>('/admin/permissions/reset-all', { method: 'POST' });
+  },
+
   /** 手动收敛存量 Agent 笔记为私有（识别署名头；返回收敛篇数，幂等） */
   fixAgentNotesPrivacy() {
     return request<{ fixed: number }>('/admin/rag/fix-agent-notes', { method: 'POST' });

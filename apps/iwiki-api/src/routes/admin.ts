@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { nanoid } from 'nanoid';
 import { db, ensureAgentNotesPrivate } from '../db/init.js';
+import { resetAllPagePermissions } from '../services/permission-reset.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { requirePlatformAdmin } from '../middleware/platform-admin.js';
 import type { BuiltinAiProviderId } from '../services/ai-models.js';
@@ -330,6 +331,16 @@ router.get('/rag/reindex/:jobId', (req, res) => {
     return;
   }
   res.json(ragReindexProgressPayload(job));
+});
+
+/** 【全站权限强制重置】按空间类型归位全部文档可见性，清空页面白名单/组授权（破坏性，需确认） */
+router.post('/permissions/reset-all', (req, res) => {
+  try {
+    const stats = resetAllPagePermissions();
+    res.json(stats);
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '重置失败' });
+  }
 });
 
 /** 手动收敛存量 Agent 笔记为私有（管理员触发；识别署名头，幂等） */

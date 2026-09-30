@@ -583,18 +583,28 @@ export function useAdminSettings() {
     }
   }
 
-  /** 收敛历史 AI 笔记为私有（识别署名头；幂等；返回收敛篇数） */
+  /** 【全站权限强制重置】按空间类型归位可见性，清空页面白名单/组授权（破坏性，需确认） */
   const fixNotesLoading = ref(false);
   const fixNotesResult = ref<string>('');
   async function fixAgentNotes() {
+    const ok = window.confirm(
+      '将强制重置全站文档权限：\n' +
+        '· 个人空间文档 → 仅本人可见（已分享的人全部移除）\n' +
+        '· 用户组团队空间文档 → 团队内可见\n' +
+        '· 公开空间文档 → 公开\n' +
+        '· 所有页面白名单与用户组授权清空（private 文档恢复创建者与协作者）\n\n' +
+        '该操作不可撤销，确定继续？'
+    );
+    if (!ok) return;
     fixNotesLoading.value = true;
     error.value = null;
     try {
-      const { fixed } = await api.fixAgentNotesPrivacy();
-      fixNotesResult.value = fixed > 0 ? `已收敛 ${fixed} 篇历史 AI 笔记为私有` : '没有需要收敛的笔记';
-      window.setTimeout(() => { fixNotesResult.value = ''; }, 6000);
+      const stats = await api.resetAllPermissions();
+      fixNotesResult.value =
+        `已重置：个人空间 ${stats.personal} 篇 → 私有，团队空间 ${stats.team} 篇 → 团队可见，公开空间 ${stats.publicSpace} 篇 → 公开；` +
+        `白名单 ${stats.whitelistBefore} → ${stats.whitelistAfter} 条，组授权清除 ${stats.teamGrantsCleared} 条`;
     } catch (e) {
-      error.value = e instanceof Error ? e.message : '收敛失败';
+      error.value = e instanceof Error ? e.message : '重置失败';
     } finally {
       fixNotesLoading.value = false;
     }
