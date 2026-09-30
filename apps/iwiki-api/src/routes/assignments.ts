@@ -1,0 +1,464 @@
+import { Router, type Request, type Response } from 'express';
+import { nanoid } from 'nanoid';
+import { db } from '../db/init.js';
+import { authMiddleware } from '../middleware/auth.js';
+import { isPlatformAdmin } from '../services/platform-admin.js';
+import {
+  canCreateInSpace,
+  canEditPage,
+  getSpaceRow,
+  getUserNameMap,
+  mapPage,
+  mapSpace,
+  setAllowedUsers,
+  normalizeTeamGrants,
+  addPageEditor,
+} from '../services/permission.js';
+import {
+  canManageAssignments,
+  getCollectionRow,
+  getSpaceAssignmentRole,
+  getSubmissionByPage,
+  getSubmissionByStudent,
+  isPastDue,
+  type CollectionRow,
+} from '../services/assignments.js';
+import { ensureSpaceQuota } from '../services/space-quota.js';
+import { normalizeMarkdownContent } from '../services/markdown-normalize.js';
+import { indexPageAsync } from '../services/rag-index.js';
+import { setPublished } from '../services/page-state.js';
+import { broadcastCatalogChange } from '../websocket-server-new.js';
+import { sanitizeUserName } from '../services/permission.js';
+
+/**
+ * 作业收集（教学场景）。
+ *
+ * - 老师在空间里发起收集（标题 / 描述 / 截止修改时间），学生在收集下各提交一篇文档；
+ * - 作业文档 private + 白名单仅本人：**普通同学互相看不到对方的作业**；
+ * - 指定老师与批改同学在**空间级作业角色**里设置，判权层动态放行其查看；
+ * - 截止时间过后学生不能再提交或修改（老师不受限，便于补录评语场景）。
+ */
+const router = Router();
+
+type CollectionBody = {
+  title?: string;
+  description?: string;
+  dueAt?: string | null;
+};
+
+function sanitizeDueAt(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const ts = new Date(value).getTime();
+  return Number.isFinite(ts) ? new Date(ts).toISOString() : null;
+}
+
+function serializeCollection(row: CollectionRow, userNames: Map<string, string>) {
+  return {
+    id: row.id,
+    spaceId: row.space_id,
+    title: row.title,
+    description: row.description,
+    dueAt: row.due_at,
+    pastDue: isPastDue(row.due_at),
+    createdBy: row.created_by,
+    creatorName: sanitizeUserName(userNames.get(row.created_by)),
+    createdAt: row.created_at,
+  };
+}
+
+function loadSpace(spaceId: string) {
+  const row = getSpaceRow(spaceId);
+  return row ? mapSpace(row) : undefined;
+}
+
+/* ------------------------------------------------------------------ */
+/* 我的作业（全局入口）：跨空间列出与我相关的收集                          */
+/* ------------------------------------------------------------------ */
+
+/** 主页侧边栏「作业」入口：用户可见的收集 + 我的提交状态 + 我的管理身份 */
+router.get('/my', authMiddleware, (req, res) => {
+  const userId = req.user!.id;
+  const isAdmin = isPlatformAdmin(userId);
+  const userNames = getUserNameMap();
+
+  const rows = db
+    .prepare(
+      `SELECT c.*, s.name AS space_name,
+              m.page_id AS my_page_id, m.submitted_at AS my_submitted_at,
+              (SELECT COUNT(*) FROM assignment_submissions s2 WHERE s2.collection_id = c.id) AS submission_count
+       FROM assignment_collections c
+       JOIN spaces s ON s.id = c.space_id
+       LEFT JOIN assignment_submissions m ON m.collection_id = c.id AND m.student_id = ?
+       WHERE s.deleted_at IS NULL
+       ORDER BY c.created_at DESC`
+    )
+    .all(userId) as Array<
+    CollectionRow & {
+      space_name: string;
+      my_page_id: string | null;
+      my_submitted_at: string | null;
+      submission_count: number;
+    }
+  >;
+
+  const items = rows
+    .map((row) => {
+      const spaceRow = getSpaceRow(row.space_id);
+      const space = spaceRow ? mapSpace(spaceRow) : undefined;
+      // 无权访问的空间（被移出用户组等）不展示
+      if (!space || !canCreateInSpace(space, userId)) {
+        const stillMember = db
+          .prepare('SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?')
+          .get(space?.teamId ?? '', userId);
+        if (!stillMember && !isAdmin && space?.visibility !== 'public') return null;
+      }
+      const role = getSpaceAssignmentRole(row.space_id, userId);
+      return {
+        ...serializeCollection(row, userNames),
+        spaceName: row.space_name,
+        submissionCount: row.submission_count,
+        myPageId: row.my_page_id,
+        mySubmittedAt: row.my_submitted_at,
+        pastDue: isPastDue(row.due_at),
+        myRole: role,
+        canManage: canManageAssignments({ id: row.space_id, teamId: space?.teamId ?? '', ownerId: space?.ownerId }, userId, isAdmin),
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  res.json({ items });
+});
+
+/* ------------------------------------------------------------------ */
+/* 空间级作业角色：指定老师 / 批改同学                                    */
+/* ------------------------------------------------------------------ */
+
+router.get('/spaces/:spaceId/roles', authMiddleware, (req, res) => {
+  const userId = req.user!.id;
+  const rows = db
+    .prepare(
+      `SELECT r.user_id, r.role, u.name FROM space_assignment_roles r
+       JOIN users u ON u.id = r.user_id
+       WHERE r.space_id = ? ORDER BY r.role, u.name`
+    )
+    .all(req.params.spaceId) as { user_id: string; role: 'teacher' | 'reviewer'; name: string }[];
+  const spaceRow = getSpaceRow(req.params.spaceId);
+  res.json({
+    teachers: rows.filter((r) => r.role === 'teacher').map((r) => ({ id: r.user_id, name: sanitizeUserName(r.name) })),
+    reviewers: rows.filter((r) => r.role === 'reviewer').map((r) => ({ id: r.user_id, name: sanitizeUserName(r.name) })),
+    myRole: getSpaceAssignmentRole(req.params.spaceId, userId),
+    canManage: spaceRow
+      ? canManageAssignments(mapSpace(spaceRow), userId, isPlatformAdmin(userId))
+      : false,
+  });
+});
+
+/** 全量覆盖空间的角色设置：老师与批改同学按名字解析（同名取第一个，找不到报错） */
+router.put('/spaces/:spaceId/roles', authMiddleware, (req, res) => {
+  const spaceRow = getSpaceRow(req.params.spaceId);
+  if (!spaceRow) {
+    res.status(404).json({ error: '空间不存在' });
+    return;
+  }
+  const space = mapSpace(spaceRow);
+  const userId = req.user!.id;
+  if (!canManageAssignments(space, userId, isPlatformAdmin(userId))) {
+    res.status(403).json({ error: '无权设置作业角色' });
+    return;
+  }
+
+  const body = (req.body ?? {}) as { teachers?: string[]; reviewers?: string[] };
+  const resolveIds = (names: unknown): { ids: string[]; missing: string[] } => {
+    const list = Array.isArray(names) ? names.map((n) => String(n).trim()).filter(Boolean) : [];
+    const ids: string[] = [];
+    const missing: string[] = [];
+    const byName = new Map<string, string>();
+    for (const row of db.prepare('SELECT id, name FROM users').all() as { id: string; name: string }[]) {
+      if (!byName.has(row.name)) byName.set(row.name, row.id);
+    }
+    for (const name of list) {
+      const id = byName.get(name);
+      if (id) ids.push(id);
+      else missing.push(name);
+    }
+    return { ids: [...new Set(ids)], missing };
+  };
+
+  const teachers = resolveIds(body.teachers);
+  const reviewers = resolveIds(body.reviewers);
+  if (teachers.missing.length || reviewers.missing.length) {
+    res.status(400).json({
+      error: `以下用户名未找到：${[...teachers.missing, ...reviewers.missing].join('、')}`,
+    });
+    return;
+  }
+
+  const replace = db.transaction(() => {
+    db.prepare('DELETE FROM space_assignment_roles WHERE space_id = ?').run(space.id);
+    const insert = db.prepare('INSERT OR IGNORE INTO space_assignment_roles (space_id, user_id, role) VALUES (?, ?, ?)');
+    for (const id of teachers.ids) insert.run(space.id, id, 'teacher');
+    for (const id of reviewers.ids) insert.run(space.id, id, 'reviewer');
+  });
+  replace();
+  res.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* 收集管理                                                             */
+/* ------------------------------------------------------------------ */
+
+/** 空间的作业收集列表（空间成员均可见列表；作业内容仍按各自权限过滤） */
+router.get('/spaces/:spaceId/collections', authMiddleware, (req, res) => {
+  const rows = db
+    .prepare('SELECT * FROM assignment_collections WHERE space_id = ? ORDER BY created_at DESC')
+    .all(req.params.spaceId) as CollectionRow[];
+  const userNames = getUserNameMap();
+  const counts = new Map(
+    (
+      db
+        .prepare(
+          `SELECT s.collection_id, COUNT(*) c FROM assignment_submissions s
+           JOIN assignment_collections c2 ON c2.id = s.collection_id
+           WHERE c2.space_id = ? GROUP BY s.collection_id`
+        )
+        .all(req.params.spaceId) as { collection_id: string; c: number }[]
+    ).map((r) => [r.collection_id, r.c])
+  );
+  res.json({
+    collections: rows.map((row) => ({
+      ...serializeCollection(row, userNames),
+      submissionCount: counts.get(row.id) ?? 0,
+    })),
+  });
+});
+
+router.post('/spaces/:spaceId/collections', authMiddleware, (req, res) => {
+  const spaceRow = getSpaceRow(req.params.spaceId);
+  if (!spaceRow) {
+    res.status(404).json({ error: '空间不存在' });
+    return;
+  }
+  const space = mapSpace(spaceRow);
+  const userId = req.user!.id;
+  if (!canManageAssignments(space, userId, isPlatformAdmin(userId))) {
+    res.status(403).json({ error: '仅指定的老师或空间管理角色可发起作业收集' });
+    return;
+  }
+  const body = (req.body ?? {}) as CollectionBody;
+  const title = String(body.title ?? '').trim();
+  if (!title) {
+    res.status(400).json({ error: '缺少 title' });
+    return;
+  }
+  const id = nanoid();
+  db.prepare(
+    `INSERT INTO assignment_collections (id, space_id, title, description, due_at, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, space.id, title.slice(0, 200), String(body.description ?? '').slice(0, 2000), sanitizeDueAt(body.dueAt), userId, new Date().toISOString());
+  res.json({ collection: serializeCollection(getCollectionRow(id)!, getUserNameMap()) });
+});
+
+function requireManagedCollection(
+  req: Request,
+  res: Response
+): { row: CollectionRow; space: ReturnType<typeof mapSpace> } | undefined {
+  const row = getCollectionRow(req.params.collectionId);
+  if (!row) {
+    res.status(404).json({ error: '作业收集不存在' });
+    return undefined;
+  }
+  const spaceRow = getSpaceRow(row.space_id);
+  if (!spaceRow) {
+    res.status(404).json({ error: '空间不存在' });
+    return undefined;
+  }
+  const space = mapSpace(spaceRow);
+  if (!canManageAssignments(space, req.user!.id, isPlatformAdmin(req.user!.id))) {
+    res.status(403).json({ error: '仅指定的老师或空间管理角色可管理作业收集' });
+    return undefined;
+  }
+  return { row, space };
+}
+
+router.put('/collections/:collectionId', authMiddleware, (req, res) => {
+  const managed = requireManagedCollection(req, res);
+  if (!managed) return;
+  const body = (req.body ?? {}) as CollectionBody;
+  const title = body.title === undefined ? undefined : String(body.title).trim();
+  if (title !== undefined && !title) {
+    res.status(400).json({ error: 'title 不能为空' });
+    return;
+  }
+  db.prepare(
+    `UPDATE assignment_collections SET
+       title = COALESCE(?, title),
+       description = COALESCE(?, description),
+       due_at = COALESCE(?, due_at)
+     WHERE id = ?`
+  ).run(
+    title !== undefined ? title.slice(0, 200) : null,
+    body.description !== undefined ? String(body.description).slice(0, 2000) : null,
+    body.dueAt !== undefined ? sanitizeDueAt(body.dueAt) : null,
+    managed.row.id
+  );
+  res.json({ collection: serializeCollection(getCollectionRow(managed.row.id)!, getUserNameMap()) });
+});
+
+/** 删除收集：提交记录级联清除；学生作业文档保留但脱离收集（变回仅本人可见的普通文档） */
+router.delete('/collections/:collectionId', authMiddleware, (req, res) => {
+  const managed = requireManagedCollection(req, res);
+  if (!managed) return;
+  const pages = db
+    .prepare('SELECT page_id FROM assignment_submissions WHERE collection_id = ?')
+    .all(managed.row.id) as { page_id: string }[];
+  db.prepare('DELETE FROM assignment_collections WHERE id = ?').run(managed.row.id);
+  // 作业文档脱离收集后，白名单只剩学生本人（teacher/reviewer 的动态查看权随收集消失）
+  const detach = db.prepare('DELETE FROM page_allowed_users WHERE page_id = ?');
+  for (const { page_id } of pages) detach.run(page_id);
+  res.json({ ok: true, detached: pages.length });
+});
+
+/* ------------------------------------------------------------------ */
+/* 提交与查看                                                           */
+/* ------------------------------------------------------------------ */
+
+/** 收集详情：所有人拿到收集信息与自己是否已提交；老师/批改者额外拿到全部提交 */
+router.get('/collections/:collectionId', authMiddleware, (req, res) => {
+  const row = getCollectionRow(req.params.collectionId);
+  if (!row) {
+    res.status(404).json({ error: '作业收集不存在' });
+    return;
+  }
+  const spaceRow = getSpaceRow(row.space_id);
+  if (!spaceRow) {
+    res.status(404).json({ error: '空间不存在' });
+    return;
+  }
+  const space = mapSpace(spaceRow);
+  const userId = req.user!.id;
+  const isTeacher = getSpaceAssignmentRole(row.space_id, userId) === 'teacher';
+  const isManager = canManageAssignments(space, userId, isPlatformAdmin(userId));
+  // 空间成员才能进入收集（目录里能看到收集入口的人）
+  if (!canCreateInSpace(space, userId) && !isTeacher && !isManager) {
+    // 只读成员也允许查看收集信息本身
+    const canView = db.prepare('SELECT 1 FROM space_allowed_users WHERE space_id = ? AND user_id = ?').get(row.space_id, userId)
+      || db.prepare('SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?').get(space.teamId, userId)
+      || space.visibility === 'public'
+      || space.allowedUserIds.includes(userId);
+    if (!canView && !canCreateInSpace(space, userId)) {
+      res.status(403).json({ error: '无权访问该作业收集' });
+      return;
+    }
+  }
+
+  const userNames = getUserNameMap();
+  const mine = getSubmissionByStudent(row.id, userId);
+  const submissions = isTeacher || isManager
+    ? (
+        db
+          .prepare(
+            `SELECT s.page_id, s.student_id, u.name AS student_name, s.submitted_at, s.updated_at,
+                    p.title, p.updated_at AS page_updated_at
+             FROM assignment_submissions s
+             JOIN users u ON u.id = s.student_id
+             JOIN pages p ON p.id = s.page_id AND p.deleted_at IS NULL
+             WHERE s.collection_id = ? ORDER BY s.submitted_at`
+          )
+          .all(row.id) as { page_id: string; student_id: string; student_name: string; submitted_at: string; updated_at: string; title: string }[]
+      ).map((r) => ({
+        pageId: r.page_id,
+        studentId: r.student_id,
+        studentName: sanitizeUserName(r.student_name),
+        title: r.title,
+        submittedAt: r.submitted_at,
+        updatedAt: r.updated_at,
+      }))
+    : undefined;
+
+  res.json({
+    collection: serializeCollection(row, userNames),
+    mySubmission: mine ? { pageId: mine.page_id, submittedAt: mine.submitted_at, updatedAt: mine.updated_at } : null,
+    /** 截止后不能再提交/修改（老师不受限） */
+    locked: isPastDue(row.due_at) && !isTeacher,
+    submissions,
+  });
+});
+
+/** 学生提交作业：创建一篇 private 文档（白名单仅本人），登记提交记录 */
+router.post('/collections/:collectionId/submit', authMiddleware, (req, res) => {
+  const row = getCollectionRow(req.params.collectionId);
+  if (!row) {
+    res.status(404).json({ error: '作业收集不存在' });
+    return;
+  }
+  const spaceRow = getSpaceRow(row.space_id);
+  if (!spaceRow) {
+    res.status(404).json({ error: '空间不存在' });
+    return;
+  }
+  const space = mapSpace(spaceRow);
+  const userId = req.user!.id;
+  if (!canCreateInSpace(space, userId)) {
+    res.status(403).json({ error: '无权在该空间提交作业' });
+    return;
+  }
+  const existing = getSubmissionByStudent(row.id, userId);
+  if (existing) {
+    res.status(409).json({ error: '你已提交过这份作业，可直接编辑原文档', pageId: existing.page_id });
+    return;
+  }
+  if (isPastDue(row.due_at)) {
+    res.status(403).json({ error: '作业已过截止时间，不能再提交' });
+    return;
+  }
+
+  const body = (req.body ?? {}) as { title?: string; content?: string };
+  const userNames = getUserNameMap();
+  const studentName = sanitizeUserName(userNames.get(userId)) || '同学';
+  const title = (String(body.title ?? '').trim() || `${studentName} 的作业`).slice(0, 200);
+  const content = normalizeMarkdownContent(typeof body.content === 'string' ? body.content : '');
+
+  if (!ensureSpaceQuota(res, row.space_id, { pages: 1, bytes: Buffer.byteLength(content, 'utf8') })) {
+    return;
+  }
+
+  const pageId = nanoid();
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count,
+                        updated_at, published, page_type, collab_mode)
+     VALUES (?, ?, NULL, ?, ?, 'private', ?, 0, ?, 1, 'doc', 'normal')`
+  ).run(pageId, row.space_id, title, content, userId, now.slice(0, 10));
+  // 白名单仅本人：作业内容只有学生自己能打开；老师 / 批改同学的查看权在判权层动态放行
+  setAllowedUsers('page', pageId, [userId]);
+  addPageEditor(pageId, userId);
+  setPublished(pageId, true);
+
+  db.prepare(
+    `INSERT INTO assignment_submissions (id, collection_id, page_id, student_id, submitted_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(nanoid(), row.id, pageId, userId, now, now);
+
+  indexPageAsync(pageId, title, content);
+  broadcastCatalogChange(row.space_id, null);
+
+  res.json({
+    pageId,
+    title,
+    collection: serializeCollection(row, userNames),
+  });
+});
+
+/** 编辑锁：作业文档在截止后不能再修改（老师不受限）。供 PUT/DELETE /pages/:id 前置调用 */
+export function getAssignmentEditLock(pageId: string, userId: string): { locked: boolean; reason?: string } {
+  const submission = getSubmissionByPage(pageId);
+  if (!submission) return { locked: false };
+  if (!isPastDue(submission.due_at)) return { locked: false };
+  const row = getCollectionRow(submission.collection_id);
+  if (!row) return { locked: false };
+  // 指定老师不受截止限制（批改同学也不改学生作业）
+  if (getSpaceAssignmentRole(row.space_id, userId) === 'teacher') return { locked: false };
+  return { locked: true, reason: '作业已过截止修改时间，不能再修改' };
+}
+
+export default router;
