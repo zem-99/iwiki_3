@@ -80,13 +80,17 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
   }
 
   /** 浮窗自由定位：拖动头部后记忆（null = 默认右下角） */
-  const aiFloatPos = ref<{ x: number; y: number } | null>((() => {
+  /**
+   * 浮窗位置：**相对视口右下角的偏移**（px），null = CSS 默认右下角。
+   * 不用绝对 left/top —— 那会在不同视口/分辨率下把面板「丢到」屏幕中上部。
+   */
+  const aiFloatPos = ref<{ br: number; bb: number } | null>((() => {
     try {
-      const raw = localStorage.getItem('iwiki-ai-float-pos');
+      const raw = localStorage.getItem('iwiki-ai-float-pos-v2');
       if (raw) {
-        const obj = JSON.parse(raw) as { x?: unknown; y?: unknown };
-        if (obj && typeof obj.x === 'number' && typeof obj.y === 'number') {
-          return { x: obj.x, y: obj.y };
+        const obj = JSON.parse(raw) as { br?: unknown; bb?: unknown };
+        if (obj && typeof obj.br === 'number' && typeof obj.bb === 'number') {
+          return { br: obj.br, bb: obj.bb };
         }
       }
     } catch {
@@ -94,11 +98,11 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
     }
     return null;
   })());
-  function setAiFloatPos(pos: { x: number; y: number } | null) {
+  function setAiFloatPos(pos: { br: number; bb: number } | null) {
     aiFloatPos.value = pos;
     try {
-      if (pos) localStorage.setItem('iwiki-ai-float-pos', JSON.stringify(pos));
-      else localStorage.removeItem('iwiki-ai-float-pos');
+      if (pos) localStorage.setItem('iwiki-ai-float-pos-v2', JSON.stringify(pos));
+      else localStorage.removeItem('iwiki-ai-float-pos-v2');
     } catch {
       /* ignore */
     }
