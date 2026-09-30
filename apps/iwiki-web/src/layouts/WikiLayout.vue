@@ -10,6 +10,7 @@ import WikiInlineSearch from '@/components/WikiInlineSearch.vue';
 import AiChatPanel from '@/components/AiChatPanel.vue';
 import OnboardingGuide from '@/components/OnboardingGuide.vue';
 import PageCreateMenu from '@/components/PageCreateMenu.vue';
+import DraftResumeModal from '@/components/DraftResumeModal.vue';
 import { useOnboardingStore } from '@/stores/onboarding';
 import { useBuildWatcher } from '@/composables/useBuildWatcher';
 
@@ -92,6 +93,7 @@ const showMobileTabBar = computed(
     <MobileTabBar v-if="showMobileTabBar" />
     <OnboardingGuide />
     <PageCreateMenu />
+    <DraftResumeModal />
   </div>
 </template>
 
