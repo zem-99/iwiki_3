@@ -2024,7 +2024,8 @@ onUnmounted(() => {
   width: var(--ai-float-w, 28rem);
   min-width: min(20rem, calc(100vw - 2rem));
   max-width: calc(100vw - 2.5rem);
-  max-height: var(--ai-float-h, 40rem);
+  height: var(--ai-float-h, 35rem);
+  max-height: calc(100vh - 4rem);
   z-index: 90;
   border-radius: 14px;
   box-shadow:
@@ -2053,17 +2054,18 @@ onUnmounted(() => {
   top: auto;
   bottom: 0;
   width: auto;
-  height: 6px;
+  height: 8px;
   cursor: ns-resize;
+  z-index: 55;
 }
 .ai-panel__corner {
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   cursor: nwse-resize;
-  z-index: 6;
+  z-index: 60;
   background: linear-gradient(
     135deg,
     transparent 0 50%,
