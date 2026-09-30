@@ -152,6 +152,8 @@ function summarizeArgs(name: string, args: Record<string, unknown>): string {
       return s(args.doc_id) || '当前文档';
     case 'list_doc_tree':
       return '整棵可读文档树';
+    case 'list_recent_docs':
+      return args.limit ? `最近 ${args.limit} 篇` : '最近阅读';
     case 'remember_user':
       return s(args.content).slice(0, 36);
     case 'recall_user':

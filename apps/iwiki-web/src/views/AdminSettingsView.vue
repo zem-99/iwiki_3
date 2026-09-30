@@ -54,6 +54,9 @@ const {
   saveRagSettings,
   clearRagKey,
   reindexRag,
+  fixNotesLoading,
+  fixNotesResult,
+  fixAgentNotes,
   ragReindexJob,
   concurrency,
   concurrencyDraft,
@@ -718,6 +721,11 @@ watch(activeSection, (section) => {
                   >
                     {{ ragReindexLoading ? '重建中…' : '重建全部索引' }}
                   </SlButton>
+
+                    <SlButton size="sm" variant="secondary" :disabled="fixNotesLoading" @click="fixAgentNotes">
+                      {{ fixNotesLoading ? '收敛中…' : '收敛历史 AI 笔记为私有' }}
+                    </SlButton>
+                    <span v-if="fixNotesResult" class="admin-hint">{{ fixNotesResult }}</span>
                 </div>
                 <div v-if="ragReindexJob" class="admin-rag-progress">
                   <div class="admin-rag-progress__bar">

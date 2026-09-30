@@ -310,6 +310,8 @@ export function initSchema() {
   ensurePagePermissionModeColumn();
   ensurePageTrashColumn();
   ensureAssignmentColumns();
+  // 注意：存量 Agent 笔记的私有化迁移（ensureAgentNotesPrivate）不在启动时执行，
+  // 由管理员在「平台管理 → RAG 知识库检索」手动触发（POST /admin/rag/fix-agent-notes）。
   ensurePageTypeColumns();
   ensurePageDraftTeamsColumn();
   ensurePageRagChunksTable();
@@ -470,6 +472,41 @@ function ensureAssignmentColumns() {
   if (!cols.some((c) => c.name === 'template_page_id')) {
     db.exec(`ALTER TABLE assignment_collections ADD COLUMN template_page_id TEXT REFERENCES pages(id) DEFAULT NULL`);
   }
+}
+
+/**
+ * 【数据迁移】Agent 生成的笔记一律私有。
+ *
+ * 历史 write_note 曾把共享空间的笔记默认设为 public —— AI 笔记是个人知识
+ * 沉淀，public 会让全平台用户（包括无该空间权限者）在检索与直链中看到，
+ * 即「无权限文档被 RAG 到」的根因。此迁移按笔记固定署名头精确识别：
+ * - visibility 收敛为 private；
+ * - 白名单收敛为创建者本人（清掉历史遗留的其他人白名单，防白名单污染）。
+ * 幂等：仅处理仍为 public 的 Agent 笔记；用户手动公开的非 Agent 文档不受影响。
+ */
+export function ensureAgentNotesPrivate(): number {
+  const notes = db
+    .prepare(
+      `SELECT id, editor_id FROM pages
+       WHERE visibility = 'public' AND deleted_at IS NULL
+         AND content LIKE '%由 AI Agent 生成于%'`
+    )
+    .all() as { id: string; editor_id: string }[];
+  if (!notes.length) return 0;
+  const setPrivate = db.prepare(`UPDATE pages SET visibility = 'private' WHERE id = ?`);
+  const allowOwner = db.prepare(
+    `INSERT OR IGNORE INTO page_allowed_users (page_id, user_id) VALUES (?, ?)`
+  );
+  const dropOthers = db.prepare(
+    `DELETE FROM page_allowed_users WHERE page_id = ? AND user_id != ?`
+  );
+  for (const note of notes) {
+    setPrivate.run(note.id);
+    allowOwner.run(note.id, note.editor_id);
+    dropOthers.run(note.id, note.editor_id);
+  }
+  console.log(`[migrate] ${notes.length} 篇 Agent 笔记已收敛为 private（白名单仅创建者）`);
+  return notes.length;
 }
 
 /** 页面类型配置：旧页面统一视为富文档，结构化配置与正文分离。 */

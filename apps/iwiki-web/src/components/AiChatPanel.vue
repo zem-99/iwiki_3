@@ -2025,7 +2025,6 @@ onUnmounted(() => {
   min-width: min(20rem, calc(100vw - 2rem));
   max-width: calc(100vw - 2.5rem);
   max-height: var(--ai-float-h, 40rem);
-  height: var(--ai-float-h, 40rem);
   z-index: 90;
   border-radius: 14px;
   box-shadow:

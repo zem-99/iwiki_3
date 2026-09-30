@@ -583,6 +583,23 @@ export function useAdminSettings() {
     }
   }
 
+  /** 收敛历史 AI 笔记为私有（识别署名头；幂等；返回收敛篇数） */
+  const fixNotesLoading = ref(false);
+  const fixNotesResult = ref<string>('');
+  async function fixAgentNotes() {
+    fixNotesLoading.value = true;
+    error.value = null;
+    try {
+      const { fixed } = await api.fixAgentNotesPrivacy();
+      fixNotesResult.value = fixed > 0 ? `已收敛 ${fixed} 篇历史 AI 笔记为私有` : '没有需要收敛的笔记';
+      window.setTimeout(() => { fixNotesResult.value = ''; }, 6000);
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : '收敛失败';
+    } finally {
+      fixNotesLoading.value = false;
+    }
+  }
+
   async function reindexRag() {
     if (!confirm('将在后台重建全部文档的向量索引，可在本页查看进度。继续？')) return;
     ragReindexLoading.value = true;
@@ -879,6 +896,9 @@ export function useAdminSettings() {
     saveRagSettings,
     clearRagKey,
     reindexRag,
+    fixNotesLoading,
+    fixNotesResult,
+    fixAgentNotes,
     lookupPage,
     deletePageById,
   };

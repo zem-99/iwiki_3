@@ -1691,6 +1691,11 @@ export const api = {
     });
   },
 
+  /** 手动收敛存量 Agent 笔记为私有（识别署名头；返回收敛篇数，幂等） */
+  fixAgentNotesPrivacy() {
+    return request<{ fixed: number }>('/admin/rag/fix-agent-notes', { method: 'POST' });
+  },
+
   /** Agent 上下文窗口（tokens）：全局默认 + 按模型覆盖；达窗口 95% 触发压缩并沉淀个人知识库 */
   saveAdminContextWindows(data: { default: number; models: Record<string, number> }) {
     return request<AiSettingsStatus>('/admin/settings/ai', {

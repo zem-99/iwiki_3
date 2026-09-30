@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { nanoid } from 'nanoid';
-import { db } from '../db/init.js';
+import { db, ensureAgentNotesPrivate } from '../db/init.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { requirePlatformAdmin } from '../middleware/platform-admin.js';
 import type { BuiltinAiProviderId } from '../services/ai-models.js';
@@ -330,6 +330,16 @@ router.get('/rag/reindex/:jobId', (req, res) => {
     return;
   }
   res.json(ragReindexProgressPayload(job));
+});
+
+/** 手动收敛存量 Agent 笔记为私有（管理员触发；识别署名头，幂等） */
+router.post('/rag/fix-agent-notes', (req, res) => {
+  try {
+    const fixed = ensureAgentNotesPrivate();
+    res.json({ fixed });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '收敛失败' });
+  }
 });
 
 router.get('/rag/reindex-status', (_req, res) => {
