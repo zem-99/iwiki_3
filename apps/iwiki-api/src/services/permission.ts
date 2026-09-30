@@ -618,9 +618,6 @@ export function canViewPageCore(
   // 文档级授权：访问申请审批通过后写入 access_grants，
   // 被授权用户可越过空间/页面可见性限制查看该文档（不含编辑权）
   const isGranted = granted.has(page.id);
-  // 平台管理员可见一切**已发布**内容（草稿除外，见上）。
-  // 必须放在空间闸门之前——否则管理员在非成员身份下会被闸门误挡。
-  if (isAdmin) return true;
   /*
    * 文档自身的**显式授权**（权限弹窗把某人加进白名单、把某个用户组授权到页面）
    * 要能突破「空间对这个人不可见」——否则权限弹窗里的设置形同虚设。
@@ -633,6 +630,15 @@ export function canViewPageCore(
     page.allowedUserIds.includes(userId) || Boolean(teamAccess);
   const pageAllowsSelf = page.visibility === 'public' || explicitlyAllowed;
   if (space.isPersonal && space.ownerId !== userId && !isGranted && !pageAllowsSelf) return false;
+  /*
+   * 平台管理员可见**非个人空间**里的一切已发布内容（草稿除外，见上）。
+   * 必须排在个人空间闸门之后：个人空间是「本人的私密文稿」，连平台管理员也
+   * 不能凭身份直读——否则管理员打开他人个人空间的文档链接时，页面（前端镜像
+   * 判权同样排除个人空间）显示「无权查看此文档」，而 AI 浮窗的 read_current_doc
+   * 与 search_kb 却能读到全文。放行排在闸门之后不影响共享空间：非个人空间的
+   * 空间闸门本来就对管理员放行（canViewSpace 对平台管理员返回 true）。
+   */
+  if (isAdmin) return true;
   if (!space.isPersonal && !isGranted && !spaceVisible && !explicitlyAllowed) return false;
   if (page.editorId === userId) return true;
   if (page.editorUserIds?.includes(userId)) return true;

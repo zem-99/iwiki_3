@@ -83,13 +83,13 @@ export function canViewPage(
   const explicitlyAllowed =
     page.allowedUserIds.includes(userId) || Boolean(pageTeamAccess(page, ctx, userId));
   const pageAllowsSelf = page.visibility === 'public' || explicitlyAllowed;
-  if (isPersonalSpace(space) && space.ownerId !== userId && !pageAllowsSelf) return false;
-  if (
-    !ctx.grantedPageIds.includes(page.id) &&
-    !canViewSpace(space, ctx, userId) &&
-    !explicitlyAllowed
-  )
-    return false;
+  // 与后端 canViewPageCore 一致：访问申请获批（grant）同样能越过个人空间闸门，
+  // 否则会出现「后端已放行、前端仍显示无权查看」的前后端判权劈叉。
+  const isGranted = ctx.grantedPageIds.includes(page.id);
+  if (isPersonalSpace(space) && space.ownerId !== userId && !isGranted && !pageAllowsSelf) return false;
+  if (!isGranted && !canViewSpace(space, ctx, userId) && !explicitlyAllowed) return false;
+  // 平台管理员放行**非个人空间**：个人空间保持对所有人（含管理员）私密，
+  // 与后端 canViewPageCore 把管理员放行排在个人空间闸门之后一致。
   if (ctx.isPlatformAdmin && space && !isPersonalSpace(space)) return true;
   if (page.editorId === userId) return true;
   if (pageTeamAccess(page, ctx, userId)) return true;
