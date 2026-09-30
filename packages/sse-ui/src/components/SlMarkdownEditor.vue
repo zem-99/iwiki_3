@@ -776,6 +776,8 @@ function closeBubble() {
 const plusVisible = ref(false);
 const plusStyle = ref<Record<string, string>>({});
 const insertPanel = ref<{ top: number; left: number } | null>(null);
+/** 鼠标悬停的那一段（飞书式：靠近任意一行就在行首浮出「+」） */
+const hoverBlock = ref<HTMLElement | null>(null);
 
 type InsertItem = { key: string; icon: string; label: string; run: () => void };
 
@@ -808,8 +810,46 @@ function caretOnEmptyLine(range: Range): boolean {
   return (block.textContent ?? '').replace(/[​\s]/g, '') === '';
 }
 
+/** 把「+」摆到某个盒子的行首（用画布内的绝对坐标） */
+function positionPlus(box: { top: number; left: number }) {
+  const base = editorEl.value?.parentElement ?? editorEl.value;
+  if (!base) return;
+  const baseRect = base.getBoundingClientRect();
+  plusStyle.value = {
+    top: `${Math.max(0, box.top - baseRect.top + (base.scrollTop ?? 0) - 2)}px`,
+    left: `${Math.max(0, box.left - baseRect.left - 32)}px`,
+  };
+  plusVisible.value = true;
+}
+
+/** 鼠标划过正文：飞书式「靠近哪一行，哪一行行首出现 +」 */
+function onEditorMouseMove(e: MouseEvent) {
+  if (!props.insertFlow || insertPanel.value) return;
+  const root = editorEl.value;
+  const target = e.target as HTMLElement | null;
+  if (!root || !target || !root.contains(target)) return;
+  let el: HTMLElement | null = target;
+  while (el && el !== root && !isBlockElement(el)) el = el.parentElement;
+  if (!el || el === root) return;
+  if (hoverBlock.value === el) return;
+  hoverBlock.value = el;
+  refreshInsertAffordance();
+}
+
+function onEditorMouseLeave() {
+  if (!props.insertFlow) return;
+  hoverBlock.value = null;
+  refreshInsertAffordance();
+}
+
 function refreshInsertAffordance() {
   if (!props.insertFlow || insertPanel.value) return;
+  const root = editorEl.value;
+  // 悬停优先：鼠标停在哪一段，就为哪一段提供样式入口
+  if (hoverBlock.value && root?.contains(hoverBlock.value)) {
+    positionPlus(hoverBlock.value.getBoundingClientRect());
+    return;
+  }
   const range = caretRange();
   if (!range || !caretOnEmptyLine(range)) {
     plusVisible.value = false;
@@ -839,12 +879,18 @@ function refreshInsertAffordance() {
 }
 
 function openInsertPanel() {
+  const root = editorEl.value;
+  // 悬停唤出：先把光标放进那一段，随后选「标题 1 / 列表」等就是改这一段的样式
+  const targetBlock = hoverBlock.value && root?.contains(hoverBlock.value) ? hoverBlock.value : null;
+  if (targetBlock) placeCaretInside(targetBlock, false);
   const range = caretRange();
   const caretBox = range?.getBoundingClientRect();
   const anchor =
     caretBox && (caretBox.width || caretBox.height || caretBox.top || caretBox.left)
       ? caretBox
-      : (range ? caretBlock(range)?.getBoundingClientRect() : null) ?? editorEl.value?.getBoundingClientRect();
+      : targetBlock?.getBoundingClientRect() ??
+        (range ? caretBlock(range)?.getBoundingClientRect() : null) ??
+        root?.getBoundingClientRect();
   if (!anchor) return;
   insertPanel.value = {
     top: Math.max(12, Math.min(window.innerHeight - 420, anchor.bottom + 6)),
@@ -1833,6 +1879,8 @@ onBeforeUnmount(() => {
         @paste="onPaste"
         @click="onEditorClick"
         @keydown="onKeydown"
+        @mousemove="onEditorMouseMove"
+        @mouseleave="onEditorMouseLeave"
         @contextmenu="onTableContextMenu"
       />
 
