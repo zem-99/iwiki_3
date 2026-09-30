@@ -11,6 +11,7 @@ import {
   type KbHit,
 } from './tools.js';
 import { loadUserMemoriesForPrompt } from './user-memory.js';
+import { compactAgentContext } from './context-compactor.js';
 import type { WebSearchHit } from '../web-search.js';
 
 /**
@@ -62,6 +63,8 @@ export type AgentSseEvent =
       kbHits?: KbHit[];
       webHits?: WebSearchHit[];
       noteRef?: AgentNoteRef;
+      /** 人类可读的结果详情（读取/检索类工具的正文或条目文本），前端卡片展开展示 */
+      detail?: string;
     }
   | { type: 'clarify'; question: string }
   | {
@@ -160,8 +163,73 @@ function summarizeArgs(name: string, args: Record<string, unknown>): string {
   }
 }
 
-/** 工具执行超时包裹：到时返回可降级的错误结果，绝不挂死循环 */
-async function withTimeout(
+/**
+ * 把工具结果整理成**人类可读的详情**（前端工具卡片展开后展示，回答「工具到底拿到了什么」）。
+ * 检索/读取类给正文或条目文本；写操作与搜索命中类前端已有专门渲染，不给 detail。
+ */
+function summarizeResultData(name: string, data: unknown): string | undefined {
+  if (!data || typeof data !== 'object') return undefined;
+  const d = data as Record<string, unknown>;
+  const text = (v: unknown, max: number): string | undefined => {
+    const s = typeof v === 'string' ? v : '';
+    return s ? `${s.slice(0, max)}${s.length > max ? '\n…（截断）' : ''}` : undefined;
+  };
+
+  switch (name) {
+    case 'read_doc':
+    case 'read_current_doc':
+      return text(d.content, 800);
+    case 'fetch_url':
+      return text(d.content, 600);
+    case 'get_doc_outline': {
+      const outline = Array.isArray(d.outline) ? (d.outline as { level: number; text: string }[]) : [];
+      return outline.length
+        ? outline.slice(0, 30).map((o) => `${'  '.repeat(Math.max(0, (o.level ?? 1) - 1))}H${o.level ?? 1} ${o.text ?? ''}`).join('\n')
+        : undefined;
+    }
+    case 'list_spaces': {
+      const spaces = Array.isArray(d.spaces) ? (d.spaces as { name?: string; description?: string }[]) : [];
+      return spaces.length
+        ? spaces.slice(0, 30).map((sp) => `· ${sp.name ?? ''}${sp.description ? ` — ${String(sp.description).slice(0, 40)}` : ''}`).join('\n')
+        : undefined;
+    }
+    case 'list_docs':
+    case 'list_recent_docs': {
+      const docs = Array.isArray(d.docs) ? (d.docs as { title?: string; updatedAt?: string }[]) : [];
+      return docs.length
+        ? docs.slice(0, 30).map((doc) => `· ${doc.title ?? ''}${doc.updatedAt ? `（${String(doc.updatedAt).slice(0, 10)}）` : ''}`).join('\n')
+        : undefined;
+    }
+    case 'list_doc_tree': {
+      const spaces = Array.isArray(d.spaces) ? (d.spaces as { space_name?: string; docs?: unknown[] }[]) : [];
+      const lines: string[] = [];
+      const walk = (nodes: unknown[], depth: number) => {
+        for (const node of nodes) {
+          if (lines.length >= 40) { lines.push('…（更多子级省略）'); return; }
+          const n = node as { title?: string; children?: unknown[] };
+          lines.push(`${'  '.repeat(depth)}· ${n.title ?? ''}`);
+          if (Array.isArray(n.children)) walk(n.children, depth + 1);
+        }
+      };
+      for (const sp of spaces) {
+        if (lines.length >= 40) { lines.push('…'); break; }
+        lines.push(`【${sp.space_name ?? ''}】`);
+        if (Array.isArray(sp.docs)) walk(sp.docs, 1);
+      }
+      return lines.length ? lines.join('\n') : undefined;
+    }
+    case 'recall_user': {
+      const memories = Array.isArray(d.memories) ? (d.memories as { content?: string; kind?: string }[]) : [];
+      return memories.length
+        ? memories.map((m) => `· [${m.kind ?? ''}] ${m.content ?? ''}`).join('\n')
+        : '（没有相关记忆）';
+    }
+    default:
+      return undefined; // search_kb/web 命中、笔记引用、写操作：前端已有专门渲染或 summary 足够
+  }
+}
+
+/** 工具执行超时包裹：到时返回可降级的错误结果，绝不挂死循环 */async function withTimeout(
   p: Promise<import('./tools.js').AgentToolResult>,
   ms: number
 ): Promise<import('./tools.js').AgentToolResult> {
@@ -278,6 +346,19 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     }
     for (let turn = 1; turn <= MAX_TURNS; turn++) {
       if (isAborted()) return;
+
+      /*
+       * 上下文窗口管理：估算 token 达到管理员设置的窗口 95% 时触发压缩——
+       * 中段对话整理成摘要并沉淀到用户个人知识库《AI 对话沉淀（自动 · 压缩上下文）》
+       * 文档（进 RAG 可召回），messages 中段替换为摘要，循环继续不中断。
+       */
+      const compacted = compactAgentContext({ userId, model, messages });
+      if (compacted.compacted) {
+        writeTouched({
+          type: 'interlude',
+          content: `上下文接近窗口上限（${compacted.windowTokens} tokens 的 95%），已压缩此前 ${compacted.removedMessages} 条消息，原文沉淀到你的个人知识库《AI 对话沉淀（自动 · 压缩上下文）》文档，可随时检索召回。`,
+        });
+      }
 
       let toolCalls: ChatToolCall[] = [];
       let streamedAnswer = '';
@@ -403,6 +484,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           kbHits: result.kbHits,
           webHits: result.webHits,
           noteRef: result.noteRef,
+          detail: result.ok ? summarizeResultData(name, result.data) : undefined,
         });
 
         if (result.kbHits) {

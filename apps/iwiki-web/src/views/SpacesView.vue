@@ -3,7 +3,6 @@ import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
 import { useWikiUiStore } from '@/stores/wiki-ui';
-import AiChatPanel from '@/components/AiChatPanel.vue';
 import { useSpacesHome } from '@/composables/wiki/useSpacesHome';
 import { useCreateSpace } from '@/composables/wiki/useCreateSpace';
 import { useStartNewDocument } from '@/composables/wiki/useStartNewDocument';
@@ -239,6 +238,9 @@ const greetingHint = computed(() => {
           <p class="home__subtitle">{{ greetingHint }}</p>
         </div>
         <div class="home__head-actions">
+          <SlButton variant="secondary" size="sm" data-onboarding-target="ai-float" @click="ui.aiExpanded = true">
+            问 AI
+          </SlButton>
           <SlButton variant="secondary" size="sm" @click="router.push({ name: 'my-documents' })">
             我的文档
           </SlButton>
@@ -249,10 +251,7 @@ const greetingHint = computed(() => {
         </div>
       </header>
 
-      <!-- AI 助手：整页唯一入口 -->
-      <section v-if="!ui.aiFloating" class="home__ai">
-        <AiChatPanel size="hero" />
-      </section>
+      <!-- AI 助手已统一为右下角浮窗（wiki-ui.aiFloating 恒真），主页不再内嵌对话面板 -->
 
       <!-- 文档列表：主体区域，横向铺满 -->
       <section class="home__list iwiki-surface">
@@ -399,17 +398,7 @@ const greetingHint = computed(() => {
   flex-shrink: 0;
 }
 
-/* AI 助手：压缩纵向占位，把空间让给列表 */
-.home__ai { padding: 0; }
-.home__ai :deep(.ai-panel--inline-compact) {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-}
-.home__ai :deep(.ai-panel__compact) {
-  border-color: var(--iwiki-border-subtle);
-  background: var(--iwiki-muted);
-}
+/* AI 助手：主页不再内嵌面板，统一右下角浮窗（WikiLayout 常驻） */
 .home__create-hint {
   margin: 0 0 0.875rem;
   font-size: 0.8125rem;

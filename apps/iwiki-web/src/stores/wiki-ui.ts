@@ -105,10 +105,8 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
     return undefined;
   });
 
-  /** 文档页、空间目录页、搜索时使用右下角浮窗 */
-  const aiFloating = computed(
-    () => searchOpen.value || isReadingDoc.value || isSpaceBrowse.value
-  );
+  /** AI 助手统一使用右下角浮窗（含主页）：不再区分内嵌/浮动两种形态 */
+  const aiFloating = computed(() => true);
 
   const aiContext = computed((): AiContext => {
     if (searchOpen.value) return 'search';

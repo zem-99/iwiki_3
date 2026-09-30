@@ -19,6 +19,7 @@ import {
   clearProviderApiKey,
   getAiSettingsForAdmin,
   setAgentAdminSettings,
+  setAgentContextWindows,
   setProviderApiKey,
   setUserModelEnabled,
   setModelDefault,
@@ -144,8 +145,8 @@ router.put('/settings/ai', (req, res) => {
     const isObject = (value: unknown): value is Record<string, unknown> =>
       value !== null && typeof value === 'object' && !Array.isArray(value);
     if (!isObject(body)) throw new Error('配置必须是对象');
-    const { apiKey, provider: providerRaw, modelUserAccess, modelsDisabled, defaultModel, agent } = body;
-    if (![apiKey, modelUserAccess, modelsDisabled, defaultModel, agent].some((v) => v !== undefined)) {
+    const { apiKey, provider: providerRaw, modelUserAccess, modelsDisabled, defaultModel, agent, contextWindows } = body;
+    if (![apiKey, modelUserAccess, modelsDisabled, defaultModel, agent, contextWindows].some((v) => v !== undefined)) {
       throw new Error('缺少配置字段');
     }
     const provider = providerRaw === undefined ? 'deepseek' : parseProvider(providerRaw);
@@ -194,6 +195,24 @@ router.put('/settings/ai', (req, res) => {
         };
       }
     }
+    let contextWindowsInput: Parameters<typeof setAgentContextWindows>[0] | undefined;
+    if (contextWindows !== undefined) {
+      if (!isObject(contextWindows)) throw new Error('contextWindows 必须是对象');
+      const parseTokens = (value: unknown, name: string): number => {
+        const n = Number(value);
+        if (!Number.isFinite(n) || n < 1024) throw new Error(`${name} 必须是不小于 1024 的数字（tokens）`);
+        return Math.floor(n);
+      };
+      const models: Record<string, number> = {};
+      if (contextWindows.models !== undefined) {
+        if (!isObject(contextWindows.models)) throw new Error('contextWindows.models 必须是模型 id → tokens 对象');
+        for (const [id, tokens] of Object.entries(contextWindows.models)) {
+          if (!knownIds.has(id)) throw new Error(`未知的模型 id：${id}`);
+          models[id] = parseTokens(tokens, `contextWindows.models.${id}`);
+        }
+      }
+      contextWindowsInput = { default: parseTokens(contextWindows.default ?? 32768, 'contextWindows.default'), models };
+    }
     const plainKey = typeof apiKey === 'string' ? decryptFromClient(apiKey) : undefined;
     // 所有字段一起提交；默认模型按本次更新后的配置校验，失败则全部回滚。
     db.transaction(() => {
@@ -202,6 +221,7 @@ router.put('/settings/ai', (req, res) => {
       if (disabled) setModelsDisabled(disabled, req.user!.id);
       if (defaultModel !== undefined) setModelDefault(defaultModel, req.user!.id);
       if (agentInput) setAgentAdminSettings(agentInput, req.user!.id);
+      if (contextWindowsInput) setAgentContextWindows(contextWindowsInput, req.user!.id);
     })();
     res.json(getAiSettingsForAdmin());
   } catch (e) {

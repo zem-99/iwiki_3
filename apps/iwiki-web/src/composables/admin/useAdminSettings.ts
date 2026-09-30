@@ -254,6 +254,8 @@ export function useAdminSettings() {
       agentSearchWebEnabled.value = aiRes.agent?.searchWeb.enabled ?? false;
       agentSearchWebBaseUrl.value = aiRes.agent?.searchWeb.baseUrl ?? '';
       agentSearchWebApiKey.value = '';
+      contextWindowDefault.value = aiRes.contextWindows?.default ?? 32768;
+      contextWindowModels.value = { ...(aiRes.contextWindows?.models ?? {}) };
       ragSettings.value = ragRes;
       embeddingModel.value = ragRes.embeddingModel;
       rerankModel.value = ragRes.rerankModel;
@@ -409,6 +411,50 @@ export function useAdminSettings() {
       error.value = e instanceof Error ? e.message : '保存 Agent 配置失败';
     } finally {
       agentSaving.value = false;
+    }
+  }
+
+  /* ---- Agent 上下文窗口（达到 95% 触发压缩并沉淀个人知识库） ---- */
+  const contextWindowDefault = ref(32768);
+  const contextWindowModels = ref<Record<string, number>>({});
+  const contextWindowSaving = ref(false);
+
+  function syncContextWindowInputs() {
+    contextWindowDefault.value = aiSettings.value?.contextWindows?.default ?? 32768;
+    contextWindowModels.value = { ...(aiSettings.value?.contextWindows?.models ?? {}) };
+  }
+
+  async function saveContextWindows() {
+    contextWindowSaving.value = true;
+    error.value = null;
+    try {
+      const models: Record<string, number> = {};
+      for (const [id, tokens] of Object.entries(contextWindowModels.value)) {
+        const n = Number(tokens);
+        if (Number.isFinite(n) && n >= 1024) models[id] = Math.floor(n);
+      }
+      aiSettings.value = await api.saveAdminContextWindows({
+        default: Math.max(1024, Math.floor(Number(contextWindowDefault.value) || 32768)),
+        models,
+      });
+      syncContextWindowInputs();
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : '保存上下文窗口失败';
+    } finally {
+      contextWindowSaving.value = false;
+    }
+  }
+
+  function contextWindowFor(modelId: string): number {
+    return contextWindowModels.value[modelId] ?? contextWindowDefault.value;
+  }
+
+  function setContextWindowFor(modelId: string, tokens: number) {
+    const n = Math.floor(Number(tokens));
+    if (Number.isFinite(n) && n >= 1024 && n !== contextWindowDefault.value) {
+      contextWindowModels.value[modelId] = n;
+    } else {
+      delete contextWindowModels.value[modelId];
     }
   }
 
@@ -810,6 +856,12 @@ export function useAdminSettings() {
     saveAiKey,
     clearAiKey,
     saveAgentSettings,
+    contextWindowDefault,
+    contextWindowModels,
+    contextWindowSaving,
+    saveContextWindows,
+    contextWindowFor,
+    setContextWindowFor,
     setModelEnabledForUsers,
     modelAccessSaving,
     defaultModelOptions,
