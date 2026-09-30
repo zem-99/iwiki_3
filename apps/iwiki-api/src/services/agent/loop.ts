@@ -10,6 +10,7 @@ import {
   type AgentToolContext,
   type KbHit,
 } from './tools.js';
+import { loadUserMemoriesForPrompt } from './user-memory.js';
 import type { WebSearchHit } from '../web-search.js';
 
 /**
@@ -98,7 +99,8 @@ const SYSTEM_PROMPT = `你是 sse-iwiki（企业知识库平台）的 Wiki Agent
 5. 涉及总结多篇文档、调研、会议纪要等复杂任务时，完成后主动把结论整理成 note：调 write_note（默认写入用户个人空间「我的文档」），正文以 3 句摘要开头，并把它引用的 doc_id 放进 source_refs。用户明确说「写成 note / 存到 XX 空间」时必须调用。
 6. 用户请求的信息确实不足时用 ask_clarify 反问，不要瞎猜。
 7. 回答使用简体中文，条理清晰，可用 Markdown；引用文档内容时在句末标注来源文档标题，如（《三级权限配置指南》）。
-8. 无权限或检索不到时如实说明，不要假设内容存在。`;
+8. 无权限或检索不到时如实说明，不要假设内容存在。
+9. 长期记忆（让 Agent 越用越顺手）：当用户透露出**稳定的偏好、称呼、长期事实或工作习惯**——例如「以后都先给结论」「我们组用词偏好叫 XX」「我是这次评审的负责人」——就静默调用 remember_user 记下：不要停下来专门询问、不要向用户宣布「我记住了」、不要改变当前任务节奏；一次性任务、当前会话细节、密码等敏感信息不要存。相关的记忆已自动注入上下文，recall_user 仅在需要确认某条细节时才调用。`;
 
 function truncate(s: string, max = MAX_TOOL_RESULT_CHARS): string {
   if (s.length <= max) return s;
@@ -147,6 +149,10 @@ function summarizeArgs(name: string, args: Record<string, unknown>): string {
       return s(args.doc_id) || '当前文档';
     case 'list_doc_tree':
       return '整棵可读文档树';
+    case 'remember_user':
+      return s(args.content).slice(0, 36);
+    case 'recall_user':
+      return s(args.query) || '全部记忆';
     case 'ask_clarify':
       return s(args.question).slice(0, 40);
     default:
@@ -197,7 +203,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
 
   const systemPrompt = allowWeb
     ? SYSTEM_PROMPT
-    : `${SYSTEM_PROMPT}\n9. 本次任务用户未开启「含全网」，联网工具不可用，仅依据知识库内容回答；知识库没有的内容如实说明。`;
+    : `${SYSTEM_PROMPT}\n10. 本次任务用户未开启「含全网」，联网工具不可用，仅依据知识库内容回答；知识库没有的内容如实说明。`;
 
   /*
    * 挂载文档必须显式告知，否则模型不知道「当前文档」存在——
@@ -207,7 +213,17 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
   const mountedDocHint = ctx.currentDocId
     ? `\n\n用户当前挂载了一篇文档（doc_id: ${ctx.currentDocId}）。凡涉及「当前文档 / 这篇文档 / 本文 / 刚才那篇」的问题，必须先调用 read_current_doc 读取全文（或先 get_doc_outline 看大纲再按需 read_doc），基于真实内容回答，禁止凭空描述，也不要只做关键词检索。`
     : '';
-  const fullSystemPrompt = `${systemPrompt}${mountedDocHint}`;
+
+  /*
+   * 用户独有记忆自动注入：跨会话积累的用户画像随 system prompt 进上下文，
+   * Agent「天生记得」这位用户的偏好与习惯——用户全程无感知。
+   */
+  const memories = loadUserMemoriesForPrompt(userId);
+  const memoryBlock = memories.length
+    ? `\n\n## 关于这位用户的长期记忆（跨会话积累；回答时自然遵循即可，不要主动向用户复述或列举）\n${memories.map((m) => `- ${m}`).join('\n')}`
+    : '';
+
+  const fullSystemPrompt = `${systemPrompt}${mountedDocHint}${memoryBlock}`;
 
   const messages: ChatMessage[] = [
     { role: 'system', content: fullSystemPrompt },

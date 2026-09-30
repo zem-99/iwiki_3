@@ -81,6 +81,22 @@ export function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_assignment_roles_space
       ON space_assignment_roles(space_id);
 
+    /* ---- Agent 用户独有记忆：跨会话的用户画像，让 Agent 越用越顺手 ---- */
+    CREATE TABLE IF NOT EXISTS agent_user_memories (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      /* 一句第三人称描述，如「用户希望回复先给结论」 */
+      content TEXT NOT NULL,
+      /* preference=偏好 / fact=长期事实 / habit=工作习惯 / goal=目标 */
+      kind TEXT NOT NULL DEFAULT 'preference',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      /* 同一用户不存重复内容（重复调用 = 更新） */
+      UNIQUE(user_id, content)
+    );
+    CREATE INDEX IF NOT EXISTS idx_agent_memories_user
+      ON agent_user_memories(user_id, updated_at);
+
     CREATE TABLE IF NOT EXISTS document_templates (
       id TEXT PRIMARY KEY,
       team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
@@ -918,6 +934,7 @@ export function resetDatabase() {
     'assignment_submissions',
     'assignment_collections',
     'space_assignment_roles',
+    'agent_user_memories',
     'pages',
     'space_quotas',
     'space_allowed_users',

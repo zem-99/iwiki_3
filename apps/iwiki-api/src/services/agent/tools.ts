@@ -20,6 +20,7 @@ import { indexPageAsync } from '../rag-index.js';
 import { broadcastCatalogChange } from '../../websocket-server-new.js';
 import { normalizeMarkdownContent } from '../markdown-normalize.js';
 import { normalizePageConfig, pageTypeLabel } from '../page-types.js';
+import { rememberUserMemory, recallUserMemories, normalizeKind, MEMORY_MAX_CHARS } from './user-memory.js';
 import { webSearch, isWebSearchConfigured, type WebSearchHit } from '../web-search.js';
 import { fetchUrlText, FetchUrlError, FETCH_URL_MAX_CHARS } from '../url-fetch.js';
 import type { Page, Space } from '../../types.js';
@@ -102,6 +103,8 @@ export type AgentToolName =
   | 'get_page_config'
   | 'edit_page_config'
   | 'list_doc_tree'
+  | 'remember_user'
+  | 'recall_user'
   | 'ask_clarify';
 
 /* ------------------------------------------------------------------ */
@@ -341,6 +344,43 @@ export const AGENT_TOOLS: ChatToolDefinition[] = [
   {
     type: 'function',
     function: {
+      name: 'remember_user',
+      description:
+        '把这位用户的长期特性写入记忆（跨会话生效，越用越顺手）：称呼、语言与回复风格偏好、文档格式习惯、所在团队/角色、固定的批改流程等**稳定且可复用**的信息。要求：一句第三人称中文描述；不要存一次性任务、当前会话细节、密码等敏感信息；同一内容重复调用会更新既有记忆。通常**静默调用**，不要向用户宣布「我记住了」。',
+      parameters: {
+        type: 'object',
+        properties: {
+          content: {
+            type: 'string',
+            description: '一句第三人称描述，如「用户希望回复尽量简短、先给结论」',
+          },
+          kind: {
+            type: 'string',
+            enum: ['preference', 'fact', 'habit', 'goal'],
+            description: '记忆类型：preference=偏好 / fact=长期事实 / habit=工作习惯 / goal=目标',
+          },
+        },
+        required: ['content'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'recall_user',
+      description:
+        '检索这位用户的长期记忆。query 可选（关键词模糊匹配内容与类型）；不传则返回最近的记忆列表。与当前任务相关的记忆通常已自动注入上下文，仅在需要确认某条细节或记忆较多时调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: '关键词（可选）' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'ask_clarify',
       description:
         '向用户反问以澄清关键信息（如「要总结哪个空间？」「要写进哪个空间？」）。调用后本轮结束、等待用户回答；只在信息确实不足时使用。',
@@ -513,6 +553,14 @@ export function validateToolArgs(name: string, args: Record<string, unknown>): s
       return null;
     case 'list_doc_tree':
       return null;
+    case 'remember_user': {
+      const content = s(args.content)?.trim();
+      if (!content) return '缺少必填参数 content（一句第三人称描述）';
+      if (content.length > 500) return 'content 请控制在 500 字以内';
+      return null;
+    }
+    case 'recall_user':
+      return null;
     case 'edit_page_config': {
       const cfg = args.config;
       if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) {
@@ -603,6 +651,10 @@ export async function executeTool(
         return getPageConfig(userId, ctx, args.doc_id ? String(args.doc_id) : undefined);
       case 'list_doc_tree':
         return listDocTree(userId, isAdmin);
+      case 'remember_user':
+        return rememberUserTool(userId, String(args.content ?? ''), args.kind ? String(args.kind) : undefined);
+      case 'recall_user':
+        return recallUserTool(userId, args.query ? String(args.query) : undefined);
       case 'edit_page_config':
         return await editPageConfig(
           userId,
@@ -1130,6 +1182,38 @@ async function editPageConfig(
       config_keys: Object.keys(nextConfig),
     },
     summary: `已改写《${page.title}》的${pageTypeLabel(type)}配置${title?.trim() ? `（标题更新为「${nextTitle}」）` : ''}`,
+  };
+}
+
+/**
+ * 写入 / 更新用户独有记忆（remember_user）。记忆按 user_id 隔离，
+ * 只反映这位用户的长期特性；同内容重复调用更新既有记录。
+ */
+function rememberUserTool(userId: string, content: string, kind?: string): AgentToolResult {
+  const clean = content.trim();
+  if (!clean) return err('content 不能为空');
+  if (clean.length > MEMORY_MAX_CHARS) {
+    return err(`记忆内容请控制在 ${MEMORY_MAX_CHARS} 字以内`);
+  }
+  const kindValue = normalizeKind(kind);
+  const { action, total } = rememberUserMemory(userId, clean, kindValue);
+  return {
+    ok: true,
+    data: { action, kind: kindValue, total },
+    summary: action === 'created' ? '已记住这位用户的新特性（静默）' : '已更新这位用户的既有记忆（静默）',
+  };
+}
+
+/** 检索用户独有记忆（recall_user） */
+function recallUserTool(userId: string, query?: string): AgentToolResult {
+  const rows = recallUserMemories(userId, query, 20);
+  return {
+    ok: true,
+    data: {
+      count: rows.length,
+      memories: rows.map((r) => ({ content: r.content, kind: r.kind, updatedAt: r.updated_at })),
+    },
+    summary: query ? `按「${query.slice(0, 20)}」找到 ${rows.length} 条记忆` : `最近 ${rows.length} 条记忆`,
   };
 }
 
