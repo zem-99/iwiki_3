@@ -85,3 +85,39 @@ test('出口兜底：被判定层漏掉的 chunk 在出口被单页判权拦截'
   assert.equal(canViewPage(page, space, B, []), false);
   assert.equal(canViewPage(page, space, A, []), true);
 });
+
+test('存量迁移：Agent 笔记 public 收敛为 private + 白名单仅创建者（幂等）', async () => {
+  // 造一篇历史遗留的 public Agent 笔记（旧版 write_note 在共享空间的产物）
+  const legacyOwner = 'ragperm_legacy_owner';
+  const legacyGuest = 'ragperm_legacy_guest';
+  const insUser = db.prepare('INSERT INTO users (id, name, role) VALUES (?, ?, ?)');
+  insUser.run(legacyOwner, '遗留笔记主人', '编辑者');
+  insUser.run(legacyGuest, '遗留访客', '编辑者');
+  const legacySpace = `space-personal-${legacyOwner}`;
+  db.prepare(
+    `INSERT INTO spaces (id, team_id, name, description, visibility, updated_at, owner_id, is_personal)
+     VALUES (?, 'team-default', '遗留空间', '', 'private', '2026-09-30', ?, 1)`
+  ).run(legacySpace, legacyOwner);
+  const legacyPage = 'page-legacy-agent-note';
+  db.prepare(
+    `INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count, updated_at, published, page_type, collab_mode)
+     VALUES (?, ?, NULL, '遗留权限总结', '> 🤖 由 AI Agent 生成于 2026-09-19 08:04，基于 4 篇文档\n\n旧的公开笔记', 'public', ?, 0, '2026-09-30', 1, 'doc', 'normal')`
+  ).run(legacyPage, legacySpace, legacyOwner);
+  // 模拟白名单污染：访客曾被加入白名单
+  db.prepare('INSERT INTO page_allowed_users (page_id, user_id) VALUES (?, ?)').run(legacyPage, legacyGuest);
+
+  // 管理员手动触发收敛（迁移不在启动时执行，由 POST /admin/rag/fix-agent-notes 调用）
+  const { ensureAgentNotesPrivate } = await import('../db/init.js');
+  const fixed = ensureAgentNotesPrivate();
+  assert.ok(fixed >= 1);
+
+  const row = db.prepare('SELECT visibility FROM pages WHERE id = ?').get(legacyPage) as { visibility: string };
+  assert.equal(row.visibility, 'private');
+  const allowed = db.prepare('SELECT user_id FROM page_allowed_users WHERE page_id = ?').all(legacyPage) as {
+    user_id: string;
+  }[];
+  assert.deepEqual(allowed.map((a) => a.user_id), [legacyOwner]);
+  // 迁移后访客检索不可见
+  const ids = getAccessiblePages(legacyGuest).map((p) => p.id);
+  assert.ok(!ids.includes(legacyPage));
+});
