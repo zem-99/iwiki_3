@@ -291,6 +291,7 @@ function onEmbedComment(payload: { blockId: string; blockName: string; kind: str
           :key="collabDocFragment ? `yjs-${pageId}` : `md-${pageId}`"
           ref="blockEditorRef"
           v-model="content"
+          :insert-flow="insertFlow"
           :doc-json="(pageConfig.doc as Record<string, unknown> | undefined) ?? null"
           :diagram-node-view="DiagramEmbedNodeView"
           :collab-fragment="collabDocFragment"

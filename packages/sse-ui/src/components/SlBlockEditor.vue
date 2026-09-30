@@ -74,6 +74,12 @@ const props = withDefaults(
     /** 评论栏是否可用（可用时选区气泡才显示「评论」按钮） */
     commentsEnabled?: boolean;
     /**
+     * 飞书式插入流（阅读页的万能文档用）：不显示常驻工具栏，
+     * 改为「悬停某一段行首出现 + / 空段落输入『/』」唤出的插入面板；
+     * 行内格式（粗斜体/行内码/链接/字体/对齐）走选中文字时的浮动气泡。
+     */
+    insertFlow?: boolean;
+    /**
      * 协同块编辑器（共享在线文档）：结构化 doc 是权威、Markdown 只是投影。
      * 同步完成前 collabFragment 仍为 null，此标记防止 reconcile 把 Markdown
      * 回灌成权威、反向覆盖 pageConfig.doc（会毁掉已存的结构化正文）。
@@ -124,10 +130,15 @@ onMounted(() => {
   // 「插入」下拉 / 选区气泡：点击工具栏或其他区域时收起（捕获阶段，先于编辑器内部处理）
   document.addEventListener('pointerdown', onGlobalPointerDown, true);
   document.addEventListener('keydown', onGlobalKeydown);
+  // 插入流：点面板外收起「/」唤出的插入面板；滚动时让「+」跟着段落走
+  document.addEventListener('pointerdown', onWindowPointerDownForInsert);
+  window.addEventListener('scroll', refreshPlusPosition, true);
 });
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onGlobalPointerDown, true);
   document.removeEventListener('keydown', onGlobalKeydown);
+  document.removeEventListener('pointerdown', onWindowPointerDownForInsert);
+  window.removeEventListener('scroll', refreshPlusPosition, true);
 });
 const root = ref<HTMLElement | null>(null);
 const composing = ref(false);
@@ -1608,6 +1619,12 @@ function onChromeMouseDown(event: MouseEvent) {
 function onKeydown(event: KeyboardEvent) {
   if (event.isComposing) return;
   if (event.key === '/' && editor.value?.isActive('paragraph')) {
+    // 阅读页的插入流：空段落里输入「/」直接唤出插入面板（飞书式）
+    if (props.insertFlow && !props.readonly && editor.value.state.selection.$from.parent.content.size === 0) {
+      event.preventDefault();
+      openInsertPanel();
+      return;
+    }
     // 斜杠命令先提供无侵入的键盘入口：输入 /code、/table、/todo 后按空格。
     return;
   }
@@ -1615,6 +1632,138 @@ function onKeydown(event: KeyboardEvent) {
     event.preventDefault();
     insertCode();
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* 飞书式插入流（insertFlow，阅读页的万能文档）                            */
+/* 常驻工具栏撤掉：悬停哪一段，哪一段行首出现「+」；空段落输入「/」同样唤出   */
+/* 插入面板；行内格式继续走选中文字的浮动气泡。                            */
+/* ------------------------------------------------------------------ */
+
+const plusVisible = ref(false);
+const plusStyle = ref<Record<string, string>>({});
+const insertPanel = ref<{ top: number; left: number } | null>(null);
+const hoverBlock = ref<HTMLElement | null>(null);
+let hidePlusTimer: ReturnType<typeof setTimeout> | null = null;
+
+type InsertItem = { key: string; icon: string; label: string; run: () => void };
+
+/** 正文的顶层块（ProseMirror 根的直接子节点）：悬停与插入都以它为锚点 */
+function topBlockAt(el: HTMLElement | null): HTMLElement | null {
+  const pm = editor.value?.view.dom as HTMLElement | undefined;
+  if (!pm || !el) return null;
+  let cur: HTMLElement | null = el;
+  while (cur && cur.parentElement && cur.parentElement !== pm) cur = cur.parentElement;
+  return cur && cur.parentElement === pm ? cur : null;
+}
+
+/** 「+」摆到该段首行左侧留白里（Teleport 到 body，用视口坐标，滚动时重算） */
+function positionPlus(box: { top: number; left: number; height?: number }) {
+  const size = 22;
+  const firstLineOffset = Math.min(Math.max(0, ((box.height ?? size) - size) / 2), 4);
+  plusStyle.value = {
+    top: `${Math.round(box.top + firstLineOffset)}px`,
+    left: `${Math.round(Math.max(8, box.left - 30))}px`,
+  };
+  plusVisible.value = true;
+}
+
+/** 滚动时让「+」跟着当前段落的行首走 */
+function refreshPlusPosition() {
+  if (!props.insertFlow || insertPanel.value) return;
+  const block = hoverBlock.value;
+  if (block && block.isConnected) {
+    positionPlus(block.getBoundingClientRect());
+    return;
+  }
+  plusVisible.value = false;
+}
+
+/** 鼠标从正文移向「+」会先离开画布：延迟收起，进「+」即取消 */
+function cancelHidePlus() {
+  if (hidePlusTimer) {
+    clearTimeout(hidePlusTimer);
+    hidePlusTimer = null;
+  }
+}
+function scheduleHidePlus() {
+  cancelHidePlus();
+  hidePlusTimer = setTimeout(() => {
+    hidePlusTimer = null;
+    hoverBlock.value = null;
+    plusVisible.value = false;
+  }, 220);
+}
+
+function onCanvasMouseMove(e: MouseEvent) {
+  if (!props.insertFlow || props.readonly || insertPanel.value) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('.sl-block__plus')) return;
+  const block = topBlockAt(target);
+  if (!block || block === hoverBlock.value) return;
+  hoverBlock.value = block;
+  positionPlus(block.getBoundingClientRect());
+}
+
+function openInsertPanel() {
+  const ed = editor.value;
+  const block = hoverBlock.value;
+  // 把光标放进这一段：随后选「标题 1 / 列表」等就是改这一行的样式
+  if (ed && block) {
+    try {
+      const pos = ed.view.posAtDOM(block, 0);
+      ed.chain().focus().setTextSelection(pos).run();
+    } catch {
+      /* 定位失败就按当前光标插入 */
+    }
+  }
+  const anchor =
+    block?.getBoundingClientRect() ??
+    (editor.value?.view.dom as HTMLElement | undefined)?.getBoundingClientRect();
+  if (!anchor) return;
+  insertPanel.value = {
+    top: Math.max(12, Math.min(window.innerHeight - 420, anchor.bottom + 6)),
+    left: Math.max(12, Math.min(window.innerWidth - 300, anchor.left)),
+  };
+  plusVisible.value = false;
+}
+
+function closeInsertPanel() {
+  insertPanel.value = null;
+}
+
+function runInsert(item: InsertItem) {
+  closeInsertPanel();
+  item.run();
+}
+
+const INSERT_ITEMS = computed<InsertItem[]>(() => {
+  const items: InsertItem[] = [
+    { key: 'h1', icon: 'H1', label: '标题 1', run: () => setHeading(1) },
+    { key: 'h2', icon: 'H2', label: '标题 2', run: () => setHeading(2) },
+    { key: 'h3', icon: 'H3', label: '标题 3', run: () => setHeading(3) },
+    { key: 'ul', icon: '•', label: '无序列表', run: () => toggleBlock('bulletList') },
+    { key: 'ol', icon: '1.', label: '有序列表', run: () => toggleBlock('orderedList') },
+    { key: 'quote', icon: '❝', label: '引用', run: () => toggleBlock('blockquote') },
+    { key: 'code', icon: '{ }', label: '代码块', run: () => toggleCodeBlock() },
+    { key: 'table', icon: '▦', label: '表格', run: () => insertTable() },
+    { key: 'link', icon: '🔗', label: '链接', run: () => openLinkDialog() },
+  ];
+  if (props.uploadImage) items.push({ key: 'image', icon: '🖼', label: '图片', run: () => pickImages() });
+  items.push({ key: 'video', icon: '▶', label: '视频', run: () => openVideoDialog() });
+  if (props.uploadEmbed) {
+    items.push({ key: 'ppt', icon: 'P', label: 'PPT 嵌入', run: () => pickEmbedFile('ppt') });
+    items.push({ key: 'pdf', icon: 'P', label: 'PDF 嵌入', run: () => pickEmbedFile('pdf') });
+    items.push({ key: 'html', icon: '<>', label: 'HTML 嵌入', run: () => pickEmbedFile('html') });
+    items.push({ key: 'diagram', icon: '◇', label: '流程图', run: () => insertDiagramBlock() });
+  }
+  return items;
+});
+
+function onWindowPointerDownForInsert(e: PointerEvent) {
+  if (!insertPanel.value) return;
+  const target = e.target as HTMLElement | null;
+  if (!target?.closest('.sl-block__insert-panel')) closeInsertPanel();
 }
 
 /* ---------- 表格：底部「＋」加行、右侧「＋」加列 ---------- */
@@ -1849,7 +1998,7 @@ const headingLabel = computed(() => {
 
 <template>
   <div ref="root" class="sl-block" :class="{ 'sl-block--fullscreen': fullscreen }" @compositionstart="onCompositionStart" @compositionend="onCompositionEnd">
-    <div v-if="!readonly" class="sl-block__chrome" @mousedown="onChromeMouseDown">
+    <div v-if="!readonly && !insertFlow" class="sl-block__chrome" @mousedown="onChromeMouseDown">
       <!-- 段落样式：当前行是标题就显示对应级别，否则是正文 -->
       <select
         class="sl-block__select"
@@ -2041,12 +2190,86 @@ const headingLabel = computed(() => {
       @keydown="onKeydown"
       @contextmenu="onTableContextMenu"
       @click="onCanvasClick"
+      @mousemove="onCanvasMouseMove"
+      @mouseleave="scheduleHidePlus"
       @scroll.passive="refreshTableAdd"
     >
       <div class="sl-block__paper" :data-doc-align="docAlign || undefined">
         <EditorContent :editor="editor" class="sl-block__editor" />
       </div>
     </div>
+    <!-- 插入流：悬停某一段时行首出现的「+」；Teleport 到 body 固定定位才能落在栏外留白 -->
+    <Teleport to="body">
+      <button
+        v-if="insertFlow && !readonly && plusVisible"
+        type="button"
+        class="sl-block__plus"
+        :style="plusStyle"
+        title="插入内容 / 改这一段样式（空段落输入 / 也可以）"
+        aria-label="插入内容"
+        @mousedown.prevent
+        @mouseenter="cancelHidePlus"
+        @mouseleave="scheduleHidePlus"
+        @click="openInsertPanel()"
+      >
+        +
+      </button>
+    </Teleport>
+    <!-- 插入面板：飞书式「+ / 斜杠」唤出的内容插入菜单（不占正文版面） -->
+    <Teleport to="body">
+      <div
+        v-if="insertPanel"
+        class="sl-block__insert-panel"
+        :style="{ top: `${insertPanel.top}px`, left: `${insertPanel.left}px` }"
+        role="menu"
+        aria-label="插入内容"
+        @mousedown.prevent
+        @pointerdown.stop
+      >
+        <p class="sl-block__insert-group">插入</p>
+        <div class="sl-block__insert-grid">
+          <button
+            v-for="item in INSERT_ITEMS"
+            :key="item.key"
+            type="button"
+            class="sl-block__insert-item"
+            role="menuitem"
+            @click="runInsert(item)"
+          >
+            <span class="sl-block__insert-ico" aria-hidden="true">{{ item.icon }}</span>
+            <span>{{ item.label }}</span>
+          </button>
+        </div>
+        <p class="sl-block__insert-group">整篇样式（有选中文字时改选中）</p>
+        <div class="sl-block__insert-fallback">
+          <select
+            class="sl-block__insert-select"
+            :value="docFont"
+            aria-label="文档字体"
+            @change="onDocFontSelect(($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">文档字体</option>
+            <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>
+          </select>
+          <span class="sl-block__insert-aligns" role="group" aria-label="对齐方式">
+            <button
+              v-for="a in INLINE_ALIGNS"
+              :key="a.value"
+              type="button"
+              class="sl-block__insert-align"
+              :class="{ 'sl-block__insert-align--on': (docAlign || 'left') === a.value }"
+              :title="a.label"
+              :aria-label="a.label"
+              @click="onDocAlignSelect(a.value)"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                <path :d="a.icon" />
+              </svg>
+            </button>
+          </span>
+        </div>
+      </div>
+    </Teleport>
     <SlVideoInsertDialog
       :model-value="videoDialogOpen"
       @update:model-value="onVideoDialogOpenChanged"
@@ -2429,6 +2652,21 @@ const headingLabel = computed(() => {
 .sl-block__canvas :deep(.selectedCell)::after { border: 0; }
 .sl-block__canvas :deep(.column-resize-handle) { background: var(--iwiki-primary, #3370ff); width: 2px; }
 .sl-block__bubble { position: absolute; z-index: 10; display: flex; gap: .2rem; padding: .25rem; border: 1px solid #cbd5e1; border-radius: 6px; background: #0f172a; box-shadow: 0 5px 18px rgb(15 23 42 / 22%); }
+/* 插入流：行首「+」与插入面板（与富文档编辑器同一套观感） */
+.sl-block__plus { position: fixed; z-index: 9998; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 6px; background: transparent; color: #98a2b3; font-size: 1.0625rem; line-height: 1; cursor: pointer; transition: background-color .12s ease, color .12s ease; }
+.sl-block__plus:hover { background: var(--iwiki-muted, #f2f4f7); color: var(--iwiki-primary, #3370ff); }
+.sl-block__insert-panel { position: fixed; z-index: 9998; width: 272px; max-height: 400px; overflow-y: auto; padding: .5rem .5rem .6rem; border: 1px solid var(--iwiki-border-subtle, #e5e7eb); border-radius: 12px; background: #fff; box-shadow: 0 12px 32px rgb(15 23 42 / 14%); }
+.sl-block__insert-group { margin: .25rem .5rem .35rem; color: #94a3b8; font-size: .75rem; }
+.sl-block__insert-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.sl-block__insert-item { display: flex; align-items: center; gap: .5rem; padding: .4rem .5rem; border: none; border-radius: 8px; background: transparent; color: var(--iwiki-fg, #111827); font: inherit; font-size: .8125rem; text-align: left; cursor: pointer; }
+.sl-block__insert-item:hover { background: var(--iwiki-muted, #f3f4f6); }
+.sl-block__insert-ico { flex: none; width: 20px; text-align: center; color: #64748b; font-size: .75rem; }
+.sl-block__insert-fallback { display: flex; align-items: center; gap: .375rem; padding: 0 .5rem; }
+.sl-block__insert-select { flex: 1; min-width: 0; padding: .25rem .4rem; border: 1px solid var(--iwiki-border-subtle, #e5e7eb); border-radius: 8px; background: #fff; color: #334155; font: inherit; font-size: .8125rem; }
+.sl-block__insert-aligns { display: inline-flex; align-items: center; gap: 2px; }
+.sl-block__insert-align { display: inline-flex; align-items: center; justify-content: center; padding: .25rem .3rem; border: none; border-radius: 6px; background: transparent; color: #64748b; cursor: pointer; }
+.sl-block__insert-align:hover { background: var(--iwiki-muted, #f3f4f6); }
+.sl-block__insert-align--on { color: var(--iwiki-primary, #3370ff); background: var(--iwiki-primary-soft, #eef4ff); }
 .sl-block__bubble button { border: 0; border-radius: 4px; padding: .25rem .4rem; background: transparent; color: #fff; font: inherit; font-size: .72rem; cursor: pointer; }
 .sl-block__bubble button:hover { background: rgb(255 255 255 / 15%); }
 .sl-block__bubble-font { border: 0; border-radius: 4px; padding: .22rem .25rem; background: transparent; color: #fff; font: inherit; font-size: .72rem; cursor: pointer; max-width: 5.5rem; }
