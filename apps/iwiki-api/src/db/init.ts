@@ -485,27 +485,51 @@ function ensureAssignmentColumns() {
  * 幂等：仅处理仍为 public 的 Agent 笔记；用户手动公开的非 Agent 文档不受影响。
  */
 export function ensureAgentNotesPrivate(): number {
+  // 识别所有 Agent 笔记（按固定署名头，不限可见性——private+白名单污染同样处理）
   const notes = db
     .prepare(
-      `SELECT id, editor_id FROM pages
-       WHERE visibility = 'public' AND deleted_at IS NULL
-         AND content LIKE '%由 AI Agent 生成于%'`
+      `SELECT p.id, p.editor_id, s.is_personal
+       FROM pages p JOIN spaces s ON s.id = p.space_id
+       WHERE p.deleted_at IS NULL AND p.content LIKE '%由 AI Agent 生成于%'`
     )
-    .all() as { id: string; editor_id: string }[];
+    .all() as { id: string; editor_id: string; is_personal: number }[];
   if (!notes.length) return 0;
-  const setPrivate = db.prepare(`UPDATE pages SET visibility = 'private' WHERE id = ?`);
-  const allowOwner = db.prepare(
-    `INSERT OR IGNORE INTO page_allowed_users (page_id, user_id) VALUES (?, ?)`
+
+  const ids = notes.map((n) => n.id);
+  const inClauses = ids.map(() => '?').join(',');
+  const args = [...ids];
+
+  // 可见性按空间语义归位（与页面端一致）：个人空间→private；组/公共空间→组内可见
+  const setVis = db.prepare(
+    `UPDATE pages SET visibility = (
+       SELECT CASE WHEN s.is_personal = 1 THEN 'private' ELSE 'public' END
+       FROM spaces s WHERE s.id = pages.space_id
+     )
+     WHERE id = ?`
   );
-  const dropOthers = db.prepare(
-    `DELETE FROM page_allowed_users WHERE page_id = ? AND user_id != ?`
+  // 页面级例外授权全部清掉：可见性回归空间闸门决定
+  const cleanWhitelist = db.prepare(`DELETE FROM page_allowed_users WHERE page_id IN (${inClauses})`);
+  const cleanTeams = db.prepare(`DELETE FROM page_allowed_teams WHERE page_id IN (${inClauses})`);
+  const cleanGrants = db.prepare(`DELETE FROM access_grants WHERE page_id IN (${inClauses})`);
+  // 个人空间的笔记恢复创建者白名单（空间私有语义下的唯一可见者）
+  const restoreOwner = db.prepare(
+    `INSERT OR IGNORE INTO page_allowed_users (page_id, user_id)
+     SELECT p.id, p.editor_id FROM pages p
+     JOIN spaces s ON s.id = p.space_id
+     WHERE p.id = ? AND s.is_personal = 1`
   );
-  for (const note of notes) {
-    setPrivate.run(note.id);
-    allowOwner.run(note.id, note.editor_id);
-    dropOthers.run(note.id, note.editor_id);
-  }
-  console.log(`[migrate] ${notes.length} 篇 Agent 笔记已收敛为 private（白名单仅创建者）`);
+
+  const run = db.transaction(() => {
+    cleanWhitelist.run(...args);
+    cleanTeams.run(...args);
+    cleanGrants.run(...args);
+    for (const note of notes) {
+      setVis.run(note.id);
+      restoreOwner.run(note.id);
+    }
+  });
+  run();
+  console.log(`[migrate] ${notes.length} 篇 Agent 笔记已按空间语义收敛：页面级例外授权清空，个人空间笔记仅创建者可见`);
   return notes.length;
 }
 
