@@ -1158,16 +1158,26 @@ const pageTypeLabel = computed(() => {
   return PAGE_TYPE_OPTIONS.find((option) => option.type === type)?.label ?? '富文档';
 });
 /**
- * 简历导出成排版好的矢量 PDF（不是浏览器打印）；
- * 其他类型保持原来的打印式导出，pdfExporter 为空即走默认。
+ * 排版式 PDF 导出（不是浏览器打印）：简历与富文档 / Markdown 都在浏览器里
+ * 直接排版出白底黑字的 A4 矢量 PDF——浏览器打印会带页眉页脚、受暗色模式
+ * 影响整页变黑、版式还依赖用户的打印设置。其他类型保持原打印式导出。
  */
 const pdfExporter = computed(() => {
-  if ((page.value?.pageType ?? '') !== 'resume') return undefined;
-  // 按需加载排版库：pdf-lib + fontkit 有 1MB 左右，不该跟着每个页面一起进首屏
-  return async () => {
-    const { exportResumePdf } = await import('@/services/resume-pdf');
-    await exportResumePdf(page.value?.pageConfig, page.value?.title ?? '简历');
-  };
+  const type = page.value?.pageType ?? 'doc';
+  if (type === 'resume') {
+    // 按需加载排版库：pdf-lib + fontkit 有 1MB 左右，不该跟着每个页面一起进首屏
+    return async () => {
+      const { exportResumePdf } = await import('@/services/resume-pdf');
+      await exportResumePdf(page.value?.pageConfig, page.value?.title ?? '简历');
+    };
+  }
+  if (type === 'doc' || type === 'md') {
+    return async () => {
+      const { exportDocumentPdf } = await import('@/services/doc-pdf');
+      await exportDocumentPdf(page.value?.title ?? '文档', page.value?.content ?? '');
+    };
+  }
+  return undefined;
 });
 
 /** 结构化页面的纯文本导出：取阅读区可见文本，避免导出空文件 */

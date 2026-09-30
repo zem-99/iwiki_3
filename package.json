@@ -1,6 +1,9 @@
 {
   "name": "iwiki",
   "private": true,
+  "overrides": {
+    "entities@^7.0.1": "7.0.1"
+  },
   "workspaces": [
     "packages/*",
     "apps/*"
