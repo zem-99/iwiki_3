@@ -69,6 +69,16 @@ async function runJob(id: string) {
   job.startedAt = new Date().toISOString();
 
   try {
+    // 先清掉孤儿 chunk：页面已删除/不存在但向量残留（历史删除遗漏、半途写入等）
+    try {
+      db.prepare(
+        'DELETE FROM rag_chunks_vec0 WHERE rowid IN (SELECT rowid FROM page_rag_chunks WHERE page_id NOT IN (SELECT id FROM pages))'
+      ).run();
+    } catch {
+      /* vec0 表不存在时跳过（未配置向量） */
+    }
+    db.prepare('DELETE FROM page_rag_chunks WHERE page_id NOT IN (SELECT id FROM pages)').run();
+
     const rows = db.prepare('SELECT id, title, content FROM pages WHERE deleted_at IS NULL').all() as {
       id: string;
       title: string;
