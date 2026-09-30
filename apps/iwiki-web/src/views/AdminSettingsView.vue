@@ -723,7 +723,7 @@ watch(activeSection, (section) => {
                   </SlButton>
 
                     <SlButton size="sm" variant="secondary" :disabled="fixNotesLoading" @click="fixAgentNotes">
-                      {{ fixNotesLoading ? '收敛中…' : '收敛历史 AI 笔记为私有' }}
+                      {{ fixNotesLoading ? '重置中…' : '一键重置全站文档权限' }}
                     </SlButton>
                     <span v-if="fixNotesResult" class="admin-hint">{{ fixNotesResult }}</span>
                 </div>
