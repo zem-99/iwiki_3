@@ -819,18 +819,36 @@ function caretOnEmptyLine(range: Range): boolean {
   return (block.textContent ?? '').replace(/[​\s]/g, '') === '';
 }
 
-/** 把「+」摆到某个盒子的行首（用画布内的绝对坐标，左移到正文栏外侧的留白里） */
+/**
+ * 把「+」摆到某一段首行的左侧留白里。
+ * 正文栏（画布）本身就是内容列、左侧没有留白可用，所以「+」和插入面板一样
+ * Teleport 到 body 用视口坐标固定定位，滚动时由 scroll 监听重算。
+ */
 function positionPlus(box: { top: number; left: number; height?: number }) {
-  const base = editorEl.value?.parentElement ?? editorEl.value;
-  if (!base) return;
-  const baseRect = base.getBoundingClientRect();
   const size = 22;
   const firstLineOffset = Math.min(Math.max(0, ((box.height ?? size) - size) / 2), 4);
   plusStyle.value = {
-    top: `${Math.max(0, box.top - baseRect.top + (base.scrollTop ?? 0) + firstLineOffset)}px`,
-    left: `${Math.max(0, box.left - baseRect.left - 30)}px`,
+    top: `${Math.round(box.top + firstLineOffset)}px`,
+    left: `${Math.round(Math.max(8, box.left - 30))}px`,
   };
   plusVisible.value = true;
+}
+
+/** 鼠标从正文移到「+」会先触发画布 mouseleave：延迟收起，进「+」就取消 */
+let hidePlusTimer: ReturnType<typeof setTimeout> | null = null;
+function cancelHidePlus() {
+  if (hidePlusTimer) {
+    clearTimeout(hidePlusTimer);
+    hidePlusTimer = null;
+  }
+}
+function scheduleHidePlus() {
+  cancelHidePlus();
+  hidePlusTimer = setTimeout(() => {
+    hidePlusTimer = null;
+    hoverBlock.value = null;
+    refreshInsertAffordance();
+  }, 220);
 }
 
 /**
@@ -856,8 +874,7 @@ function onEditorMouseMove(e: MouseEvent) {
 
 function onEditorMouseLeave() {
   if (!props.insertFlow) return;
-  hoverBlock.value = null;
-  refreshInsertAffordance();
+  scheduleHidePlus();
 }
 
 function refreshInsertAffordance() {
@@ -911,6 +928,8 @@ function openInsertPanel() {
 
 function closeInsertPanel() {
   insertPanel.value = null;
+  // 面板收起后，鼠标仍停在那一段就应把「+」放回来
+  refreshInsertAffordance();
 }
 
 function insertDivider() {
@@ -948,7 +967,7 @@ function runInsert(item: InsertItem) {
 function onWindowPointerDownForInsert(e: PointerEvent) {
   if (!insertPanel.value) return;
   const target = e.target as HTMLElement | null;
-  if (!target?.closest('.sl-live__insert')) insertPanel.value = null;
+  if (!target?.closest('.sl-live__insert')) closeInsertPanel();
 }
 
 function formatHeading(level: HeadingLevel | 0) {
@@ -1575,7 +1594,7 @@ function onKeydown(e: KeyboardEvent) {
   }
   if (e.key === 'Escape') {
     tableMenu.value = null;
-    insertPanel.value = null;
+    closeInsertPanel();
   }
 
   // 飞书式插入：空行里输入「/」唤出插入面板（不落字符）
@@ -1897,19 +1916,7 @@ onBeforeUnmount(() => {
         @contextmenu="onTableContextMenu"
       />
 
-      <!-- 插入流：光标停在空行时行首浮出的「+」（点击唤出插入面板，也可在空行输入「/」） -->
-      <button
-        v-if="insertFlow && plusVisible"
-        type="button"
-        class="sl-live__plus"
-        :style="plusStyle"
-        title="插入内容（空行输入 / 也可以）"
-        aria-label="插入内容"
-        @mousedown.prevent
-        @click="openInsertPanel()"
-      >
-        +
-      </button>
+      <!-- 插入流：悬停某一段（或光标停在空行）时行首浮出的「+」 -->
 
       <!-- 选区浮动气泡：选中文字时浮在选区上方，就近改格式（与顶部工具栏同一套动作） -->
       <div
@@ -1952,6 +1959,23 @@ onBeforeUnmount(() => {
       </div>
     </div>
   </div>
+  <Teleport to="body">
+    <!-- 插入流：行首「+」——Teleport 到 body 固定定位，才能落在正文栏左侧的留白里 -->
+    <button
+      v-if="insertFlow && plusVisible"
+      type="button"
+      class="sl-live__plus"
+      :style="plusStyle"
+      title="插入内容 / 改这一段样式（空行输入 / 也可以）"
+      aria-label="插入内容"
+      @mousedown.prevent
+      @mouseenter="cancelHidePlus"
+      @mouseleave="scheduleHidePlus"
+      @click="openInsertPanel()"
+    >
+      +
+    </button>
+  </Teleport>
   <Teleport to="body">
     <!-- 插入面板：飞书式「+ / 斜杠」唤出的内容插入菜单（不占正文版面） -->
     <div
@@ -2054,8 +2078,8 @@ onBeforeUnmount(() => {
 
 /* 插入流：「+」——飞书式的极简圆角块，平时无边框无阴影，悬停才浮出色底 */
 .sl-live__plus {
-  position: absolute;
-  z-index: 4;
+  position: fixed;
+  z-index: 9998;
   width: 22px;
   height: 22px;
   display: inline-flex;
