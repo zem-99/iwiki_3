@@ -1756,6 +1756,7 @@ function formatReadTime(readAt: string): string {
             :editor="pageEditor"
             :comment-anchors="editorCommentAnchors"
             :comments-enabled="commentsVisible"
+            :insert-flow="true"
             @editor-comment="onEditorComment"
             @anchor-click="onEditorAnchorClick"
             @slide-change="onSlideChange"
@@ -2253,10 +2254,12 @@ function formatReadTime(readAt: string): string {
   min-height: 60vh;
 }
 .doc-article__editor-host .page-editor {
-  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
-  border-radius: 12px;
-  background: var(--iwiki-card, #fff);
-  overflow: hidden;
+  /* 在线文档的正文直接铺在页面上，不再套一层卡片边框——
+     边框是「编辑器感」的主要来源，普通文档阅读时没有这层壳 */
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
   min-width: 0;
 }
 .doc-article__breadcrumb {

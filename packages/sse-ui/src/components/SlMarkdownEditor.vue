@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   defaultCodeBlockMarkdown,
   defaultTableMarkdown,
@@ -28,6 +28,12 @@ const props = defineProps<{
   /** 文档兜底对齐（pageConfig.align）：left/center/right/justify */
   docAlign?: string;
   placeholder?: string;
+  /**
+   * 飞书式插入流（阅读页在线文档用）：不显示常驻工具栏，
+   * 改为「空行左侧 + 按钮 / 空行输入『/』」唤出的插入面板；
+   * 行内格式（粗斜体/行内代码/字体/对齐）走选中文字时的浮动气泡。
+   */
+  insertFlow?: boolean;
   uploadImage?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; alt?: string }>;
   uploadFile?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; filename: string; name: string; type: string }>;
 }>();
@@ -590,6 +596,8 @@ function refreshCurrentHeading() {
   currentInlineAlign.value = alignEl?.getAttribute('data-align') ?? '';
   // 选中文字时把气泡浮到选区上方（折叠光标或选区不在正文里则收起）
   updateBubble();
+  // 插入流：光标停在空行时在行首浮出「+」
+  refreshInsertAffordance();
 }
 
 /** 行内字体档位（与块编辑器/阅读端共用同一组 key） */
@@ -754,6 +762,126 @@ function updateBubble() {
 
 function closeBubble() {
   bubbleVisible.value = false;
+}
+
+/* ------------------------------------------------------------------ */
+/* 飞书式插入流（insertFlow）                                            */
+/* 阅读页的在线文档不再常驻一排版式工具栏（它会顶在正文上方影响阅读）：      */
+/*   1. 光标停在空行时，行首浮出一个「+」，点它唤出插入面板；              */
+/*   2. 空行直接输入「/」也能唤出同一个面板；                            */
+/*   3. 行内格式（粗斜体/行内代码/字体/对齐）走选中文字时的浮动气泡；       */
+/*   4. 文档级字体/对齐作为面板底部的兜底项保留。                        */
+/* ------------------------------------------------------------------ */
+
+const plusVisible = ref(false);
+const plusStyle = ref<Record<string, string>>({});
+const insertPanel = ref<{ top: number; left: number } | null>(null);
+
+type InsertItem = { key: string; icon: string; label: string; run: () => void };
+
+/** 光标所在块（判断是否空行用） */
+function caretBlock(range: Range): HTMLElement | null {
+  const root = editorEl.value;
+  let el: HTMLElement | null =
+    range.startContainer instanceof HTMLElement ? range.startContainer : range.startContainer.parentElement;
+  while (el && el !== root) {
+    if (isBlockElement(el)) return el;
+    el = el.parentElement;
+  }
+  return null;
+}
+
+/** 正文里折叠光标的位置（选区/焦点不在正文则返回 null） */
+function caretRange(): Range | null {
+  const root = editorEl.value;
+  const sel = window.getSelection();
+  if (!root || !sel || sel.rangeCount === 0 || !sel.isCollapsed) return null;
+  const range = sel.getRangeAt(0);
+  return root.contains(range.startContainer) ? range : null;
+}
+
+/** 光标是否停在空段落里（表格/代码块/图片等块不算空行） */
+function caretOnEmptyLine(range: Range): boolean {
+  const block = caretBlock(range);
+  if (!block) return false;
+  if (block.querySelector('table, pre, img, hr, .sl-md-codeblock, .sl-md-table-wrap')) return false;
+  return (block.textContent ?? '').replace(/[​\s]/g, '') === '';
+}
+
+function refreshInsertAffordance() {
+  if (!props.insertFlow || insertPanel.value) return;
+  const range = caretRange();
+  if (!range || !caretOnEmptyLine(range)) {
+    plusVisible.value = false;
+    return;
+  }
+  const rect = range.getBoundingClientRect();
+  if (!rect.width && !rect.height && !rect.top && !rect.left) {
+    plusVisible.value = false;
+    return;
+  }
+  // 与选区气泡同一套定位基准：滚动容器（.sl-live__canvas）内的绝对坐标
+  const base = editorEl.value?.parentElement ?? editorEl.value;
+  if (!base) return;
+  const baseRect = base.getBoundingClientRect();
+  plusStyle.value = {
+    top: `${Math.max(0, rect.top - baseRect.top + (base.scrollTop ?? 0) - 2)}px`,
+    left: `${Math.max(0, rect.left - baseRect.left - 32)}px`,
+  };
+  plusVisible.value = true;
+}
+
+function openInsertPanel() {
+  const rect = caretRange()?.getBoundingClientRect();
+  const anchor = rect && (rect.top || rect.left) ? rect : editorEl.value?.getBoundingClientRect();
+  if (!anchor) return;
+  insertPanel.value = {
+    top: Math.max(12, Math.min(window.innerHeight - 420, anchor.bottom + 6)),
+    left: Math.max(12, Math.min(window.innerWidth - 280, anchor.left)),
+  };
+  plusVisible.value = false;
+}
+
+function closeInsertPanel() {
+  insertPanel.value = null;
+}
+
+function insertDivider() {
+  focusEditor();
+  insertHtmlAtCaret('<hr><p><br></p>');
+  emitFromDom();
+}
+
+/** 插入面板的条目（与旧工具栏同一批动作，只是不再常驻） */
+const INSERT_ITEMS = computed<InsertItem[]>(() => {
+  const items: InsertItem[] = [
+    { key: 'h1', icon: 'H1', label: '标题 1', run: () => formatHeading(1) },
+    { key: 'h2', icon: 'H2', label: '标题 2', run: () => formatHeading(2) },
+    { key: 'h3', icon: 'H3', label: '标题 3', run: () => formatHeading(3) },
+    { key: 'ul', icon: '•', label: '无序列表', run: () => insertUnorderedList() },
+    { key: 'ol', icon: '1.', label: '有序列表', run: () => insertOrderedList() },
+    { key: 'quote', icon: '❝', label: '引用', run: () => insertQuote() },
+    { key: 'code', icon: '{ }', label: '代码块', run: () => insertCodeBlock() },
+    { key: 'table', icon: '▦', label: '表格', run: () => insertTable() },
+    { key: 'hr', icon: '—', label: '分隔线', run: insertDivider },
+  ];
+  if (props.uploadImage) items.push({ key: 'image', icon: '🖼', label: '图片', run: () => openPicker() });
+  if (props.uploadFile) items.push({ key: 'file', icon: '📎', label: '附件', run: () => openPicker() });
+  items.push({ key: 'video', icon: '▶', label: '视频', run: () => openVideoDialog() });
+  return items;
+});
+
+function runInsert(item: InsertItem) {
+  closeInsertPanel();
+  plusVisible.value = false;
+  item.run();
+}
+
+/** 面板/「+」之外点一下即收起 */
+function onWindowPointerDownForInsert(e: PointerEvent) {
+  if (!insertPanel.value) return;
+  const target = e.target as HTMLElement | null;
+  if (!target?.closest('.sl-live__insert')) insertPanel.value = null;
 }
 
 function formatHeading(level: HeadingLevel | 0) {
@@ -1378,7 +1506,20 @@ function onKeydown(e: KeyboardEvent) {
       return;
     }
   }
-  if (e.key === 'Escape') tableMenu.value = null;
+  if (e.key === 'Escape') {
+    tableMenu.value = null;
+    insertPanel.value = null;
+  }
+
+  // 飞书式插入：空行里输入「/」唤出插入面板（不落字符）
+  if (props.insertFlow && e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const range = caretRange();
+    if (range && caretOnEmptyLine(range)) {
+      e.preventDefault();
+      openInsertPanel();
+      return;
+    }
+  }
 
   const mod = e.ctrlKey || e.metaKey;
 
@@ -1524,11 +1665,16 @@ onBeforeUnmount(() => {
 onMounted(() => {
   window.addEventListener('keydown', onWindowKeydown);
   window.addEventListener('pointerdown', closeTableMenu);
+  window.addEventListener('pointerdown', onWindowPointerDownForInsert);
+  // 捕获阶段监听所有滚动：正文滚动时「+」跟着光标走（insertFlow）
+  window.addEventListener('scroll', refreshInsertAffordance, true);
   document.addEventListener('selectionchange', refreshCurrentHeading);
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown);
   window.removeEventListener('pointerdown', closeTableMenu);
+  window.removeEventListener('pointerdown', onWindowPointerDownForInsert);
+  window.removeEventListener('scroll', refreshInsertAffordance, true);
   document.removeEventListener('selectionchange', refreshCurrentHeading);
 });
 </script>
@@ -1536,7 +1682,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="sl-live" :class="{ 'sl-live--fullscreen': fullscreen }" @dragover.prevent @drop.prevent="onDrop">
     <div class="sl-live__chrome" @mousedown="keepFocus">
-      <div class="sl-live__bar" role="toolbar" aria-label="格式工具">
+      <div v-if="!insertFlow" class="sl-live__bar" role="toolbar" aria-label="格式工具">
         <!-- 段落样式：与 WPS 一样用一个下拉，不再排 7 个按钮 -->
         <select
           class="sl-live__select"
@@ -1679,6 +1825,20 @@ onBeforeUnmount(() => {
         @contextmenu="onTableContextMenu"
       />
 
+      <!-- 插入流：光标停在空行时行首浮出的「+」（点击唤出插入面板，也可在空行输入「/」） -->
+      <button
+        v-if="insertFlow && plusVisible"
+        type="button"
+        class="sl-live__plus"
+        :style="plusStyle"
+        title="插入内容（空行输入 / 也可以）"
+        aria-label="插入内容"
+        @mousedown.prevent
+        @click="openInsertPanel()"
+      >
+        +
+      </button>
+
       <!-- 选区浮动气泡：选中文字时浮在选区上方，就近改格式（与顶部工具栏同一套动作） -->
       <div
         v-if="bubbleVisible"
@@ -1720,6 +1880,61 @@ onBeforeUnmount(() => {
       </div>
     </div>
   </div>
+  <Teleport to="body">
+    <!-- 插入面板：飞书式「+ / 斜杠」唤出的内容插入菜单（不占正文版面） -->
+    <div
+      v-if="insertPanel"
+      class="sl-live__insert"
+      :style="{ top: `${insertPanel.top}px`, left: `${insertPanel.left}px` }"
+      role="menu"
+      aria-label="插入内容"
+      @mousedown.prevent
+      @pointerdown.stop
+    >
+      <p class="sl-live__insert-group">插入</p>
+      <div class="sl-live__insert-grid">
+        <button
+          v-for="item in INSERT_ITEMS"
+          :key="item.key"
+          type="button"
+          class="sl-live__insert-item"
+          role="menuitem"
+          @click="runInsert(item)"
+        >
+          <span class="sl-live__insert-ico" aria-hidden="true">{{ item.icon }}</span>
+          <span>{{ item.label }}</span>
+        </button>
+      </div>
+      <p class="sl-live__insert-group">整篇样式（有选中文字时改选中）</p>
+      <div class="sl-live__insert-fallback">
+        <select
+          class="sl-live__insert-select"
+          :value="currentInlineFont"
+          aria-label="文档字体"
+          @change="onFontSelect(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">文档字体</option>
+          <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>
+        </select>
+        <span class="sl-live__aligns" role="group" aria-label="对齐方式">
+          <button
+            v-for="a in INLINE_ALIGNS"
+            :key="a.value"
+            type="button"
+            class="sl-live__insert-align"
+            :class="{ 'sl-live__insert-align--on': currentInlineAlign ? currentInlineAlign === a.value : (docAlign || 'left') === a.value }"
+            :title="a.label"
+            :aria-label="a.label"
+            @click="onAlignSelect(a.value)"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+              <path :d="a.icon" />
+            </svg>
+          </button>
+        </span>
+      </div>
+    </div>
+  </Teleport>
   <Teleport to="body">
     <!-- 表格右键菜单：传送到 body，且固定在鼠标位置 -->
     <div
@@ -1764,6 +1979,108 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid #eef2f7;
   background: #fff;
 }
+
+/* 插入流：空行行首的「+」——只占行首一小格，不占正文版面 */
+.sl-live__plus {
+  position: absolute;
+  z-index: 4;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 6px;
+  background: #fff;
+  color: #64748b;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+.sl-live__plus:hover {
+  color: var(--iwiki-primary, #3370ff);
+  border-color: var(--iwiki-primary-soft, #c7dbff);
+  background: var(--iwiki-primary-soft, #f2f6ff);
+}
+
+/* 插入面板（Teleport 到 body，固定定位，不随正文滚动） */
+.sl-live__insert {
+  position: fixed;
+  z-index: 9998;
+  width: 268px;
+  max-height: 400px;
+  overflow-y: auto;
+  padding: 0.5rem 0.5rem 0.6rem;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+}
+.sl-live__insert-group {
+  margin: 0.25rem 0.5rem 0.35rem;
+  color: #94a3b8;
+  font-size: 0.75rem;
+}
+.sl-live__insert-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+}
+.sl-live__insert-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.5rem;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--iwiki-fg, #111827);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+.sl-live__insert-item:hover {
+  background: var(--iwiki-muted, #f3f4f6);
+}
+.sl-live__insert-ico {
+  flex: none;
+  width: 20px;
+  text-align: center;
+  color: #64748b;
+  font-size: 0.75rem;
+}
+.sl-live__insert-fallback {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0 0.5rem;
+}
+.sl-live__insert-select {
+  flex: 1;
+  min-width: 0;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+  font-size: 0.8125rem;
+}
+.sl-live__insert-align {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.25rem 0.3rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+.sl-live__insert-align:hover { background: var(--iwiki-muted, #f3f4f6); }
+.sl-live__insert-align--on { color: var(--iwiki-primary, #3370ff); background: var(--iwiki-primary-soft, #eef4ff); }
 
 .sl-live__bar {
   display: flex;
@@ -2294,8 +2611,10 @@ onBeforeUnmount(() => {
 .sl-live__editor :deep(.sl-md-table-wrap) {
   overflow-x: auto;
   margin: 0 0 1rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  /* 与阅读端（SlMarkdownView）同一套表格外观：只有一圈浅外框 + 行分隔线，
+     不再给每个单元格描边——整格网格线正是「和普通文档不一样」的观感来源 */
+  border: 1px solid var(--sl-border-subtle, #e8eef5);
+  border-radius: 0.65rem;
 }
 
 .sl-live__editor :deep(.sl-md-table) {
@@ -2306,7 +2625,7 @@ onBeforeUnmount(() => {
 
 .sl-live__editor :deep(.sl-md-table th),
 .sl-live__editor :deep(.sl-md-table td) {
-  border: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--sl-border-subtle, #eef2f7);
   /* 与阅读端一致：空单元格也要有和 Excel 一样的行高，不能塌成一条线 */
   height: 2.5rem;
   padding: 0.6rem 0.85rem;
@@ -2323,6 +2642,14 @@ onBeforeUnmount(() => {
   background: #f8fafc;
   font-weight: 600;
   color: #334155;
+}
+
+.sl-live__editor :deep(.sl-md-table tr:last-child td) {
+  border-bottom: 0;
+}
+
+.sl-live__editor :deep(.sl-md-table tbody tr:hover td) {
+  background: #fafbfc;
 }
 
 .sl-live__tool--fullscreen {

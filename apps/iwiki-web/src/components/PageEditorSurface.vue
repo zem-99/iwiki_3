@@ -20,6 +20,8 @@ const props = defineProps<{
   commentAnchors?: { id: string; quote: string; anchorJson: string }[];
   /** 评论栏是否可用（气泡里是否显示「评论」） */
   commentsEnabled?: boolean;
+  /** 阅读页的在线文档走飞书式插入流（不常驻工具栏，+ / 斜杠唤出插入面板）；编辑页保持工具栏 */
+  insertFlow?: boolean;
 }>();
 
 const {
@@ -312,6 +314,7 @@ function onEmbedComment(payload: { blockId: string; blockName: string; kind: str
           v-else-if="pageType === 'doc'"
           ref="richEditorRef"
           v-model="content"
+          :insert-flow="insertFlow"
           :doc-font="supportsDocFont ? docFont : ''"
           :doc-align="supportsDocFont ? docAlign : ''"
           :upload-image="uploadImage"
@@ -406,9 +409,14 @@ function onEmbedComment(payload: { blockId: string; blockName: string; kind: str
   border: none;
   outline: none;
   background: transparent;
-  font: inherit;
-  font-size: 1.5rem;
+  /* 与阅读页的页面大标题（.doc-article__title）完全一致：换行不回车，
+     在线文档的标题仍然可以直接点击修改 */
+  font-family: var(--iwiki-font-display);
+  font-size: 1.75rem;
   font-weight: 700;
+  font-style: italic;
+  font-synthesis: style;
+  letter-spacing: -0.022em;
   line-height: 1.35;
   color: var(--iwiki-fg, #111827);
 }
