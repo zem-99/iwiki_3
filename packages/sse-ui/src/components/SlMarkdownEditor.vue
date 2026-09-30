@@ -815,8 +815,15 @@ function refreshInsertAffordance() {
     plusVisible.value = false;
     return;
   }
-  const rect = range.getBoundingClientRect();
-  if (!rect.width && !rect.height && !rect.top && !rect.left) {
+  /*
+   * 空段落里（<p><br></p>）折叠光标的 range 矩形是 0×0（浏览器不给几何），
+   * 这时退回用该段落自身的盒子定位——否则「+」永远不出现。
+   */
+  const caretBox = range.getBoundingClientRect();
+  const rect = caretBox.width || caretBox.height || caretBox.top || caretBox.left
+    ? caretBox
+    : caretBlock(range)?.getBoundingClientRect() ?? null;
+  if (!rect || (!rect.width && !rect.height && !rect.top && !rect.left)) {
     plusVisible.value = false;
     return;
   }
@@ -832,8 +839,12 @@ function refreshInsertAffordance() {
 }
 
 function openInsertPanel() {
-  const rect = caretRange()?.getBoundingClientRect();
-  const anchor = rect && (rect.top || rect.left) ? rect : editorEl.value?.getBoundingClientRect();
+  const range = caretRange();
+  const caretBox = range?.getBoundingClientRect();
+  const anchor =
+    caretBox && (caretBox.width || caretBox.height || caretBox.top || caretBox.left)
+      ? caretBox
+      : (range ? caretBlock(range)?.getBoundingClientRect() : null) ?? editorEl.value?.getBoundingClientRect();
   if (!anchor) return;
   insertPanel.value = {
     top: Math.max(12, Math.min(window.innerHeight - 420, anchor.bottom + 6)),
