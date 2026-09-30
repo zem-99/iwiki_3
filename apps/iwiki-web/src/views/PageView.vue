@@ -510,6 +510,9 @@ async function ensureChildren() {
   loadingChildren.value = true;
   try {
     await wiki.ensureCatalog(p.spaceId, p.id);
+  } catch {
+    /* 子文档目录拿不到不影响正文：典型场景是别人分享的单篇私密文档——正文可见、
+       但它所在的空间（对方的个人空间）对我不可见，目录接口会 403 */
   } finally {
     loadingChildren.value = false;
   }
