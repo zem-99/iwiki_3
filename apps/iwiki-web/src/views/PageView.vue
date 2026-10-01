@@ -1489,6 +1489,7 @@ watch(editorHostRef, (host) => {
   void nextTick().then(() => applyGlossary());
 });
 onBeforeUnmount(() => {
+  cancelGlossaryHide();
   glossaryObserver?.disconnect();
   if (glossaryReapplyTimer !== null) window.clearTimeout(glossaryReapplyTimer);
 });
@@ -1501,11 +1502,44 @@ function openGlossaryDoc(term: GlossaryHighlightTerm | null | undefined) {
   router.push({ name: 'page', params: { spaceId: term.docSpaceId, pageId: term.docId } });
 }
 
+/** 鼠标离开术语后延迟收起：给「从术语移到提示框」留出过桥时间 */
+let glossaryHideTimer: number | null = null;
+function cancelGlossaryHide() {
+  if (glossaryHideTimer !== null) {
+    window.clearTimeout(glossaryHideTimer);
+    glossaryHideTimer = null;
+  }
+}
+function scheduleGlossaryHide() {
+  cancelGlossaryHide();
+  glossaryHideTimer = window.setTimeout(() => {
+    glossaryHideTimer = null;
+    glossaryTip.value = null;
+  }, 140);
+}
+
+/**
+ * 指针移出术语即收起。
+ * 只靠容器的 mouseleave 是不够的：在正文里随便挪一下并不算离开容器，
+ * 提示会一直挂在那里（提示框 Teleport 到 body 之后更是连容器都管不到它了）。
+ * 例外：指针移进「同一个术语」内部，或移进提示框上，都不收。
+ */
+function onDocBodyMouseOut(event: MouseEvent) {
+  const from = (event.target as HTMLElement | null)?.closest?.('.iwiki-glossary') as
+    | HTMLElement
+    | null;
+  if (!from) return;
+  const to = event.relatedTarget as HTMLElement | null;
+  if (to && (from.contains(to) || to.closest?.('.doc-glossary-tip'))) return;
+  scheduleGlossaryHide();
+}
+
 function onDocBodyMouseOver(event: MouseEvent) {
   const el = (event.target as HTMLElement | null)?.closest?.('.iwiki-glossary') as
     | HTMLElement
     | null;
   if (!el) return;
+  cancelGlossaryHide();
   const term = glossaryTerms.value.find((item) => item.id === el.dataset.glossaryId);
   if (!term) return;
   const rect = el.getBoundingClientRect();
@@ -1804,7 +1838,8 @@ function formatReadTime(readAt: string): string {
           ref="editorHostRef"
           class="doc-article__editor-host"
           @mouseover="onDocBodyMouseOver"
-          @mouseleave="glossaryTip = null"
+          @mouseout="onDocBodyMouseOut"
+          @mouseleave="scheduleGlossaryHide()"
         >
           <PageEditorSurface
             ref="editorSurfaceRef"
@@ -1826,7 +1861,8 @@ function formatReadTime(readAt: string): string {
             :data-doc-align="docAlign || undefined"
             @click="onClickDocBody"
             @mouseover="onDocBodyMouseOver"
-            @mouseleave="glossaryTip = null"
+            @mouseout="onDocBodyMouseOut"
+            @mouseleave="scheduleGlossaryHide()"
           >
           <p v-if="resolving && !page.content" class="doc-article__loading">正在加载文档…</p>
           <CanvasViewer v-else-if="page.pageType === 'canvas'" :config="page.pageConfig" />
@@ -1868,6 +1904,8 @@ function formatReadTime(readAt: string): string {
             v-if="glossaryTip"
             class="doc-glossary-tip"
             :style="{ top: `${glossaryTipPos.top}px`, left: `${glossaryTipPos.left}px` }"
+            @mouseenter="cancelGlossaryHide()"
+            @mouseleave="scheduleGlossaryHide()"
             @click.stop
           >
             <p class="doc-glossary-tip__term">{{ glossaryTip.term }}</p>
