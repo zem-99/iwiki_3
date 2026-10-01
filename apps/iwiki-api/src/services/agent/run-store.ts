@@ -41,10 +41,15 @@ export class AgentRunStore {
   private timer?: ReturnType<typeof setInterval>;
   private options: Required<RunStoreOptions>;
   constructor(options: RunStoreOptions = {}) {
+    /*
+     * 上限给足：模型按字返回，一次长任务（多轮工具 + 几千字回答）轻松上万条事件，
+     * 之前 1 万条 / 2MB 的帽子会把「正在好好跑」的任务掐掉，报一句看不懂的
+     * 「运行事件超出保留上限」——用户眼里又是一次「无故失败」。
+     */
     this.options = { now: Date.now, graceMs: FIVE_MINUTES, retentionMs: FIVE_MINUTES,
-      runtimeMs: 15 * 60_000, maxRuns: 128, maxRunsPerUser: 16, maxWorkers: 16,
-      maxWorkersPerUser: 2, maxBytesPerRun: 2 * 1024 * 1024, maxTotalBytes: 32 * 1024 * 1024,
-      maxEventsPerRun: 10000, maxSubscribersPerRun: 2, sweepIntervalMs: 1000, ...options };
+      runtimeMs: 30 * 60_000, maxRuns: 128, maxRunsPerUser: 16, maxWorkers: 16,
+      maxWorkersPerUser: 2, maxBytesPerRun: 8 * 1024 * 1024, maxTotalBytes: 96 * 1024 * 1024,
+      maxEventsPerRun: 40000, maxSubscribersPerRun: 2, sweepIntervalMs: 1000, ...options };
     if (this.options.retentionMs <= TICKET_LIFETIME) throw new Error('Retention must exceed ticket lifetime');
     if (this.options.maxBytesPerRun < TERMINAL_RESERVE || this.options.maxTotalBytes < this.options.maxRuns * TERMINAL_RESERVE) throw new Error('Insufficient terminal event reserve');
     if (this.options.sweepIntervalMs > 0) {

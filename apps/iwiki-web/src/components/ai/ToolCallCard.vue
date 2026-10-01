@@ -140,7 +140,8 @@ const runningHint = computed(() => {
         <span class="tcc__name">{{ label }}</span>
         <!-- 参数就写在动作后面，整行读起来是一句话：检索知识库：「权限配置」 -->
         <span v-if="step.argsSummary" class="tcc__args">：{{ step.argsSummary }}</span>
-        <span v-if="step.status === 'error'" class="tcc__fail">失败</span>
+        <!-- 历史记录里反问曾被写成失败：旧数据也别再挂「失败」标签 -->
+        <span v-if="step.status === 'error' && step.name !== 'ask_clarify'" class="tcc__fail">失败</span>
         <span v-else-if="isDegraded" class="tcc__degraded-label">已降级</span>
         <span v-if="runningHint" class="tcc__hint">· {{ runningHint }}</span>
       </span>
@@ -172,7 +173,11 @@ const runningHint = computed(() => {
     <div class="tcc__collapse" :class="{ 'tcc__collapse--open': expanded }" :inert="!expanded" :aria-hidden="!expanded">
       <div class="tcc__collapse-inner">
         <div class="tcc__body">
-          <p v-if="step.status === 'error'" class="tcc__error">
+          <!-- 反问（ask_clarify）没有「重试」可言：它等的是用户在输入框里补充说明 -->
+          <p v-if="step.name === 'ask_clarify'" class="tcc__summary">
+            <span class="tcc__waiting">在下方输入框补充后继续</span>
+          </p>
+          <p v-else-if="step.status === 'error'" class="tcc__error">
             {{ step.error || step.summary || '执行失败' }}
             <button type="button" class="tcc__retry" @click.stop="retry">重试</button>
           </p>
@@ -380,6 +385,14 @@ const runningHint = computed(() => {
   color: var(--iwiki-text-secondary, var(--iwiki-text-2, #6b7280));
   white-space: pre-wrap;
   word-break: break-word;
+}
+.tcc__waiting {
+  display: inline-block;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--iwiki-primary, #4f6ef7) 10%, transparent);
+  color: var(--iwiki-muted-fg);
+  font-size: 0.7rem;
 }
 .tcc__detail {
   margin: 0.375rem 0 0.25rem;

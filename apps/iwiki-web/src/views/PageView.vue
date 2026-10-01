@@ -2363,14 +2363,18 @@ function formatReadTime(readAt: string): string {
 .doc-article__breadcrumb {
   display: none;
 }
+/*
+ * 操作按钮组：排进文档流、放在标题区下方并右对齐。
+ * 之前是绝对定位钉在右上角，标题一长就从按钮底下穿过去（手机上整行被盖住），
+ * 而且它的定位包含块比正文列宽，预留多少空间都不对——索性不浮。
+ */
 .doc-article__fav {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 30;
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: -0.75rem 0 1rem;
 }
 /* PPT 编辑态：按钮组对齐到工具栏标签行右侧（编辑器顶部） */
 .doc-article__fav--toolbar {
@@ -2388,11 +2392,6 @@ function formatReadTime(readAt: string): string {
   border-bottom: 1px solid var(--iwiki-border-subtle);
 }
 .doc-article__header-main { min-width: 0; }
-.doc-article__fav {
-  display: flex;
-  gap: 0.4rem;
-  flex-shrink: 0;
-}
 .doc-article__fav-btn {
   padding: 0.3rem 0.7rem;
   border: 1px solid var(--iwiki-border-subtle);

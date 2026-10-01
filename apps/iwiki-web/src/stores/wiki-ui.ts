@@ -10,7 +10,20 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
   const aiInlineFocused = ref(false);
   // 默认模型由后端 GET /models 的 default 决定（面板 refreshAiStatus 会回填）；
   // 初始留空，避免把某个写死的模型 id 当成可用值
-  const aiModel = ref('');
+  /**
+   * 当前模型：持久化到 localStorage。
+   * 原来只在内存里，打开新标签页（比如浮窗「整页打开」）就丢了，
+   * 整页对话只能退回平台默认模型 —— 用起来像「模型没继承」。
+   */
+  const AI_MODEL_KEY = 'iwiki-ai-model';
+  const aiModel = ref(localStorage.getItem(AI_MODEL_KEY) ?? '');
+  function setAiModel(id: string) {
+    aiModel.value = id;
+    try {
+      if (id) localStorage.setItem(AI_MODEL_KEY, id);
+      else localStorage.removeItem(AI_MODEL_KEY);
+    } catch { /* 隐私模式等忽略 */ }
+  }
   const aiPromptSeed = ref(0);
   const aiPromptText = ref('');
   const routeName = ref<string>('spaces');
@@ -268,6 +281,7 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
     aiExpanded,
     aiInlineFocused,
     aiModel,
+    setAiModel,
     aiPromptSeed,
     aiPromptText,
     agentMode,

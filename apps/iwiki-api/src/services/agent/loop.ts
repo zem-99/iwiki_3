@@ -2,6 +2,7 @@ import {
   streamChatCompletion,
   type ChatMessage,
   type ChatToolCall,
+  type StreamChunkHandlers,
 } from '../openai-chat.js';
 import {
   AGENT_TOOLS,
@@ -24,6 +25,22 @@ import type { WebSearchHit } from '../web-search.js';
  * - 任何一步失败都发 `error` 事件，绝不静默卡死。
  */
 
+/**
+ * Agent 调的模型超时（比 web-search/普通问答宽松）：
+ * 每轮都要带工具定义 + 很长的上下文，推理模型还可能先想很久；
+ * 太紧会把「模型端偶发卡顿」误报成任务失败。
+ * 实测 GLM-5.3-Flash 流式过程中会出现 20~30 秒的静默（限流/排队），之后自己恢复——
+ * 静默阈值给足，别把「上游喘口气」当成「连接死了」。
+ */
+const AGENT_FIRST_BYTE_TIMEOUT_MS = 90_000;
+const AGENT_IDLE_TIMEOUT_MS = 120_000;
+/** 模型端瞬时抖动（超时/连接重置）最多自动重试这么多次，每次都在过程里显示给用户 */
+const MODEL_TIMEOUT_RETRIES = 3;
+
+function isModelTimeout(error: unknown, message: string): boolean {
+  return message.includes('响应超时') || (error instanceof Error && error.name === 'TimeoutError');
+}
+
 const MAX_TURNS = 10;
 /** 单个工具结果回传给模型的最大字符数 */
 const MAX_TOOL_RESULT_CHARS = 12000;
@@ -31,6 +48,8 @@ const MAX_TOOL_RESULT_CHARS = 12000;
 const TOOL_TIMEOUT_MS = 12_000;
 /** 长等待心跳间隔：期间无任何事件时向 SSE 写 ping，防代理断连 + 客户端判活 */
 const PING_INTERVAL_MS = 15_000;
+/** 静默超过这么久就在界面上说明「还在等模型」，避免用户以为卡死 */
+const SILENCE_NOTICE_MS = 30_000;
 /** 联网类工具名（allowWeb=false 时从工具表中剔除） */
 const WEB_TOOL_NAMES = new Set(['search_web', 'fetch_url']);
 
@@ -332,11 +351,24 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
 
   /** 长等待心跳：模型/工具执行期间定时写 ping（客户端判活 + 防代理空闲断连） */
   let lastEventAt = Date.now();
+  let lastNoticeAt = 0;
   const startPing = () => {
     const timer = setInterval(() => {
-      if (Date.now() - lastEventAt >= PING_INTERVAL_MS) {
+      const silentMs = Date.now() - lastEventAt;
+      if (silentMs >= PING_INTERVAL_MS) {
         lastEventAt = Date.now();
         write({ type: 'ping', ts: Date.now() });
+      }
+      /*
+       * 上游静默超过 30 秒是真实存在的（限流/排队），这时候界面上什么都没有，
+       * 用户会以为卡死了并去点停止。主动说一句「还在等模型」，并把已等时长摆出来。
+       */
+      if (silentMs >= SILENCE_NOTICE_MS && Date.now() - lastNoticeAt >= SILENCE_NOTICE_MS) {
+        lastNoticeAt = Date.now();
+        writeTouched({
+          type: 'interlude',
+          content: `正在等待模型响应…（已等待 ${Math.round(silentMs / 1000)} 秒，连接正常）`,
+        });
       }
     }, 2_000);
     return () => clearInterval(timer);
@@ -348,6 +380,60 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     touch();
     write(event);
   };
+
+  /**
+   * 调模型：超时放宽（Agent 每轮上下文长、工具定义多），瞬时抖动自动重试。
+   * 重试逻辑在 openai-chat 里（只在首字节都没等到时重试），这里负责两件事：
+   * - 把「正在重试」写进过程里，让用户看见，而不是干等或直接被判超时；
+   * - 重试到头仍失败时打日志 + 在报错里说明「已重试 N 次」，避免看着像代码 bug。
+   */
+  async function callModel(
+    callMessages: ChatMessage[],
+    handlers: StreamChunkHandlers,
+    callOpts: { tool_choice?: 'auto' | 'none' | 'required'; turn?: number } = {}
+  ): Promise<void> {
+    let retries = 0;
+    try {
+      await streamChatCompletion(callMessages, handlers, model, {
+        tools: availableTools,
+        tool_choice: callOpts.tool_choice,
+        signal,
+        /*
+         * 首字节 30 秒、间隔 10 秒的默认值对 Agent 偏紧：每轮都要带工具定义 + 很长的上下文，
+         * 推理模型还可能先想很久，模型端偶发卡顿一下就把整轮任务打死，
+         * 用户看到「响应超时」但其实前面的检索、读文档全都成功了。
+         */
+        firstByteTimeoutMs: AGENT_FIRST_BYTE_TIMEOUT_MS,
+        idleTimeoutMs: AGENT_IDLE_TIMEOUT_MS,
+        retries: MODEL_TIMEOUT_RETRIES,
+        onRetry: ({ attempt, max, message, elapsedMs }) => {
+          retries = attempt;
+          writeTouched({
+            type: 'interlude',
+            content: `模型响应偏慢（${message}，已等待 ${Math.round(elapsedMs / 1000)} 秒），正在自动重试（第 ${attempt}/${max} 次）…`,
+          });
+        },
+        // 写到一半被切断：接着写，而不是把整轮（含前面的检索）判死
+        onContinue: ({ attempt, writtenChars }) => {
+          writeTouched({
+            type: 'interlude',
+            content: `模型连接中断（已写 ${writtenChars} 字），正在从中断处继续写（第 ${attempt} 次）…`,
+          });
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error ?? '');
+      console.warn(
+        `[agent] 模型调用最终失败 user=${userId} turn=${callOpts.turn ?? 0} retries=${retries}/${MODEL_TIMEOUT_RETRIES} ` +
+          `model=${model}: ${message}`
+      );
+      if (retries > 0 && isModelTimeout(error, message)) {
+        // 裸的「响应超时」太像代码 bug，用户会以为是我们写坏了
+        throw new Error(`${message}（已自动重试 ${retries} 次仍超时，多为模型服务瞬时卡顿，稍后重试即可）`);
+      }
+      throw error;
+    }
+  }
 
   let linkIndex = 0;
   try {
@@ -390,7 +476,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
 
       const stopPing = startPing();
       try {
-        await streamChatCompletion(
+        await callModel(
           messages,
           {
             onThinking: (text) => {
@@ -407,8 +493,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
               toolCalls = calls;
             },
           },
-          model,
-          { tools: availableTools, signal }
+          { turn }
         );
       } finally {
         stopPing();
@@ -501,9 +586,16 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           type: 'tool_result',
           id: call.id,
           name,
-          ok: result.ok && !result.needClarify,
+          /*
+           * 反问（ask_clarify）是「工具执行成功、等着用户补充」，不是失败：
+           * 之前按失败下发，前端就把这张卡片画成「失败 + 重试」，
+           * 点重试又必然撞上后端「该工具不支持单独执行」的 400。
+           */
+          ok: result.ok,
           ms,
-          summary: result.summary,
+          summary: result.needClarify
+            ? `等待你补充：${result.clarifyQuestion ?? '更多信息'}`
+            : result.summary,
           degraded: result.degraded,
           error: result.ok ? undefined : result.summary,
           kbHits: result.kbHits,
@@ -544,7 +636,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       content: `已经执行了 ${MAX_TURNS} 轮工具调用，请基于以上已获取的信息直接给出最终回答，不要再调用工具。`,
     });
     let finalAnswer = '';
-    await streamChatCompletion(
+    await callModel(
       messages,
       {
         onThinking: (text) => {
@@ -556,8 +648,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           writeTouched({ type: 'delta', content: text });
         },
       },
-      model,
-      { tools: availableTools, tool_choice: 'none', signal }
+      { tool_choice: 'none', turn: MAX_TURNS }
     );
     writeTouched({
       type: 'done',
