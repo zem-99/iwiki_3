@@ -109,6 +109,70 @@ function sessionHasLiveRun(session: AiChatSession, ownedRunIds: Set<string>): bo
   );
 }
 
+/**
+ * 同一条消息的两份副本取「更完整」的那份。
+ * 光看时间戳不行：跑完的终态更新（补上回答正文、status=done）不一定刷新过 updatedAt，
+ * 只按 updatedAt 比大小会把「还在跑」的旧副本当成更新的，另一头就永远看不到答案
+ * （用户看到的现象：这边一直「正在处理…」，输入框还锁着）。
+ * 规则：已结束的胜在跑的；都结束后正文长的胜；都一样就留本地的。
+ */
+function pickFitterMessage(local: RagMessage, incoming: RagMessage): RagMessage {
+  const rank = (m: RagMessage) => {
+    if (m.agentRun) return m.agentRun.status === 'running' ? 0 : 2;
+    return m.streaming ? 0 : 1;
+  };
+  const rl = rank(local);
+  const ri = rank(incoming);
+  if (rl !== ri) return rl > ri ? local : incoming;
+  const len = (m: RagMessage) => (m.content?.length ?? 0) + (m.thinking?.length ?? 0);
+  const ll = len(local);
+  const li = len(incoming);
+  if (ll !== li) return ll > li ? local : incoming;
+  return local;
+}
+
+/**
+ * 两个标签页各持一份同一会话时，按消息维度合并：谁的消息更完整就用谁的，
+ * 对方独有的一律补进来（对话宁可多一条，也别把用户说过的话弄丢）。
+ */
+function reconcileSession(base: AiChatSession, other: AiChatSession, baseIsEmptyAndNewer: boolean): AiChatSession {
+  if (baseIsEmptyAndNewer) return base; // 对方刚清空过对话（清空比补齐更晚），别把旧消息又补回来
+  const messages = [...base.messages];
+  const indexById = new Map(messages.map((m, i) => [m.id, i]));
+  let touched = false;
+  for (const msg of other.messages) {
+    const idx = indexById.get(msg.id);
+    if (idx === undefined) {
+      indexById.set(msg.id, messages.length);
+      messages.push(msg);
+      touched = true;
+      continue;
+    }
+    const winner = pickFitterMessage(messages[idx]!, msg);
+    if (winner !== messages[idx]) {
+      messages[idx] = winner;
+      touched = true;
+    }
+  }
+  return touched ? { ...base, messages } : base;
+}
+
+/** 会话指纹：用来判断合并后到底有没有变化，避免两边互相写着玩 */
+function sessionFingerprint(s: AiChatSession): string {
+  const mount = s.mount ?? { mode: 'global' };
+  return [
+    s.updatedAt,
+    s.title,
+    s.draft,
+    mount.mode,
+    (mount.pageIds ?? []).join('+'),
+    (mount.localDocs ?? []).length,
+    s.messages
+      .map((m) => `${m.id}:${m.agentRun?.status ?? '-'}:${m.content?.length ?? 0}:${m.thinking?.length ?? 0}`)
+      .join(','),
+  ].join('|');
+}
+
 /** 磁盘 → 内存的会话归一化（补齐缺省字段，流式标记从 agentRun 状态还原） */
 function normalizeSession(s: AiChatSession): AiChatSession {
   return {
@@ -338,10 +402,20 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
         }
         const local = sessions.value[idx]!;
         if (sessionHasLiveRun(local, ownedRunIds)) continue;
-        if ((incoming.updatedAt ?? 0) > (local.updatedAt ?? 0)) {
-          const merged = normalizeSession(incoming);
-          // 本标签页刚打的字还没进对方的版本里：别让它被合并冲掉
-          if (local.draft && !merged.draft) merged.draft = local.draft;
+        const incomingNorm = normalizeSession(incoming);
+        const before = sessionFingerprint(local);
+        // 谁的时间戳新就以谁的为底（标题/草稿/挂载范围跟它走），消息再逐条取更完整的
+        const incomingNewer = (incomingNorm.updatedAt ?? 0) > (local.updatedAt ?? 0);
+        const base = incomingNewer ? incomingNorm : local;
+        const other = incomingNewer ? local : incomingNorm;
+        const merged = reconcileSession(
+          base,
+          other,
+          base.messages.length === 0 && incomingNewer && local.messages.length > 0
+        );
+        // 本标签页刚打的字还没进对方的版本里：别让它被合并冲掉
+        if (local.draft && !merged.draft) merged.draft = local.draft;
+        if (sessionFingerprint(merged) !== before) {
           sessions.value.splice(idx, 1, merged);
           changed = true;
         }
@@ -425,6 +499,7 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
   function appendToMessage(id: string, field: 'content' | 'thinking', chunk: string) {
     const list = getActiveMessages();
     if (!list) return false;
+    if (activeSession.value) activeSession.value.updatedAt = Date.now();
     const index = list.findIndex((m) => m.id === id);
     if (index < 0) return false;
     const current = list[index]!;
@@ -439,6 +514,7 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
   function patchMessage(id: string, patch: Partial<RagMessage>) {
     const list = getActiveMessages();
     if (!list) return false;
+    if (activeSession.value) activeSession.value.updatedAt = Date.now();
     const index = list.findIndex((m) => m.id === id);
     if (index < 0) return false;
     const next = { ...list[index]!, ...patch };
@@ -452,6 +528,7 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
   function pushAgentStep(msgId: string, step: AgentStep): boolean {
     const list = getActiveMessages();
     if (!list) return false;
+    if (activeSession.value) activeSession.value.updatedAt = Date.now();
     const index = list.findIndex((m) => m.id === msgId);
     if (index < 0) return false;
     const current = list[index]!;
@@ -467,6 +544,7 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
   function patchAgentStep(msgId: string, stepId: string, patch: Partial<AgentStep>): boolean {
     const list = getActiveMessages();
     if (!list) return false;
+    if (activeSession.value) activeSession.value.updatedAt = Date.now();
     const index = list.findIndex((m) => m.id === msgId);
     if (index < 0) return false;
     const current = list[index]!;
@@ -518,6 +596,8 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
     const next = update(previous);
     if (next === previous) return true;
     noteRunOwnership(next);
+    // 终态更新（补正文、status=done/error）也要刷新时间戳，跨标签页合并才认得出「这份更新」
+    session.updatedAt = Date.now();
     session.messages.splice(index, 1, next);
     try { persist(); }
     catch (error) {
