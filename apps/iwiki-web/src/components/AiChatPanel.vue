@@ -208,9 +208,9 @@ const showPin = computed(() => isFloat.value && !floatExpanded.value && ui.aiPin
 
 const mountLabel = computed(() => {
   const m = currentMount.value;
-  /** 挂载面板挂了多少东西：文档数 + 本地文件数（两者可以叠加） */
-  const local = m.localDocs?.length ?? 0;
-  const withLocal = (base: string) => (local ? `${base} +${local} 文件` : base);
+  /** 附件 = 挂载的文档 + 本地文件（叠加在基础范围之上） */
+  const extra = (m.mode === 'pages' ? 0 : m.pageIds?.length ?? 0) + (m.localDocs?.length ?? 0);
+  const withLocal = (base: string) => (extra ? `${base} +${extra} 附件` : base);
   if (m.mode === 'document') {
     const p = m.pageId ? wiki.getPage(m.pageId) : null;
     return withLocal(p ? `当前文档 · ${p.title}` : '当前文档');
@@ -221,7 +221,7 @@ const mountLabel = computed(() => {
   }
   if (m.mode === 'pages') {
     const n = m.pageIds?.length ?? 0;
-    return withLocal(n ? `已挂载 ${n} 篇文档` : '自选文档');
+    return n ? `只看挂载的 ${n} 篇文档` : '只看挂载的文档';
   }
   if (effectiveContext.value === 'search') return withLocal('全部有权限文档 · 搜索');
   return withLocal('全部有权限文档');
@@ -273,7 +273,7 @@ const mountOptions = computed(() => {
   if (effectivePageId.value) {
     opts.push({ mode: 'document', label: '仅当前文档' });
   }
-  opts.push({ mode: 'pages', label: '自选文档…' });
+  opts.push({ mode: 'pages', label: '只看挂载的文档' });
   return opts;
 });
 
@@ -323,7 +323,6 @@ const mountedPageChips = computed(() => {
 /** 发给 Agent 的挂载清单（自选文档模式）：带上标题，模型才知道该读哪几篇 */
 const mountedDocsForRequest = computed(() => {
   const mount = currentMount.value;
-  if (mount.mode !== 'pages') return undefined;
   const docs = (mount.pageIds ?? []).map((id) => ({
     id,
     title: wiki.getPage(id)?.title ?? mount.pageTitles?.[id],
@@ -544,54 +543,81 @@ function removeSession(id: string, e: Event) {
   input.value = chat.draft;
 }
 
-function openDocPicker() {
+/**
+ * 输入框左侧「＋」：开关挂载面板。
+ * 挂载是叠加的——面板里勾文档/传文件只管往附件里加，
+ * 不动「基础范围」（全部有权限 / 本空间 / 仅当前文档）。
+ */
+function toggleAttachPanel() {
   mountOpen.value = false;
   sessionsOpen.value = false;
-  if (currentMount.value.mode !== 'pages') {
-    const seedId = effectivePageId.value;
-    const seedPage = seedId ? wiki.getPage(seedId) : null;
-    const seed = seedId ? [seedId] : currentMount.value.pageIds ?? [];
-    chat.setMount({
-      mode: 'pages',
-      spaceId: effectiveSpaceId.value,
-      pageIds: seed,
-      pageTitles: seedPage ? { [seedPage.id]: seedPage.title } : undefined,
-    }, { user: true });
-  }
   pickerOpen.value = !pickerOpen.value;
 }
 
+/** 把当前打开的文档挂成附件（阅读页/编辑页有上下文时才有） */
+function attachCurrentDoc() {
+  const id = effectivePageId.value;
+  if (!id) return;
+  const ids = new Set(currentMount.value.pageIds ?? []);
+  ids.add(id);
+  chat.setMount({
+    ...currentMount.value,
+    pageIds: [...ids],
+    pageTitles: {
+      ...currentMount.value.pageTitles,
+      [id]: wiki.getPage(id)?.title ?? '当前文档',
+    },
+  }, { user: true });
+}
+
+/** 当前文档是否已在附件里 */
+const currentDocAttached = computed(
+  () => !!effectivePageId.value && (currentMount.value.pageIds ?? []).includes(effectivePageId.value)
+);
+
+/** 附件条：挂载的文档 + 本地文件合成一条，输入框上方常驻可见 */
+type AttachmentItem = { key: string; kind: 'doc' | 'file'; title: string; remove: () => void };
+const attachments = computed<AttachmentItem[]>(() => {
+  const mount = currentMount.value;
+  const docs = (mount.pageIds ?? []).map((id) => ({
+    key: `doc-${id}`,
+    kind: 'doc' as const,
+    title: wiki.getPage(id)?.title ?? mount.pageTitles?.[id] ?? '已挂载文档',
+    remove: () => removeMountedPage(id),
+  }));
+  const files = (mount.localDocs ?? []).map((d) => ({
+    key: `file-${d.id}`,
+    kind: 'file' as const,
+    title: d.name,
+    remove: () => removeLocalDoc(d.id),
+  }));
+  return [...docs, ...files];
+});
+
 function applyMountMode(mode: AiMountMode) {
-  if (mode === 'pages') {
-    const existing = currentMount.value.mode === 'pages' ? currentMount.value.pageIds ?? [] : [];
-    const seed =
-      existing.length > 0
-        ? existing
-        : effectivePageId.value
-          ? [effectivePageId.value]
-          : [];
-    chat.setMount({
-      mode: 'pages',
-      spaceId: effectiveSpaceId.value,
-      pageIds: seed,
-    });
-    mountOpen.value = false;
-    pickerOpen.value = true;
-    return;
-  }
+  /*
+   * 只换「基础范围」，已挂载的文档/本地文件一律保留：
+   * 先挂「全部有权限文档」再挂几篇具体的，是叠加关系，不该互相顶掉。
+   */
+  const keep = {
+    pageIds: currentMount.value.pageIds,
+    pageTitles: currentMount.value.pageTitles,
+  };
   if (mode === 'document' && effectivePageId.value) {
     chat.setMount({
       mode: 'document',
       pageId: effectivePageId.value,
       spaceId: effectiveSpaceId.value,
+      ...keep,
     }, { user: true });
   } else if (mode === 'space' && effectiveSpaceId.value) {
-    chat.setMount({ mode: 'space', spaceId: effectiveSpaceId.value }, { user: true });
+    chat.setMount({ mode: 'space', spaceId: effectiveSpaceId.value, ...keep }, { user: true });
+  } else if (mode === 'pages') {
+    chat.setMount({ mode: 'pages', spaceId: effectiveSpaceId.value, ...keep }, { user: true });
   } else {
-    chat.setMount({ mode: 'global' }, { user: true });
+    chat.setMount({ mode: 'global', ...keep }, { user: true });
   }
   mountOpen.value = false;
-  pickerOpen.value = false;
 }
 
 function togglePickerPage(pageId: string) {
@@ -1778,13 +1804,6 @@ onUnmounted(() => {
               >
                 {{ opt.label }}
               </button>
-              <button
-                type="button"
-                class="ai-panel__mount-item ai-panel__mount-item--add"
-                @click="openDocPicker"
-              >
-                ＋ 添加文档 / 本地文件…
-              </button>
             </div>
             </div>
             <label
@@ -1805,89 +1824,6 @@ onUnmounted(() => {
 
       </div>
 
-      <div v-if="pickerOpen" class="ai-panel__picker">
-        <div class="ai-panel__picker-head">
-          <span class="ai-panel__picker-title">挂载文档</span>
-          <button
-            type="button"
-            class="ai-panel__picker-add"
-            title="上传本地文件（txt / md / csv 等纯文本，内容随提问一起给 AI）"
-            @click="pickLocalDocs"
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14"/>
-            </svg>
-            本地文件
-          </button>
-          <button
-            type="button"
-            class="ai-panel__picker-close"
-            aria-label="收起挂载面板"
-            title="收起"
-            @click="closeDocPicker"
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18"/>
-            </svg>
-          </button>
-        </div>
-        <input
-          ref="localDocsInput"
-          class="ai-panel__picker-file"
-          type="file"
-          multiple
-          accept=".txt,.md,.markdown,.csv,.json,.log,.yml,.yaml,.xml,.html,.ts,.js,.vue,.py,.java,.go,.sql,text/*"
-          @change="onLocalDocsPicked"
-        />
-        <input
-          v-model="pickerQuery"
-          class="ai-panel__picker-search"
-          type="search"
-          placeholder="搜索可挂载文档…"
-          @keydown.esc="closeDocPicker"
-        />
-        <div class="ai-panel__picker-list">
-          <button
-            v-for="p in pickerPages"
-            :key="p.id"
-            type="button"
-            class="ai-panel__picker-item"
-            :class="{ 'ai-panel__picker-item--on': isPageMounted(p.id) }"
-            @click="togglePickerPage(p.id)"
-          >
-            <span>{{ p.title }}</span>
-            <span class="ai-panel__picker-space">{{ 'spaceName' in p ? p.spaceName : '' }}</span>
-            <span class="ai-panel__picker-check">{{ isPageMounted(p.id) ? '✓' : '+' }}</span>
-          </button>
-          <p v-if="pickerLoading" class="ai-panel__picker-empty">搜索中…</p>
-          <p v-else-if="!pickerPages.length" class="ai-panel__picker-empty">没有可挂载的文档</p>
-        </div>
-        <div v-if="mountedPageChips.length" class="ai-panel__chips">
-          <button
-            v-for="p in mountedPageChips"
-            :key="p.id"
-            type="button"
-            class="ai-panel__chip"
-            @click="removeMountedPage(p.id)"
-          >
-            {{ p.title }} ×
-          </button>
-        </div>
-        <div v-if="localDocs.length" class="ai-panel__chips ai-panel__chips--local">
-          <span class="ai-panel__chips-label">本地文件</span>
-          <button
-            v-for="d in localDocs"
-            :key="d.id"
-            type="button"
-            class="ai-panel__chip ai-panel__chip--local"
-            :title="`${d.name}（${Math.max(1, Math.round(d.size / 1024))} KB）`"
-            @click="removeLocalDoc(d.id)"
-          >
-            {{ d.name }} ×
-          </button>
-        </div>
-        <p v-if="pickerNote" class="ai-panel__picker-note">{{ pickerNote }}</p>
-      </div>
 
       <p v-if="aiAvailable === false" class="ai-panel__warn">
         AI 未配置：请管理员在「平台管理 → AI 问答」填写 DeepSeek API Key，或添加自定义 OpenAI 兼容 / vLLM 端点。
@@ -2136,7 +2072,119 @@ onUnmounted(() => {
             <p class="ai-panel__hero-desc">{{ welcomeText }}</p>
           </div>
 
+      <div v-if="pickerOpen" class="ai-panel__picker">
+        <div class="ai-panel__picker-head">
+          <span class="ai-panel__picker-title">挂载文档</span>
+          <button
+            v-if="effectivePageId && !currentDocAttached"
+            type="button"
+            class="ai-panel__picker-quick"
+            title="把当前打开的文档挂成附件"
+            @click="attachCurrentDoc"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+              <path d="M14 3v5h5"/>
+            </svg>
+            当前文档
+          </button>
+          <button
+            type="button"
+            class="ai-panel__picker-quick ai-panel__picker-quick--file"
+            title="上传本地文件（txt / md / csv 等纯文本，内容随提问一起给 AI）"
+            @click="pickLocalDocs"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            本地文件
+          </button>
+          <button
+            type="button"
+            class="ai-panel__picker-close"
+            aria-label="收起挂载面板"
+            title="收起"
+            @click="closeDocPicker"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18"/>
+            </svg>
+          </button>
+        </div>
+        <input
+          ref="localDocsInput"
+          class="ai-panel__picker-file"
+          type="file"
+          multiple
+          accept=".txt,.md,.markdown,.csv,.json,.log,.yml,.yaml,.xml,.html,.ts,.js,.vue,.py,.java,.go,.sql,text/*"
+          @change="onLocalDocsPicked"
+        />
+        <input
+          v-model="pickerQuery"
+          class="ai-panel__picker-search"
+          type="search"
+          placeholder="搜索知识库文档…"
+          @keydown.esc="closeDocPicker"
+        />
+        <div class="ai-panel__picker-list">
+          <button
+            v-for="p in pickerPages"
+            :key="p.id"
+            type="button"
+            class="ai-panel__picker-item"
+            :class="{ 'ai-panel__picker-item--on': isPageMounted(p.id) }"
+            @click="togglePickerPage(p.id)"
+          >
+            <span>{{ p.title }}</span>
+            <span class="ai-panel__picker-space">{{ 'spaceName' in p ? p.spaceName : '' }}</span>
+            <span class="ai-panel__picker-check">{{ isPageMounted(p.id) ? '✓' : '+' }}</span>
+          </button>
+          <p v-if="pickerLoading" class="ai-panel__picker-empty">搜索中…</p>
+          <p v-else-if="!pickerPages.length" class="ai-panel__picker-empty">没有可挂载的文档</p>
+        </div>
+        <p v-if="pickerNote" class="ai-panel__picker-note">{{ pickerNote }}</p>
+        <p v-else class="ai-panel__picker-hint">挂载的文档和本地文件会叠加在当前检索范围上，提问时一起给 AI。</p>
+      </div>
+
+          <!-- 附件条：挂着的文档 / 本地文件常驻输入框上方，点一下移除 -->
+          <div v-if="attachments.length" class="ai-panel__attachments">
+            <button
+              v-for="a in attachments"
+              :key="a.key"
+              type="button"
+              class="ai-panel__attachment"
+              :class="`ai-panel__attachment--${a.kind}`"
+              :title="`移除：${a.title}`"
+              @click="a.remove()"
+            >
+              <svg v-if="a.kind === 'doc'" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+                <path d="M14 3v5h5"/>
+              </svg>
+              <svg v-else width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <path d="M20 11.5 12.3 19.2a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.6 1.6 0 0 1-2.2-2.2l7.4-7.4"/>
+              </svg>
+              <span class="ai-panel__attachment-title">{{ a.title }}</span>
+              <svg class="ai-panel__attachment-x" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18"/>
+              </svg>
+            </button>
+          </div>
+
           <div class="ai-panel__input-shell">
+            <button
+              type="button"
+              class="ai-panel__attach"
+              :class="{ 'ai-panel__attach--on': pickerOpen }"
+              :aria-expanded="pickerOpen"
+              title="挂载文档 / 本地文件"
+              aria-label="挂载文档或本地文件"
+              @click="toggleAttachPanel"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14"/>
+              </svg>
+            </button>
             <textarea
               ref="inputRef"
               v-model="input"
@@ -2712,15 +2760,6 @@ onUnmounted(() => {
 }
 .ai-panel__model-item:hover,
 .ai-panel__mount-item:hover { background: var(--iwiki-muted); }
-/* 「添加文档」并进挂载菜单，用分隔线和小字区分于「选择范围」 */
-.ai-panel__mount-item--add {
-  margin-top: 0.25rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--iwiki-border-subtle);
-  border-radius: 0 0 var(--iwiki-radius) var(--iwiki-radius);
-  color: var(--iwiki-primary);
-  font-weight: 600;
-}
 .ai-panel__model-item--active,
 .ai-panel__mount-item--active {
   color: var(--iwiki-primary);
@@ -2788,7 +2827,7 @@ onUnmounted(() => {
   padding: 0.75rem 1.5rem 1.25rem;
 }
 .ai-panel--page .ai-panel__input-shell {
-  padding: 0.5rem 0.5rem 0.5rem 0.875rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.5rem;
   border: 1px solid var(--iwiki-border-subtle, #e6e8ee);
   border-radius: 16px;
   background: var(--iwiki-card, #fff);
@@ -2972,6 +3011,117 @@ onUnmounted(() => {
 .ai-panel__chip--local {
   border-style: dashed;
 }
+
+/* ==== 输入框左侧「挂载」＋：和输入框同一套圆角/描边语言，展开时转成 × ==== */
+.ai-panel__attach {
+  flex: none;
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  margin: 0 0.125rem 0.0625rem;
+  padding: 0;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--iwiki-muted) 55%, var(--iwiki-card));
+  color: var(--iwiki-fg-secondary);
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease, transform 0.2s ease;
+}
+.ai-panel__attach:hover {
+  border-color: color-mix(in srgb, var(--iwiki-primary) 38%, transparent);
+  background: color-mix(in srgb, var(--iwiki-primary) 8%, var(--iwiki-card));
+  color: var(--iwiki-primary);
+}
+.ai-panel__attach--on {
+  transform: rotate(45deg);
+  border-color: color-mix(in srgb, var(--iwiki-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--iwiki-primary) 12%, var(--iwiki-card));
+  color: var(--iwiki-primary);
+}
+
+/* ==== 附件条：挂在输入框正上方，一条条胶囊，点一下移除 ==== */
+.ai-panel__attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-bottom: 0.4375rem;
+}
+.ai-panel__attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  max-width: 16rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 999px;
+  background: var(--iwiki-card);
+  color: var(--iwiki-fg-secondary);
+  font-family: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.ai-panel__attachment:hover {
+  border-color: color-mix(in srgb, #d9480f 35%, transparent);
+  color: #c92a2a;
+}
+.ai-panel__attachment--doc:hover {
+  border-color: color-mix(in srgb, var(--iwiki-primary) 40%, transparent);
+  color: var(--iwiki-primary);
+}
+.ai-panel__attachment-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-panel__attachment-x {
+  flex: none;
+  opacity: 0.5;
+}
+.ai-panel__attachment:hover .ai-panel__attachment-x {
+  opacity: 1;
+}
+
+/* ==== 挂载面板：输入框上方展开，不遮挡输入 ==== */
+.ai-panel__picker {
+  max-height: min(22rem, 42vh);
+  margin-bottom: 0.5rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 14px;
+  box-shadow: 0 10px 30px -14px rgb(15 23 42 / 22%);
+}
+.ai-panel__picker-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 999px;
+  background: var(--iwiki-card);
+  color: var(--iwiki-fg-secondary);
+  font-family: inherit;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ai-panel__picker-quick:hover {
+  border-color: color-mix(in srgb, var(--iwiki-primary) 34%, transparent);
+  color: var(--iwiki-primary);
+}
+.ai-panel__picker-quick--file {
+  color: var(--iwiki-primary);
+  border-color: color-mix(in srgb, var(--iwiki-primary) 28%, var(--iwiki-border-subtle));
+  background: color-mix(in srgb, var(--iwiki-primary) 6%, var(--iwiki-card));
+}
+.ai-panel__picker-hint {
+  margin: 0.375rem 0 0;
+  font-size: 0.6875rem;
+  color: var(--iwiki-muted-fg, #94a3b8);
+}
+
 .ai-panel__picker-search {
   width: 100%;
   padding: 0.375rem 0.625rem;
@@ -3347,7 +3497,7 @@ onUnmounted(() => {
 .ai-panel__input-shell {
   display: flex;
   align-items: flex-end;
-  gap: 0.5rem;
+  gap: 0.4375rem;
   padding: 0.4375rem;
   border: 1px solid var(--iwiki-border-subtle);
   border-radius: 0.875rem;
