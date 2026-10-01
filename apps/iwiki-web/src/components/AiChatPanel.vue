@@ -1045,6 +1045,8 @@ watch(() => [chat.userId, chat.activeSessionId] as const, ([owner, sessionId]) =
 /** 失败步骤「重试」：单独重跑该工具 */
 async function retryStep(step: AgentStep) {
   if (stepRetryRunning.value || streaming.value) return;
+  // 反问类工具不能单独执行（后端也会拒），别浪费一次请求
+  if (step.name === 'ask_clarify') return;
   if (!step.args) {
     applyPrompt(input.value || '');
     return;

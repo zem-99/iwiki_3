@@ -586,9 +586,16 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           type: 'tool_result',
           id: call.id,
           name,
-          ok: result.ok && !result.needClarify,
+          /*
+           * 反问（ask_clarify）是「工具执行成功、等着用户补充」，不是失败：
+           * 之前按失败下发，前端就把这张卡片画成「失败 + 重试」，
+           * 点重试又必然撞上后端「该工具不支持单独执行」的 400。
+           */
+          ok: result.ok,
           ms,
-          summary: result.summary,
+          summary: result.needClarify
+            ? `等待你补充：${result.clarifyQuestion ?? '更多信息'}`
+            : result.summary,
           degraded: result.degraded,
           error: result.ok ? undefined : result.summary,
           kbHits: result.kbHits,
