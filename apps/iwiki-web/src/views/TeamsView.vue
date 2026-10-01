@@ -399,6 +399,56 @@ async function onDeleteTeam() {
   }
 }
 
+/*
+ * 重命名用户组：所有者 / 组管理员 / 平台管理员。
+ * 只改名字与简介，成员、空间、授权都不受影响。
+ */
+const showRenameTeam = ref(false);
+const renameName = ref('');
+const renameDescription = ref('');
+const renamingTeam = ref(false);
+
+function openRenameTeam() {
+  const team = selected.value;
+  if (!team) return;
+  renameName.value = team.name;
+  renameDescription.value = team.description ?? '';
+  showRenameTeam.value = true;
+  error.value = '';
+}
+
+async function onRenameTeam() {
+  const team = selected.value;
+  if (!team || renamingTeam.value) return;
+  const name = renameName.value.trim();
+  if (!name) {
+    error.value = '用户组名称不能为空';
+    return;
+  }
+  if (name === team.name && renameDescription.value.trim() === (team.description ?? '')) {
+    showRenameTeam.value = false;
+    return;
+  }
+  renamingTeam.value = true;
+  try {
+    const { team: updated } = await api.updateTeam(team.id, {
+      name,
+      description: renameDescription.value.trim(),
+    });
+    // 左栏列表与右栏标题同步改名，不用整页重载
+    selected.value = { ...team, ...updated, description: renameDescription.value.trim() };
+    teams.value = teams.value.map((item) =>
+      item.id === team.id ? { ...item, ...updated, description: renameDescription.value.trim() } : item
+    );
+    showRenameTeam.value = false;
+    flash(`已改名为「${name}」`);
+  } catch (e) {
+    error.value = message(e);
+  } finally {
+    renamingTeam.value = false;
+  }
+}
+
 onMounted(async () => {
   const focusTeam = typeof route.query.team === 'string' ? route.query.team : undefined;
   await loadTeams(focusTeam);
@@ -499,11 +549,27 @@ onMounted(async () => {
       <main v-if="selected" class="teams-panel iwiki-surface teams-main">
         <div class="team-title">
           <div>
-            <h2>{{ selected.name }}</h2>
+            <h2 class="team-title__name">
+              {{ selected.name }}
+              <button
+                v-if="canManage"
+                type="button"
+                class="team-title__rename"
+                title="重命名用户组"
+                aria-label="重命名用户组"
+                @click="openRenameTeam"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <path d="M4 20h4L19 9l-4-4L4 16v4z" />
+                  <path d="M14.5 5.5l4 4" />
+                </svg>
+              </button>
+            </h2>
             <p>{{ selected.description || '暂无简介' }}</p>
           </div>
           <div class="team-title-actions">
             <SlButton size="sm" variant="secondary" @click="openTemplateLibrary">文档模板库</SlButton>
+            <SlButton v-if="canManage" size="sm" variant="secondary" @click="openRenameTeam">重命名</SlButton>
             <SlTag>{{ selected.myRole ? ROLE_LABEL[selected.myRole] : '平台管理员' }}</SlTag>
             <!-- 所有者 / 组管理员可解散用户组；有团队空间时后端会拒绝并提示先处理空间 -->
             <SlButton
@@ -732,6 +798,21 @@ onMounted(async () => {
         <SlButton size="sm" :disabled="saving || !newName.trim()" @click="createTeam">创建</SlButton>
       </template>
     </SlModal>
+
+    <!-- 重命名用户组：只改名字与简介，成员 / 团队空间 / 授权都不动 -->
+    <SlModal v-model="showRenameTeam" title="重命名用户组" width="420px">
+      <div class="teams-form">
+        <SlInput v-model="renameName" label="用户组名称" placeholder="例如：2026级软工1班" />
+        <SlInput v-model="renameDescription" label="简介（可选）" placeholder="这个用户组的用途" />
+        <p class="teams-note">改名只影响显示名称，成员、团队空间与授权关系都不受影响。</p>
+      </div>
+      <template #footer>
+        <SlButton variant="secondary" size="sm" @click="showRenameTeam = false">取消</SlButton>
+        <SlButton size="sm" :disabled="renamingTeam || !renameName.trim()" @click="onRenameTeam">
+          {{ renamingTeam ? '保存中…' : '保存' }}
+        </SlButton>
+      </template>
+    </SlModal>
   </div>
 </template>
 
@@ -740,6 +821,11 @@ onMounted(async () => {
 .teams-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:1rem}
 .teams-head h1{margin:0 0 .3rem;font-size:1.35rem}
 .teams-head p,.team-title p{margin:0;color:var(--iwiki-fg-secondary);font-size:.8125rem}
+/* 标题旁的改名入口：不抢视线，悬停才浮出色块 */
+.team-title__name{display:flex;align-items:center;gap:.35rem}
+.team-title__rename{display:inline-flex;align-items:center;justify-content:center;width:1.5rem;height:1.5rem;padding:0;border:0;border-radius:6px;background:transparent;color:var(--iwiki-muted-fg);cursor:pointer;transition:background .15s ease,color .15s ease}
+.team-title__rename:hover{background:var(--iwiki-muted);color:var(--iwiki-primary)}
+.teams-note{margin:.25rem 0 0;color:var(--iwiki-muted-fg);font-size:.75rem}
 .teams-layout{display:grid;grid-template-columns:minmax(260px,320px) minmax(0,1fr);gap:1rem;align-items:start}
 .teams-side{display:flex;flex-direction:column;gap:.75rem}
 .teams-panel{padding:1rem;border:1px solid var(--iwiki-border-subtle);border-radius:var(--iwiki-radius-lg)}
