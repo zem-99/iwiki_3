@@ -1,4 +1,11 @@
-/** 正文缓存：按 updatedAt 校验版本，LRU 淘汰 */
+/**
+ * 正文缓存：按「updatedAt + 正文版本号 latestRevNo」校验，LRU 淘汰。
+ *
+ * 只比 updatedAt 是不够的——服务端的 updated_at 精确到**天**，
+ * 同一天里改多少次正文它都不变，于是当天再打开永远命中旧缓存。
+ * 版本号（pages.latest_rev_no）每次正文写入都会 +1，用它做真正的版本判断；
+ * 旧缓存条目没有版本号，一律当作过期，重新拉取。
+ */
 
 const DB_NAME = 'iwiki-page-cache';
 const STORE = 'pages';
@@ -8,6 +15,8 @@ export type CachedPageContent = {
   id: string;
   content: string;
   updatedAt: string;
+  /** 正文版本号（pages.latest_rev_no）；旧条目可能没有 */
+  revNo?: number;
   cachedAt: number;
 };
 
@@ -84,7 +93,8 @@ async function evictIfNeeded() {
 
 export async function getCachedPageContent(
   id: string,
-  updatedAt: string
+  updatedAt: string,
+  revNo?: number
 ): Promise<string | null> {
   try {
     const entry = (await withStore<CachedPageContent | undefined>('readonly', (store) =>
@@ -92,6 +102,8 @@ export async function getCachedPageContent(
     )) as CachedPageContent | undefined;
     if (!entry) return null;
     if (entry.updatedAt !== updatedAt) return null;
+    // 有版本号就按版本号比；老条目没存版本号 → 不可信，重新拉
+    if (revNo !== undefined && entry.revNo !== revNo) return null;
     // 触碰 LRU
     await putCachedPageContent({ ...entry, cachedAt: Date.now() });
     return entry.content;
@@ -104,6 +116,7 @@ export async function putCachedPageContent(entry: {
   id: string;
   content: string;
   updatedAt: string;
+  revNo?: number;
   cachedAt?: number;
 }) {
   try {
@@ -112,6 +125,7 @@ export async function putCachedPageContent(entry: {
         id: entry.id,
         content: entry.content,
         updatedAt: entry.updatedAt,
+        revNo: entry.revNo,
         cachedAt: entry.cachedAt ?? Date.now(),
       } satisfies CachedPageContent)
     );

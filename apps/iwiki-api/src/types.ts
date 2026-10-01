@@ -136,6 +136,8 @@ export interface Page {
    * 存量数据默认 `custom`：不改变任何现有文档的权限，避免一次性放开。
    */
   permissionMode?: PermissionMode;
+  /** 正文版本号：每次正文写入 +1，客户端用它判断本地正文缓存是否过期（updatedAt 只到天） */
+  latestRevNo?: number;
 }
 
 /** inherit=跟随父文档/空间（自动重算）；custom=用户手动设置过 */
