@@ -285,6 +285,29 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     : '';
 
   /*
+   * 「自选文档」模式：会话里挂着的那几篇也要点名告诉模型，
+   * 否则用户问「总结我挂的这几篇」时模型既不知道 doc_id 也没法检索，只会回一句读不到。
+   */
+  const extraMounted = (ctx.mountedDocs ?? []).filter(
+    (d) => d?.id && d.id !== ctx.currentDocId
+  );
+  const mountedListHint = extraMounted.length
+    ? `\n\n用户本次还挂载了这些知识库文档：${extraMounted
+        .map((d) => `《${d.title?.trim() || d.id}》(doc_id: ${d.id})`)
+        .join('、')}。涉及它们的问题请先用 read_doc 读取正文（或 get_doc_outline 看大纲）再回答，不要只做关键词检索，也不要凭空描述。`
+    : '';
+
+  /*
+   * 本地文件正文直接进上下文：这类内容不在知识库里，检索工具永远搜不到，
+   * 只有随请求带上来模型才看得到（用户拖进来的 txt/md 等）。
+   */
+  const localDocsBlock = (ctx.localDocs ?? []).length
+    ? `\n\n## 用户附加的本地文件（不在知识库中，正文如下，可直接引用；引用时说明文件名）\n${(ctx.localDocs ?? [])
+        .map((d) => `### ${d.name}\n${d.text}`)
+        .join('\n\n')}`
+    : '';
+
+  /*
    * 用户独有记忆自动注入：跨会话积累的用户画像随 system prompt 进上下文，
    * Agent「天生记得」这位用户的偏好与习惯——用户全程无感知。
    */
@@ -293,7 +316,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     ? `\n\n## 关于这位用户的长期记忆（跨会话积累；回答时自然遵循即可，不要主动向用户复述或列举）\n${memories.map((m) => `- ${m}`).join('\n')}`
     : '';
 
-  const fullSystemPrompt = `${systemPrompt}${mountedDocHint}${memoryBlock}`;
+  const fullSystemPrompt = `${systemPrompt}${mountedDocHint}${mountedListHint}${localDocsBlock}${memoryBlock}`;
 
   const messages: ChatMessage[] = [
     { role: 'system', content: fullSystemPrompt },

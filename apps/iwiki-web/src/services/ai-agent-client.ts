@@ -101,6 +101,10 @@ export interface AgentRunOptions {
   model?: string;
   pageId?: string;
   spaceId?: string;
+  /** 会话里挂载的知识库文档（自选文档模式）：告诉 Agent 它们存在，可按需读取 */
+  mountedDocs?: { id: string; title?: string }[];
+  /** 用户附加的本地文件正文（非知识库内容），直接进上下文 */
+  localDocs?: { name: string; text: string }[];
   /** 是否允许 search_web（前端「含全网」勾选，默认允许） */
   allowWeb?: boolean;
   history?: { role: 'user' | 'assistant'; content: string }[];

@@ -53,6 +53,8 @@ export interface AskRagOptions {
   searchQuery?: string;
   model?: string;
   history?: { role: 'user' | 'assistant'; content: string }[];
+  /** 用户附加的本地文件正文（服务端会再校验长度上限） */
+  localDocs?: { name: string; text: string }[];
 }
 
 export { askRag, askRagStream } from './ai-rag-client';

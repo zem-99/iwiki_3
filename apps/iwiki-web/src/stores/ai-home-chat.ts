@@ -42,6 +42,16 @@ export type PendingAgentCancel = {
 
 export type AiMountMode = 'global' | 'space' | 'document' | 'pages';
 
+/** 本地文件（不在知识库里）：正文随请求一起带给模型，只存在本机会话里 */
+export type AiLocalDoc = {
+  id: string;
+  name: string;
+  /** 已按上限截断的纯文本正文 */
+  text: string;
+  /** 原文件字节数，仅用于展示 */
+  size: number;
+};
+
 export type AiMountConfig = {
   mode: AiMountMode;
   /** space / pages 模式下的空间（pages 可选，用于筛选添加文档） */
@@ -50,6 +60,8 @@ export type AiMountConfig = {
   pageId?: string;
   /** pages 模式：显式挂载的文档 id */
   pageIds?: string[];
+  /** 附加的本地文件（切换挂载范围时保留） */
+  localDocs?: AiLocalDoc[];
 };
 
 export type AiChatSession = {
@@ -513,7 +525,17 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
     s.mount = {
       ...mount,
       pageIds: mount.pageIds ? [...mount.pageIds] : undefined,
+      // 本地文件不随「挂载范围」切换一起丢：只有显式传入才覆盖
+      localDocs: mount.localDocs ? [...mount.localDocs] : s.mount.localDocs,
     };
+    s.updatedAt = Date.now();
+    persist();
+  }
+
+  /** 增删本地文件（挂载范围不变） */
+  function setLocalDocs(docs: AiLocalDoc[]) {
+    const s = ensureActive();
+    s.mount = { ...s.mount, localDocs: docs.length ? [...docs] : undefined };
     s.updatedAt = Date.now();
     persist();
   }
@@ -548,6 +570,7 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
     deleteSession,
     clearMessages,
     setMount,
+    setLocalDocs,
     resetSession,
     pushMessage,
     appendToMessage,
