@@ -1708,7 +1708,7 @@ onUnmounted(() => {
         AI 未配置：请管理员在「平台管理 → AI 问答」填写 DeepSeek API Key，或添加自定义 OpenAI 兼容 / vLLM 端点。
       </p>
 
-      <div class="ai-panel__body">
+      <div class="ai-panel__body" :class="{ 'ai-panel__body--welcome': isPage && !showHistory }">
         <div
           v-if="showHistory"
           ref="historyRef"
@@ -2584,6 +2584,24 @@ onUnmounted(() => {
 }
 .ai-panel--page .ai-panel__composer-tip {
   text-align: center;
+}
+/*
+ * 整页新建对话：欢迎区与输入框合成一列居中（对齐主流对话站首屏），
+ * 发出第一条消息后这个类消失，输入框自动落回底部。
+ */
+.ai-panel--page .ai-panel__body--welcome {
+  justify-content: center;
+}
+.ai-panel--page .ai-panel__body--welcome .ai-panel__greet {
+  flex: 0 1 auto;
+  padding: 0 1.5rem 1.25rem;
+}
+.ai-panel--page .ai-panel__body--welcome .ai-panel__composer {
+  padding: 0 1.5rem 2.5rem;
+}
+/* 输入框与示例卡片同宽，首屏看起来是一整列 */
+.ai-panel--page .ai-panel__body--welcome .ai-panel__composer > * {
+  max-width: 40rem;
 }
 
 .ai-panel__mount {

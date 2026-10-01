@@ -7,6 +7,7 @@
 import { computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import AiChatPanel from '@/components/AiChatPanel.vue';
+import IWikiBrand from '@/components/IWikiBrand.vue';
 import { useAiHomeChatStore, type AiChatSession } from '@/stores/ai-home-chat';
 import { useWikiStore } from '@/stores/wiki';
 
@@ -39,18 +40,6 @@ const sessionGroups = computed<SessionGroup[]>(() => {
 
 function label(session: AiChatSession): string {
   return (session.title ?? '').trim() || '新对话';
-}
-
-function relativeTime(ts: number): string {
-  const diff = Date.now() - ts;
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return '刚刚';
-  if (minutes < 60) return `${minutes} 分钟前`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} 天前`;
-  return new Date(ts).toLocaleDateString('zh-CN');
 }
 
 function newChat() {
@@ -87,12 +76,7 @@ onMounted(() => {
   <div class="ai-page">
     <aside class="ai-page__side">
       <div class="ai-page__brand">
-        <span class="ai-page__brand-icon" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
-            <path d="M12 3a7 7 0 0 1 7 7c0 2.5-1.2 4.7-3 6.1V19l-3.5-2.1A7 7 0 1 1 12 3z" />
-          </svg>
-        </span>
-        <span class="ai-page__brand-text">AI 问答</span>
+        <IWikiBrand />
         <button type="button" class="ai-page__back" title="返回知识库" @click="backToWiki">返回知识库</button>
       </div>
 
@@ -115,7 +99,6 @@ onMounted(() => {
           >
           <button type="button" class="ai-page__session-main" :title="label(session)" @click="openSession(session.id)">
             <span class="ai-page__session-title">{{ label(session) }}</span>
-            <span class="ai-page__session-time">{{ relativeTime(session.updatedAt) }}</span>
           </button>
           <button
             type="button"
@@ -140,6 +123,35 @@ onMounted(() => {
     </aside>
 
     <main class="ai-page__main">
+      <!-- 背景装饰：淡网格 + 冷色柔光 + 线框立方体（透明度极低，且都在边角，不压正文） -->
+      <div class="ai-page__bg" aria-hidden="true">
+        <div class="ai-page__bg-grid"></div>
+        <div class="ai-page__bg-glow"></div>
+        <svg class="ai-page__bg-art ai-page__bg-art--tr" viewBox="-230 -230 460 460" fill="none" aria-hidden="true">
+          <g class="ai-page__bg-rings">
+            <circle cx="0" cy="0" r="82" opacity="0.12" />
+            <circle cx="0" cy="0" r="91" opacity="0.115" />
+            <circle cx="0" cy="0" r="99" opacity="0.11" />
+            <circle cx="0" cy="0" r="108" opacity="0.105" />
+            <circle cx="0" cy="0" r="116" opacity="0.1" />
+            <circle cx="0" cy="0" r="125" opacity="0.095" />
+            <circle cx="0" cy="0" r="133" opacity="0.09" />
+            <circle cx="0" cy="0" r="142" opacity="0.085" />
+            <circle cx="0" cy="0" r="151" opacity="0.08" />
+            <circle cx="0" cy="0" r="160" opacity="0.075" />
+            <circle cx="0" cy="0" r="170" opacity="0.07" stroke-dasharray="2 4" />
+            <circle cx="0" cy="0" r="180" opacity="0.065" />
+            <circle cx="0" cy="0" r="190" opacity="0.06" stroke-dasharray="2 4" />
+            <circle cx="0" cy="0" r="200" opacity="0.055" />
+            <circle cx="0" cy="0" r="210" opacity="0.05" stroke-dasharray="2 5" />
+            <circle cx="0" cy="0" r="220" opacity="0.045" />
+          </g>
+          <path class="ai-page__bg-cube" d="M0 -74 L64 -37 L64 37 L0 74 L-64 37 L-64 -37 Z M0 0 L-64 -37 M0 0 L64 -37 M0 0 L0 74" />
+        </svg>
+        <svg class="ai-page__bg-art ai-page__bg-art--bl" viewBox="-230 -230 460 460" fill="none" aria-hidden="true">
+          <path class="ai-page__bg-cube" d="M0 -74 L64 -37 L64 37 L0 74 L-64 37 L-64 -37 Z M0 0 L-64 -37 M0 0 L64 -37 M0 0 L0 74" />
+        </svg>
+      </div>
       <AiChatPanel placement="page" />
     </main>
   </div>
@@ -166,16 +178,13 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.125rem 0.375rem 0.375rem;
+  padding: 0.125rem 0.25rem 0.375rem;
 }
-.ai-page__brand-icon {
-  display: inline-flex;
-  color: var(--iwiki-primary, #3370ff);
-}
-.ai-page__brand-text {
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
+/* 品牌组件按主站头部尺寸设计，这里缩到侧栏尺度 */
+.ai-page__brand :deep(.iwiki-brand) { gap: 0.4375rem; }
+.ai-page__brand :deep(.iwiki-brand__logo) { width: 1.5rem; height: 1.5rem; filter: none; }
+.ai-page__brand :deep(.iwiki-brand__i) { font-size: 1.0625rem; }
+.ai-page__brand :deep(.iwiki-brand__wiki) { font-size: 1rem; }
 .ai-page__back {
   margin-left: auto;
   padding: 0.125rem 0.5rem;
@@ -268,9 +277,8 @@ onMounted(() => {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 0.0625rem;
-  padding: 0.4375rem 0.5625rem;
+  align-items: center;
+  padding: 0.5rem 0.625rem;
   border: none;
   background: transparent;
   color: inherit;
@@ -283,10 +291,6 @@ onMounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.8125rem;
-}
-.ai-page__session-time {
-  color: #a7aeba;
-  font-size: 0.6875rem;
 }
 
 /* 底部用户行（对齐主流对话站侧栏） */
@@ -353,10 +357,76 @@ onMounted(() => {
   color: #c62828;
 }
 .ai-page__main {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+}
+/* 装饰层在对话面板之下，且不吃事件 */
+.ai-page__main :deep(.ai-panel) {
+  position: relative;
+  z-index: 1;
+}
+.ai-page__bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* 淡网格：越往下越淡，底部输入区保持干净 */
+.ai-page__bg-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgb(15 23 42 / 3.4%) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(15 23 42 / 3.4%) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 92%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 92%);
+}
+/* 冷色柔光只落在两个角上 */
+.ai-page__bg-glow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(44rem 24rem at 92% -10%, color-mix(in srgb, var(--iwiki-primary, #3370ff) 8%, transparent), transparent 72%),
+    radial-gradient(36rem 20rem at 2% 106%, color-mix(in srgb, #38bdf8 8%, transparent), transparent 74%);
+}
+.ai-page__bg-art {
+  position: absolute;
+  color: var(--iwiki-primary, #3370ff);
+}
+/* 右上：同心圆环 + 线框立方体，大半探出画布外，只留一角做纹理 */
+.ai-page__bg-art--tr {
+  top: -134px;
+  right: -78px;
+  width: 430px;
+  height: 430px;
+}
+.ai-page__bg-rings circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+}
+.ai-page__bg-cube {
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  opacity: 0.15;
+}
+/* 左下：一个小立方体做呼应 */
+.ai-page__bg-art--bl {
+  bottom: -104px;
+  left: -72px;
+  width: 300px;
+  height: 300px;
+  transform: rotate(8deg);
+}
+.ai-page__bg-art--bl .ai-page__bg-cube {
+  opacity: 0.11;
 }
 @media (max-width: 720px) {
   .ai-page__side {
