@@ -1,0 +1,31 @@
+---
+description: TypeScript 全栈约定（Vue + Express）
+globs: "**/*.{ts,vue,mjs}"
+alwaysApply: false
+---
+
+# TypeScript 全栈约定
+
+## 通用
+
+- 严格类型，避免 `any`
+- ESM：`import` 路径带 `.js` 后缀（后端）
+- 错误：API 返回 `{ error: string }`，HTTP 状态码语义正确（401 未登录、403 无权限）
+
+## iWiki 后端
+
+- 路由：`authMiddleware` → 业务；管理接口加 `requirePlatformAdmin`
+- 业务逻辑放 `services/`，路由保持薄
+- 配置与密钥仅 `.env`，同步更新 `.env.example`
+
+## iWiki 前端
+
+- `<script setup lang="ts">`，复用逻辑放 `composables/`
+- API 统一 `services/api.ts`，不散落 fetch
+- UI 用 `@sse/ui` + `--iwiki-*` Token，不另起样式体系
+- 中文仅用于 UI 文案与用户文档
+
+## @sse/ui
+
+- 组件前缀 `Sl`，无业务领域逻辑
+- 样式基于 `tokens.css`

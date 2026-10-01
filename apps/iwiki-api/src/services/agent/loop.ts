@@ -1,0 +1,452 @@
+import {
+  streamChatCompletion,
+  type ChatMessage,
+  type ChatToolCall,
+} from '../openai-chat.js';
+import {
+  AGENT_TOOLS,
+  executeTool,
+  type AgentNoteRef,
+  type AgentToolContext,
+  type KbHit,
+} from './tools.js';
+import type { WebSearchHit } from '../web-search.js';
+
+/**
+ * Wiki Agent 工具调用循环（ReAct / OpenAI function calling）。
+ *
+ * - 每轮流式输出：thinking → SSE `thinking`；正文说明 → SSE `interlude`（工具间隙的旁白）；
+ * - 模型给出 tool_calls → 执行工具并回 `tool_call` / `tool_result` 事件，进入下一轮；
+ * - 无 tool_calls 的正文 = 终稿（已在流中输出），收尾 `done` 汇总来源；
+ * - `ask_clarify` 反问 → 发 `clarify` 事件结束本轮等待用户补充；
+ * - 任何一步失败都发 `error` 事件，绝不静默卡死。
+ */
+
+const MAX_TURNS = 10;
+/** 单个工具结果回传给模型的最大字符数 */
+const MAX_TOOL_RESULT_CHARS = 12000;
+/** 单工具执行上限：抓取/搜索自身 10s 超时，外层加余量兜底（DB 写入类工具留裕量） */
+const TOOL_TIMEOUT_MS = 12_000;
+/** 长等待心跳间隔：期间无任何事件时向 SSE 写 ping，防代理断连 + 客户端判活 */
+const PING_INTERVAL_MS = 15_000;
+/** 联网类工具名（allowWeb=false 时从工具表中剔除） */
+const WEB_TOOL_NAMES = new Set(['search_web', 'fetch_url']);
+
+export type AgentSseEvent =
+  | { type: 'meta'; model: string; agent: true; maxTurns: number }
+  | { type: 'ping'; ts: number }
+  | { type: 'cancelled' }
+  | { type: 'progress'; stage: string; toolCallId?: string; linkIndex?: number }
+  | { type: 'thinking'; content: string }
+  | { type: 'interlude'; content: string }
+  | { type: 'delta'; content: string }
+  | {
+      type: 'tool_call';
+      id: string;
+      name: string;
+      argsSummary: string;
+      args?: Record<string, unknown>;
+      turn: number;
+    }
+  | {
+      type: 'tool_result';
+      id: string;
+      name: string;
+      ok: boolean;
+      ms: number;
+      summary: string;
+      /** 降级成功（未配置/未开启联网/上游抖动）：前端灰显卡片，不算失败 */
+      degraded?: boolean;
+      error?: string;
+      kbHits?: KbHit[];
+      webHits?: WebSearchHit[];
+      noteRef?: AgentNoteRef;
+    }
+  | { type: 'clarify'; question: string }
+  | {
+      type: 'done';
+      kbCitations: KbHit[];
+      webCitations: WebSearchHit[];
+      notes: AgentNoteRef[];
+      turns: number;
+    }
+  | { type: 'error'; message: string; fatal: boolean };
+
+type RunOptions = {
+  userId: string;
+  ctx: AgentToolContext;
+  question: string;
+  model: string;
+  history: { role: 'user' | 'assistant'; content: string }[];
+  /** 是否允许 search_web / fetch_url（前端「含全网」勾选，默认允许） */
+  allowWeb?: boolean;
+  /** 用户主动联网补充：先实际搜索，再交给模型；只读，避免重复写入笔记。 */
+  webSearchFirst?: boolean;
+  /** 显式停止/运行期限触发取消；断开 SSE 连接本身不取消。 */
+  signal?: AbortSignal;
+  write: (event: AgentSseEvent) => void;
+  isAborted: () => boolean;
+};
+
+const SYSTEM_PROMPT = `你是 sse-iwiki（企业知识库平台）的 Wiki Agent，可以调用工具多步完成用户的任务。
+
+可用工具见 function 定义。行为准则：
+1. 必须实际调用工具获取信息，禁止只说要做什么而不调用工具：涉及「我们空间 / 权限 / 文档内容」的问题优先 search_kb 或 list_docs + read_doc；知识库没有的外部内容可用联网两段式——先 search_web 搜索，再对相关 URL 调 fetch_url 精读正文，不要只凭搜索摘要下结论（引用时注明来自网络）。
+2. 证据不足就继续检索，不要编造。read_doc 内容超长被截断时，先 get_doc_outline 再按需阅读。
+3. 工具返回 degraded（降级）或 error 时，按其 hint 调整策略（换关键词、换来源、或改用知识库），不要重复完全相同的失败调用；连续失败两次就放弃该途径并如实说明。
+4. 工具间隙如需向用户解释进展，输出一小段说明文字（会被单独展示）；最终回答在所有工具调用完成后一次性完整输出。
+5. 涉及总结多篇文档、调研、会议纪要等复杂任务时，完成后主动把结论整理成 note：调 write_note（默认写入用户个人空间「我的文档」），正文以 3 句摘要开头，并把它引用的 doc_id 放进 source_refs。用户明确说「写成 note / 存到 XX 空间」时必须调用。
+6. 用户请求的信息确实不足时用 ask_clarify 反问，不要瞎猜。
+7. 回答使用简体中文，条理清晰，可用 Markdown；引用文档内容时在句末标注来源文档标题，如（《三级权限配置指南》）。
+8. 无权限或检索不到时如实说明，不要假设内容存在。`;
+
+function truncate(s: string, max = MAX_TOOL_RESULT_CHARS): string {
+  if (s.length <= max) return s;
+  return `${s.slice(0, max)}\n…(截断，剩余内容省略)`;
+}
+
+function parseArgs(raw: string): { args: Record<string, unknown>; parseError?: string } {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return { args: {} };
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { args: {}, parseError: '参数不是 JSON 对象' };
+    }
+    return { args: parsed as Record<string, unknown> };
+  } catch (e) {
+    return { args: {}, parseError: e instanceof Error ? `参数 JSON 解析失败：${e.message.slice(0, 80)}` : '参数 JSON 解析失败' };
+  }
+}
+
+/** 工具卡片上的入参摘要 */
+function summarizeArgs(name: string, args: Record<string, unknown>): string {
+  const s = (v: unknown) => String(v ?? '');
+  switch (name) {
+    case 'search_kb':
+      return `「${s(args.query).slice(0, 40)}」${args.space_id ? '· 指定空间' : args.scope && args.scope !== 'my_all' ? `· ${s(args.scope)}` : ''}`;
+    case 'search_web':
+      return `「${s(args.query).slice(0, 40)}」`;
+    case 'fetch_url': {
+      const raw = s(args.url);
+      try {
+        return new URL(raw).hostname;
+      } catch {
+        return raw.slice(0, 40);
+      }
+    }
+    case 'read_doc':
+      return s(args.doc_path) || s(args.doc_id);
+    case 'list_docs':
+      return s(args.space_id) + (args.parent_id ? ` / ${s(args.parent_id)}` : '');
+    case 'write_note':
+      return `《${s(args.title).slice(0, 30)}》${args.space_id ? ` → ${s(args.space_id)}` : ' → 我的文档'}`;
+    case 'append_to_doc':
+      return s(args.doc_id) || '当前文档';
+    case 'get_doc_outline':
+      return s(args.doc_id) || '当前文档';
+    case 'list_doc_tree':
+      return '整棵可读文档树';
+    case 'ask_clarify':
+      return s(args.question).slice(0, 40);
+    default:
+      return Object.keys(args).length ? JSON.stringify(args).slice(0, 60) : '';
+  }
+}
+
+/** 工具执行超时包裹：到时返回可降级的错误结果，绝不挂死循环 */
+async function withTimeout(
+  p: Promise<import('./tools.js').AgentToolResult>,
+  ms: number
+): Promise<import('./tools.js').AgentToolResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<import('./tools.js').AgentToolResult>((resolve) => {
+    timer = setTimeout(
+      () =>
+        resolve({
+          ok: false,
+          data: { error: 'tool_timeout', hint: '该步骤执行超时；请调整参数重试或换一种方式获取信息' },
+          summary: '该步骤超时，已跳过',
+        }),
+      ms
+    );
+  });
+  try {
+    return await Promise.race([p, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function runAgentStream(opts: RunOptions): Promise<void> {
+  const { userId, ctx, model, write, isAborted, signal } = opts;
+
+  write({ type: 'meta', model, agent: true, maxTurns: MAX_TURNS });
+
+  const prior = opts.history
+    .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content.trim())
+    .slice(-8)
+    .map((m) => ({ role: m.role, content: m.content }));
+
+  // 联网权限服务端强制：未开启「含全网」时直接把联网工具从工具表中剔除（不再只靠 prompt 约束）
+  const allowWeb = opts.allowWeb !== false;
+  const availableTools = AGENT_TOOLS.filter(t =>
+    (allowWeb || !WEB_TOOL_NAMES.has(t.function.name)) &&
+    (!opts.webSearchFirst || !['write_note', 'append_to_doc'].includes(t.function.name))
+  );
+
+  const systemPrompt = allowWeb
+    ? SYSTEM_PROMPT
+    : `${SYSTEM_PROMPT}\n9. 本次任务用户未开启「含全网」，联网工具不可用，仅依据知识库内容回答；知识库没有的内容如实说明。`;
+
+  /*
+   * 挂载文档必须显式告知，否则模型不知道「当前文档」存在——
+   * 用户挂了文档问「描述当前文档内容」，模型只会看到问题文本，
+   * 之前直接走检索然后回答「没有命中」，就是缺了这段提示。
+   */
+  const mountedDocHint = ctx.currentDocId
+    ? `\n\n用户当前挂载了一篇文档（doc_id: ${ctx.currentDocId}）。凡涉及「当前文档 / 这篇文档 / 本文 / 刚才那篇」的问题，必须先调用 read_current_doc 读取全文（或先 get_doc_outline 看大纲再按需 read_doc），基于真实内容回答，禁止凭空描述，也不要只做关键词检索。`
+    : '';
+  const fullSystemPrompt = `${systemPrompt}${mountedDocHint}`;
+
+  const messages: ChatMessage[] = [
+    { role: 'system', content: fullSystemPrompt },
+    ...prior,
+    { role: 'user', content: opts.question },
+  ];
+
+  const kbByPage = new Map<string, KbHit>();
+  const webByUrl = new Map<string, WebSearchHit>();
+  const notes: AgentNoteRef[] = [];
+  /** 待模型修复的逻辑步骤；修正调用的 ID 可能与第一次不同。 */
+  const repairAttempts = new Map<string, number>();
+
+  /** 长等待心跳：模型/工具执行期间定时写 ping（客户端判活 + 防代理空闲断连） */
+  let lastEventAt = Date.now();
+  const startPing = () => {
+    const timer = setInterval(() => {
+      if (Date.now() - lastEventAt >= PING_INTERVAL_MS) {
+        lastEventAt = Date.now();
+        write({ type: 'ping', ts: Date.now() });
+      }
+    }, 2_000);
+    return () => clearInterval(timer);
+  };
+  const touch = () => {
+    lastEventAt = Date.now();
+  };
+  const writeTouched = (event: AgentSseEvent) => {
+    touch();
+    write(event);
+  };
+
+  let linkIndex = 0;
+  try {
+    if (opts.webSearchFirst) {
+      if (!allowWeb) throw new Error('联网补充需要开启含全网');
+      if (isAborted()) return;
+      messages.push({ role: 'system', content: '本轮是只读联网补充，请依据搜索结果回答，不要创建或修改笔记。' });
+      const id = 'initial_web_search';
+      const args = { query: opts.question };
+      writeTouched({ type: 'progress', stage: 'searching_web', toolCallId: id });
+      writeTouched({ type: 'tool_call', id, name: 'search_web', args, argsSummary: summarizeArgs('search_web', args), turn: 0 });
+      const started = Date.now();
+      const result = await withTimeout(executeTool(userId, ctx, 'search_web', args, { allowWeb, signal }), TOOL_TIMEOUT_MS);
+      if (isAborted()) return;
+      writeTouched({ type: 'tool_result', id, name: 'search_web', ok: result.ok, ms: Date.now() - started,
+        summary: result.summary, degraded: result.degraded, error: result.ok ? undefined : result.summary, webHits: result.webHits });
+      for (const hit of result.webHits ?? []) webByUrl.set(hit.url, hit);
+      messages.push({ role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name: 'search_web', arguments: JSON.stringify(args) } }] });
+      messages.push({ role: 'tool', tool_call_id: id, name: 'search_web', content: truncate(JSON.stringify({ ok: result.ok, data: result.data })) });
+      writeTouched({ type: 'progress', stage: 'organizing_sources' });
+    }
+    for (let turn = 1; turn <= MAX_TURNS; turn++) {
+      if (isAborted()) return;
+
+      let toolCalls: ChatToolCall[] = [];
+      let streamedAnswer = '';
+
+      const stopPing = startPing();
+      try {
+        await streamChatCompletion(
+          messages,
+          {
+            onThinking: (text) => {
+              if (!isAborted()) writeTouched({ type: 'thinking', content: text });
+            },
+            onContent: (text) => {
+              if (isAborted()) return;
+              streamedAnswer += text;
+              // 同轮里正文既可能是旁白（后面还有工具调用），也可能是终稿——
+              // 先按 delta 流出，若本轮最终有工具调用，前端会把已流出内容折叠为旁白。
+              writeTouched({ type: 'delta', content: text });
+            },
+            onToolCalls: (calls) => {
+              toolCalls = calls;
+            },
+          },
+          model,
+          { tools: availableTools, signal }
+        );
+      } finally {
+        stopPing();
+      }
+
+      if (isAborted()) return;
+
+      // 无工具调用 → streamedAnswer 即终稿，结束
+      if (!toolCalls.length) {
+        writeTouched({
+          type: 'done',
+          kbCitations: [...kbByPage.values()],
+          webCitations: [...webByUrl.values()],
+          notes,
+          turns: turn,
+        });
+        return;
+      }
+
+      // 有工具调用：本轮已流出的正文改为旁白（前端收到 tool_call 后自行折叠 delta 内容）
+      const assistantMsg: ChatMessage = {
+        role: 'assistant',
+        content: streamedAnswer || null,
+        tool_calls: toolCalls,
+      };
+      messages.push(assistantMsg);
+
+      for (const [callIndex, call] of toolCalls.entries()) {
+        if (isAborted()) return;
+        const name = call.function?.name || '';
+        const { args, parseError } = parseArgs(call.function?.arguments || '{}');
+
+        writeTouched({
+          type: 'tool_call',
+          id: call.id,
+          name,
+          argsSummary: summarizeArgs(name, args),
+          args,
+          turn,
+        });
+
+        if (name === 'fetch_url') writeTouched({ type: 'progress', stage: 'fetching_link', toolCallId: call.id, linkIndex: ++linkIndex });
+        const started = Date.now();
+        // JSON 解析失败直接形成 invalid_arguments，禁止无必填字段工具收到空对象执行。
+        let result = parseError
+          ? { ok: false, data: { error: 'invalid_arguments', reason: parseError }, summary: '参数 JSON 无法解析' }
+          : opts.webSearchFirst && ['write_note', 'append_to_doc'].includes(name)
+            ? { ok: false, data: { error: 'read_only_continuation' }, summary: '联网补充不会重复写入文档' }
+            : await withTimeout(executeTool(userId, ctx, name, args, { allowWeb, signal }), TOOL_TIMEOUT_MS);
+        if (isAborted()) return;
+        let ms = Date.now() - started;
+
+        // 参数无效：回喂纠错提示，给模型一次自查修正的机会；仍失败则跳过该步骤
+        const isInvalidArgs = !result.ok && (result.data as { error?: string })?.error === 'invalid_arguments';
+        // 同一轮的调用位置与工具名代表同一个逻辑步骤；下一轮模型修正时调用 ID 会变化。
+        const stepKey = `${name}:${callIndex}`;
+        const repairs = repairAttempts.get(stepKey) ?? 0;
+        if (isInvalidArgs && repairs < 1) {
+          repairAttempts.set(stepKey, repairs + 1);
+          const fixHint = parseError
+            ? `上一次调用参数解析失败（${parseError}）。请输出合法 JSON 对象参数重试一次。`
+            : `上一次调用参数无效（${result.summary}）。请修正参数后重试一次（同一工具最多再试一次）。`;
+          messages.push({
+            role: 'tool',
+            tool_call_id: call.id,
+            name,
+            content: JSON.stringify({ ok: false, error: 'invalid_arguments', hint: fixHint }),
+          });
+          writeTouched({
+            type: 'tool_result',
+            id: call.id,
+            name,
+            ok: false,
+            ms,
+            summary: '参数无效，已请求模型修正',
+            error: result.summary,
+          });
+          continue;
+        }
+        if (isInvalidArgs) {
+          result = {
+            ok: false,
+            data: { error: 'invalid_arguments', hint: '参数仍无效，已放弃该步骤' },
+            summary: '该步骤失败，已跳过',
+          };
+          ms = Date.now() - started;
+        }
+
+        writeTouched({
+          type: 'tool_result',
+          id: call.id,
+          name,
+          ok: result.ok && !result.needClarify,
+          ms,
+          summary: result.summary,
+          degraded: result.degraded,
+          error: result.ok ? undefined : result.summary,
+          kbHits: result.kbHits,
+          webHits: result.webHits,
+          noteRef: result.noteRef,
+        });
+
+        if (result.kbHits) {
+          for (const hit of result.kbHits) kbByPage.set(hit.pageId, hit);
+        }
+        if (result.webHits) {
+          for (const hit of result.webHits) webByUrl.set(hit.url, hit);
+        }
+        if (result.noteRef) notes.push(result.noteRef);
+
+        // ask_clarify：本轮终止，等待用户补充
+        if (result.needClarify) {
+          writeTouched({ type: 'clarify', question: result.clarifyQuestion ?? '请补充更多信息' });
+          return;
+        }
+
+        messages.push({
+          role: 'tool',
+          tool_call_id: call.id,
+          name,
+          content: truncate(JSON.stringify({ ok: result.ok, data: result.data })),
+        });
+        if (name === 'fetch_url' || result.webHits || result.kbHits) {
+          writeTouched({ type: 'progress', stage: 'organizing_sources', toolCallId: call.id });
+        }
+      }
+    }
+
+    // 超过 MAX_TURNS：强制要一版结论
+    messages.push({
+      role: 'user',
+      content: `已经执行了 ${MAX_TURNS} 轮工具调用，请基于以上已获取的信息直接给出最终回答，不要再调用工具。`,
+    });
+    let finalAnswer = '';
+    await streamChatCompletion(
+      messages,
+      {
+        onThinking: (text) => {
+          if (!isAborted()) writeTouched({ type: 'thinking', content: text });
+        },
+        onContent: (text) => {
+          if (isAborted()) return;
+          finalAnswer += text;
+          writeTouched({ type: 'delta', content: text });
+        },
+      },
+      model,
+      { tools: availableTools, tool_choice: 'none', signal }
+    );
+    writeTouched({
+      type: 'done',
+      kbCitations: [...kbByPage.values()],
+      webCitations: [...webByUrl.values()],
+      notes,
+      turns: MAX_TURNS,
+    });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : 'Agent 执行失败';
+    if (!isAborted()) {
+      write({ type: 'error', message, fatal: true });
+    }
+  }
+}

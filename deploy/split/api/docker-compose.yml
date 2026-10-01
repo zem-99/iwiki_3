@@ -1,0 +1,29 @@
+# 后端单独部署
+# 1. 服务器先配置 Docker 镜像加速（见 deploy/docker/配置镜像加速.txt）
+# 2. cp .env.example .env && 编辑
+# 3. docker compose build && docker compose up -d
+
+name: iwiki-api
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-docker.m.daocloud.io/library/node:20-bookworm-slim}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmmirror.com}
+    image: iwiki-api:latest
+    ports:
+      - "${API_PORT:-3001}:3001"
+    volumes:
+      - ./data:/app/data
+      - ./upload:/app/upload
+      - ./.env:/app/.env:ro
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      IWIKI_DATA_DIR: /app/data
+      IWIKI_UPLOAD_DIR: /app/upload
+      IWIKI_ENV_FILE: /app/.env
+    restart: unless-stopped

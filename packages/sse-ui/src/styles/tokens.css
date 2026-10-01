@@ -1,0 +1,94 @@
+:root {
+  /*
+   * 正文排版节奏：行高与段距。阅读端、富文本编辑器（块编辑器 / 实时编辑器）、
+   * Markdown 渲染共用同一组值，编辑时和发布后才是同一个版式。
+   * 中文长文 1.45 比 1.6/1.75 紧凑，更接近 Word 单倍行距的手感（原先太松散）。
+   */
+  --sl-prose-line-height: 1.45;
+  --sl-prose-para-gap: 0.4rem;
+  /*
+   * 文档正文排版刻度（唯一真源）：阅读端 SlMarkdownView、富文本编辑器、
+   * 块编辑器、iwiki-prose 四处共用同一组值，编辑/阅读逐段等高对齐。
+   * 数值对齐 master 的新层级：每级标题不小于正文、字重统一 700（650 非标准值，
+   * 单一字重字体下会被浏览器四舍五入掉粗细差异）。
+   */
+  --sl-doc-font-size: 15px;
+  --sl-doc-letter-spacing: -0.01em;
+  --sl-doc-heading-weight: 700;
+  --sl-doc-heading-letter-spacing: -0.02em;
+  --sl-doc-h1: 1.75rem;
+  --sl-doc-h2: 1.375rem;
+  --sl-doc-h3: 1.1875rem;
+  --sl-doc-h4: 1.0625rem;
+  --sl-doc-h5: 1rem;
+  --sl-doc-h6: 0.9375rem;
+  /* 移动端（<=900px）与阅读端 SlMarkdownView 的移动端刻度一致 */
+  --sl-doc-font-size-mobile: 16px;
+  --sl-doc-line-height-mobile: 1.8;
+  --sl-doc-h1-mobile: 1.5rem;
+  --sl-doc-h2-mobile: 1.25rem;
+  --sl-doc-h3-mobile: 1.0625rem;
+  --sl-doc-h4-mobile: 1rem;
+  /*
+   * 正文里图片的显示上限：全站统一按这两个值缩放（宽高比不变、不裁切）。
+   * 宽度改为 100%（跟随版心），具体宽度由 utils/content-image-fit 按 naturalWidth
+   * 算好后写成内联样式：大图缩到通栏，小图最多放大到原宽 120%，一律居中。
+   * 不再给高度设限——原先的 540px 会把竖长流程图压成中间一条窄条。
+   */
+  --sl-content-img-max-width: 100%;
+  --sl-content-img-max-height: none;
+  --sl-bg-base: #F8FAFC;
+  --sl-bg-surface: #FFFFFF;
+  --sl-bg-muted: #F1F5F9;
+  --sl-bg-sidebar: #0F172A;
+  --sl-text-primary: #0F172A;
+  --sl-text-secondary: #64748B;
+  --sl-text-inverse: #F8FAFC;
+  --sl-border: #E2E8F0;
+  --sl-border-strong: #CBD5E1;
+  --sl-primary-50: #EFF6FF;
+  --sl-primary-100: #DBEAFE;
+  --sl-primary-500: #3B82F6;
+  --sl-primary-600: #2563EB;
+  --sl-primary-700: #1D4ED8;
+  --sl-accent-tqpd: #6366F1;
+  --sl-accent-wiki: #14B8A6;
+  --sl-accent-deploy: #F59E0B;
+  --sl-accent-db: #8B5CF6;
+  --sl-success: #10B981;
+  --sl-warning: #F59E0B;
+  --sl-error: #EF4444;
+  --sl-info: #3B82F6;
+  --sl-font-sans: var(--iwiki-font, "Inter", "PingFang SC", "Microsoft YaHei", sans-serif);
+  --sl-font-mono: var(--iwiki-mono, "JetBrains Mono", Consolas, monospace);
+  --sl-radius-sm: 6px;
+  --sl-radius-md: 8px;
+  --sl-radius-lg: 12px;
+  --sl-radius-xl: 16px;
+  --sl-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --sl-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --sl-shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.12);
+  --sl-sidebar-width: 240px;
+  --sl-topbar-height: 56px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+.sse-ui-root {
+  font-family: var(--sl-font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--sl-text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+.sse-mono { font-family: var(--sl-font-mono); }
+
+@keyframes sse-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes sse-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}

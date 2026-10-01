@@ -1,0 +1,85 @@
+# iWiki 子域名 — iwiki.ssemarket.cn
+# 放入 nginx_proxy 的 http{}（独立 server，与 ssemarket.cn 主站并列）
+# 静态与 /iwiki 共用 html（Vite 相对 base ./，一套包双入口）
+#
+# docker-compose volumes（示例）:
+#   - /root/SSE_Market/iwiki-web/html:/usr/share/nginx/iwiki:ro
+
+server {
+    listen 80;
+    server_name iwiki.ssemarket.cn;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name iwiki.ssemarket.cn;
+
+    ssl_certificate     /etc/letsencrypt/live/ssemarket.cn/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/ssemarket.cn/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 200m;
+
+    root /usr/share/nginx/iwiki;
+    index index.html;
+
+    location /iwiki-api/ {
+        proxy_pass http://host.docker.internal:3001/api/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Authorization $http_authorization;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+        proxy_connect_timeout 30s;
+        proxy_buffering off;
+        proxy_cache off;
+    }
+
+    # iWiki 协同编辑 WebSocket（/ws/collab/:pageId → 完整路径转发）
+    location /ws/collab/ {
+        proxy_pass http://host.docker.internal:3001/ws/collab/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 86400s;
+        proxy_send_timeout 86400s;
+        proxy_buffering off;
+    }
+
+    # iWiki WebSocket 实时通知（前端连 wss://iwiki.ssemarket.cn/ws）
+    location /ws {
+        proxy_pass http://host.docker.internal:3001/ws;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 86400s;
+        proxy_send_timeout 86400s;
+        proxy_buffering off;
+    }
+
+    location /assets/ {
+        add_header Cache-Control "max-age=31536000, immutable";
+        access_log off;
+    }
+
+    location / {
+        add_header Content-Security-Policy "img-src 'self' data: blob: https://image.ssemarket.cn https://i.imgs.ovh" always;
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+        add_header Pragma "no-cache";
+        add_header Expires "0";
+        try_files $uri $uri/ /index.html;
+    }
+}

@@ -1,0 +1,384 @@
+import { nanoid } from 'nanoid';
+import { db, isVec0Available } from '../db/init.js';
+import { mapPage } from './permission.js';
+import { buildPageChunks, RAG_CHUNK_VERSION } from './rag-chunk.js';
+import { isRagVectorConfigured } from './rag-settings.js';
+import { createEmbeddings } from './siliconflow.js';
+
+export type RagChunkRow = {
+  id: string;
+  page_id: string;
+  chunk_index: number;
+  title: string;
+  text: string;
+  embedding: string;
+  updated_at: string;
+  heading: string;
+  chunk_version: number;
+};
+
+export type StoredRagChunk = {
+  id: string;
+  pageId: string;
+  chunkIndex: number;
+  title: string;
+  text: string;
+  heading: string;
+  chunkVersion: number;
+  embedding: number[];
+};
+
+const EMBED_BATCH = 16;
+
+function parseEmbedding(raw: string): number[] {
+  try {
+    return JSON.parse(raw) as number[];
+  } catch {
+    return [];
+  }
+}
+
+// ---- sqlite-vec vec0 虚拟表 ----
+
+const VEC_DIM_KEY = 'rag_vec_dim';
+
+function getStoredVecDim(): number | null {
+  const row = db
+    .prepare('SELECT value FROM platform_settings WHERE key = ?')
+    .get(VEC_DIM_KEY) as { value: string } | undefined;
+  const n = row ? Number(row.value) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function setStoredVecDim(dim: number) {
+  db.prepare(
+    `INSERT INTO platform_settings (key, value, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).run(VEC_DIM_KEY, String(dim), new Date().toISOString());
+}
+
+function hasVec0Table(): boolean {
+  return Boolean(
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rag_chunks_vec0'").get()
+  );
+}
+
+/** 按 embedding 维度创建/重建 vec0 虚拟表（维度变化 = 换模型，需重建索引） */
+function ensureRagVec0(dim: number) {
+  if (!isVec0Available() || dim <= 0) return;
+  if (getStoredVecDim() === dim) return;
+  db.exec('DROP TABLE IF EXISTS rag_chunks_vec0');
+  db.exec(`CREATE VIRTUAL TABLE rag_chunks_vec0 USING vec0(embedding float[${dim}])`);
+  setStoredVecDim(dim);
+}
+
+function toF32(arr: number[]): Float32Array {
+  return new Float32Array(arr);
+}
+
+export function deletePageRagChunks(pageId: string) {
+  if (isVec0Available() && hasVec0Table()) {
+    db.prepare(
+      'DELETE FROM rag_chunks_vec0 WHERE rowid IN (SELECT rowid FROM page_rag_chunks WHERE page_id = ?)'
+    ).run(pageId);
+  }
+  db.prepare('DELETE FROM page_rag_chunks WHERE page_id = ?').run(pageId);
+}
+
+export async function indexPage(pageId: string, title: string, content: string): Promise<number> {
+  deletePageRagChunks(pageId);
+
+  const isActive = () => Boolean(
+    db.prepare('SELECT 1 FROM pages WHERE id = ? AND deleted_at IS NULL').get(pageId)
+  );
+  if (!isActive() || !isRagVectorConfigured()) return 0;
+
+  const chunks = buildPageChunks(title, content);
+  if (!chunks.length) return 0;
+
+  const now = new Date().toISOString();
+  let indexed = 0;
+
+  const insert = db.prepare(
+    `INSERT INTO page_rag_chunks (id, page_id, chunk_index, title, text, embedding, updated_at, heading, chunk_version)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+
+  for (let start = 0; start < chunks.length; start += EMBED_BATCH) {
+    const batch = chunks.slice(start, start + EMBED_BATCH);
+    const vectors = await createEmbeddings(batch.map((c) => c.embedText));
+    // Deletion can happen while the embedding request is in flight.
+    if (!isActive()) {
+      deletePageRagChunks(pageId);
+      return 0;
+    }
+    const firstVec = vectors.find((v) => v.length > 0);
+    if (firstVec && isVec0Available()) ensureRagVec0(firstVec.length);
+    const insertVec =
+      isVec0Available() && hasVec0Table()
+        ? db.prepare('INSERT INTO rag_chunks_vec0(rowid, embedding) VALUES (?, ?)')
+        : null;
+
+    for (let i = 0; i < batch.length; i++) {
+      const chunkIndex = start + i;
+      const vec = vectors[i] ?? [];
+      const info = insert.run(
+        nanoid(),
+        pageId,
+        chunkIndex,
+        title,
+        batch[i]!.text,
+        JSON.stringify(vec),
+        now,
+        batch[i]!.heading,
+        RAG_CHUNK_VERSION
+      );
+      // 额外写入 vec0 供 KNN 召回（rowid 关联元数据表）
+      if (insertVec && vec.length > 0) {
+        insertVec.run(BigInt(info.lastInsertRowid), toF32(vec));
+      }
+      indexed += 1;
+    }
+  }
+
+  return indexed;
+}
+
+/* ------------------------------------------------------------------ 索引队列
+ * 每次新建/保存文档都会触发索引。RAG 未配置时是空操作；一旦配了 SiliconFlow，
+ * 几百人同时保存就会产生几百个并发 embedding 请求：既容易触发上游限流，
+ * 也会把同步写库堆在事件循环里。这里把并发压到 RAG_INDEX_CONCURRENCY（默认 1），
+ * 并且同一文档只保留「最新一次」待索引内容，旧的直接作废。 */
+
+function positiveInt(raw: string | undefined, fallback: number): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+const RAG_INDEX_CONCURRENCY = positiveInt(process.env.RAG_INDEX_CONCURRENCY, 1);
+const RAG_INDEX_QUEUE_LIMIT = positiveInt(process.env.RAG_INDEX_QUEUE_LIMIT, 500);
+
+interface RagIndexJob {
+  pageId: string;
+  title: string;
+  content: string;
+}
+
+const ragIndexPending = new Map<string, RagIndexJob>();
+const ragIndexOrder: string[] = [];
+let ragIndexActive = 0;
+const ragIndexStats = { indexed: 0, failed: 0, superseded: 0, dropped: 0 };
+
+function ragIndexPump() {
+  while (ragIndexActive < RAG_INDEX_CONCURRENCY && ragIndexOrder.length) {
+    const pageId = ragIndexOrder.shift()!;
+    const job = ragIndexPending.get(pageId);
+    if (!job) continue;
+    ragIndexPending.delete(pageId);
+    ragIndexActive += 1;
+    void indexPage(job.pageId, job.title, job.content)
+      .then(() => {
+        ragIndexStats.indexed += 1;
+      })
+      .catch((e) => {
+        ragIndexStats.failed += 1;
+        console.warn(`[rag] index ${pageId} failed:`, e instanceof Error ? e.message : e);
+      })
+      .finally(() => {
+        ragIndexActive -= 1;
+        ragIndexPump();
+      });
+  }
+}
+
+/** 后台索引（限流 + 按文档合并），失败仅打日志 */
+export function indexPageAsync(pageId: string, title: string, content: string) {
+  if (!isRagVectorConfigured()) return;
+  if (ragIndexPending.has(pageId)) {
+    ragIndexPending.set(pageId, { pageId, title, content });
+    ragIndexStats.superseded += 1;
+    return;
+  }
+  if (ragIndexPending.size >= RAG_INDEX_QUEUE_LIMIT) {
+    ragIndexStats.dropped += 1;
+    console.warn(
+      `[rag] 索引队列已满（上限 ${RAG_INDEX_QUEUE_LIMIT}），跳过 ${pageId}；可用「重建索引」补齐`
+    );
+    return;
+  }
+  ragIndexPending.set(pageId, { pageId, title, content });
+  ragIndexOrder.push(pageId);
+  ragIndexPump();
+}
+
+export function getRagIndexQueueStatus() {
+  return {
+    active: ragIndexActive,
+    queued: ragIndexPending.size,
+    concurrency: RAG_INDEX_CONCURRENCY,
+    queueLimit: RAG_INDEX_QUEUE_LIMIT,
+    ...ragIndexStats,
+  };
+}
+
+export async function reindexAllPages(): Promise<{ pages: number; chunks: number }> {
+  if (!isRagVectorConfigured()) {
+    throw new Error('SiliconFlow API Key 未配置，无法重建索引');
+  }
+
+  const rows = db.prepare('SELECT id, title, content FROM pages WHERE deleted_at IS NULL').all() as {
+    id: string;
+    title: string;
+    content: string;
+  }[];
+
+  let chunks = 0;
+  for (const row of rows) {
+    chunks += await indexPage(row.id, row.title, row.content);
+  }
+
+  return { pages: rows.length, chunks };
+}
+
+/**
+ * RAG 索引每日校准（增量）：只重建「疑似漏索引」的文档。
+ *
+ * 写路径的 indexPageAsync 是尽力而为——队列打满、进程重启、上游限流都会悄悄漏掉
+ * 某些文档，而且没有任何可见的痕迹。这里按三条规则抓漏网之鱼：
+ * 1. 完全没有索引块的文档（从未索引成功）；
+ * 2. 索引块的分块策略版本过时（分块算法升级后旧块不可用）；
+ * 3. 文档更新日期晚于其索引块的最新日期（保存后又改过、但异步索引没跟上）。
+ * 分块版本整体升级时退化为全量重建（countStaleChunks > 0）。
+ * 由 index.ts 的定时任务每日调用；逐页 await，天然被 SiliconFlow 限流约束。
+ */
+export async function syncPageIndexes(): Promise<{
+  pages: number;
+  chunks: number;
+  staleChunks: number;
+  fullRebuild: boolean;
+}> {
+  if (!isRagVectorConfigured()) {
+    throw new Error('SiliconFlow API Key 未配置，无法同步索引');
+  }
+
+  const staleChunks = countStaleChunks();
+  if (staleChunks > 0) {
+    // 分块策略升级：旧块对检索无效，直接全量重建一次到位
+    const full = await reindexAllPages();
+    return { pages: full.pages, chunks: full.chunks, staleChunks, fullRebuild: true };
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT p.id, p.title, p.content FROM pages p
+       WHERE p.deleted_at IS NULL
+         AND (
+           NOT EXISTS (SELECT 1 FROM page_rag_chunks c WHERE c.page_id = p.id)
+           OR p.updated_at >= COALESCE(
+                (SELECT MAX(substr(c.updated_at, 1, 10)) FROM page_rag_chunks c WHERE c.page_id = p.id),
+                '')
+         )`
+    )
+    .all() as { id: string; title: string; content: string }[];
+
+  let chunks = 0;
+  for (const row of rows) {
+    chunks += await indexPage(row.id, row.title, row.content);
+  }
+
+  return { pages: rows.length, chunks, staleChunks: 0, fullRebuild: false };
+}
+
+/** 分块策略版本低于当前版本的旧索引块数量（>0 说明需要重建全部索引） */
+export function countStaleChunks(): number {
+  const row = db
+    .prepare('SELECT COUNT(*) as c FROM page_rag_chunks WHERE chunk_version < ?')
+    .get(RAG_CHUNK_VERSION) as { c: number };
+  return row.c;
+}
+
+export function loadChunksForPages(pageIds: string[]): StoredRagChunk[] {
+  if (!pageIds.length) return [];
+
+  const placeholders = pageIds.map(() => '?').join(',');
+  const rows = db
+    .prepare(`SELECT c.* FROM page_rag_chunks c
+      JOIN pages p ON p.id = c.page_id AND p.deleted_at IS NULL
+      WHERE c.page_id IN (${placeholders})`)
+    .all(...pageIds) as RagChunkRow[];
+
+  return rows
+    .map((row) => ({
+      id: row.id,
+      pageId: row.page_id,
+      chunkIndex: row.chunk_index,
+      title: row.title,
+      text: row.text,
+      heading: row.heading ?? '',
+      chunkVersion: row.chunk_version ?? 1,
+      embedding: parseEmbedding(row.embedding),
+    }))
+    .filter((row) => row.embedding.length > 0);
+}
+
+/** 用 sqlite-vec 做 KNN 召回，返回按距离升序的 chunk id（限定在 pageIds 范围内） */
+export function searchChunksKnn(
+  pageIds: string[],
+  queryVector: number[],
+  k: number
+): string[] {
+  if (!pageIds.length || !queryVector.length) return [];
+  if (!isVec0Available() || !hasVec0Table()) return [];
+
+  const pagePlaceholders = pageIds.map(() => '?').join(',');
+  const vecRows = db
+    .prepare(
+      `SELECT rowid, distance
+       FROM rag_chunks_vec0
+       WHERE embedding MATCH ?
+         AND rowid IN (SELECT c.rowid FROM page_rag_chunks c
+           JOIN pages p ON p.id = c.page_id AND p.deleted_at IS NULL
+           WHERE c.page_id IN (${pagePlaceholders}))
+       ORDER BY distance
+       LIMIT ?`
+    )
+    .all(toF32(queryVector), ...pageIds, k) as { rowid: number; distance: number }[];
+
+  if (!vecRows.length) return [];
+
+  const rowidPlaceholders = vecRows.map(() => '?').join(',');
+  const idRows = db
+    .prepare(`SELECT rowid, id FROM page_rag_chunks WHERE rowid IN (${rowidPlaceholders})`)
+    .all(...vecRows.map((r) => r.rowid)) as { rowid: number; id: string }[];
+
+  const idByRowid = new Map(idRows.map((r) => [r.rowid, r.id]));
+  return vecRows
+    .map((r) => idByRowid.get(r.rowid))
+    .filter((id): id is string => Boolean(id));
+}
+
+export function cosineSimilarity(a: number[], b: number[]): number {
+  const len = Math.min(a.length, b.length);
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < len; i++) {
+    dot += a[i]! * b[i]!;
+    na += a[i]! * a[i]!;
+    nb += b[i]! * b[i]!;
+  }
+  const denom = Math.sqrt(na) * Math.sqrt(nb);
+  return denom > 0 ? dot / denom : 0;
+}
+
+export function getPageMapForIds(pageIds: string[]) {
+  if (!pageIds.length) return new Map<string, ReturnType<typeof mapPage>>();
+
+  const placeholders = pageIds.map(() => '?').join(',');
+  const rows = db
+    .prepare(`SELECT * FROM pages WHERE deleted_at IS NULL AND id IN (${placeholders})`)
+    .all(...pageIds) as Parameters<typeof mapPage>[0][];
+
+  return new Map(rows.map((row) => [row.id, mapPage(row)]));
+}

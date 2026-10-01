@@ -1,0 +1,23 @@
+---
+description: 部署与安全规范
+globs: "deploy/**/*,**/docker-compose*.yml,**/.env.example,**/nginx*.conf*"
+alwaysApply: false
+---
+
+# 部署与安全
+
+## 部署
+
+- iWiki 打包：`npm run pack:split` → `deploy/split-out/`
+- 只改 `.env`：`docker compose restart`；改代码：`build && up -d`
+- Nginx 在 Docker 内：`docker exec <容器> sh -c "nginx -t && nginx -s reload"`
+- SSE 流式：`proxy_buffering off`、`X-Accel-Buffering: no`
+
+## OAuth
+
+- `OAUTH_REDIRECT_URI` 必须与 OAuth 控制台、前端回调路径完全一致
+
+## 安全
+
+- 绝不 commit `.env`、生产 `iwiki.db`、真实 API Key
+- 敏感列表接口后端必须鉴权+授权，前端隐藏不等于安全

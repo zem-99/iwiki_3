@@ -1,0 +1,34 @@
+import { createApp } from 'vue';
+import { createPinia } from 'pinia';
+import SseUi from '@sse/ui';
+
+// 自托管字体：拉丁/数字用 Inter + Plus Jakarta Sans，中文回落到系统字体栈。
+// 不依赖外部 CDN，避免国内访问 Google Fonts 失败导致字体回退。
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-500.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/inter/latin-700.css';
+import '@fontsource/plus-jakarta-sans/latin-600.css';
+import '@fontsource/plus-jakarta-sans/latin-700.css';
+import '@fontsource/plus-jakarta-sans/latin-600-italic.css';
+import '@fontsource/plus-jakarta-sans/latin-700-italic.css';
+import '@fontsource/plus-jakarta-sans/latin-800-italic.css';
+
+import '@/styles/iwiki-theme.css';
+
+import App from './App.vue';
+import router from './router';
+import { bootGuardOAuthCallback } from '@/composables/auth/oauth-guard';
+import { initFontPref } from '@/services/font-pref';
+
+bootGuardOAuthCallback();
+initFontPref();
+
+const app = createApp(App);
+app.use(createPinia());
+app.use(router);
+app.use(SseUi);
+
+router.isReady().then(() => {
+  app.mount('#app');
+});

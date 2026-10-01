@@ -1,0 +1,21 @@
+{
+  "name": "@iwiki/iwiki-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "iWiki MCP Server（stdio 传输）：供 Claude Desktop 等本地 AI 客户端接入 iWiki 知识库",
+  "type": "module",
+  "bin": {
+    "iwiki-mcp": "./bin/iwiki-mcp"
+  },
+  "main": "src/index.ts",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "iwiki-api": "*"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.6"
+  }
+}

@@ -1,0 +1,15 @@
+# iWiki 编辑器图片接入 image.ssemarket.cn
+#
+# 上传由 iwiki-api 服务端代传，无需在 Nginx 增加上传反代，也不要把
+# IMAGE_BED_API_TOKEN 写进前端或 Nginx 配置。后端 .env 配置：
+#   IMAGE_UPLOAD_PROVIDER=image-bed
+#   IMAGE_BED_API_URL=https://image.ssemarket.cn
+#   IMAGE_BED_API_TOKEN=<图床 Token 页面创建的令牌>
+#
+# 图片会以 https://image.ssemarket.cn/... 写入文档。若站点已有完整 CSP，
+# 将下面的来源合并到原有 img-src；若没有，可在承载 iWiki 的 location 中添加：
+#
+#   add_header Content-Security-Policy "img-src 'self' data: blob: https://image.ssemarket.cn https://i.imgs.ovh" always;
+#
+# 注意：同一个 location 内存在其他 add_header 时，CSP 也必须写在该 location，
+# 否则会受 Nginx add_header 继承规则影响而不生效。

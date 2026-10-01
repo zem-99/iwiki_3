@@ -1,0 +1,67 @@
+import { defineConfig, loadEnv, type Plugin } from 'vite';
+import vue from '@vitejs/plugin-vue';
+import { resolve } from 'path';
+
+/** 双入口（/iwiki 与子域）下 index.html 须动态 <base>，否则深链 ./assets 会 404/回退 HTML */
+function dynamicBasePlugin(subdomainHosts: string[], pathMount: string): Plugin {
+  const snippet = `<script>(function(){var h=location.hostname.toLowerCase(),subs=${JSON.stringify(
+    subdomainHosts
+  )},mount=${JSON.stringify(pathMount)},base="/";for(var i=0;i<subs.length;i++){var s=subs[i];if(h===s||h.endsWith("."+s)){base="/";break}}if(base==="/"&&(location.pathname===mount||location.pathname.indexOf(mount+"/")===0)){base=mount+"/"}var el=document.createElement("base");el.href=base;document.head.insertBefore(el,document.head.firstChild)})();</script>`;
+
+  return {
+    name: 'iwiki-dynamic-base',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html) {
+        return html.replace('<head>', `<head>\n    ${snippet}`);
+      },
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, __dirname, '');
+  const subdomainHosts = (env.VITE_SUBDOMAIN_HOSTS || 'iwiki.ssemarket.cn')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  return {
+    base: env.VITE_BASE_PATH || '/',
+    plugins: [vue(), dynamicBasePlugin(subdomainHosts, '/iwiki')],
+    resolve: {
+      alias: {
+        '@': resolve(__dirname, 'src'),
+        '@sse/ui': resolve(__dirname, '../../packages/sse-ui/src/index.ts'),
+      },
+    },
+    server: {
+      port: Number(env.VITE_DEV_PORT || 5173),
+      strictPort: true,
+      open: true,
+      fs: {
+        allow: [resolve(__dirname, '../..')],
+      },
+      proxy: {
+        '/api': {
+          target: env.VITE_DEV_API_PROXY || 'http://127.0.0.1:3001',
+          changeOrigin: true,
+          configure: (proxy) => {
+            proxy.on('proxyRes', (proxyRes) => {
+              if (proxyRes.headers['content-type']?.includes('text/event-stream')) {
+                proxyRes.headers['cache-control'] = 'no-cache, no-transform';
+                proxyRes.headers['x-accel-buffering'] = 'no';
+              }
+            });
+          },
+        },
+        // WebSocket（通知实时推送）由 API 进程同端口提供，路径 /ws
+        '/ws': {
+          target: env.VITE_DEV_API_PROXY || 'http://127.0.0.1:3001',
+          ws: true,
+          changeOrigin: true,
+        },
+      },
+    },
+  };
+});

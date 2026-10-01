@@ -1,0 +1,59 @@
+Docker 镜像加速（Linux 服务器，root 执行）
+=====================================
+
+一、配置 Docker Hub 拉取加速（推荐，一次配置长期有效）
+
+1. 创建/编辑 /etc/docker/daemon.json：
+
+   sudo mkdir -p /etc/docker
+   sudo cp daemon.json.example /etc/docker/daemon.json
+
+   或手动写入：
+   {
+     "registry-mirrors": [
+       "https://docker.m.daocloud.io",
+       "https://hub-mirror.c.163.com",
+       "https://mirror.baidubce.com"
+     ]
+   }
+
+2. 重启 Docker：
+
+   sudo systemctl daemon-reload
+   sudo systemctl restart docker
+
+3. 验证：
+
+   docker info | grep -A5 "Registry Mirrors"
+
+
+二、本项目 Dockerfile 已内置（即使没配 daemon.json 也能构建）
+
+- 基础镜像：docker.m.daocloud.io/library/node:20-bookworm-slim
+- apt 源：mirrors.aliyun.com
+- npm 源：registry.npmmirror.com
+
+构建命令：
+
+   docker compose build
+   docker compose up -d
+
+
+三、若 DaoCloud 不可用，构建时换镜像：
+
+   NODE_IMAGE=registry.cn-hangzhou.aliyuncs.com/library/node:20-bookworm-slim docker compose build
+
+
+四、完全不想在服务器构建（网络太差）
+
+在本地 Windows 打好镜像再上传：
+
+   docker compose build
+   docker save iwiki-api:latest -o iwiki-api.tar
+
+上传到服务器后：
+
+   docker load -i iwiki-api.tar
+   docker compose up -d
+
+（此时 compose 里可去掉 build 段，只保留 image: iwiki-api:latest）

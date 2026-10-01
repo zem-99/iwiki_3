@@ -1,0 +1,757 @@
+/* =============================================================================
+ * iWiki — 企业级文档工作台主题
+ * -----------------------------------------------------------------------------
+ * 设计基准：飞书云文档的「克制、留白、层级清晰」
+ *   - 三栏结构：极窄图标导航（rail）+ 上下文侧栏 + 内容区
+ *   - 主色 #3370FF；中性灰阶 #1F2329 / #646A73 / #8F959E
+ *   - 字体：Inter（拉丁/数字）+ Noto Sans SC（中文），标题用 Plus Jakarta Sans
+ *     并带轻微斜体（italic）强调，兼顾工业化质感与辨识度
+ *   - 大面积留白、弱边框、阴影仅用于浮层
+ * ========================================================================== */
+
+:root {
+  /* 圆角 */
+  --iwiki-radius-sm: 4px;
+  --iwiki-radius: 6px;
+  --iwiki-radius-lg: 10px;
+  --iwiki-radius-xl: 14px;
+
+  /* 中性色阶 */
+  --iwiki-bg: #f5f6f7;
+  --iwiki-bg-workspace: #f5f6f7;
+  --iwiki-fg: #1f2329;
+  --iwiki-fg-secondary: #646a73;
+  --iwiki-card: #ffffff;
+  --iwiki-muted: #f2f3f5;
+  --iwiki-muted-hover: #f5f6f7;
+  --iwiki-muted-fg: #8f959e;
+  --iwiki-border: #dee0e3;
+  --iwiki-border-subtle: #eff0f1;
+  --iwiki-border-strong: #d0d3d6;
+
+  /* 主色（飞书蓝） */
+  --iwiki-primary: #3370ff;
+  --iwiki-primary-hover: #245bdb;
+  --iwiki-primary-active: #1a4bc4;
+  --iwiki-primary-soft: #eef3ff;
+  --iwiki-primary-soft-hover: #e1eaff;
+  --iwiki-primary-fg: #ffffff;
+  --iwiki-ring: rgba(51, 112, 255, 0.18);
+  --iwiki-primary-border: rgba(51, 112, 255, 0.24);
+  --iwiki-primary-shadow: rgba(51, 112, 255, 0.2);
+
+  /* 语义色 */
+  --iwiki-success: #34c724;
+  --iwiki-warning: #ff8800;
+  --iwiki-danger: #f54a45;
+
+  /* 尺寸 */
+  --iwiki-rail-w: 3.5rem;
+  --iwiki-header-h: 3.25rem;
+  --iwiki-prose-width: 60rem;
+  --iwiki-sidebar-w: 16rem;
+  --iwiki-content-max: 60rem;
+  /* 移动端底部标签栏占位高度（无标签栏时为 0，由 .iwiki-app--tabbar 覆盖） */
+  --iwiki-tabbar-h: 0px;
+  /* 列表型页面（首页 / 管理后台）：铺满可用宽度，避免两侧大片留白 */
+  --iwiki-content-wide: 84rem;
+
+  /* 兼容旧引用 */
+  --iwiki-surface: var(--iwiki-card);
+  --iwiki-text-muted: var(--iwiki-muted-fg);
+  --iwiki-bg-hover: var(--iwiki-muted);
+
+  /* 字体：Inter（拉丁/数字，自托管）+ 系统中文字体；标题用 Plus Jakarta Sans */
+  --iwiki-font: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+    'Noto Sans SC', 'Microsoft YaHei', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --iwiki-font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont,
+    'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --iwiki-font-sidebar: var(--iwiki-font);
+  --iwiki-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+}
+
+/* ---- 腾讯体（TencentSans W7）：自托管 woff2 ----
+ * 只有一个字重（OS/2 标 700 的粗体字形）。
+ *
+ * 这里**必须**声明成单一字重 400，不能写成 `font-weight: 400 700`：
+ * 区间声明等于告诉浏览器「这份字形覆盖 400 到 700」，于是正文 400 和加粗 700
+ * 都会命中同一份字形，<strong>、标题加粗全部看不出区别——
+ * 这正是「选了腾讯体后加粗没效果」的原因。
+ * 声明成 400 之后，浏览器发现没有 700 的字形，才会去合成加粗（faux bold）。
+ *
+ * @font-face 是惰性的——页面上没有元素用到该字族时不会下载这 3.3MB。 */
+@font-face {
+  font-family: 'Tencent Sans W7';
+  src: url('../assets/fonts/tencent-sans-w7.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
+ * 只有一个字重的字体还要靠合成来区分粗细，得确保浏览器没被关掉合成。
+ * 部分环境/扩展会设 font-synthesis: none，这里对用了腾讯体的容器显式打开。
+ */
+[data-font-pref='tencent'],
+[data-doc-font='tencent'] {
+  font-synthesis: weight style;
+}
+
+/* ---- 用户字体偏好（个人主页可选，挂 html[data-font-pref]）----
+ * 只替换正文字体栈；标题仍走 display 栈，保持品牌一致性。
+ * 楷体/宋体档 latin 一并切换为对应中文字体内置字形，避免中西混排突兀。 */
+html[data-font-pref='yahei'] {
+  --iwiki-font: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Inter', sans-serif;
+}
+html[data-font-pref='kai'] {
+  --iwiki-font: 'Kaiti SC', 'STKaiti', KaiTi, '楷体', 'Noto Serif CJK SC', 'Inter', serif;
+  --iwiki-font-sidebar: var(--iwiki-font);
+}
+html[data-font-pref='song'] {
+  --iwiki-font: 'Songti SC', 'STSong', SimSun, '宋体', 'Noto Serif CJK SC', Georgia, serif;
+  --iwiki-font-sidebar: var(--iwiki-font);
+}
+html[data-font-pref='hei'] {
+  --iwiki-font: 'SimHei', 'Heiti SC', 'Noto Sans SC', 'Source Han Sans SC', 'Inter', sans-serif;
+}
+html[data-font-pref='tencent'] {
+  --iwiki-font: 'Tencent Sans W7', 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --iwiki-font-sidebar: var(--iwiki-font);
+}
+
+/* ---- 文档级字体（阅读端 .doc-article__body / 编辑端 .doc-edit__paper）----
+ * 与浏览器偏好是同一批档位，但挂在文档容器上：定义在更近的祖先上，
+ * 天然压过 html[data-font-pref] 继承下来的值，且只影响这一篇。
+ * 「默认」档也挂 default：文档正文是协同内容，两端的呈现必须一致，
+ * 不能跟随读者个人偏好/系统回退，所以固定为微软雅黑优先的确定栈；
+ * 编辑区之外（标题、导航等 UI）不受影响，继续走个人偏好。 */
+[data-doc-font='default'] {
+  --iwiki-font: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Inter', sans-serif;
+}
+[data-doc-font='yahei'] {
+  --iwiki-font: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Inter', sans-serif;
+}
+[data-doc-font='kai'] {
+  --iwiki-font: 'Kaiti SC', 'STKaiti', KaiTi, '楷体', 'Noto Serif CJK SC', 'Inter', serif;
+}
+[data-doc-font='song'] {
+  --iwiki-font: 'Songti SC', 'STSong', SimSun, '宋体', 'Noto Serif CJK SC', Georgia, serif;
+}
+[data-doc-font='hei'] {
+  --iwiki-font: 'SimHei', 'Heiti SC', 'Noto Sans SC', 'Source Han Sans SC', 'Inter', sans-serif;
+}
+[data-doc-font='tencent'] {
+  --iwiki-font: 'Tencent Sans W7', 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+/*
+ * 关键一步：`font-family: var(--iwiki-font)` 原本只写在 html, body 上，
+ * 变量是在**声明所在元素**上解析的——光在容器上改变量不会重新套字体。
+ * 所以挂了 data-doc-font 的容器要自己再声明一次，子树才会跟着用新字族。
+ */
+[data-doc-font] {
+  font-family: var(--iwiki-font);
+}
+
+/* ---- 文档级对齐（pageConfig.align，全文兜底）----
+ * 与文档字体同一层：挂在容器上，覆盖不到的地方由 [data-align] 覆盖。
+ * left 是默认值，不需要单独声明（缺省即左对齐）。 */
+[data-doc-align='center'] { text-align: center; }
+[data-doc-align='right'] { text-align: right; }
+[data-doc-align='justify'] { text-align: justify; }
+
+/* ---- 行内对齐（选区级，编辑器 span[data-align] / Markdown 语法 %%align:x 文字%%）----
+ * span 默认 inline，text-align 不生效，因此统一按块级渲染（整行对齐）。 */
+[data-align] { display: block; }
+[data-align='left'] { text-align: left; }
+[data-align='center'] { text-align: center; }
+[data-align='right'] { text-align: right; }
+[data-align='justify'] { text-align: justify; }
+
+/* ---- 行内字体（选区级，编辑器 data-inline-font 标记 / Markdown 语法 %%font:x|…%%）----
+ * 与文档级字体同一批档位、同一组字栈；全局声明让编辑器与阅读端共用。
+ * 只改字族，不改变号/行高，避免破坏行盒对齐。 */
+[data-inline-font='yahei'] { font-family: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif; }
+[data-inline-font='kai'] { font-family: 'Kaiti SC', 'STKaiti', KaiTi, '楷体', 'Noto Serif CJK SC', serif; }
+[data-inline-font='song'] { font-family: 'Songti SC', 'STSong', SimSun, '宋体', 'Noto Serif CJK SC', Georgia, serif; }
+[data-inline-font='hei'] { font-family: 'SimHei', 'Heiti SC', 'Noto Sans SC', sans-serif; }
+[data-inline-font='tencent'] { font-family: 'Tencent Sans W7', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+
+:root {
+  /* 阴影：仅用于浮层 */
+  --iwiki-shadow-xs: 0 1px 2px rgba(31, 35, 41, 0.04);
+  --iwiki-shadow-sm: 0 2px 8px rgba(31, 35, 41, 0.08);
+  --iwiki-shadow-md: 0 4px 16px rgba(31, 35, 41, 0.1);
+  --iwiki-shadow-lg: 0 8px 32px rgba(31, 35, 41, 0.14);
+
+  --iwiki-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --iwiki-duration: 0.16s;
+
+  /* ---- 映射到 @sse/ui 组件库令牌 ---- */
+  --sl-bg-base: var(--iwiki-bg);
+  --sl-bg-surface: var(--iwiki-card);
+  --sl-bg-muted: var(--iwiki-muted);
+  --sl-bg-sidebar: var(--iwiki-card);
+  --sl-text-primary: var(--iwiki-fg);
+  --sl-text-secondary: var(--iwiki-fg-secondary);
+  --sl-border: var(--iwiki-border);
+  --sl-border-strong: var(--iwiki-border-strong);
+  --sl-primary-50: #f0f5ff;
+  --sl-primary-100: var(--iwiki-primary-soft);
+  --sl-primary-500: var(--iwiki-primary);
+  --sl-primary-600: var(--iwiki-primary-hover);
+  --sl-primary-700: var(--iwiki-primary-active);
+  --sl-accent-wiki: var(--iwiki-primary);
+  --sl-success: var(--iwiki-success);
+  --sl-warning: var(--iwiki-warning);
+  --sl-error: var(--iwiki-danger);
+  --sl-info: var(--iwiki-primary);
+  --sl-radius-sm: var(--iwiki-radius-sm);
+  --sl-radius-md: var(--iwiki-radius);
+  --sl-radius-lg: var(--iwiki-radius-lg);
+  --sl-radius-xl: var(--iwiki-radius-xl);
+  --sl-shadow-sm: var(--iwiki-shadow-xs);
+  --sl-shadow-md: var(--iwiki-shadow-sm);
+  --sl-shadow-lg: var(--iwiki-shadow-md);
+  --sl-font-sans: var(--iwiki-font);
+  --sl-font-mono: var(--iwiki-mono);
+  --sl-sidebar-width: var(--iwiki-sidebar-w);
+  --sl-topbar-height: var(--iwiki-header-h);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  font-family: var(--iwiki-font);
+  font-size: 14px;
+  background: var(--iwiki-bg);
+  color: var(--iwiki-fg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'cv05' 1, 'ss01' 1;
+}
+
+::selection {
+  background: var(--iwiki-primary-soft);
+  color: var(--iwiki-primary-active);
+}
+
+:focus-visible {
+  outline: 2px solid var(--iwiki-primary);
+  outline-offset: 1px;
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(31, 35, 41, 0.14);
+  border-radius: 99px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(31, 35, 41, 0.28); background-clip: content-box; }
+
+@keyframes iwiki-fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes iwiki-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* 移动端底部标签栏可见时，给浮层/正文让出高度。
+ * 自定义属性会被子树继承，因此 AiChatPanel 等子组件也能读到。 */
+@media (max-width: 900px) {
+  .iwiki-app--tabbar {
+    --iwiki-tabbar-h: calc(3rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ---------------------------------------------------------------- layout */
+.iwiki-container {
+  width: 100%;
+  max-width: var(--iwiki-content-max);
+  margin: 0 auto;
+  padding: 0 1.5rem;
+}
+
+.iwiki-container--narrow { max-width: 40rem; }
+
+/* 宽屏容器：列表/管理类页面铺满可用宽度（对标飞书表格的横向利用率） */
+.iwiki-container--wide {
+  max-width: var(--iwiki-content-wide);
+  padding: 0 1.75rem;
+}
+
+.iwiki-animate-in { animation: iwiki-fade-up 0.24s var(--iwiki-ease) forwards; }
+
+/* --------------------------------------------------------------- surfaces */
+.iwiki-surface {
+  background: var(--iwiki-card);
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: var(--iwiki-radius-lg);
+}
+
+.iwiki-section-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--iwiki-fg);
+  margin: 0 0 0.625rem;
+}
+
+/* 页面标题（工业化改造：Plus Jakarta Sans + 轻微斜体）
+ * font-synthesis: style —— 允许浏览器为中文合成斜体（中文字体无真斜体字面，
+ * 想让中文标题也倾斜必须开合成）；仍禁止合成粗体，标题自身就是 700。 */
+.iwiki-page-title {
+  font-family: var(--iwiki-font-display);
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-style: italic;
+  font-synthesis: style;
+  letter-spacing: -0.025em;
+  color: var(--iwiki-fg);
+  margin: 0;
+}
+
+.iwiki-eyebrow {
+  margin: 0 0 0.375rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  font-style: italic;
+  font-synthesis: style;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--iwiki-muted-fg);
+}
+
+/* ------------------------------------------------------------ search bar */
+.iwiki-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.75rem;
+  height: 2.25rem;
+  background: var(--iwiki-muted);
+  border: 1px solid transparent;
+  border-radius: var(--iwiki-radius);
+  transition: background var(--iwiki-duration) var(--iwiki-ease),
+              border-color var(--iwiki-duration) var(--iwiki-ease),
+              box-shadow var(--iwiki-duration) var(--iwiki-ease);
+}
+
+.iwiki-search:focus-within {
+  background: var(--iwiki-card);
+  border-color: var(--iwiki-primary);
+  box-shadow: 0 0 0 3px var(--iwiki-ring);
+}
+
+.iwiki-search__icon { color: var(--iwiki-muted-fg); flex-shrink: 0; }
+
+.iwiki-search__input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  font-family: inherit;
+  font-size: 0.875rem;
+  background: transparent;
+  color: var(--iwiki-fg);
+}
+
+.iwiki-search__input::placeholder { color: var(--iwiki-muted-fg); }
+
+/* -------------------------------------------------------------- list rows */
+.iwiki-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--iwiki-card);
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: var(--iwiki-radius-lg);
+  overflow: hidden;
+}
+
+.iwiki-list__item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--iwiki-border-subtle);
+  cursor: pointer;
+  transition: background var(--iwiki-duration) var(--iwiki-ease);
+}
+
+.iwiki-list__item:last-child { border-bottom: none; }
+.iwiki-list__item:hover { background: var(--iwiki-muted-hover); }
+
+.iwiki-list__item:hover .iwiki-list__arrow {
+  opacity: 1;
+  transform: translateX(2px);
+}
+
+.iwiki-list__body { flex: 1; min-width: 0; }
+
+.iwiki-list__title {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--iwiki-fg);
+  margin-bottom: 0.125rem;
+  line-height: 1.4;
+}
+
+.iwiki-list__meta { font-size: 0.75rem; color: var(--iwiki-muted-fg); }
+
+.iwiki-list__arrow {
+  flex-shrink: 0;
+  color: var(--iwiki-muted-fg);
+  opacity: 0;
+  transition: opacity var(--iwiki-duration) var(--iwiki-ease),
+              transform var(--iwiki-duration) var(--iwiki-ease);
+}
+
+.iwiki-list__rank {
+  width: 1.375rem;
+  text-align: center;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--iwiki-muted-fg);
+  flex-shrink: 0;
+}
+
+.iwiki-list__rank--hot { color: var(--iwiki-primary); }
+
+/* ----------------------------------------------------------------- prose */
+.iwiki-prose {
+  max-width: var(--iwiki-prose-width);
+  /* 行距/段距统一走 tokens.css 的 --sl-prose-*，与编辑器共用同一组值 */
+  line-height: var(--sl-prose-line-height, 1.45);
+  font-size: var(--sl-doc-font-size, 0.9375rem);
+  letter-spacing: var(--sl-doc-letter-spacing, -0.01em);
+  color: var(--iwiki-fg);
+}
+
+/* 标题刻度与阅读端 SlMarkdownView / 块编辑器同一组 tokens（--sl-doc-*）：
+   结构化文档（SlDocViewer）走这里，编辑/阅读逐段等高，标题为正体 */
+.iwiki-prose h1,
+.iwiki-prose h2,
+.iwiki-prose h3,
+.iwiki-prose h4,
+.iwiki-prose h5,
+.iwiki-prose h6 {
+  font-weight: var(--sl-doc-heading-weight, 700);
+  letter-spacing: var(--sl-doc-heading-letter-spacing, -0.02em);
+  font-style: normal;
+  font-family: inherit;
+}
+
+.iwiki-prose h1 {
+  font-size: var(--sl-doc-h1, 1.75rem);
+  margin: 0 0 1rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--sl-border-subtle, #eef2f7);
+  letter-spacing: var(--sl-doc-heading-letter-spacing, -0.02em);
+  color: var(--iwiki-fg);
+  line-height: 1.3;
+}
+
+.iwiki-prose h2 {
+  font-size: var(--sl-doc-h2, 1.375rem);
+  margin: 2rem 0 0.75rem;
+  color: var(--iwiki-fg);
+  line-height: 1.35;
+}
+
+.iwiki-prose h3 {
+  font-size: var(--sl-doc-h3, 1.1875rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
+  margin: 1.5rem 0 0.5rem;
+  color: #0f172a;
+}
+
+.iwiki-prose h4 {
+  font-size: var(--sl-doc-h4, 1.0625rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
+  margin: 1.25rem 0 0.4rem;
+  color: #0f172a;
+}
+
+.iwiki-prose h5 {
+  font-size: var(--sl-doc-h5, 1rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
+  margin: 1.1rem 0 0.35rem;
+  color: #0f172a;
+}
+
+.iwiki-prose h6 {
+  font-size: var(--sl-doc-h6, 0.9375rem);
+  font-weight: var(--sl-doc-heading-weight, 700);
+  margin: 1rem 0 0.3rem;
+  color: #1f2937;
+}
+
+/*
+ * ---- 移动端：正文排版统一收紧 ----
+ * 富文档（SlDocViewer）的内容和所有回落到 .iwiki-prose 的元素，
+ * 在小屏下靠这里统一降字号 / 内边距并防溢出，不再依赖各组件自己的媒体查询。
+ */
+@media (max-width: 900px) {
+  .iwiki-prose {
+    font-size: var(--sl-doc-font-size-mobile, 15px);
+  }
+  .iwiki-prose table {
+    font-size: 0.8125rem;
+  }
+  .iwiki-prose th,
+  .iwiki-prose td {
+    padding: 0.45rem 0.5rem;
+    min-width: 4.5rem;
+    overflow-wrap: anywhere;
+  }
+  .iwiki-prose pre {
+    padding: 0.7rem 0.8rem;
+    font-size: 0.75rem;
+  }
+  .iwiki-prose blockquote {
+    padding-left: 0.75rem;
+  }
+  .iwiki-prose p,
+  .iwiki-prose li {
+    overflow-wrap: anywhere;
+  }
+  .iwiki-prose h1 { font-size: var(--sl-doc-h1-mobile, 1.5rem); }
+  .iwiki-prose h2 { font-size: var(--sl-doc-h2-mobile, 1.25rem); }
+  .iwiki-prose h3 { font-size: var(--sl-doc-h3-mobile, 1.125rem); }
+  .iwiki-prose h4 { font-size: var(--sl-doc-h4-mobile, 1.0625rem); }
+  .iwiki-prose h5 { font-size: var(--sl-doc-h5, 1rem); }
+  .iwiki-prose h6 { font-size: var(--sl-doc-h6, 0.9375rem); }
+}
+
+.iwiki-prose p { margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
+.iwiki-prose ul { padding-left: 1.35rem; margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
+.iwiki-prose ol { padding-left: 1.35rem; margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
+.iwiki-prose li { margin-bottom: 0.2rem; line-height: var(--sl-prose-line-height, 1.45); }
+
+.iwiki-prose code {
+  font-family: var(--iwiki-mono);
+  font-size: 0.88em;
+  background: var(--iwiki-muted);
+  padding: 0.1em 0.4em;
+  border-radius: var(--iwiki-radius-sm);
+  color: var(--iwiki-fg);
+}
+
+/* 交给 SlMarkdownView 的代码块 / 图表样式，避免浅色 pre 盖住 */
+.iwiki-prose .sl-md-codeblock pre,
+.iwiki-prose .sl-markdown pre {
+  background: #1f2329;
+  color: #d5d8dc;
+  border: 0;
+}
+
+.iwiki-prose pre {
+  background: #f7f8fa;
+  color: var(--iwiki-fg);
+  padding: 0.95rem 1rem;
+  border-radius: var(--iwiki-radius);
+  overflow: auto;
+  margin: 0 0 1rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  font-family: var(--iwiki-mono);
+  font-size: 0.8125rem;
+  line-height: 1.65;
+}
+
+.iwiki-prose pre code { background: none; padding: 0; }
+
+.iwiki-prose a {
+  color: var(--iwiki-primary);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.iwiki-prose a:hover { text-decoration: underline; }
+
+.iwiki-prose a.sl-md-wiki-link {
+  border-bottom: 1px solid var(--iwiki-primary-border);
+  font-weight: 500;
+}
+.iwiki-prose a.sl-md-wiki-link:hover {
+  text-decoration: none;
+  border-bottom-color: var(--iwiki-primary);
+}
+
+.iwiki-prose blockquote {
+  border-left: 3px solid #93c5fd;
+  padding: 0.75rem 1rem;
+  margin: 0 0 1rem;
+  border-radius: 0 0.5rem 0.5rem 0;
+  background: linear-gradient(90deg, #f8fbff, #f8fafc);
+  color: #475569;
+}
+.iwiki-prose blockquote p:last-child { margin-bottom: 0; }
+
+.iwiki-prose table {
+  border-collapse: collapse;
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+}
+.iwiki-prose th,
+.iwiki-prose td {
+  border: 1px solid var(--iwiki-border-subtle);
+  /* 与编辑器一致：空单元格也保持单行内容的高度，不塌陷 */
+  height: 2.5rem;
+  padding: 0.6rem 0.85rem;
+  text-align: left;
+  vertical-align: top;
+}
+.iwiki-prose th {
+  background: var(--iwiki-muted);
+  font-weight: 600;
+}
+.iwiki-prose hr {
+  border: none;
+  border-top: 1px solid var(--iwiki-border-subtle);
+  margin: 1.75rem 0;
+}
+.iwiki-prose img {
+  /*
+   * 图片宽度不超过版心（--sl-content-img-max-width 已改为 100%）：
+   * 截图动辄 1920px 宽，按原尺寸铺出来会把正文挤没。
+   * 只设上限、width/height 都 auto，所以宽高比不变。
+   * 不再设高度上限——原先的 540px 会把竖长流程图压成中间一条窄条。
+   * 小图放大到原宽 120% 由 utils/content-image-fit 按 naturalWidth 写成内联样式。
+   * 这里不改 display（正文里可能有行内小图标），块级图片的居中交给各编辑器自己处理。
+   */
+  max-width: min(100%, var(--sl-content-img-max-width, 720px));
+  max-height: var(--sl-content-img-max-height, 540px);
+  width: auto;
+  height: auto;
+  border-radius: var(--iwiki-radius);
+}
+
+/* ------------------------------------------------------------ empty state */
+.iwiki-empty {
+  font-size: 0.875rem;
+  color: var(--iwiki-muted-fg);
+  padding: 2rem 0;
+  text-align: center;
+  line-height: 1.6;
+}
+
+/* -------------------------------------------------- 组件库细粒度微调 */
+.sl-btn {
+  border-radius: var(--iwiki-radius);
+  font-weight: 500;
+}
+.sl-btn--primary {
+  background: var(--iwiki-primary);
+  box-shadow: none;
+}
+.sl-btn--primary:hover:not(:disabled) {
+  background: var(--iwiki-primary-hover);
+  box-shadow: none;
+}
+.sl-btn--secondary {
+  border-color: var(--iwiki-border);
+  color: var(--iwiki-fg);
+}
+.sl-btn--secondary:hover:not(:disabled) {
+  background: var(--iwiki-muted);
+  border-color: var(--iwiki-border-strong);
+}
+
+/* ---- 行内批注高亮 ---- */
+.anno-mark {
+  cursor: pointer;
+  border-radius: 2px;
+  /* 默认：发布者批注（全员可见） */
+  background: rgba(56, 189, 248, 0.24);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.75);
+  color: inherit;
+}
+.anno-mark:hover {
+  background: rgba(56, 189, 248, 0.36);
+}
+/* 本人批注（仅自己可见）用暖色区分 */
+.anno-mark--own {
+  background: rgba(250, 204, 21, 0.3);
+  border-bottom-color: rgba(202, 138, 4, 0.8);
+}
+.anno-mark--own:hover {
+  background: rgba(250, 204, 21, 0.45);
+}
+/* 评论锚点：飞书式红虚线下划线，不铺底色（正文里只是「这段文字有评论」的标记） */
+.anno-mark--comment,
+.anno-mark--comment.anno-mark--own {
+  background: transparent;
+  border-bottom: 2px dashed rgba(224, 79, 79, 0.85);
+  border-radius: 0;
+}
+.anno-mark--comment:hover {
+  background: rgba(224, 79, 79, 0.08);
+}
+/* 定位到锚点时的短暂强调（点击评论卡跳转正文用） */
+.anno-mark--comment.anno-mark--flash {
+  background: rgba(224, 79, 79, 0.18);
+}
+
+/* ---- 打印 / 导出 PDF：只保留正文，隐藏应用外壳 ---- */
+@media print {
+  html, body, #app { min-height: 0 !important; background: #fff !important; }
+  .app-rail,
+  .wiki-header,
+  .wiki-tree-sidebar,
+  .iwiki-sidebar-backdrop,
+  .mobile-tab-bar,
+  .ai-panel,
+  .ai-pin,
+  .ai-float-trigger,
+  .iwiki-search-overlay,
+  .doc-article__toolbar,
+  .doc-article__aside,
+  .doc-page__col,
+  .doc-page__comments-fab,
+  .doc-article__fav-btn,
+  .doc-comments,
+  .doc-annotations,
+  .doc-children,
+  .page-export,
+  .toast-container { display: none !important; }
+  .iwiki-main, .iwiki-main__view, .iwiki-column, .iwiki-shell, .iwiki-app {
+    display: block !important; overflow: visible !important; height: auto !important; min-height: 0 !important;
+  }
+  .doc-article {
+    max-width: none !important; margin: 0 !important; padding: 0 !important;
+    box-shadow: none !important; border: 0 !important;
+  }
+  .doc-article__body-wrap { display: block !important; }
+  .doc-article__body, .iwiki-prose {
+    width: auto !important; max-width: none !important; padding: 0 !important; margin: 0 !important;
+    font-size: 11.5pt; line-height: var(--sl-prose-line-height, 1.45); color: #111;
+  }
+  /* 长表格/长代码跨页时重复表头并避免从中间断开 */
+  .iwiki-prose table { page-break-inside: auto; width: 100% !important; }
+  .iwiki-prose thead { display: table-header-group; }
+  .iwiki-prose tr, .iwiki-prose img, .iwiki-prose pre, .iwiki-prose blockquote { page-break-inside: avoid; }
+  .iwiki-prose h1, .iwiki-prose h2, .iwiki-prose h3 { page-break-after: avoid; }
+  .iwiki-prose pre { white-space: pre-wrap; word-break: break-word; }
+  /* 打印不需要交互控件 */
+  .sl-md-copy, .sl-md-codeblock__gutter, .hljs-ln-numbers { display: none !important; }
+  .anno-mark, .anno-mark--own { background: none !important; border-bottom: 0 !important; }
+  a[href]::after { content: ""; }
+}

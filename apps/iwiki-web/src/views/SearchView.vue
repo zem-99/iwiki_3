@@ -1,0 +1,332 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+
+import { useWikiStore, type WikiPage } from '@/stores/wiki';
+import { api } from '@/services/api';
+
+import DocCard from '@/components/DocCard.vue';
+import { PAGE_TYPE_OPTIONS } from '@/types/page-type';
+
+const route = useRoute();
+const router = useRouter();
+const wiki = useWikiStore();
+
+const query = ref((route.query.q as string) || '');
+const results = ref<WikiPage[]>([]);
+/** 作者候选（服务端按「权限 + 空间范围」返回，保证下拉稳定） */
+const authors = ref<{ id: string; name: string }[]>([]);
+
+// 筛选条件（from/to 为 datetime-local 本地时间字符串）
+const fSpaceId = ref('');
+const fAuthorId = ref('');
+const fFrom = ref('');
+const fTo = ref('');
+/** 文档类型筛选：空=全部；类型清单与创建入口保持一致 */
+const fPageType = ref('');
+
+const RECENT_KEY = 'iwiki-recent-searches';
+const MAX_RECENT = 8;
+/** 最近搜索：纯本地偏好，按浏览器保存，登出不清（不含敏感数据） */
+const recentSearches = ref<string[]>(readRecentSearches());
+
+function readRecentSearches(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string').slice(0, MAX_RECENT) : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberSearch(text: string) {
+  const value = text.trim();
+  if (!value) return;
+  const next = [value, ...recentSearches.value.filter((x) => x !== value)].slice(0, MAX_RECENT);
+  recentSearches.value = next;
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* 隐私模式下忽略 */ }
+}
+
+function clearRecentSearches() {
+  recentSearches.value = [];
+  try { localStorage.removeItem(RECENT_KEY); } catch { /* ignore */ }
+}
+
+let timer: ReturnType<typeof setTimeout> | null = null;
+/** 请求序号：快速输入时丢弃过期响应，避免旧结果覆盖新结果 */
+let requestSeq = 0;
+
+const spaceOptions = computed(() =>
+  wiki.spaces
+    .filter((s) => wiki.canViewSpace(s))
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh'))
+);
+
+const hasActiveFilters = computed(() =>
+  Boolean(fSpaceId.value || fAuthorId.value || fFrom.value || fTo.value || fPageType.value)
+);
+
+function toIsoParam(value: string): string | undefined {
+  // datetime-local 无时区，按本地时间解释后转 ISO，避免跨时区漂移
+  return value ? new Date(value).toISOString() : undefined;
+}
+
+async function runSearch() {
+  const text = query.value.trim();
+  const filter = {
+    spaceId: fSpaceId.value || undefined,
+    authorId: fAuthorId.value || undefined,
+    from: toIsoParam(fFrom.value),
+    to: toIsoParam(fTo.value),
+    pageType: fPageType.value || undefined,
+  };
+  if (!text && !hasActiveFilters.value) {
+    results.value = [];
+    authors.value = [];
+    return;
+  }
+  const seq = ++requestSeq;
+  try {
+    const data = await api.searchPages(text, filter);
+    if (seq !== requestSeq) return;
+    results.value = data.pages;
+    authors.value = data.authors ?? [];
+    if (text) rememberSearch(text);
+  } catch {
+    if (seq !== requestSeq) return;
+    results.value = [];
+  }
+}
+
+watch(query, () => {
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => void runSearch(), 300);
+}, { immediate: true });
+
+function onFilterChange() {
+  if (timer) clearTimeout(timer);
+  void runSearch();
+}
+
+function resetFilters() {
+  fSpaceId.value = '';
+  fAuthorId.value = '';
+  fFrom.value = '';
+  fTo.value = '';
+  fPageType.value = '';
+  void runSearch();
+}
+
+function search() {
+  const nextQ = query.value.trim();
+  const existing = (route.query.q as string) ?? '';
+  if (nextQ === existing) {
+    void runSearch();
+    return;
+  }
+  router.replace({ name: 'search', query: { ...route.query, q: nextQ } });
+}
+
+watch(
+  () => route.query.q,
+  (q) => {
+    const nq = (q as string) || '';
+    if (nq !== query.value) query.value = nq;
+  }
+);
+
+function go(page: { spaceId: string; id: string }) {
+  router.push({ name: 'page', params: { spaceId: page.spaceId, pageId: page.id } });
+}
+
+function applyRecent(text: string) {
+  query.value = text;
+  search();
+}
+
+const showResults = computed(
+  () => query.value.trim() || hasActiveFilters.value
+);
+</script>
+
+<template>
+  <div class="iwiki-container iwiki-container--wide search-page">
+    <h1 class="search-page__title">搜索</h1>
+
+    <div class="docs-search">
+      <svg class="docs-search__icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+      </svg>
+      <input
+        v-model="query"
+        class="docs-search__input"
+        placeholder="输入关键词，搜索标题与正文..."
+        @keydown.enter="search"
+      />
+      <SlButton size="sm" @click="search">搜索</SlButton>
+    </div>
+
+    <!-- 最近搜索：只在还没有输入关键词时露出，避免干扰当前检索 -->
+    <div v-if="!query.trim() && recentSearches.length" class="search-recent">
+      <span class="search-recent__label">最近搜索</span>
+      <button
+        v-for="item in recentSearches"
+        :key="item"
+        type="button"
+        class="search-recent__chip"
+        @click="applyRecent(item)"
+      >
+        {{ item }}
+      </button>
+      <button type="button" class="search-recent__clear" @click="clearRecentSearches">清除</button>
+    </div>
+
+    <div class="search-filters">
+      <select v-model="fSpaceId" class="search-filters__select" title="按空间筛选" @change="onFilterChange">
+        <option value="">全部空间</option>
+        <option v-for="s in spaceOptions" :key="s.id" :value="s.id">{{ s.name }}</option>
+      </select>
+
+      <select v-model="fAuthorId" class="search-filters__select" title="按作者筛选" @change="onFilterChange">
+        <option value="">全部作者</option>
+        <option v-for="a in authors" :key="a.id" :value="a.id">{{ a.name }}</option>
+      </select>
+
+      <select v-model="fPageType" class="search-filters__select" title="按文档类型筛选" @change="onFilterChange">
+        <option value="">全部类型</option>
+        <option v-for="option in PAGE_TYPE_OPTIONS" :key="option.type" :value="option.type">{{ option.label }}</option>
+      </select>
+
+      <div class="search-filters__time">
+        <span class="search-filters__label">更新时间</span>
+        <input v-model="fFrom" type="datetime-local" class="search-filters__date" @change="onFilterChange" />
+        <span class="search-filters__tilde">~</span>
+        <input v-model="fTo" type="datetime-local" class="search-filters__date" @change="onFilterChange" />
+      </div>
+
+      <button v-if="hasActiveFilters" class="search-filters__reset" @click="resetFilters">重置</button>
+    </div>
+
+    <p v-if="showResults" class="search-page__count">找到 {{ results.length }} 篇文档</p>
+
+    <div v-if="showResults && results.length" class="docs-grid">
+      <DocCard
+        v-for="page in results"
+        :key="page.id"
+        :page="page"
+        :space="wiki.getSpace(page.spaceId)"
+        :query="query"
+        @click="go(page)"
+      />
+    </div>
+
+    <div v-else-if="showResults" class="search-empty">
+      <p>没有符合条件的文档，试试更换关键词或筛选条件</p>
+    </div>
+
+    <div v-else class="search-empty">
+      <p>输入关键词开始全文搜索，也可按空间 / 作者 / 类型 / 更新时间筛选</p>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.search-page { padding-bottom: 3rem; }
+
+.search-page__title { font-size: 1.75rem; font-weight: 700; margin: 0 0 1.5rem; letter-spacing: -0.02em; }
+
+.search-page__count { font-size: 0.875rem; color: var(--iwiki-muted-fg); margin: 0 0 1rem; }
+
+.docs-search {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  background: #fff;
+  border: 1px solid var(--iwiki-border);
+  border-radius: var(--iwiki-radius);
+  margin-bottom: 0.75rem;
+}
+
+.docs-search__icon { color: var(--iwiki-muted-fg); }
+
+.docs-search__input {
+  flex: 1;
+  border: none;
+  outline: none;
+  font-family: inherit;
+  font-size: 0.9375rem;
+  background: transparent;
+}
+
+.search-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  padding: 0.625rem 0.75rem;
+  background: #fff;
+  border: 1px solid var(--iwiki-border);
+  border-radius: var(--iwiki-radius);
+  margin-bottom: 1.5rem;
+}
+
+.search-filters__select,
+.search-filters__date {
+  font-family: inherit;
+  font-size: 0.875rem;
+  color: var(--iwiki-fg, #333);
+  background: #fff;
+  border: 1px solid var(--iwiki-border);
+  border-radius: calc(var(--iwiki-radius) - 2px);
+  padding: 0.3rem 0.5rem;
+  outline: none;
+}
+
+.search-filters__select:hover,
+.search-filters__date:hover { border-color: var(--iwiki-accent, #4a6cf7); }
+
+.search-filters__time { display: inline-flex; align-items: center; gap: 0.35rem; }
+
+.search-filters__label { font-size: 0.8125rem; color: var(--iwiki-muted-fg); }
+
+.search-recent {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem;
+  margin: -0.75rem 0 1.25rem;
+}
+.search-recent__label { font-size: 0.8125rem; color: var(--iwiki-muted-fg); }
+.search-recent__chip,
+.search-recent__clear {
+  padding: 0.25rem 0.6rem; border: 1px solid var(--iwiki-border);
+  border-radius: 999px; background: var(--iwiki-card, #fff);
+  color: inherit; font: inherit; font-size: 0.78rem; cursor: pointer;
+}
+.search-recent__chip:hover { border-color: var(--iwiki-accent, #4a6cf7); color: var(--iwiki-accent, #4a6cf7); }
+.search-recent__clear { border-style: dashed; color: var(--iwiki-muted-fg); }
+
+.search-filters__tilde { color: var(--iwiki-muted-fg); }
+
+.search-filters__reset {
+  border: none;
+  background: transparent;
+  color: var(--iwiki-muted-fg);
+  font-size: 0.8125rem;
+  cursor: pointer;
+  padding: 0.2rem 0.4rem;
+}
+
+.search-filters__reset:hover { color: var(--iwiki-danger, #d9534f); }
+
+.docs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1.25rem;
+}
+
+.search-empty {
+  text-align: center;
+  padding: 4rem 0;
+  color: var(--iwiki-muted-fg);
+}
+</style>

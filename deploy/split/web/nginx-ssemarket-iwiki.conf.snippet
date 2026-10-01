@@ -1,0 +1,23 @@
+# iWiki 前端 — 接入 ssemarket.cn（与 /new、/pc 同级）
+# 静态文件目录: /root/SSE_Market/iwiki-web/html（或 compose volume 挂载路径）
+# 与子域 iwiki.ssemarket.cn 共用同一 html（构建 VITE_BASE_PATH=./）
+# 在 nginx_proxy 的 server { 443 ssemarket.cn } 内添加：
+
+    location /iwiki/assets/ {
+      alias /usr/share/nginx/iwiki/assets/;
+      add_header Cache-Control "max-age=31536000, immutable";
+      access_log off;
+    }
+
+    location /iwiki {
+      add_header Content-Security-Policy "img-src 'self' data: blob: https://image.ssemarket.cn https://i.imgs.ovh" always;
+      alias /usr/share/nginx/iwiki;
+      add_header Cache-Control "no-cache, no-store, must-revalidate";
+      add_header Pragma "no-cache";
+      add_header Expires "0";
+      try_files $uri $uri/ /iwiki/index.html;
+      index index.html;
+    }
+
+# docker-compose nginx_proxy volumes 增加一行:
+#   - /root/SSE_Market/iwiki-web/html:/usr/share/nginx/iwiki

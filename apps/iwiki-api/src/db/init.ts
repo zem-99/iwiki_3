@@ -1,0 +1,906 @@
+import Database from 'better-sqlite3';
+import { mkdirSync } from 'fs';
+import { dirname, join } from 'path';
+import { fileURLToPath } from 'url';
+import * as sqliteVec from 'sqlite-vec';
+import { ensureHeritageTables } from './heritage.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const dataDir = process.env.IWIKI_DATA_DIR ?? join(__dirname, '../../data');
+mkdirSync(dataDir, { recursive: true });
+
+const dbPath = join(dataDir, 'iwiki.db');
+export const db = new Database(dbPath);
+
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+// 加载 sqlite-vec 扩展（可选能力；失败则向量召回回退余弦全量，功能不中断）
+let vec0Available = false;
+try {
+  sqliteVec.load(db);
+  db.prepare('SELECT vec_version()').get();
+  vec0Available = true;
+} catch (e) {
+  console.warn(
+    '[rag] sqlite-vec 不可用，向量召回回退余弦全量:',
+    e instanceof Error ? e.message : e
+  );
+}
+
+export function isVec0Available(): boolean {
+  return vec0Available;
+}
+
+export function initSchema() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT '编辑者',
+      onboarding_completed INTEGER NOT NULL DEFAULT 0,
+      onboarding_step INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS teams (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS document_templates (
+      id TEXT PRIMARY KEY,
+      team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      content TEXT NOT NULL DEFAULT '',
+      editor_mode TEXT NOT NULL DEFAULT 'rich' CHECK (editor_mode IN ('rich', 'markdown')),
+      created_by TEXT NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_document_templates_team
+      ON document_templates(team_id, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS spaces (
+      id TEXT PRIMARY KEY,
+      team_id TEXT NOT NULL REFERENCES teams(id),
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      visibility TEXT NOT NULL DEFAULT 'public',
+      updated_at TEXT NOT NULL,
+      owner_id TEXT REFERENCES users(id),
+      is_personal INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS space_allowed_users (
+      space_id TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      PRIMARY KEY (space_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS space_quotas (
+      space_id TEXT PRIMARY KEY REFERENCES spaces(id) ON DELETE CASCADE,
+      max_pages INTEGER,
+      max_bytes INTEGER,
+      updated_at TEXT NOT NULL,
+      updated_by TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS pages (
+      id TEXT PRIMARY KEY,
+      space_id TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+      parent_id TEXT REFERENCES pages(id) ON DELETE SET NULL,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL DEFAULT '',
+      visibility TEXT NOT NULL DEFAULT 'public',
+      editor_id TEXT NOT NULL REFERENCES users(id),
+      view_count INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      allow_all_edit INTEGER NOT NULL DEFAULT 0,
+      published INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS page_allowed_users (
+      page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      PRIMARY KEY (page_id, user_id)
+    );
+
+    -- 目录/配额/统计都按 space_id 过滤文档，缺索引会退化成全表扫描
+    CREATE INDEX IF NOT EXISTS idx_pages_space ON pages(space_id);
+
+    CREATE TABLE IF NOT EXISTS page_drafts (
+      page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      title TEXT NOT NULL,
+      content TEXT NOT NULL DEFAULT '',
+      visibility TEXT NOT NULL DEFAULT 'public',
+      allowed_user_ids TEXT NOT NULL DEFAULT '[]',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (page_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS access_requests (
+      id TEXT PRIMARY KEY,
+      page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS access_grants (
+      page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      granted_at TEXT NOT NULL,
+      PRIMARY KEY (page_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS page_views (
+      user_id TEXT NOT NULL REFERENCES users(id),
+      page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+      space_id TEXT NOT NULL,
+      viewed_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_page_views_user ON page_views(user_id, viewed_at DESC);
+
+    CREATE TABLE IF NOT EXISTS page_favorites (
+      user_id TEXT NOT NULL REFERENCES users(id),
+      page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+      space_id TEXT NOT NULL,
+      pinned INTEGER NOT NULL DEFAULT 0,
+      favorited_at TEXT NOT NULL,
+      pinned_at TEXT,
+      PRIMARY KEY (user_id, page_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_page_favorites_user
+      ON page_favorites(user_id, pinned DESC, favorited_at DESC);
+
+    -- 文档评论（Markdown 正文）
+    CREATE TABLE IF NOT EXISTS page_comments (
+      id TEXT PRIMARY KEY,
+      page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      parent_id TEXT REFERENCES page_comments(id) ON DELETE CASCADE,
+      content TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_page_comments_page
+      ON page_comments(page_id, created_at ASC);
+    CREATE INDEX IF NOT EXISTS idx_page_comments_parent
+      ON page_comments(parent_id);
+
+    -- 按文档可调的评论/批注上限（作者或平台管理员设置；缺省回落默认值）
+    CREATE TABLE IF NOT EXISTS page_comment_settings (
+      page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+      max_comments INTEGER,
+      max_annotations INTEGER,
+      updated_at TEXT NOT NULL,
+      updated_by TEXT
+    );
+
+    -- 行内批注：quote + 前后文用于在渲染结果里重新定位；comment_id 为空表示批注文档正文
+    CREATE TABLE IF NOT EXISTS page_annotations (
+      id TEXT PRIMARY KEY,
+      page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+      comment_id TEXT REFERENCES page_comments(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      quote TEXT NOT NULL,
+      prefix TEXT NOT NULL DEFAULT '',
+      suffix TEXT NOT NULL DEFAULT '',
+      start_offset INTEGER NOT NULL DEFAULT -1,
+      end_offset INTEGER NOT NULL DEFAULT -1,
+      body TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_page_annotations_page
+      ON page_annotations(page_id, created_at ASC);
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT '',
+      user_name TEXT NOT NULL DEFAULT '',
+      method TEXT NOT NULL,
+      path TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL DEFAULT '',
+      target_id TEXT NOT NULL DEFAULT '',
+      status INTEGER NOT NULL DEFAULT 0,
+      ip TEXT NOT NULL DEFAULT '',
+      detail TEXT NOT NULL DEFAULT '',
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON audit_logs(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS user_posts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      title TEXT NOT NULL,
+      content TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS platform_admins (
+      oauth_id TEXT PRIMARY KEY,
+      added_by TEXT REFERENCES users(id),
+      added_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS platform_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL,
+      updated_by TEXT REFERENCES users(id)
+    );
+  `);
+  ensureUserOAuthColumns();
+  ensureUserOnboardingColumns();
+  ensurePlatformAdminsTable();
+  ensureCommentParentColumn();
+  ensurePlatformSettingsTable();
+  ensureSpacePersonalColumns();
+  ensureTeamAccessTables();
+  // parent_id 必须先于 is_root 建立：ensureSpaceIsRootColumn 的回填依赖 parent_id
+  ensureSpaceParentColumn();
+  ensureSpaceIsRootColumn();
+  backfillPersonalSubSpaces();
+  ensurePageEditorsTable();
+  ensurePageEditorModeColumn();
+  ensurePagePermissionModeColumn();
+  ensurePageTrashColumn();
+  ensurePageTypeColumns();
+  ensurePageDraftTeamsColumn();
+  ensurePageRagChunksTable();
+  ensureWikiCollabTables();
+  ensureAccessRequestColumns();
+  ensureEmailActionTokensTable();
+  ensureApiTokensTable();
+  ensureCodeWikiTables();
+  ensureCodeWikiQuotaRequestTable();
+  ensureCodeWikiProUsageTable();
+  ensureTeamJoinTables();
+  ensureGlossaryTermsTable();
+  ensureHeritageTables();
+}
+
+/**
+ * 评论区「楼中楼」：page_comments.parent_id 指向顶层评论。
+ * 新库在建表语句里已包含该列，这里只为「上一版已建过评论表」的库补列。
+ */
+function ensureCommentParentColumn() {
+  const cols = db.prepare('PRAGMA table_info(page_comments)').all() as { name: string }[];
+  if (!cols.some((c) => c.name === 'parent_id')) {
+    db.exec(
+      'ALTER TABLE page_comments ADD COLUMN parent_id TEXT REFERENCES page_comments(id) ON DELETE CASCADE'
+    );
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_page_comments_parent ON page_comments(parent_id)');
+}
+
+/**
+ * 团队加入机制：
+ * - teams.join_mode：open=免审批直接加入 / approval=需管理员审批 / closed=仅管理员添加
+ * - team_invites：邀请码（可指定角色、有效期、使用次数）
+ * - team_join_requests：自助申请入组记录
+ * - spaces.member_access：团队成员（role=member）在该空间的写权限：editor=可编辑 / viewer=只读
+ */
+function ensureTeamJoinTables() {
+  const teamCols = db.prepare('PRAGMA table_info(teams)').all() as { name: string }[];
+  if (!teamCols.some((c) => c.name === 'join_mode')) {
+    // 默认「需审批」：存量团队保持保守策略，由管理员显式开放
+    db.exec(`ALTER TABLE teams ADD COLUMN join_mode TEXT NOT NULL DEFAULT 'approval'`);
+  }
+
+  const spaceCols = db.prepare('PRAGMA table_info(spaces)').all() as { name: string }[];
+  if (!spaceCols.some((c) => c.name === 'member_access')) {
+    // 默认「可编辑」：团队空间面向协作，成员进来就能写（原先硬性只读不符合直觉）
+    db.exec(`ALTER TABLE spaces ADD COLUMN member_access TEXT NOT NULL DEFAULT 'editor'`);
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS team_invites (
+      code TEXT PRIMARY KEY,
+      team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+      role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'admin', 'member')),
+      created_by TEXT NOT NULL REFERENCES users(id),
+      created_at TEXT NOT NULL,
+      expires_at TEXT,
+      max_uses INTEGER,
+      used_count INTEGER NOT NULL DEFAULT 0,
+      revoked INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_team_invites_team ON team_invites(team_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS team_join_requests (
+      id TEXT PRIMARY KEY,
+      team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      message TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+      created_at TEXT NOT NULL,
+      decided_at TEXT,
+      decided_by TEXT REFERENCES users(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_team_join_requests_team ON team_join_requests(team_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_team_join_requests_user ON team_join_requests(user_id, created_at DESC);
+  `);
+}
+
+function ensureTeamAccessTables() {
+  const teamCols = db.prepare('PRAGMA table_info(teams)').all() as { name: string }[];
+  const teamNames = new Set(teamCols.map((c) => c.name));
+  if (!teamNames.has('created_by')) db.exec(`ALTER TABLE teams ADD COLUMN created_by TEXT REFERENCES users(id)`);
+  if (!teamNames.has('created_at')) db.exec(`ALTER TABLE teams ADD COLUMN created_at TEXT`);
+  if (!teamNames.has('updated_at')) db.exec(`ALTER TABLE teams ADD COLUMN updated_at TEXT`);
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS team_members (
+      team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'admin', 'member')),
+      joined_at TEXT NOT NULL,
+      added_by TEXT REFERENCES users(id),
+      PRIMARY KEY (team_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_team_members_user ON team_members(user_id, team_id);
+
+    CREATE TABLE IF NOT EXISTS space_allowed_teams (
+      space_id TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+      team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+      access_role TEXT NOT NULL DEFAULT 'viewer' CHECK (access_role IN ('viewer', 'editor')),
+      PRIMARY KEY (space_id, team_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_space_allowed_teams_team ON space_allowed_teams(team_id, space_id);
+
+    -- 文档级「用户组授权」：以用户组（team）为主体整组授权，组成员动态生效
+    -- （新入组成员自动获得对应权限，退出自动失去）。与空间级 space_allowed_teams 同一套语义。
+    CREATE TABLE IF NOT EXISTS page_allowed_teams (
+      page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+      team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+      access_role TEXT NOT NULL DEFAULT 'viewer' CHECK (access_role IN ('viewer', 'editor')),
+      PRIMARY KEY (page_id, team_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_page_allowed_teams_team ON page_allowed_teams(team_id, page_id);
+  `);
+}
+
+/** rich = 所见即所得；markdown = 源码双栏。Skill/API 带正文创建默认 markdown */
+function ensurePageEditorModeColumn() {
+  const cols = db.prepare('PRAGMA table_info(pages)').all() as { name: string }[];
+  if (!cols.some((c) => c.name === 'editor_mode')) {
+    db.exec(`ALTER TABLE pages ADD COLUMN editor_mode TEXT NOT NULL DEFAULT 'rich'`);
+  }
+  // 草稿态：0=未发布（仅创建者可见的草稿），1=已发布。
+  // 旧数据全部视为已发布，避免存量文档突然消失。
+  if (!cols.some((c) => c.name === 'published')) {
+    db.exec(`ALTER TABLE pages ADD COLUMN published INTEGER NOT NULL DEFAULT 1`);
+  }
+}
+
+/**
+ * 权限来源：inherit=跟随父文档 / 所属空间（创建、移动时自动重算），
+ * custom=用户在权限弹窗里手动改过。存量文档一律置 custom——
+ * 只让新建与移动走继承，不动任何现有文档的权限，避免一次性放开。
+ */
+function ensurePagePermissionModeColumn() {
+  const cols = db.prepare('PRAGMA table_info(pages)').all() as { name: string }[];
+  if (!cols.some((c) => c.name === 'permission_mode')) {
+    db.exec(`ALTER TABLE pages ADD COLUMN permission_mode TEXT NOT NULL DEFAULT 'custom'`);
+  }
+}
+
+/** 软删除：回收站保留页面及其版本/权限数据，恢复前不出现在目录。 */
+function ensurePageTrashColumn() {
+  const cols = db.prepare('PRAGMA table_info(pages)').all() as { name: string }[];
+  if (!cols.some((c) => c.name === 'deleted_at')) {
+    db.exec(`ALTER TABLE pages ADD COLUMN deleted_at TEXT DEFAULT NULL`);
+  }
+  if (!cols.some((c) => c.name === 'deletion_batch_id')) {
+    db.exec(`ALTER TABLE pages ADD COLUMN deletion_batch_id TEXT DEFAULT NULL`);
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_pages_deleted_at ON pages(deleted_at)');
+}
+
+/** 页面类型配置：旧页面统一视为富文档，结构化配置与正文分离。 */
+function ensurePageTypeColumns() {
+  const pageCols = db.prepare('PRAGMA table_info(pages)').all() as { name: string }[];
+  if (!pageCols.some((c) => c.name === 'page_type')) {
+    db.exec(`ALTER TABLE pages ADD COLUMN page_type TEXT NOT NULL DEFAULT 'doc'`);
+  }
+  if (!pageCols.some((c) => c.name === 'page_config')) {
+    db.exec(`ALTER TABLE pages ADD COLUMN page_config TEXT NOT NULL DEFAULT '{}'`);
+  }
+  const draftCols = db.prepare('PRAGMA table_info(page_drafts)').all() as { name: string }[];
+  if (!draftCols.some((c) => c.name === 'base_rev_no')) {
+    db.exec('ALTER TABLE page_drafts ADD COLUMN base_rev_no INTEGER DEFAULT NULL');
+  }
+  if (!draftCols.some((c) => c.name === 'page_type')) {
+    db.exec(`ALTER TABLE page_drafts ADD COLUMN page_type TEXT NOT NULL DEFAULT 'doc'`);
+  }
+  if (!draftCols.some((c) => c.name === 'page_config')) {
+    db.exec(`ALTER TABLE page_drafts ADD COLUMN page_config TEXT NOT NULL DEFAULT '{}'`);
+  }
+}
+
+/** 云草稿里的用户组授权（JSON 数组），与 allowed_user_ids 同寿命 */
+function ensurePageDraftTeamsColumn() {
+  const cols = db.prepare('PRAGMA table_info(page_drafts)').all() as { name: string }[];
+  if (!cols.some((c) => c.name === 'allowed_teams')) {
+    db.exec(`ALTER TABLE page_drafts ADD COLUMN allowed_teams TEXT NOT NULL DEFAULT '[]'`);
+  }
+}
+
+function ensureCodeWikiTables() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS code_wikis (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      repo_url TEXT NOT NULL,
+      repo_url_norm TEXT NOT NULL,
+      repo_name TEXT NOT NULL DEFAULT '',
+      default_branch TEXT,
+      head_commit TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      progress INTEGER NOT NULL DEFAULT 0,
+      stage_message TEXT NOT NULL DEFAULT '',
+      root_page_id TEXT REFERENCES pages(id) ON DELETE SET NULL,
+      space_id TEXT NOT NULL,
+      error_message TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(user_id, repo_url_norm)
+    );
+    CREATE INDEX IF NOT EXISTS idx_code_wikis_user ON code_wikis(user_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_code_wikis_status ON code_wikis(status);
+
+    CREATE TABLE IF NOT EXISTS code_wiki_files (
+      code_wiki_id TEXT NOT NULL REFERENCES code_wikis(id) ON DELETE CASCADE,
+      path TEXT NOT NULL,
+      content_hash TEXT NOT NULL,
+      page_id TEXT,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (code_wiki_id, path)
+    );
+  `);
+  const cols = db.prepare('PRAGMA table_info(code_wikis)').all() as { name: string }[];
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has('model_id')) {
+    db.exec(`ALTER TABLE code_wikis ADD COLUMN model_id TEXT`);
+  }
+  if (!names.has('progress_detail')) {
+    db.exec(`ALTER TABLE code_wikis ADD COLUMN progress_detail TEXT`);
+  }
+  if (!names.has('wiki_space_id')) {
+    db.exec(`ALTER TABLE code_wikis ADD COLUMN wiki_space_id TEXT`);
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS code_wiki_jobs (
+      id TEXT PRIMARY KEY,
+      code_wiki_id TEXT NOT NULL REFERENCES code_wikis(id) ON DELETE CASCADE,
+      mode TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'queued',
+      attempts INTEGER NOT NULL DEFAULT 0,
+      locked_at TEXT,
+      locked_by TEXT,
+      last_error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_code_wiki_jobs_poll
+      ON code_wiki_jobs(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_code_wiki_jobs_wiki
+      ON code_wiki_jobs(code_wiki_id, status);
+  `);
+}
+
+function ensureCodeWikiProUsageTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS code_wiki_pro_usage (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      code_wiki_id TEXT NOT NULL,
+      job_id TEXT,
+      mode TEXT NOT NULL DEFAULT 'generate',
+      status TEXT NOT NULL DEFAULT 'reserved',
+      created_at TEXT NOT NULL,
+      consumed_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_code_wiki_pro_usage_user
+      ON code_wiki_pro_usage(user_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_code_wiki_pro_usage_wiki
+      ON code_wiki_pro_usage(code_wiki_id, status);
+  `);
+}
+
+function ensureApiTokensTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS api_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      name TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT,
+      revoked_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id);
+  `);
+}
+
+/** 公共词库：全局术语表。doc_id 指向关联文档（文档删除时置空，词条本身保留）。 */
+function ensureGlossaryTermsTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS glossary_terms (
+      id TEXT PRIMARY KEY,
+      term TEXT NOT NULL,
+      /* 别名：JSON 数组字符串，如 ["权限点","权限位"] */
+      aliases TEXT NOT NULL DEFAULT '[]',
+      definition TEXT NOT NULL DEFAULT '',
+      doc_id TEXT REFERENCES pages(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      created_by TEXT REFERENCES users(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_glossary_terms_term ON glossary_terms(term);
+  `);
+}
+
+function ensureAccessRequestColumns() {
+  const cols = db.prepare('PRAGMA table_info(access_requests)').all() as { name: string }[];
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has('type')) {
+    db.exec(`ALTER TABLE access_requests ADD COLUMN type TEXT NOT NULL DEFAULT 'view'`);
+  }
+  if (!names.has('message')) {
+    db.exec(`ALTER TABLE access_requests ADD COLUMN message TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!names.has('last_notified_at')) {
+    db.exec(`ALTER TABLE access_requests ADD COLUMN last_notified_at TEXT`);
+  }
+}
+
+function ensureEmailActionTokensTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS email_action_tokens (
+      token_hash TEXT PRIMARY KEY,
+      request_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'access',
+      expires_at TEXT NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_email_action_tokens_request ON email_action_tokens(request_id);
+  `);
+
+  // 旧版可能带 REFERENCES access_requests，无法写入配额申请 id → 重建去外键
+  const meta = db
+    .prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='email_action_tokens'`)
+    .get() as { sql?: string } | undefined;
+  if (meta?.sql?.includes('REFERENCES')) {
+    db.exec(`
+      CREATE TABLE email_action_tokens_v2 (
+        token_hash TEXT PRIMARY KEY,
+        request_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'access',
+        expires_at TEXT NOT NULL,
+        used INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO email_action_tokens_v2 (token_hash, request_id, action, kind, expires_at, used, created_at)
+        SELECT token_hash, request_id, action, 'access', expires_at, used, created_at
+        FROM email_action_tokens;
+      DROP TABLE email_action_tokens;
+      ALTER TABLE email_action_tokens_v2 RENAME TO email_action_tokens;
+      CREATE INDEX IF NOT EXISTS idx_email_action_tokens_request ON email_action_tokens(request_id);
+    `);
+  } else {
+    const cols = db.prepare('PRAGMA table_info(email_action_tokens)').all() as { name: string }[];
+    if (!cols.some((c) => c.name === 'kind')) {
+      db.exec(`ALTER TABLE email_action_tokens ADD COLUMN kind TEXT NOT NULL DEFAULT 'access'`);
+    }
+  }
+}
+
+function ensureCodeWikiQuotaRequestTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS code_wiki_quota_requests (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      requested_quota INTEGER NOT NULL,
+      current_quota INTEGER,
+      used INTEGER NOT NULL DEFAULT 0,
+      message TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL,
+      last_notified_at TEXT,
+      decided_by TEXT REFERENCES users(id),
+      decided_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_cw_quota_req_user
+      ON code_wiki_quota_requests(user_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_cw_quota_req_pending
+      ON code_wiki_quota_requests(status, created_at DESC);
+  `);
+}
+
+function ensureWikiCollabTables() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS wiki_revision (
+      rev_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+      rev_no INTEGER NOT NULL,
+      editor_uid TEXT NOT NULL,
+      is_snapshot INTEGER NOT NULL DEFAULT 0,
+      full_content BLOB NULL,
+      reverse_diff BLOB NULL,
+      /* 结构化页面（表格/流程图/PPT/简历/画布）的配置快照，与正文同版本保存 */
+      config_snapshot TEXT NULL,
+      create_ts INTEGER NOT NULL,
+      expire_mark INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(page_id, rev_no)
+    );
+    CREATE INDEX IF NOT EXISTS idx_rev_page_no ON wiki_revision(page_id, rev_no);
+    CREATE INDEX IF NOT EXISTS idx_rev_expire ON wiki_revision(expire_mark);
+
+    CREATE TABLE IF NOT EXISTS wiki_edit_lock (
+      lock_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      page_id TEXT NOT NULL UNIQUE REFERENCES pages(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      expire_ts INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS wiki_temp_draft (
+      draft_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      page_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      base_rev_no INTEGER NOT NULL,
+      conflict_draft BLOB NOT NULL,
+      conflict_json BLOB NOT NULL,
+      create_ts INTEGER NOT NULL,
+      expire_ts INTEGER NOT NULL,
+      UNIQUE(page_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_draft_expire ON wiki_temp_draft(expire_ts);
+
+    /* 实时协同编辑：Yjs 文档二进制状态（CRDT），随文档存废 */
+    CREATE TABLE IF NOT EXISTS yjs_docs (
+      page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+      ydoc_state BLOB NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+  `);
+
+  const cols = db.prepare('PRAGMA table_info(pages)').all() as { name: string }[];
+  if (!cols.some((c) => c.name === 'latest_rev_no')) {
+    db.exec(`ALTER TABLE pages ADD COLUMN latest_rev_no INTEGER NOT NULL DEFAULT 0`);
+  }
+  // 协作模式：collab=共享在线文档（Yjs 实时协作，最后发布者为准）；normal=普通文档（单人编辑，三路合并）
+  if (!cols.some((c) => c.name === 'collab_mode')) {
+    db.exec(`ALTER TABLE pages ADD COLUMN collab_mode TEXT NOT NULL DEFAULT 'collab'`);
+  }
+  // 「所有人可编辑」档位：visibility=public 时置 1 = 能进入该空间的人皆可编辑
+  if (!cols.some((c) => c.name === 'allow_all_edit')) {
+    db.exec(`ALTER TABLE pages ADD COLUMN allow_all_edit INTEGER NOT NULL DEFAULT 0`);
+  }
+  // 结构化配置快照：已有库补列，兼容旧修订记录（旧版本该列为 NULL）
+  const revCols = db.prepare('PRAGMA table_info(wiki_revision)').all() as { name: string }[];
+  if (!revCols.some((c) => c.name === 'config_snapshot')) {
+    db.exec(`ALTER TABLE wiki_revision ADD COLUMN config_snapshot TEXT NULL`);
+  }
+  // 批注锚点：评论锚定正文时的结构化锚点（协同文档存 Yjs 相对位置，JSON 字符串）
+  const annotationCols = db.prepare('PRAGMA table_info(page_annotations)').all() as { name: string }[];
+  if (!annotationCols.some((c) => c.name === 'anchor_json')) {
+    db.exec(`ALTER TABLE page_annotations ADD COLUMN anchor_json TEXT NOT NULL DEFAULT ''`);
+  }
+}
+
+function ensurePageRagChunksTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS page_rag_chunks (
+      id TEXT PRIMARY KEY,
+      page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+      chunk_index INTEGER NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      text TEXT NOT NULL,
+      embedding TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_page_rag_chunks_page ON page_rag_chunks(page_id);
+  `);
+  const cols = db.prepare('PRAGMA table_info(page_rag_chunks)').all() as { name: string }[];
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has('heading')) {
+    db.exec(`ALTER TABLE page_rag_chunks ADD COLUMN heading TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!names.has('chunk_version')) {
+    db.exec(`ALTER TABLE page_rag_chunks ADD COLUMN chunk_version INTEGER NOT NULL DEFAULT 1`);
+  }
+}
+
+function ensurePageEditorsTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS page_editors (
+      page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      PRIMARY KEY (page_id, user_id)
+    );
+  `);
+  db.exec(`
+    INSERT OR IGNORE INTO page_editors (page_id, user_id)
+    SELECT id, editor_id FROM pages WHERE editor_id IS NOT NULL AND editor_id != ''
+  `);
+}
+
+function ensureSpaceParentColumn() {
+  const cols = db.prepare('PRAGMA table_info(spaces)').all() as { name: string }[];
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has('parent_id')) {
+    db.exec(`ALTER TABLE spaces ADD COLUMN parent_id TEXT REFERENCES spaces(id) ON DELETE CASCADE`);
+  }
+}
+
+function ensureSpacePersonalColumns() {
+  const cols = db.prepare('PRAGMA table_info(spaces)').all() as { name: string }[];
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has('owner_id')) {
+    db.exec(`ALTER TABLE spaces ADD COLUMN owner_id TEXT REFERENCES users(id)`);
+  }
+  if (!names.has('is_personal')) {
+    db.exec(`ALTER TABLE spaces ADD COLUMN is_personal INTEGER NOT NULL DEFAULT 0`);
+  }
+}
+
+/** 多根空间：1=根知识库（出现在左侧知识库列表/首页），0=挂在某根下的子空间。旧数据缺省时由一次性回填修正。 */
+function ensureSpaceIsRootColumn() {
+  const cols = db.prepare('PRAGMA table_info(spaces)').all() as { name: string }[];
+  if (cols.some((c) => c.name === 'is_root')) return;
+
+  db.exec(`ALTER TABLE spaces ADD COLUMN is_root INTEGER NOT NULL DEFAULT 0`);
+
+  // 一次性回填（仅迁移时执行，之后 is_root 以显式配置为准，重启不覆盖管理员手动调整）：
+  // 兼容旧模式——旧模式只有「顶级空间」这一层概念，parent_id 为空的全部视为根知识库，
+  // 有父空间的全部视为子空间。
+  db.exec(`UPDATE spaces SET is_root = 1 WHERE parent_id IS NULL`);
+  db.exec(`UPDATE spaces SET is_root = 0 WHERE parent_id IS NOT NULL`);
+}
+
+/** 旧版本创建个人子空间时没有继承个人空间标记，启动时自动修正整棵子树。 */
+function backfillPersonalSubSpaces() {
+  db.exec(`
+    WITH RECURSIVE personal_tree(id, owner_id) AS (
+      SELECT id, owner_id
+      FROM spaces
+      WHERE is_personal = 1 AND parent_id IS NULL AND owner_id IS NOT NULL
+      UNION ALL
+      SELECT child.id, personal_tree.owner_id
+      FROM spaces child
+      JOIN personal_tree ON child.parent_id = personal_tree.id
+    )
+    UPDATE spaces
+    SET is_personal = 1,
+        owner_id = (SELECT owner_id FROM personal_tree WHERE personal_tree.id = spaces.id),
+        visibility = 'private'
+    WHERE id IN (SELECT id FROM personal_tree)
+      AND parent_id IS NOT NULL
+  `);
+}
+
+function ensurePlatformSettingsTable() {
+  const tables = db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='platform_settings'")
+    .get();
+  if (!tables) {
+    db.exec(`
+      CREATE TABLE platform_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        updated_by TEXT REFERENCES users(id)
+      );
+    `);
+  }
+}
+
+function ensurePlatformAdminsTable() {
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='platform_admins'").get();
+  if (!tables) {
+    db.exec(`
+      CREATE TABLE platform_admins (
+        oauth_id TEXT PRIMARY KEY,
+        added_by TEXT REFERENCES users(id),
+        added_at TEXT NOT NULL
+      );
+    `);
+  }
+}
+
+function ensureUserOAuthColumns() {
+  const cols = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has('oauth_id')) {
+    db.exec(`ALTER TABLE users ADD COLUMN oauth_id TEXT`);
+    db.exec(`ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''`);
+    db.exec(`ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''`);
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oauth_id ON users(oauth_id) WHERE oauth_id IS NOT NULL`);
+  }
+}
+
+function ensureUserOnboardingColumns() {
+  const cols = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has('onboarding_completed')) {
+    db.exec(`ALTER TABLE users ADD COLUMN onboarding_completed INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!names.has('onboarding_step')) {
+    db.exec(`ALTER TABLE users ADD COLUMN onboarding_step INTEGER NOT NULL DEFAULT 0`);
+  }
+}
+
+export function isSeeded(): boolean {
+  const row = db.prepare('SELECT COUNT(*) as c FROM platform_admins').get() as { c: number };
+  return row.c > 0;
+}
+
+/** 清空全部业务数据（保留表结构） */
+export function resetDatabase() {
+  db.exec('PRAGMA foreign_keys = OFF');
+  const tables = [
+    'audit_logs',
+    'page_annotations',
+    'page_comments',
+    'page_comment_settings',
+    'page_favorites',
+    'page_views',
+    'api_tokens',
+    'email_action_tokens',
+    'code_wiki_quota_requests',
+    'code_wiki_pro_usage',
+    'code_wiki_jobs',
+    'code_wiki_files',
+    'code_wikis',
+    'access_grants',
+    'access_requests',
+    'page_drafts',
+    'yjs_docs',
+    'wiki_temp_draft',
+    'wiki_edit_lock',
+    'wiki_revision',
+    'page_rag_chunks',
+    'glossary_terms',
+    'page_editors',
+    'page_allowed_users',
+    'page_allowed_teams',
+    'pages',
+    'space_quotas',
+    'space_allowed_users',
+    'space_allowed_teams',
+    'spaces',
+    'user_posts',
+    'platform_admins',
+    'platform_settings',
+    'team_join_requests',
+    'team_invites',
+    'team_members',
+    'document_templates',
+    'teams',
+    'users',
+  ];
+  for (const table of tables) {
+    db.exec(`DELETE FROM ${table}`);
+  }
+  db.exec('PRAGMA foreign_keys = ON');
+  console.log('Database cleared.');
+}

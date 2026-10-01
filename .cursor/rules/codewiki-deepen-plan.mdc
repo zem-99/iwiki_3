@@ -1,0 +1,19 @@
+---
+description: CodeWiki 深化方案已落地。改 CodeWiki/Markdown 时对照 docs/CodeWiki深化与Reviewer方案.md。
+alwaysApply: false
+globs: "**/code-wiki*.ts,**/SlMarkdownView.vue,**/DocNavPanel.vue,**/CodeWikiProgressView.vue"
+---
+
+# CodeWiki 深化方案（已执行）
+
+完整说明：`iwiki/docs/CodeWiki深化与Reviewer方案.md`
+
+## 已实现要点
+
+1. `SlMarkdownView`：h1–h6、wiki 站内链接、Mermaid 流程图、代码块语言条  
+2. `runToolAgent`：有 `tool_calls` **必须**执行并续轮  
+3. Reviewer + deepen 在 plan 前  
+4. 根页/父页默认子文档目录链接；目录面板可点  
+5. 生成者与平台管理员可编辑（既有权限）
+
+改动时保持最小范围，勿跨平台耦合。

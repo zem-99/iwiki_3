@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.npm-cache/
+*.local
+.DS_Store
+apps/iwiki-api/data/
+apps/iwiki-api/upload/
+apps/iwiki-api/.env
+deploy/split-out/
+.vs/
+*.tsbuildinfo
+# 本地工作目录（AI 协作记忆等，不入库）
+.workbuddy/
+
+# 构建前由 scripts/copy-pdf-worker.mjs 自动复制，不入库
+apps/iwiki-web/public/pdf.worker.min.mjs

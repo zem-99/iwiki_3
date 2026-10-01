@@ -1,0 +1,149 @@
+/**
+ * 简历纸张：阅读端、编辑端、以及导出的 PDF 共用同一套版式。
+ *
+ * 尺寸按 A4 像素换算（1pt = 4/3px）：794 × 1123px、页边距 61px（=46pt），
+ * 字号也与 PDF 里的磅值一一对应，做到「屏幕上看到的 = 导出 PDF 的」。
+ *
+ * 选择器一律写成 `.resume-sheet .resume-sheet__xxx`（而不是单个类）：阅读端这张纸嵌在
+ * `.iwiki-prose` 文章正文里，`.iwiki-prose h1/h2/p` 这类「类 + 元素」的选择器比单个类更具体，
+ * 会把纸上的字体、字号、斜体、外边距全改掉（姓名被改成 22.75px 无衬线、分区标题变成斜体、
+ * 段落多出外边距），纸上显示的和导出的 PDF 就对不上了。带上纸张前缀后是「两个类」，稳赢。
+ */
+.resume-sheet {
+  box-sizing: border-box;
+  width: min(100%, 794px);
+  min-height: 1123px;
+  margin: 0 auto;
+  padding: 61px 61px 56px;
+  background: #fff;
+  color: #0f172a;
+  font-family: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, "Times New Roman", serif;
+  font-size: 12.5px;
+  line-height: 17.9px;
+}
+
+/*
+ * 正文排版是直接设在 h1/h2/p/strong 这些元素上的（字体、斜体、颜色），带前缀的选择器只能压住
+ * 同名属性——这里没写的属性仍然会被正文样式顶掉，所以纸张内这些元素先把字族/斜体/颜色压回来，
+ * 字号、字重、行距、外边距由下面各条规则各自指定。
+ *
+ * 前缀写两遍（.resume-sheet.resume-sheet）是故意的：正文那条是「.iwiki-prose h1」= 一个类 + 一个元素，
+ * 只写一遍会打平手、变成拼样式表加载顺序；写两遍是「两个类」，稳赢且与顺序无关。
+ */
+.resume-sheet.resume-sheet h1,
+.resume-sheet.resume-sheet h2,
+.resume-sheet.resume-sheet h3,
+.resume-sheet.resume-sheet p,
+.resume-sheet.resume-sheet strong,
+.resume-sheet.resume-sheet li,
+.resume-sheet.resume-sheet a {
+  font-family: inherit;
+  font-style: normal;
+  color: inherit;
+}
+
+.resume-sheet .resume-sheet__head { position: relative; text-align: center; }
+/*
+ * 有照片时抬头要「绕开」右上角那块：
+ *  - min-height 留出照片高度，否则会压到第一个分区的横线；
+ *  - padding-right 留出照片宽度 + 间距，姓名和联系方式在这个安全区里居中，
+ *    否则长一点的邮箱/电话会从照片底下穿过去被裁掉。
+ * 照片自己是绝对定位（right:0 贴的是内边距外沿），不受这个 padding 影响。
+ *
+ * 照片尺寸由 useResumePhotoFit 按抬头文字高度算好、写成内联变量传进来；
+ * 下面的缺省值只在首帧、脚本未跑时兜底，避免布局跳变。
+ * --resume-photo-scale 不写内联，留给窄屏媒体查询做整体缩放。
+ */
+.resume-sheet .resume-sheet__head--photo {
+  --resume-photo-w: 78px;
+  --resume-photo-h: 104px;
+  --resume-photo-scale: 1;
+  min-height: calc(var(--resume-photo-h) * var(--resume-photo-scale));
+  padding-right: calc(var(--resume-photo-w) * var(--resume-photo-scale) + 16px);
+}
+.resume-sheet .resume-sheet__photo {
+  position: absolute; right: 0; top: 0;
+  width: calc(var(--resume-photo-w, 78px) * var(--resume-photo-scale, 1));
+  height: calc(var(--resume-photo-h, 104px) * var(--resume-photo-scale, 1));
+  object-fit: cover;
+  background: #f1f5f9;
+}
+.resume-sheet .resume-sheet__name {
+  margin: 0 0 6px;
+  font-size: 26.7px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: .01em;
+}
+.resume-sheet .resume-sheet__contacts {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+  /* 联系方式之间只用间距分隔（不再画「·」）：换行时不会像分隔点那样在行尾/行首留下孤立的点，
+     也才能和导出的 PDF 保持一致（PDF 的换行由排版引擎算，没法让分隔点跟着走） */
+  gap: 3px 14px; margin: 0;
+  font-size: 11.5px; line-height: 15px;
+}
+.resume-sheet .resume-sheet__contact { display: inline-flex; align-items: center; gap: 4px; color: inherit; text-decoration: none; }
+.resume-sheet .resume-sheet__contact svg { flex: 0 0 auto; opacity: .75; }
+
+.resume-sheet .resume-sheet__body { margin-top: 24px; }
+.resume-sheet .resume-sheet__section { margin: 0 0 16px; break-inside: avoid; }
+.resume-sheet .resume-sheet__section-title {
+  margin: 0 0 9px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid #0f172a;
+  font-size: 15.2px;
+  line-height: 20px;
+  font-weight: 700;
+}
+.resume-sheet .resume-sheet__entry { margin: 0 0 7px; break-inside: avoid; }
+.resume-sheet .resume-sheet__line {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
+  margin: 0;
+}
+.resume-sheet .resume-sheet__line strong { font-weight: 700; }
+.resume-sheet .resume-sheet__line--sub { color: #374151; }
+.resume-sheet .resume-sheet__right { flex: 0 0 auto; text-align: right; white-space: nowrap; }
+.resume-sheet .resume-sheet__text { margin: 1px 0 0; color: #374151; white-space: pre-wrap; overflow-wrap: anywhere; }
+.resume-sheet .resume-sheet__bullet { position: relative; margin: 0 0 3px; padding-left: 13px; color: #374151; }
+.resume-sheet .resume-sheet__bullet::before { content: "·"; position: absolute; left: 3px; }
+.resume-sheet .resume-sheet__bullet strong { font-weight: 700; color: #0f172a; }
+
+/*
+ * ---- 移动端：保住「纸」的观感，而不是把 A4 拆成一条窄栏 ----
+ * 原先这里只把 padding 砍到 24px 20px、min-height 改 auto，字号仍是桌面
+ * 绝对 px；页面背景又是纯白、纸面没有任何边界——手机上看起来就是
+ * 「简历的样式没有了」。现在做三件事：
+ * 1) 留白随视口收窄但保留（clamp），不再一刀切；
+ * 2) 补回纸张凭证（边框 + 阴影 + 圆角），白纸叠白底也能看出是一张纸；
+ * 3) 断点对齐到应用统一的 900px（原先 860px，861-900 是真空区）。
+ */
+@media (max-width: 900px) {
+  .resume-sheet {
+    min-height: auto;
+    padding: clamp(20px, 6vw, 40px) clamp(16px, 5vw, 30px);
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    box-shadow: 0 8px 30px rgb(15 23 42 / 10%);
+  }
+  /* 照片在窄屏吃掉约 1/3 宽度，缩得更小一档，把姓名 / 联系方式的空间还回来 */
+  .resume-sheet .resume-sheet__head--photo {
+    --resume-photo-scale: 0.6;
+  }
+  /* 「左标题 + 右时间」的两端布局在窄屏容易挤爆，允许换行 */
+  .resume-sheet .resume-sheet__line {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+  }
+  .resume-sheet .resume-sheet__right {
+    white-space: normal;
+  }
+  .resume-sheet .resume-sheet__bullet {
+    padding-left: 10px;
+  }
+  .resume-sheet .resume-sheet__name {
+    font-size: 22px;
+  }
+  .resume-sheet .resume-sheet__section-title {
+    font-size: 14px;
+  }
+}
