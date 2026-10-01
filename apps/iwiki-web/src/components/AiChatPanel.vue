@@ -2501,7 +2501,8 @@ onUnmounted(() => {
 .ai-panel__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  /* 不用 space-between：换行时它会把品牌推到行尾，右组靠自己的 margin-left:auto 靠右 */
+  justify-content: flex-start;
   gap: 0.375rem 0.5rem;
   padding: 0;
   flex: 1 1 auto;
