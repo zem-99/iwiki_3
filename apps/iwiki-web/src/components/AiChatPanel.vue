@@ -41,7 +41,8 @@ const HERO_PROMPTS = [
 
 const props = withDefaults(
   defineProps<{
-    placement?: 'inline' | 'float';
+    /** inline＝页面内嵌；float＝右下角浮窗；page＝整页模式（会话列表在页面上，面板只负责对话区） */
+    placement?: 'inline' | 'float' | 'page';
     size?: 'default' | 'hero';
     context?: AiContext;
     pageId?: string;
@@ -54,6 +55,7 @@ const props = withDefaults(
 );
 
 const isFloat = computed(() => props.placement === 'float');
+const isPage = computed(() => props.placement === 'page');
 const isHero = computed(() => props.size === 'hero' && !isFloat.value);
 
 const router = useRouter();
@@ -174,7 +176,8 @@ async function refreshAiStatus() {
 }
 
 const inlineExpanded = computed(
-  () => !isFloat.value && (ui.aiInlineFocused || messages.value.length > 0)
+  // 整页模式（page）永远展开：没有「点一下才开始对话」的收起态
+  () => !isFloat.value && (isPage.value || ui.aiInlineFocused || messages.value.length > 0)
 );
 
 const heroChatting = computed(
@@ -920,7 +923,6 @@ function openUrl(url: string) {
 
 /* ---- 浮窗宽度拖拽 + 全局快捷键 ---- */
 
-let widthDragging = false;
 
 /* ---- 浮窗整体拖动：按住头部拖到任意位置，位置记忆；双击头部复位 ---- */
 const floatPosStyle = computed(() => {
@@ -1037,58 +1039,60 @@ function onDragHandleDown(event: PointerEvent) {
 }
 
 /** 双击把手：回到右下角默认位置 */
+/** 右上角「整页打开」：跳到 /ai 整页对话（会话沿用当前这条） */
+function openAiPage() {
+  if (isFloat.value) ui.aiExpanded = false;
+  void router.push({ name: 'ai-chat' });
+}
+
 function onDragHandleDblClick() {
   if (isFloat.value) ui.setAiFloatPos(null);
 }
 
-function onWidthDragStart(e: MouseEvent) {
-  if (!isFloat.value) return;
-  e.preventDefault();
-  widthDragging = true;
-  const startX = e.clientX;
-  const startWidth = ui.aiFloatWidth;
-  const onMove = (ev: MouseEvent) => {
-    if (!widthDragging) return;
-    // 面板贴右缘：向左拖 = 变宽
-    ui.setAiFloatWidth(startWidth + (startX - ev.clientX));
-  };
-  const onUp = () => {
-    widthDragging = false;
-    window.removeEventListener('mousemove', onMove);
-    window.removeEventListener('mouseup', onUp);
-  };
-  window.addEventListener('mousemove', onMove);
-  window.addEventListener('mouseup', onUp);
-}
+/** 浮窗缩放的八个方向（四边 + 四角） */
+type FloatResizeEdge = 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
+const FLOAT_RESIZE_EDGES: FloatResizeEdge[] = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'];
 
-/** 底缘拖拽调高度：向下拖 = 变高 */
-function onHeightDragStart(e: MouseEvent) {
+/**
+ * 八向缩放。浮窗以**右下角**为锚点（贴视口右下，可拖到任意位置后仍按右下偏移记忆）：
+ * - 左缘：向左拖 → 变宽（左边缘跟着鼠标）；
+ * - 上缘：向上拖 → 变高（上边缘跟着鼠标）；
+ * - 右/下缘：边缘跟着鼠标走，宽度/高度相应增减，受「距视口边距」限制（贴边后不再变）；
+ * - 四角＝相邻两边同时生效。
+ * 之前的实现把四角也按「右缘固定」算，拐角处方向与直觉相反，已改为按边分别计算。
+ */
+function onResizeStart(e: MouseEvent, edge: FloatResizeEdge) {
   if (!isFloat.value) return;
   e.preventDefault();
-  const startY = e.clientY;
-  const startHeight = ui.aiFloatHeight;
-  const onMove = (ev: MouseEvent) => {
-    ui.setAiFloatHeight(startHeight + (ev.clientY - startY));
-  };
-  const onUp = () => {
-    window.removeEventListener('mousemove', onMove);
-    window.removeEventListener('mouseup', onUp);
-  };
-  window.addEventListener('mousemove', onMove);
-  window.addEventListener('mouseup', onUp);
-}
-
-/** 右下角斜向手柄：同时调宽高 */
-function onCornerDragStart(e: MouseEvent) {
-  if (!isFloat.value) return;
-  e.preventDefault();
+  e.stopPropagation();
   const startX = e.clientX;
   const startY = e.clientY;
-  const startWidth = ui.aiFloatWidth;
-  const startHeight = ui.aiFloatHeight;
+  const startW = ui.aiFloatWidth;
+  const startH = ui.aiFloatHeight;
+  const startBr = ui.aiFloatPos?.br ?? 20;
+  const startBb = ui.aiFloatPos?.bb ?? 20;
   const onMove = (ev: MouseEvent) => {
-    ui.setAiFloatWidth(startWidth + (startX - ev.clientX));
-    ui.setAiFloatHeight(startHeight + (ev.clientY - startY));
+    const dx = ev.clientX - startX;
+    const dy = ev.clientY - startY;
+    let w = startW;
+    let h = startH;
+    let br = startBr;
+    let bb = startBb;
+    if (edge.includes('w')) w = startW - dx;
+    if (edge.includes('n')) h = startH - dy;
+    if (edge.includes('e')) {
+      const grow = Math.max(0, Math.min(dx, startBr - 8));
+      w = startW + grow;
+      br = startBr - grow;
+    }
+    if (edge.includes('s')) {
+      const grow = Math.max(0, Math.min(dy, startBb - 8));
+      h = startH + grow;
+      bb = startBb - grow;
+    }
+    ui.setAiFloatWidth(w);
+    ui.setAiFloatHeight(h);
+    if (br !== startBr || bb !== startBb) ui.setAiFloatPos({ br, bb });
   };
   const onUp = () => {
     window.removeEventListener('mousemove', onMove);
@@ -1368,6 +1372,7 @@ onUnmounted(() => {
       'ai-panel--hero': isHero,
       'ai-panel--hero-chatting': heroChatting,
       'ai-panel--float': isFloat,
+      'ai-panel--page': isPage,
       'ai-panel--chatting': showHistory,
     }"
   >
@@ -1388,30 +1393,18 @@ onUnmounted(() => {
     </button>
 
     <template v-else>
-      <!-- 浮窗左缘拖拽手柄：横向拖动调整宽度 -->
-      <div
-        v-if="isFloat"
-        class="ai-panel__resize"
-        role="separator"
-        aria-orientation="vertical"
-        title="拖拽调整宽度"
-        @mousedown="onWidthDragStart"
-      />
-      <div
-        v-if="isFloat"
-        class="ai-panel__resize ai-panel__resize--h"
-        role="separator"
-        aria-orientation="horizontal"
-        title="拖拽调整高度"
-        @mousedown="onHeightDragStart"
-      />
-      <div
-        v-if="isFloat"
-        class="ai-panel__corner"
-        role="separator"
-        title="拖拽调整大小"
-        @mousedown="onCornerDragStart"
-      />
+      <!-- 八向缩放手柄：四边 + 四角，透明抓取区（悬停出对应的缩放光标，不画可见把手） -->
+      <template v-if="isFloat">
+        <div
+          v-for="edge in FLOAT_RESIZE_EDGES"
+          :key="edge"
+          class="ai-panel__rz"
+          :class="`ai-panel__rz--${edge}`"
+          :data-edge="edge"
+          aria-hidden="true"
+          @mousedown="onResizeStart($event, edge)"
+        />
+      </template>
       <div class="ai-panel__toolbar">
         <div class="ai-panel__head">
           <button
@@ -1500,6 +1493,18 @@ onUnmounted(() => {
             </svg>
           </button>
           <button
+            v-if="!isPage"
+            type="button"
+            class="ai-panel__expand"
+            title="在整页中打开（新页面只显示 AI 对话）"
+            aria-label="整页打开 AI 对话"
+            @click="openAiPage"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+            </svg>
+          </button>
+          <button
             v-else-if="!isFloat && messages.length === 0"
             type="button"
             class="ai-panel__minimize"
@@ -1515,6 +1520,7 @@ onUnmounted(() => {
         <div class="ai-panel__mount">
           <div class="ai-panel__sessions-wrap">
               <button
+                v-if="!isPage"
                 type="button"
                 class="ai-panel__tool-btn"
                 :aria-expanded="sessionsOpen"
@@ -2036,91 +2042,17 @@ onUnmounted(() => {
   animation: ai-float-in 0.25s var(--iwiki-ease);
 }
 /* 浮窗左缘拖拽手柄 */
-.ai-panel__resize {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 6px;
-  cursor: ew-resize;
-  z-index: 5;
-  background: transparent;
-  transition: background 0.15s ease;
-}
-.ai-panel__resize--h {
-  left: 12px;
-  right: 12px;
-  top: auto;
-  bottom: 0;
-  width: auto;
-  height: 8px;
-  cursor: ns-resize;
-  z-index: 55;
-}
-.ai-panel__corner {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 18px;
-  height: 18px;
-  cursor: nwse-resize;
-  z-index: 60;
-  background: linear-gradient(
-    135deg,
-    transparent 0 50%,
-    color-mix(in srgb, var(--iwiki-text-secondary, #6b7280) 45%, transparent) 50% 58%,
-    transparent 58% 66%,
-    color-mix(in srgb, var(--iwiki-text-secondary, #6b7280) 45%, transparent) 66% 74%,
-    transparent 74%
-  );
-}
-.ai-panel__corner:hover {
-  background: linear-gradient(
-    135deg,
-    transparent 0 50%,
-    var(--iwiki-primary, #4f6ef7) 50% 58%,
-    transparent 58% 66%,
-    var(--iwiki-primary, #4f6ef7) 66% 74%,
-    transparent 74%
-  );
-}
-.ai-panel__resize:hover,
-.ai-panel__resize:active {
-  background: color-mix(in srgb, var(--iwiki-primary, #4f6ef7) 30%, transparent);
-}
-/* 右缘 24px 图钉形态 */
-.ai-pin {
-  position: fixed;
-  right: 0;
-  top: 45%;
-  z-index: 89;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.375rem;
-  width: 24px;
-  padding: 0.625rem 0;
-  border: 1px solid var(--iwiki-border-subtle);
-  border-right: none;
-  border-radius: 8px 0 0 8px;
-  background: var(--iwiki-card);
-  color: var(--iwiki-fg);
-  box-shadow: var(--iwiki-shadow-sm);
-  cursor: pointer;
-}
-.ai-pin:hover {
-  color: var(--iwiki-primary, #4f6ef7);
-}
-.ai-pin__icon {
-  display: inline-flex;
-}
-.ai-pin__label {
-  writing-mode: vertical-rl;
-  font-size: 0.6875rem;
-  letter-spacing: 0.15em;
-  color: var(--iwiki-text-secondary, var(--iwiki-text-2, #6b7280));
-}
-/* 「含全网」勾选 */
+/* 八向缩放：只在四边/四角覆盖透明抓取区，靠光标提示可拖拽，不画可见把手 */
+.ai-panel__rz { position: absolute; z-index: 55; }
+.ai-panel__rz--n { top: 0; left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+.ai-panel__rz--s { bottom: 0; left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+.ai-panel__rz--w { left: 0; top: 10px; bottom: 10px; width: 6px; cursor: ew-resize; }
+.ai-panel__rz--e { right: 0; top: 10px; bottom: 10px; width: 6px; cursor: ew-resize; }
+.ai-panel__rz--nw { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.ai-panel__rz--ne { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.ai-panel__rz--sw { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.ai-panel__rz--se { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+
 .ai-panel__web-toggle {
   display: inline-flex;
   align-items: center;
@@ -2555,6 +2487,38 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 .ai-panel__minimize:hover { background: var(--iwiki-muted); color: var(--iwiki-fg); }
+.ai-panel__expand {
+  display: flex;
+  padding: 0.25rem;
+  border: none;
+  background: transparent;
+  color: var(--iwiki-muted-fg);
+  cursor: pointer;
+  border-radius: var(--iwiki-radius);
+  flex-shrink: 0;
+}
+.ai-panel__expand:hover { background: var(--iwiki-muted); color: var(--iwiki-fg); }
+
+/* 整页模式：面板不再是浮层，铺满宿主列（对话区高度撑满） */
+.ai-panel--page {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  animation: none;
+  overflow: hidden;
+}
+.ai-panel--page .ai-panel__toolbar {
+  border-bottom: 1px solid var(--iwiki-border-subtle);
+}
 
 .ai-panel__mount {
   display: flex;

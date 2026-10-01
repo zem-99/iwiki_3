@@ -1,0 +1,260 @@
+<script setup lang="ts">
+/**
+ * 整页 AI 对话（/ai）：浮窗右上角「整页打开」进入这里。
+ * 版式参照主流 AI 对话站（DeepSeek）：左侧会话列表 + 右侧对话区，
+ * 对话区复用 AiChatPanel 的 page 模式（同一套消息渲染、工具卡片与流式逻辑）。
+ */
+import { computed, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
+import AiChatPanel from '@/components/AiChatPanel.vue';
+import { useAiHomeChatStore, type AiChatSession } from '@/stores/ai-home-chat';
+import { useWikiStore } from '@/stores/wiki';
+
+const router = useRouter();
+const chat = useAiHomeChatStore();
+const wiki = useWikiStore();
+
+/** 会话按最近更新排序（store 里已有 sessionList，这里再兜一层顺序保证） */
+const sessions = computed(() => [...chat.sessionList].sort((a, b) => b.updatedAt - a.updatedAt));
+const busy = computed(() => chat.messages.some((m) => m.streaming));
+
+function label(session: AiChatSession): string {
+  return (session.title ?? '').trim() || '新对话';
+}
+
+function relativeTime(ts: number): string {
+  const diff = Date.now() - ts;
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return `${minutes} 分钟前`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} 天前`;
+  return new Date(ts).toLocaleDateString('zh-CN');
+}
+
+function newChat() {
+  if (busy.value) return;
+  chat.newSession();
+}
+
+function openSession(id: string) {
+  if (id !== chat.activeSessionId) chat.switchSession(id);
+}
+
+function removeSession(id: string) {
+  chat.deleteSession(id);
+}
+
+function backToWiki() {
+  void router.push({ name: 'spaces' });
+}
+
+onMounted(() => {
+  // 「挂载文档」选择器要用到空间/文档元数据：整页路由不在主布局里，自己拉一次
+  void wiki.bootstrap();
+});
+</script>
+
+<template>
+  <div class="ai-page">
+    <aside class="ai-page__side">
+      <div class="ai-page__brand">
+        <span class="ai-page__brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+            <path d="M12 3a7 7 0 0 1 7 7c0 2.5-1.2 4.7-3 6.1V19l-3.5-2.1A7 7 0 1 1 12 3z" />
+          </svg>
+        </span>
+        <span class="ai-page__brand-text">AI 问答</span>
+        <button type="button" class="ai-page__back" title="返回知识库" @click="backToWiki">返回知识库</button>
+      </div>
+
+      <button type="button" class="ai-page__new" :disabled="busy" @click="newChat">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        开启新对话
+      </button>
+
+      <nav class="ai-page__sessions" aria-label="历史对话">
+        <p v-if="!sessions.length" class="ai-page__empty">还没有对话，问一句试试。</p>
+        <div
+          v-for="session in sessions"
+          :key="session.id"
+          class="ai-page__session"
+          :class="{ 'ai-page__session--on': session.id === chat.activeSessionId }"
+        >
+          <button type="button" class="ai-page__session-main" :title="label(session)" @click="openSession(session.id)">
+            <span class="ai-page__session-title">{{ label(session) }}</span>
+            <span class="ai-page__session-time">{{ relativeTime(session.updatedAt) }}</span>
+          </button>
+          <button
+            type="button"
+            class="ai-page__session-del"
+            :aria-label="`删除会话：${label(session)}`"
+            title="删除该会话"
+            @click.stop="removeSession(session.id)"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+      </nav>
+    </aside>
+
+    <main class="ai-page__main">
+      <AiChatPanel placement="page" />
+    </main>
+  </div>
+</template>
+
+<style scoped>
+.ai-page {
+  display: flex;
+  height: 100vh;
+  background: var(--iwiki-bg, #fff);
+  color: var(--iwiki-fg);
+}
+.ai-page__side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 264px;
+  flex: none;
+  padding: 0.875rem 0.75rem;
+  border-right: 1px solid var(--iwiki-border-subtle, #e8eef5);
+  background: var(--iwiki-muted, #f7f8fa);
+}
+.ai-page__brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.25rem;
+}
+.ai-page__brand-icon {
+  display: inline-flex;
+  color: var(--iwiki-primary, #3370ff);
+}
+.ai-page__brand-text {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.ai-page__back {
+  margin-left: auto;
+  padding: 0.125rem 0.5rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--iwiki-muted-fg, #94a3b8);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.ai-page__back:hover {
+  background: var(--iwiki-card, #fff);
+  color: var(--iwiki-fg);
+}
+.ai-page__new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--iwiki-border-subtle, #e8eef5);
+  border-radius: 10px;
+  background: var(--iwiki-card, #fff);
+  color: var(--iwiki-fg);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.ai-page__new:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--iwiki-primary, #3370ff) 45%, transparent);
+  color: var(--iwiki-primary, #3370ff);
+}
+.ai-page__new:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.ai-page__sessions {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.ai-page__empty {
+  margin: 0.5rem 0.375rem;
+  color: var(--iwiki-muted-fg, #94a3b8);
+  font-size: 0.8125rem;
+}
+.ai-page__session {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 8px;
+}
+.ai-page__session:hover {
+  background: var(--iwiki-card, #fff);
+}
+.ai-page__session--on {
+  background: var(--iwiki-primary-soft, #eef4ff);
+}
+.ai-page__session-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.4375rem 0.5rem;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ai-page__session-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+}
+.ai-page__session-time {
+  color: var(--iwiki-muted-fg, #94a3b8);
+  font-size: 0.6875rem;
+}
+.ai-page__session-del {
+  flex: none;
+  display: none;
+  padding: 0.25rem;
+  margin-right: 0.25rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--iwiki-muted-fg, #94a3b8);
+  cursor: pointer;
+}
+.ai-page__session:hover .ai-page__session-del {
+  display: inline-flex;
+}
+.ai-page__session-del:hover {
+  background: var(--iwiki-muted, #eef0f3);
+  color: #c62828;
+}
+.ai-page__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+@media (max-width: 720px) {
+  .ai-page__side {
+    display: none;
+  }
+}
+</style>

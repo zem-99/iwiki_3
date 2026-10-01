@@ -12,6 +12,11 @@ const router = createRouter({
   history: createWebHistory(getAppBasePath()),
   routes: [
     {
+      path: '/ai',
+      name: 'ai-chat',
+      component: () => import('@/views/AiChatView.vue'),
+    },
+    {
       path: '/login',
       name: 'login',
       component: () => import('@/views/LoginView.vue'),
