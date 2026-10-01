@@ -671,6 +671,7 @@ watch(
 
 watch(input, (value) => {
   syncDraft(value);
+  nextTick(autoGrowInput);
 });
 
 watch([effectiveContext, effectivePageId, effectiveSpaceId], () => {
@@ -1408,7 +1409,33 @@ watch(() => chat.messagesRevision, () => {
   if (!abortRef.value) streaming.value = chat.messages.some((m) => m.agentRun?.status === 'running');
 });
 
+/**
+ * 输入框高度跟内容走：空的时候一行高，敲字往上长（到 9rem 停）。
+ * 固定两行时，窄浮窗里会出现「文字在上、＋/发送在下」的错位观感。
+ */
+const INPUT_MAX_PX = 144;
+function autoGrowInput() {
+  const el = inputRef.value;
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, INPUT_MAX_PX)}px`;
+}
+
+/**
+ * 窄屏（手机）：整页模式左侧会话栏是隐藏的，
+ * 工具条上要补回「新建 / 历史」，否则手机上没法开新对话、翻历史。
+ */
+const narrowViewport = ref(false);
+let narrowMq: MediaQueryList | null = null;
+function syncNarrow(event?: MediaQueryListEvent) {
+  narrowViewport.value = event ? event.matches : !!narrowMq?.matches;
+}
+
 onMounted(() => {
+  narrowMq = window.matchMedia('(max-width: 720px)');
+  syncNarrow();
+  narrowMq.addEventListener('change', syncNarrow);
+  nextTick(autoGrowInput);
   window.addEventListener('iwiki-agent-reader-released', resumePendingAgent);
   const pending = chat.messages.find((m) => m.agentRun?.status === 'running');
   if (pending && chat.userId && chat.activeSessionId) void attachAgent(chat.userId, chat.activeSessionId, pending.id, true);
@@ -1435,6 +1462,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  narrowMq?.removeEventListener('change', syncNarrow);
+  narrowMq = null;
   window.removeEventListener('iwiki-agent-reader-released', resumePendingAgent);
   window.removeEventListener('online', onNetworkOnline);
   abortRef.value?.abort();
@@ -1664,7 +1693,7 @@ onUnmounted(() => {
           <!-- 左：会话动作（新建 / 历史 / 写作） -->
           <div class="ai-panel__tools">
             <button
-              v-if="!isPage"
+              v-if="!isPage || narrowViewport"
               type="button"
               class="ai-panel__tool-btn ai-panel__tool-btn--primary"
               :disabled="streaming"
@@ -1678,7 +1707,7 @@ onUnmounted(() => {
             </button>
           <div class="ai-panel__sessions-wrap">
               <button
-                v-if="!isPage"
+                v-if="!isPage || narrowViewport"
                 type="button"
                 class="ai-panel__tool-btn"
                 :aria-expanded="sessionsOpen"
@@ -2191,7 +2220,7 @@ onUnmounted(() => {
               class="ai-panel__textarea"
               :placeholder="placeholder"
               :disabled="streaming"
-              rows="2"
+              rows="1"
               aria-label="向 AI 提问"
               @focus="ui.focusAiInline()"
               @keydown="onComposerKeydown"
@@ -2473,10 +2502,12 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.375rem 0.5rem;
   padding: 0;
   flex: 1 1 auto;
   min-width: 0;
+  /* 窄浮窗/手机放不下时右组整组换行，而不是把标题压住 */
+  flex-wrap: wrap;
 }
 .ai-panel__head-left {
   display: flex;
@@ -2489,9 +2520,11 @@ onUnmounted(() => {
 .ai-panel__head-right {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 0.375rem;
   margin-left: auto;
-  flex-shrink: 0;
+  min-width: 0;
 }
 .ai-panel__head-sep {
   width: 1px;
@@ -2504,7 +2537,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 0.4375rem;
-  flex-shrink: 0;
+  min-width: 0;
 }
 .ai-panel__brand-icon {
   display: flex;
@@ -2517,6 +2550,9 @@ onUnmounted(() => {
   color: var(--iwiki-primary);
 }
 .ai-panel__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--iwiki-fg);
@@ -3513,7 +3549,8 @@ onUnmounted(() => {
 .ai-panel__textarea {
   flex: 1;
   min-width: 0;
-  min-height: 2.75rem;
+  /* 空的时候就是一行高，敲字自动长高（autoGrowInput），窄窗里才不会「字在上面、按钮在下面」 */
+  height: 2.5rem;
   max-height: 9rem;
   padding: 0.5rem 0.625rem;
   border: none;
@@ -3827,6 +3864,7 @@ onUnmounted(() => {
 .ai-panel--float .ai-panel__mount { width: 100%; }
 /* 浮窗窄：挂载值收窄，保证第二行工具条一行放得下 */
 .ai-panel--float .ai-panel__mount-value { max-width: 5.5rem; }
+.ai-panel--float .ai-panel__model-btn { max-width: 6.5rem; }
 .ai-panel--float :is(.ai-panel__sessions-wrap, .ai-panel__model-wrap, .ai-panel__writing-wrap, .ai-panel__mount-wrap) {
   position: static;
 }
@@ -3849,6 +3887,14 @@ onUnmounted(() => {
   .ai-panel__prompts .ai-panel__prompts-list { grid-template-columns: minmax(0, 1fr); }
   .ai-panel--float.ai-panel--chatting { height: calc(100dvh - 3rem); }
   .ai-panel--float .ai-panel__composer { padding-bottom: max(0.875rem, env(safe-area-inset-bottom)); }
+  /* 手机：触摸目标放大到 34–38px、底部贴安全区、工具条留白收紧 */
+  .ai-panel--page .ai-panel__composer { padding: 0.625rem 0.875rem max(1rem, env(safe-area-inset-bottom)); }
+  .ai-panel--page .ai-panel__toolbar { padding: 0.5rem 0.75rem; }
+  .ai-panel__attach { width: 2.125rem; height: 2.125rem; margin-inline: 0.125rem; }
+  .ai-panel--page .ai-panel__send { width: 2.375rem; height: 2.375rem; }
+  .ai-panel__picker { max-height: 46vh; }
+  .ai-panel__attachment { max-width: 100%; }
+  .ai-panel__attachments { gap: 0.3125rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ai-panel--float,
