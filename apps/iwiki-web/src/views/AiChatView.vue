@@ -70,6 +70,13 @@ function backToWiki() {
   void router.push({ name: 'spaces' });
 }
 
+function goProfile() {
+  void router.push({ name: 'profile' });
+}
+
+const meName = computed(() => (wiki.currentUser?.name ?? '').trim() || '我');
+const meInitial = computed(() => meName.value.slice(0, 1).toUpperCase());
+
 onMounted(() => {
   // 「挂载文档」选择器要用到空间/文档元数据：整页路由不在主布局里，自己拉一次
   void wiki.bootstrap();
@@ -124,6 +131,12 @@ onMounted(() => {
           </div>
         </template>
       </nav>
+
+      <div class="ai-page__me">
+        <span class="ai-page__me-avatar" aria-hidden="true">{{ meInitial }}</span>
+        <span class="ai-page__me-name">{{ meName }}</span>
+        <button type="button" class="ai-page__me-more" title="账号与设置" @click="goProfile">···</button>
+      </div>
     </aside>
 
     <main class="ai-page__main">
@@ -142,18 +155,18 @@ onMounted(() => {
 .ai-page__side {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  width: 264px;
+  gap: 0.625rem;
+  width: 268px;
   flex: none;
-  padding: 0.875rem 0.75rem;
-  border-right: 1px solid var(--iwiki-border-subtle, #e8eef5);
-  background: var(--iwiki-muted, #f7f8fa);
+  padding: 0.875rem 0.6875rem 0.625rem;
+  border-right: 1px solid var(--iwiki-border-subtle, #ececf1);
+  background: #fbfbfc;
 }
 .ai-page__brand {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0 0.25rem;
+  padding: 0.125rem 0.375rem 0.375rem;
 }
 .ai-page__brand-icon {
   display: inline-flex;
@@ -184,18 +197,22 @@ onMounted(() => {
   justify-content: center;
   gap: 0.375rem;
   width: 100%;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--iwiki-border-subtle, #e8eef5);
-  border-radius: 10px;
+  padding: 0.5625rem 0.75rem;
+  border: 1px solid var(--iwiki-border-subtle, #e6e8ee);
+  border-radius: 999px;
   background: var(--iwiki-card, #fff);
   color: var(--iwiki-fg);
   font: inherit;
   font-size: 0.8125rem;
+  font-weight: 500;
   cursor: pointer;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
 }
 .ai-page__new:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--iwiki-primary, #3370ff) 45%, transparent);
+  border-color: color-mix(in srgb, var(--iwiki-primary, #3370ff) 40%, transparent);
   color: var(--iwiki-primary, #3370ff);
+  box-shadow: 0 4px 14px -8px rgb(51 112 255 / 45%);
 }
 .ai-page__new:disabled {
   opacity: 0.55;
@@ -210,9 +227,20 @@ onMounted(() => {
   gap: 0.125rem;
 }
 .ai-page__group {
-  margin: 0.75rem 0.375rem 0.25rem;
-  color: var(--iwiki-muted-fg, #94a3b8);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.875rem 0.5rem 0.3125rem;
+  color: #9aa3b2;
   font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+.ai-page__group::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: #eef0f5;
 }
 .ai-page__empty {
   margin: 0.5rem 0.375rem;
@@ -223,21 +251,26 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  border-radius: 8px;
+  border-radius: 10px;
+  transition: background 0.12s ease;
 }
 .ai-page__session:hover {
-  background: var(--iwiki-card, #fff);
+  background: #f1f3f7;
 }
 .ai-page__session--on {
-  background: var(--iwiki-primary-soft, #eef4ff);
+  background: color-mix(in srgb, var(--iwiki-primary, #3370ff) 9%, #fff);
+}
+.ai-page__session--on .ai-page__session-title {
+  color: var(--iwiki-primary, #3370ff);
+  font-weight: 500;
 }
 .ai-page__session-main {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.125rem;
-  padding: 0.4375rem 0.5rem;
+  gap: 0.0625rem;
+  padding: 0.4375rem 0.5625rem;
   border: none;
   background: transparent;
   color: inherit;
@@ -252,8 +285,54 @@ onMounted(() => {
   font-size: 0.8125rem;
 }
 .ai-page__session-time {
-  color: var(--iwiki-muted-fg, #94a3b8);
+  color: #a7aeba;
   font-size: 0.6875rem;
+}
+
+/* 底部用户行（对齐主流对话站侧栏） */
+.ai-page__me {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.5rem 0.375rem;
+  margin-top: 0.25rem;
+  border-top: 1px solid #eef0f5;
+}
+.ai-page__me-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #eef3ff, #dbe6ff);
+  color: var(--iwiki-primary, #3370ff);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.ai-page__me-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+}
+.ai-page__me-more {
+  flex: none;
+  padding: 0 0.25rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--iwiki-muted-fg, #94a3b8);
+  font: inherit;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+.ai-page__me-more:hover {
+  background: #eef0f5;
+  color: var(--iwiki-fg);
 }
 .ai-page__session-del {
   flex: none;

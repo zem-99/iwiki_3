@@ -56,6 +56,8 @@ const props = withDefaults(
 
 const isFloat = computed(() => props.placement === 'float');
 const isPage = computed(() => props.placement === 'page');
+/** 整页模式的顶栏标题＝当前会话名（浮窗/内嵌仍显示产品名） */
+const pageTitle = computed(() => (chat.activeSession?.title ?? '').trim() || '新对话');
 const isHero = computed(() => props.size === 'hero' && !isFloat.value);
 
 const router = useRouter();
@@ -1426,7 +1428,7 @@ onUnmounted(() => {
                   <path d="M12 3a7 7 0 0 1 7 7c0 2.5-1.2 4.7-3 6.1V19l-3.5-2.1A7 7 0 1 1 12 3z"/>
                 </svg>
               </span>
-              <span class="ai-panel__title">AI 问答</span>
+              <span class="ai-panel__title">{{ isPage ? pageTitle : 'AI 问答' }}</span>
             </div>
 
             <div v-if="modelOptions.length > 0" class="ai-panel__model-wrap">
@@ -1898,20 +1900,45 @@ onUnmounted(() => {
           </article>
         </div>
 
-        <!-- 浮窗空会话欢迎语 + 示例问题（按上下文微调） -->
+        <!-- 空会话欢迎区：浮窗走紧凑版，整页模式走「大标题 + 示例卡片」版 -->
         <div v-else-if="isFloat || isPage" class="ai-panel__greet" :class="{ 'ai-panel__greet--page': isPage }">
-          <p class="ai-panel__greet-text">{{ welcomeText }}</p>
-          <div class="ai-panel__prompts-list">
-            <button
-              v-for="q in examplePrompts"
-              :key="q"
-              type="button"
-              class="ai-panel__prompt-chip"
-              @click="applyPrompt(q)"
-            >
-              {{ q }}
-            </button>
-          </div>
+          <template v-if="isPage">
+            <span class="ai-panel__greet-glyph" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                <path d="M12 3a7 7 0 0 1 7 7c0 2.5-1.2 4.7-3 6.1V19l-3.5-2.1A7 7 0 1 1 12 3z" />
+              </svg>
+            </span>
+            <p class="ai-panel__greet-title">有什么可以帮你？</p>
+            <p class="ai-panel__greet-text">{{ welcomeText }}</p>
+            <div class="ai-panel__suggestions">
+              <button
+                v-for="q in examplePrompts"
+                :key="q"
+                type="button"
+                class="ai-panel__suggestion"
+                @click="applyPrompt(q)"
+              >
+                <span class="ai-panel__suggestion-text">{{ q }}</span>
+                <svg class="ai-panel__suggestion-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 17 17 7M9 7h8v8" />
+                </svg>
+              </button>
+            </div>
+          </template>
+          <template v-else>
+            <p class="ai-panel__greet-text">{{ welcomeText }}</p>
+            <div class="ai-panel__prompts-list">
+              <button
+                v-for="q in examplePrompts"
+                :key="q"
+                type="button"
+                class="ai-panel__prompt-chip"
+                @click="applyPrompt(q)"
+              >
+                {{ q }}
+              </button>
+            </div>
+          </template>
         </div>
 
         <form
@@ -2519,8 +2546,44 @@ onUnmounted(() => {
   animation: none;
   overflow: hidden;
 }
+/* 整页模式：顶栏做成「会话标题 + 右侧工具」的聊天头，去掉重复品牌名 */
 .ai-panel--page .ai-panel__toolbar {
   border-bottom: 1px solid var(--iwiki-border-subtle);
+  background: var(--iwiki-card, #fff);
+}
+.ai-panel--page .ai-panel__title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+/* 整页输入区：白底 + 圆角 + 浅投影，发送键做成圆形主按钮（对齐主流对话站） */
+.ai-panel--page .ai-panel__composer {
+  border-top: none;
+  background: transparent;
+  padding: 0.75rem 1.5rem 1.25rem;
+}
+.ai-panel--page .ai-panel__input-shell {
+  padding: 0.5rem 0.5rem 0.5rem 0.875rem;
+  border: 1px solid var(--iwiki-border-subtle, #e6e8ee);
+  border-radius: 16px;
+  background: var(--iwiki-card, #fff);
+  box-shadow: 0 2px 12px -4px rgb(15 23 42 / 8%);
+}
+.ai-panel--page .ai-panel__input-shell:focus-within {
+  border-color: color-mix(in srgb, var(--iwiki-primary) 45%, var(--iwiki-border-subtle));
+  box-shadow: 0 4px 18px -6px rgb(51 112 255 / 22%);
+}
+.ai-panel--page .ai-panel__textarea {
+  padding: 0.4375rem 0.5rem;
+  font-size: 0.9375rem;
+}
+.ai-panel--page .ai-panel__send {
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: 50%;
+}
+.ai-panel--page .ai-panel__composer-tip {
+  text-align: center;
 }
 
 .ai-panel__mount {
@@ -3085,18 +3148,82 @@ onUnmounted(() => {
   padding: 1.5rem 1rem;
   overflow-y: auto;
 }
+/* 整页欢迎区：居中大标题 + 说明 + 示例卡片（对齐主流对话站的首屏） */
 .ai-panel__greet--page {
-  padding: 2.5rem 1.5rem;
-  gap: 1.125rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  padding: 3rem 1.5rem 2rem;
+}
+.ai-panel__greet-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 0.375rem;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #eef3ff, #f7f9ff);
+  color: var(--iwiki-primary, #3370ff);
+  box-shadow: inset 0 0 0 1px rgb(51 112 255 / 12%);
+}
+.ai-panel__greet-title {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--iwiki-fg);
 }
 .ai-panel__greet--page .ai-panel__greet-text {
-  max-width: 34rem;
-  font-size: 1rem;
+  margin: 0;
+  max-width: 30rem;
+  font-size: 0.875rem;
+  line-height: 1.6;
   text-align: center;
+  color: var(--iwiki-muted-fg, #94a3b8);
 }
-.ai-panel__greet--page .ai-panel__prompts-list {
-  justify-content: center;
-  flex-wrap: wrap;
+.ai-panel__suggestions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 40rem;
+  margin-top: 1.125rem;
+}
+.ai-panel__suggestion {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6875rem 0.8125rem;
+  border: 1px solid var(--iwiki-border-subtle, #e6e8ee);
+  border-radius: 12px;
+  background: var(--iwiki-card, #fff);
+  color: var(--iwiki-fg);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+.ai-panel__suggestion:hover {
+  border-color: color-mix(in srgb, var(--iwiki-primary, #3370ff) 40%, transparent);
+  box-shadow: 0 4px 14px -6px rgb(51 112 255 / 35%);
+  transform: translateY(-1px);
+}
+.ai-panel__suggestion-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-panel__suggestion-arrow {
+  flex: none;
+  color: var(--iwiki-muted-fg, #b6bdc9);
+  transition: color 0.15s ease;
+}
+.ai-panel__suggestion:hover .ai-panel__suggestion-arrow {
+  color: var(--iwiki-primary, #3370ff);
 }
 .ai-panel__greet-text {
   margin: 0;
