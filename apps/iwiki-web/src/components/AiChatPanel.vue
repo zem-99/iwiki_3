@@ -122,8 +122,8 @@ function ensureSessionReady() {
   chat.ensureActive();
   const session = chat.activeSession;
   if (!session) return;
-  // 空会话跟随当前页面上下文默认挂载
-  if (session.messages.length === 0) {
+  // 空会话跟随当前页面上下文默认挂载；用户自己设过挂载范围就不再动它
+  if (session.messages.length === 0 && !session.mount.userSet) {
     const next = defaultMount();
     const cur = session.mount;
     const changed =
@@ -312,16 +312,22 @@ watch(pickerOpen, (open) => {
 const pickerPages = computed(() => pickerResults.value);
 
 const mountedPageChips = computed(() => {
-  const ids = currentMount.value.pageIds ?? [];
-  return ids
-    .map((id) => wiki.getPage(id))
-    .filter((p): p is NonNullable<typeof p> => !!p);
+  const mount = currentMount.value;
+  return (mount.pageIds ?? []).map((id) => ({
+    id,
+    // 文档不在本地 store（比如在别的空间）时退回挂载时记下的标题
+    title: wiki.getPage(id)?.title ?? mount.pageTitles?.[id] ?? '（已挂载文档）',
+  }));
 });
 
 /** 发给 Agent 的挂载清单（自选文档模式）：带上标题，模型才知道该读哪几篇 */
 const mountedDocsForRequest = computed(() => {
-  if (currentMount.value.mode !== 'pages') return undefined;
-  const docs = (currentMount.value.pageIds ?? []).map((id) => ({ id, title: wiki.getPage(id)?.title }));
+  const mount = currentMount.value;
+  if (mount.mode !== 'pages') return undefined;
+  const docs = (mount.pageIds ?? []).map((id) => ({
+    id,
+    title: wiki.getPage(id)?.title ?? mount.pageTitles?.[id],
+  }));
   return docs.length ? docs : undefined;
 });
 
@@ -542,12 +548,15 @@ function openDocPicker() {
   mountOpen.value = false;
   sessionsOpen.value = false;
   if (currentMount.value.mode !== 'pages') {
-    const seed = effectivePageId.value ? [effectivePageId.value] : currentMount.value.pageIds ?? [];
+    const seedId = effectivePageId.value;
+    const seedPage = seedId ? wiki.getPage(seedId) : null;
+    const seed = seedId ? [seedId] : currentMount.value.pageIds ?? [];
     chat.setMount({
       mode: 'pages',
       spaceId: effectiveSpaceId.value,
       pageIds: seed,
-    });
+      pageTitles: seedPage ? { [seedPage.id]: seedPage.title } : undefined,
+    }, { user: true });
   }
   pickerOpen.value = !pickerOpen.value;
 }
@@ -575,11 +584,11 @@ function applyMountMode(mode: AiMountMode) {
       mode: 'document',
       pageId: effectivePageId.value,
       spaceId: effectiveSpaceId.value,
-    });
+    }, { user: true });
   } else if (mode === 'space' && effectiveSpaceId.value) {
-    chat.setMount({ mode: 'space', spaceId: effectiveSpaceId.value });
+    chat.setMount({ mode: 'space', spaceId: effectiveSpaceId.value }, { user: true });
   } else {
-    chat.setMount({ mode: 'global' });
+    chat.setMount({ mode: 'global' }, { user: true });
   }
   mountOpen.value = false;
   pickerOpen.value = false;
@@ -588,13 +597,22 @@ function applyMountMode(mode: AiMountMode) {
 function togglePickerPage(pageId: string) {
   const mount = currentMount.value;
   const set = new Set(mount.mode === 'pages' ? mount.pageIds ?? [] : []);
-  if (set.has(pageId)) set.delete(pageId);
-  else set.add(pageId);
+  const titles = { ...mount.pageTitles };
+  if (set.has(pageId)) {
+    set.delete(pageId);
+    delete titles[pageId];
+  } else {
+    set.add(pageId);
+    const hit = pickerPages.value.find((p) => p.id === pageId);
+    const title = hit?.title ?? wiki.getPage(pageId)?.title;
+    if (title) titles[pageId] = title;
+  }
   chat.setMount({
     mode: 'pages',
     spaceId: effectiveSpaceId.value,
     pageIds: [...set],
-  });
+    pageTitles: titles,
+  }, { user: true });
 }
 
 function isPageMounted(pageId: string) {
@@ -607,7 +625,7 @@ function removeMountedPage(pageId: string) {
     mode: 'pages',
     spaceId: effectiveSpaceId.value,
     pageIds: ids,
-  });
+  }, { user: true });
 }
 
 watch(

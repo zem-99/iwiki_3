@@ -60,8 +60,16 @@ export type AiMountConfig = {
   pageId?: string;
   /** pages 模式：显式挂载的文档 id */
   pageIds?: string[];
+  /** 挂载时的文档标题：wiki store 里没有这篇时仍能显示标题、也能告诉模型 */
+  pageTitles?: Record<string, string>;
   /** 附加的本地文件（切换挂载范围时保留） */
   localDocs?: AiLocalDoc[];
+  /**
+   * 用户手动设过挂载范围/挂过文件。
+   * 空会话会跟随当前页面自动挂载，但绝不能把用户刚选好的范围冲掉——
+   * 之前「新建对话里挂好文档 → 一发问就被重置成全库」，模型于是说读不到。
+   */
+  userSet?: boolean;
 };
 
 export type AiChatSession = {
@@ -520,13 +528,19 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
     persist();
   }
 
-  function setMount(mount: AiMountConfig) {
+  /**
+   * @param user 是不是用户手动设的（自动跟随页面上下文时传 false，别覆盖用户的选择）
+   */
+  function setMount(mount: AiMountConfig, opts: { user?: boolean } = {}) {
     const s = ensureActive();
     s.mount = {
       ...mount,
       pageIds: mount.pageIds ? [...mount.pageIds] : undefined,
+      // 标题表按 id 合并累积：换挂载范围时不丢已记下的标题
+      pageTitles: { ...s.mount.pageTitles, ...mount.pageTitles },
       // 本地文件不随「挂载范围」切换一起丢：只有显式传入才覆盖
       localDocs: mount.localDocs ? [...mount.localDocs] : s.mount.localDocs,
+      userSet: opts.user ? true : mount.userSet,
     };
     s.updatedAt = Date.now();
     persist();
@@ -535,7 +549,7 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
   /** 增删本地文件（挂载范围不变） */
   function setLocalDocs(docs: AiLocalDoc[]) {
     const s = ensureActive();
-    s.mount = { ...s.mount, localDocs: docs.length ? [...docs] : undefined };
+    s.mount = { ...s.mount, localDocs: docs.length ? [...docs] : undefined, userSet: true };
     s.updatedAt = Date.now();
     persist();
   }
