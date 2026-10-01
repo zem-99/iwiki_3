@@ -95,7 +95,8 @@ function storageKey(userId: string) {
 
 /** 落盘版本号：只有一个随机串，用来在窗口获得焦点时廉价判断「别的标签页写过了吗」 */
 function revKey(userId: string) {
-  return `${STORAGE_PREFIX}:rev:${userId}`;
+  // 注意别跟主存储 key 前缀撞车（按前缀扫 key 的代码会把主存储读混）
+  return `${STORAGE_PREFIX}-rev:${userId}`;
 }
 
 /** 墓碑上限：会话本身就有上限，墓碑留最近一批够用了 */
