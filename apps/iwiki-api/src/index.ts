@@ -35,6 +35,7 @@ import { isRagVectorConfigured } from './services/rag-settings.js';
 import { migrateLegacySecrets } from './services/secret-migration.js';
 import { ensureCodeWikiSpace } from './services/code-wiki-space.js';
 import { backfillCodeWikiSubSpaces } from './services/code-wiki.js';
+import { backfillCollectionSpaces } from './services/collection-space.js';
 import { startCodeWikiWorker } from './services/code-wiki-queue.js';
 import { getUploadDir } from './services/upload-store.js';
 import { apiConcurrencyMiddleware, getApiConcurrencyStatus } from './services/api-concurrency.js';
@@ -67,6 +68,8 @@ ensureBootstrapAdmins();
 ensureDefaultTeam();
 ensureCodeWikiSpace();
 backfillCodeWikiSubSpaces();
+// 历史收集补建收集空间（幂等：只处理没有收集空间的收集）
+backfillCollectionSpaces();
 // 把 .env / 明文密钥一次性迁移为数据库 SM4 密文（幂等）
 migrateLegacySecrets();
 startCodeWikiWorker();

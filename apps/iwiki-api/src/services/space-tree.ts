@@ -8,6 +8,7 @@ import {
   getAllowedUserIdsByPage,
   getUserNameMap,
 } from './permission.js';
+import { deletePageRagChunks } from './rag-index.js';
 
 /** 递归收集空间及其全部后代子空间 id（含自身，防环） */
 export function collectSpaceSubtreeIds(spaceId: string): string[] {
@@ -44,12 +45,16 @@ export function collectSpacePageIds(spaceIds: string[]): string[] {
  * SQLite 外键开启 ON DELETE CASCADE，删除 spaces 行会连带清理 page_allowed_users /
  * page_drafts / page_views / page_rag_chunks 等子表；这里只需先把 pages 行删掉
  * （pages.spaces 外键是 CASCADE，反之 spaces 被删时 pages 不会自动删，必须手动）。
+ *
+ * RAG 必须在删 pages **之前**清：page_rag_chunks 是 ON DELETE CASCADE，
+ * 页面一删，向量表 rag_chunks_vec0 里的行就成了查不到 rowid 的孤儿，永远删不掉。
  */
 export function deleteSpaceCascade(spaceId: string): { spaceIds: string[]; pageIds: string[] } {
   const spaceIds = collectSpaceSubtreeIds(spaceId);
   const pageIds = collectSpacePageIds(spaceIds);
   const placeholders = spaceIds.map(() => '?').join(',');
   const tx = db.transaction(() => {
+    for (const pageId of pageIds) deletePageRagChunks(pageId);
     if (pageIds.length) {
       const ph = pageIds.map(() => '?').join(',');
       db.prepare(`DELETE FROM pages WHERE id IN (${ph})`).run(...pageIds);
