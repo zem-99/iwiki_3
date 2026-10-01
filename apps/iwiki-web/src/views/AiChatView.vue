@@ -123,10 +123,9 @@ onMounted(() => {
     </aside>
 
     <main class="ai-page__main">
-      <!-- 背景装饰：淡网格 + 冷色柔光 + 线框立方体（透明度极低，且都在边角，不压正文） -->
+      <!-- 背景装饰：通铺淡网格 + 两处线框立方体（透明度极低、位置固定、不压正文） -->
       <div class="ai-page__bg" aria-hidden="true">
         <div class="ai-page__bg-grid"></div>
-        <div class="ai-page__bg-glow"></div>
         <svg class="ai-page__bg-art ai-page__bg-art--tr" viewBox="-230 -230 460 460" fill="none" aria-hidden="true">
           <g class="ai-page__bg-rings">
             <circle cx="0" cy="0" r="82" opacity="0.12" />
@@ -369,42 +368,33 @@ onMounted(() => {
   position: relative;
   z-index: 1;
 }
+/* 整页白底 + 通铺网格：从顶栏到输入框是同一块背景，不随内容变化 */
 .ai-page__bg {
   position: absolute;
   inset: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+  background: var(--iwiki-card, #fff);
 }
-/* 淡网格：越往下越淡，底部输入区保持干净 */
 .ai-page__bg-grid {
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(to right, rgb(15 23 42 / 3.4%) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(15 23 42 / 3.4%) 1px, transparent 1px);
+    linear-gradient(to right, rgb(15 23 42 / 3.2%) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(15 23 42 / 3.2%) 1px, transparent 1px);
   background-size: 72px 72px;
-  mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 92%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 46%, transparent 92%);
-}
-/* 冷色柔光只落在两个角上 */
-.ai-page__bg-glow {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(44rem 24rem at 92% -10%, color-mix(in srgb, var(--iwiki-primary, #3370ff) 8%, transparent), transparent 72%),
-    radial-gradient(36rem 20rem at 2% 106%, color-mix(in srgb, #38bdf8 8%, transparent), transparent 74%);
 }
 .ai-page__bg-art {
   position: absolute;
   color: var(--iwiki-primary, #3370ff);
 }
-/* 右上：同心圆环 + 线框立方体，大半探出画布外，只留一角做纹理 */
+/* 右上：同心圆环 + 线框立方体（圆心与立方体同心），只让最外几圈探出右边缘 */
 .ai-page__bg-art--tr {
-  top: -134px;
-  right: -78px;
-  width: 430px;
-  height: 430px;
+  top: 18px;
+  right: -70px;
+  width: 380px;
+  height: 380px;
 }
 .ai-page__bg-rings circle {
   fill: none;
@@ -415,18 +405,21 @@ onMounted(() => {
   stroke: currentColor;
   stroke-width: 1.6;
   stroke-linejoin: round;
-  opacity: 0.15;
+  opacity: 0.16;
 }
-/* 左下：一个小立方体做呼应 */
+/* 左下：同样大小的一个小立方体做呼应（不旋转，免得看着歪） */
 .ai-page__bg-art--bl {
-  bottom: -104px;
-  left: -72px;
-  width: 300px;
-  height: 300px;
-  transform: rotate(8deg);
+  bottom: 88px;
+  left: 14px;
+  width: 190px;
+  height: 190px;
 }
 .ai-page__bg-art--bl .ai-page__bg-cube {
-  opacity: 0.11;
+  opacity: 0.12;
+}
+/* 窗口不够宽时正文两侧没有余量，收掉图形只留网格 */
+@media (max-width: 1320px) {
+  .ai-page__bg-art { display: none; }
 }
 @media (max-width: 720px) {
   .ai-page__side {

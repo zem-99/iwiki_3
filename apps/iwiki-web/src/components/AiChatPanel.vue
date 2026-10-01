@@ -1420,7 +1420,13 @@ onUnmounted(() => {
             title="按住拖动移动面板 · 双击回到底部"
             @pointerdown.stop="onDragHandleDown"
             @dblclick="onDragHandleDblClick"
-          >⠿</button>
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="9" cy="7" r="1.5"/><circle cx="15" cy="7" r="1.5"/>
+              <circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/>
+              <circle cx="9" cy="17" r="1.5"/><circle cx="15" cy="17" r="1.5"/>
+            </svg>
+          </button>
           <div class="ai-panel__head-left">
             <div class="ai-panel__brand">
               <span class="ai-panel__brand-icon" aria-hidden="true">
@@ -1523,6 +1529,21 @@ onUnmounted(() => {
         </div>
 
         <div class="ai-panel__mount">
+          <!-- 左：会话动作（新建 / 历史 / 写作） -->
+          <div class="ai-panel__tools">
+            <button
+              v-if="!isPage"
+              type="button"
+              class="ai-panel__tool-btn ai-panel__tool-btn--primary"
+              :disabled="streaming"
+              title="新建对话"
+              @click="createNewChat"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M12 5v14M5 12h14"/>
+              </svg>
+              新建
+            </button>
           <div class="ai-panel__sessions-wrap">
               <button
                 v-if="!isPage"
@@ -1532,8 +1553,12 @@ onUnmounted(() => {
                 title="历史对话"
                 @click="sessionsOpen = !sessionsOpen; mountOpen = false; modelOpen = false; writingOpen = false"
               >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8.25"/>
+                  <path d="M12 7.5V12l3 1.8"/>
+                </svg>
                 历史
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <svg class="ai-panel__tool-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M6 9l6 6 6-6"/>
                 </svg>
               </button>
@@ -1576,16 +1601,6 @@ onUnmounted(() => {
               </div>
             </div>
 
-            <button
-              type="button"
-              class="ai-panel__tool-btn ai-panel__tool-btn--primary"
-              :disabled="streaming"
-              title="新建对话"
-              @click="createNewChat"
-            >
-              新建
-            </button>
-
           <div v-if="canUseWriting" class="ai-panel__writing-wrap">
               <button
                 type="button"
@@ -1595,8 +1610,12 @@ onUnmounted(() => {
                 title="写作助手"
                 @click="toggleWriting"
               >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                  <path d="M4 20h4L19 9l-4-4L4 16v4z"/>
+                  <path d="M14.5 5.5l4 4"/>
+                </svg>
                 写作
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <svg class="ai-panel__tool-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M6 9l6 6 6-6"/>
                 </svg>
               </button>
@@ -1621,16 +1640,23 @@ onUnmounted(() => {
               </div>
             </div>
 
-          <div class="ai-panel__mount-wrap">
+          </div>
+
+          <!-- 右：检索范围（挂载 / 全网） -->
+          <div class="ai-panel__scope">
+            <div class="ai-panel__mount-wrap">
             <button
               type="button"
               class="ai-panel__mount-btn"
               :aria-expanded="mountOpen"
+              title="挂载范围：决定 AI 检索哪些文档"
               @click="mountOpen = !mountOpen; sessionsOpen = false; modelOpen = false; writingOpen = false"
             >
-              <span class="ai-panel__mount-label">挂载</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M20 11.5 12.3 19.2a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.6 1.6 0 0 1-2.2-2.2l7.4-7.4"/>
+              </svg>
               <span class="ai-panel__mount-value">{{ mountLabel }}</span>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <svg class="ai-panel__tool-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M6 9l6 6 6-6"/>
               </svg>
             </button>
@@ -1646,24 +1672,30 @@ onUnmounted(() => {
               >
                 {{ opt.label }}
               </button>
+              <button
+                v-if="currentMount.mode === 'pages' || effectiveSpaceId || effectivePageId"
+                type="button"
+                class="ai-panel__mount-item ai-panel__mount-item--add"
+                @click="openDocPicker"
+              >
+                ＋ 添加文档…
+              </button>
             </div>
+            </div>
+            <label
+              v-if="agentActive"
+              class="ai-panel__web-toggle"
+              :class="{ 'ai-panel__web-toggle--on': webIncluded }"
+              title="开启后 Agent 可使用全网搜索工具补充知识库没有的内容"
+            >
+              <input v-model="webIncluded" type="checkbox" />
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.5"/>
+                <path d="M3.5 12h17M12 3.5c2.2 2.3 3.3 5.3 3.3 8.5S14.2 18.2 12 20.5c-2.2-2.3-3.3-5.3-3.3-8.5S9.8 5.8 12 3.5z"/>
+              </svg>
+              <span>全网</span>
+            </label>
           </div>
-          <button
-            v-if="currentMount.mode === 'pages' || effectiveSpaceId || effectivePageId"
-            type="button"
-            class="ai-panel__mount-add"
-            @click="openDocPicker"
-          >
-            添加文档
-          </button>
-          <label
-            v-if="agentActive"
-            class="ai-panel__web-toggle"
-            title="开启后 Agent 可使用全网搜索工具补充知识库没有的内容"
-          >
-            <input v-model="webIncluded" type="checkbox" />
-            <span>含全网</span>
-          </label>
         </div>
 
       </div>
@@ -2083,19 +2115,32 @@ onUnmounted(() => {
 .ai-panel__rz--sw { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
 .ai-panel__rz--se { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; }
 
+/* 全网开关做成和同排一致的胶囊：整块 label 就是开关，选中态变蓝 */
 .ai-panel__web-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3125rem;
-  font-size: 0.75rem;
-  color: var(--iwiki-text-secondary, var(--iwiki-text-2, #6b7280));
   cursor: pointer;
   white-space: nowrap;
   user-select: none;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 .ai-panel__web-toggle input {
-  accent-color: var(--iwiki-primary, #4f6ef7);
-  cursor: pointer;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.ai-panel__web-toggle--on {
+  border-color: color-mix(in srgb, var(--iwiki-primary) 34%, transparent) !important;
+  background: color-mix(in srgb, var(--iwiki-primary) 8%, var(--iwiki-card)) !important;
+  color: var(--iwiki-primary) !important;
+}
+.ai-panel__web-toggle:hover {
+  border-color: color-mix(in srgb, var(--iwiki-primary) 32%, transparent);
+  color: var(--iwiki-primary);
+}
+.ai-panel__web-toggle:focus-within {
+  outline: 2px solid var(--iwiki-primary);
+  outline-offset: 2px;
 }
 /* Agent 步骤卡片容器 */
 .ai-msg__steps {
@@ -2500,6 +2545,15 @@ onUnmounted(() => {
 }
 .ai-panel__model-item:hover,
 .ai-panel__mount-item:hover { background: var(--iwiki-muted); }
+/* 「添加文档」并进挂载菜单，用分隔线和小字区分于「选择范围」 */
+.ai-panel__mount-item--add {
+  margin-top: 0.25rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--iwiki-border-subtle);
+  border-radius: 0 0 var(--iwiki-radius) var(--iwiki-radius);
+  color: var(--iwiki-primary);
+  font-weight: 600;
+}
 .ai-panel__model-item--active,
 .ai-panel__mount-item--active {
   color: var(--iwiki-primary);
@@ -2549,7 +2603,11 @@ onUnmounted(() => {
 /* 整页模式：顶栏做成「会话标题 + 右侧工具」的聊天头，去掉重复品牌名 */
 .ai-panel--page .ai-panel__toolbar {
   border-bottom: 1px solid var(--iwiki-border-subtle);
-  background: var(--iwiki-card, #fff);
+  /* 顶栏和消息区都不铺底色，让整页背景（网格 + 线框图形）从顶到底是一整块 */
+  background: transparent;
+}
+.ai-panel--page .ai-panel__history {
+  background: transparent;
 }
 .ai-panel--page .ai-panel__title {
   font-size: 0.9375rem;
@@ -2607,11 +2665,47 @@ onUnmounted(() => {
 .ai-panel__mount {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: space-between;
+  gap: 0.375rem 0.75rem;
   padding: 0;
   min-width: 0;
   max-width: 100%;
   flex-wrap: wrap;
+}
+/* 第二行工具条分两组：左边会话动作、右边检索范围，窄面板换行时也是整组换行 */
+.ai-panel__tools,
+.ai-panel__scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  min-width: 0;
+}
+.ai-panel__scope {
+  margin-left: auto;
+}
+/* 同排小胶囊统一尺寸与字重，避免参差不齐 */
+.ai-panel__mount :is(.ai-panel__tool-btn, .ai-panel__mount-btn, .ai-panel__web-toggle) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  padding: 0.3125rem 0.5625rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 999px;
+  background: var(--iwiki-card);
+  font-family: inherit;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--iwiki-fg-secondary);
+}
+.ai-panel__mount :is(.ai-panel__tool-btn, .ai-panel__mount-btn):hover {
+  border-color: color-mix(in srgb, var(--iwiki-primary) 32%, transparent);
+  color: var(--iwiki-primary);
+}
+.ai-panel__tool-caret {
+  flex: none;
+  opacity: 0.65;
 }
 .ai-panel__mount-btn {
   display: inline-flex;
@@ -2627,31 +2721,11 @@ onUnmounted(() => {
   color: var(--iwiki-fg-secondary);
   cursor: pointer;
 }
-.ai-panel__mount-label {
-  flex-shrink: 0;
-  font-weight: 700;
-  color: var(--iwiki-primary);
-}
 .ai-panel__mount-value {
   max-width: 14rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.ai-panel__mount-add {
-  margin-left: auto;
-  padding: 0.25rem 0.5rem;
-  border: none;
-  border-radius: 0.375rem;
-  background: transparent;
-  font-family: inherit;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  color: var(--iwiki-primary);
-  cursor: pointer;
-}
-.ai-panel__mount-add:hover {
-  background: var(--iwiki-primary-soft);
 }
 
 .ai-panel__picker {
@@ -3369,6 +3443,8 @@ onUnmounted(() => {
 .ai-panel__drag:hover { color: var(--iwiki-primary, #2563eb); }
 .ai-panel__drag:active { cursor: grabbing; }
 .ai-panel--float .ai-panel__mount { width: 100%; }
+/* 浮窗窄：挂载值收窄，保证第二行工具条一行放得下 */
+.ai-panel--float .ai-panel__mount-value { max-width: 5.5rem; }
 .ai-panel--float :is(.ai-panel__sessions-wrap, .ai-panel__model-wrap, .ai-panel__writing-wrap, .ai-panel__mount-wrap) {
   position: static;
 }
