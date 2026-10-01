@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { applyGlossaryHighlight, type GlossaryHighlightTerm } from '@sse/ui';
+import { applyGlossaryHighlight, clearGlossaryHighlight, type GlossaryHighlightTerm } from '@sse/ui';
 import PermissionGate from '@/components/PermissionGate.vue';
 import PageStaleBanner from '@/components/PageStaleBanner.vue';
 import { usePageReader } from '@/composables/wiki/usePageReader';
@@ -1446,7 +1446,9 @@ function applyGlossary() {
     for (const sel of GLOSSARY_ROOTS) {
       host.querySelectorAll<HTMLElement>(sel).forEach((root) => {
         if (root.closest('[aria-hidden="true"]')) return;
-        // 已经标注过的不重复处理（高亮函数也会跳过 .iwiki-glossary 自身）
+        // 先清掉上一轮标注再重标：保证「块内只标一次 / 全篇上限」的计数从零开始，
+        // 否则已标注的 span 会被跳过、名额不回收，同一段又冒出一个标注。
+        clearGlossaryHighlight(root);
         applyGlossaryHighlight(root, glossaryTerms.value);
       });
     }

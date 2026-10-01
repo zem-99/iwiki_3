@@ -306,6 +306,19 @@ const glossaryPluginKey = new PluginKey('glossaryHighlight');
  * 只读态（万能文档阅读页）与协同编辑都适用。
  * 重复策略与阅读端 DOM 高亮共用：同一块内同词只标一次、全篇最多 3 次。
  */
+/**
+ * 装饰只在 ProseMirror 事务里重算：词条是异步加载的，到位后必须主动
+ * 派发一个空事务，否则第一次渲染算出的空装饰会一直挂着。
+ */
+watch(
+  () => props.glossaryTerms,
+  () => {
+    const view = editor.value?.view;
+    if (!view || view.isDestroyed) return;
+    view.dispatch(view.state.tr.setMeta('addToHistory', false));
+  }
+);
+
 const GlossaryHighlight = Extension.create({
   name: 'glossaryHighlight',
   addProseMirrorPlugins() {

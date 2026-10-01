@@ -269,6 +269,30 @@ function walk(node: Node, glossary: CompiledGlossary, state: HighlightState, cou
 }
 
 /**
+ * 清掉 root 下已有的术语标注（把 span 拆回纯文本）。
+ *
+ * 重新高亮前必须先清：否则已标注的 span 会被 walk 跳过（避免重复包裹），
+ * 但它们占用的「块内名额 / 全篇次数」不会被算回去，
+ * 下一次遍历就会在同一块里再标一个同词 —— 结果同一段出现两次标注。
+ */
+export function clearGlossaryHighlight(root: Element | DocumentFragment | null | undefined): number {
+  if (!root) return 0;
+  const spans = Array.from(root.querySelectorAll?.(`.${GLOSSARY_SPAN_CLASS}`) ?? []) as HTMLElement[];
+  if (!spans.length) return 0;
+  for (const span of spans) {
+    const parent = span.parentNode;
+    if (!parent) continue;
+    while (span.firstChild) parent.insertBefore(span.firstChild, span);
+    parent.removeChild(span);
+  }
+  // 拆完后合并相邻文本节点，保持 DOM 干净
+  for (const parent of new Set(spans.map((s) => s.parentNode).filter(Boolean))) {
+    (parent as Element).normalize?.();
+  }
+  return spans.length;
+}
+
+/**
  * 就地高亮：遍历 root 下的文本节点并包裹命中术语，返回命中的术语个数。
  * 传入词条为空 / 无命中时不做任何改动。
  */
