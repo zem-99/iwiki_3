@@ -1039,10 +1039,13 @@ function onDragHandleDown(event: PointerEvent) {
 }
 
 /** 双击把手：回到右下角默认位置 */
-/** 右上角「整页打开」：跳到 /ai 整页对话（会话沿用当前这条） */
+/**
+ * 右上角「整页打开」：**新开一个标签页**进入 /ai（会话是同一份存储，接着聊），
+ * 原来的页面（文档 / 浮窗）保持不动——原先是在原地 push，等于把当前页覆盖掉。
+ */
 function openAiPage() {
-  if (isFloat.value) ui.aiExpanded = false;
-  void router.push({ name: 'ai-chat' });
+  const href = router.resolve({ name: 'ai-chat' }).href;
+  window.open(href, '_blank', 'noopener');
 }
 
 function onDragHandleDblClick() {
@@ -1505,7 +1508,7 @@ onUnmounted(() => {
             </svg>
           </button>
           <button
-            v-else-if="!isFloat && messages.length === 0"
+            v-else-if="!isFloat && !isPage && messages.length === 0"
             type="button"
             class="ai-panel__minimize"
             aria-label="收起"
@@ -1896,7 +1899,7 @@ onUnmounted(() => {
         </div>
 
         <!-- 浮窗空会话欢迎语 + 示例问题（按上下文微调） -->
-        <div v-else-if="isFloat" class="ai-panel__greet">
+        <div v-else-if="isFloat || isPage" class="ai-panel__greet" :class="{ 'ai-panel__greet--page': isPage }">
           <p class="ai-panel__greet-text">{{ welcomeText }}</p>
           <div class="ai-panel__prompts-list">
             <button
@@ -3081,6 +3084,19 @@ onUnmounted(() => {
   gap: 0.875rem;
   padding: 1.5rem 1rem;
   overflow-y: auto;
+}
+.ai-panel__greet--page {
+  padding: 2.5rem 1.5rem;
+  gap: 1.125rem;
+}
+.ai-panel__greet--page .ai-panel__greet-text {
+  max-width: 34rem;
+  font-size: 1rem;
+  text-align: center;
+}
+.ai-panel__greet--page .ai-panel__prompts-list {
+  justify-content: center;
+  flex-wrap: wrap;
 }
 .ai-panel__greet-text {
   margin: 0;

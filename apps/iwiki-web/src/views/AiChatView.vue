@@ -18,6 +18,25 @@ const wiki = useWikiStore();
 const sessions = computed(() => [...chat.sessionList].sort((a, b) => b.updatedAt - a.updatedAt));
 const busy = computed(() => chat.messages.some((m) => m.streaming));
 
+/** 会话按时间分组（对齐主流对话站的「今天 / 7 天内 / 更早」） */
+type SessionGroup = { label: string; items: AiChatSession[] };
+const sessionGroups = computed<SessionGroup[]>(() => {
+  const now = new Date();
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const weekAgo = dayStart - 6 * 86400000;
+  const groups: SessionGroup[] = [
+    { label: '今天', items: [] },
+    { label: '7 天内', items: [] },
+    { label: '更早', items: [] },
+  ];
+  for (const session of sessions.value) {
+    if (session.updatedAt >= dayStart) groups[0]!.items.push(session);
+    else if (session.updatedAt >= weekAgo) groups[1]!.items.push(session);
+    else groups[2]!.items.push(session);
+  }
+  return groups.filter((group) => group.items.length > 0);
+});
+
 function label(session: AiChatSession): string {
   return (session.title ?? '').trim() || '新对话';
 }
@@ -79,12 +98,14 @@ onMounted(() => {
 
       <nav class="ai-page__sessions" aria-label="历史对话">
         <p v-if="!sessions.length" class="ai-page__empty">还没有对话，问一句试试。</p>
-        <div
-          v-for="session in sessions"
-          :key="session.id"
-          class="ai-page__session"
-          :class="{ 'ai-page__session--on': session.id === chat.activeSessionId }"
-        >
+        <template v-for="group in sessionGroups" :key="group.label">
+          <p class="ai-page__group">{{ group.label }}</p>
+          <div
+            v-for="session in group.items"
+            :key="session.id"
+            class="ai-page__session"
+            :class="{ 'ai-page__session--on': session.id === chat.activeSessionId }"
+          >
           <button type="button" class="ai-page__session-main" :title="label(session)" @click="openSession(session.id)">
             <span class="ai-page__session-title">{{ label(session) }}</span>
             <span class="ai-page__session-time">{{ relativeTime(session.updatedAt) }}</span>
@@ -100,7 +121,8 @@ onMounted(() => {
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>
           </button>
-        </div>
+          </div>
+        </template>
       </nav>
     </aside>
 
@@ -186,6 +208,11 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
+}
+.ai-page__group {
+  margin: 0.75rem 0.375rem 0.25rem;
+  color: var(--iwiki-muted-fg, #94a3b8);
+  font-size: 0.6875rem;
 }
 .ai-page__empty {
   margin: 0.5rem 0.375rem;
