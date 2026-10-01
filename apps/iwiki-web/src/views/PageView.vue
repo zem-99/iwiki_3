@@ -1257,7 +1257,6 @@ watch(
   { immediate: true, flush: 'post' }
 );
 onMounted(() => {
-  window.addEventListener('resize', syncDocActionsWidth);
   scheduleToc();
   document.addEventListener('scroll', onDocScrollCapture, { capture: true, passive: true });
   window.addEventListener('wheel', unpinOutline, { passive: true });
@@ -1489,36 +1488,7 @@ watch(editorHostRef, (host) => {
   glossaryObserver.observe(host, { childList: true, subtree: true, characterData: true });
   void nextTick().then(() => applyGlossary());
 });
-/*
- * 右上角的操作按钮（成员/分享/权限/收藏/更新检索/导出）是绝对定位的：
- * 标题一长就从按钮底下穿过去，手机上更严重（整行被盖住）。
- * 这里量出按钮组的实际宽度，交给 CSS 给标题区留出同样的右内边距。
- */
-const docActionsRef = ref<HTMLElement | null>(null);
-const docActionsWidth = ref(0);
-let docActionsObserver: ResizeObserver | null = null;
-function syncDocActionsWidth() {
-  const el = docActionsRef.value;
-  const width = el ? Math.ceil(el.getBoundingClientRect().width) : 0;
-  // 只在真的变了的时候写，避免「观察 → 改样式 → 再观察」来回触发
-  if (Math.abs(width - docActionsWidth.value) >= 1) docActionsWidth.value = width;
-}
-
-// 文档是异步加载的：按钮组出现（或换了一篇文档）时重新量一次
-watch(docActionsRef, (el) => {
-  docActionsObserver?.disconnect();
-  docActionsObserver = null;
-  if (el && typeof ResizeObserver !== 'undefined') {
-    docActionsObserver = new ResizeObserver(syncDocActionsWidth);
-    docActionsObserver.observe(el);
-  }
-  void nextTick(syncDocActionsWidth);
-}, { immediate: true });
-
 onBeforeUnmount(() => {
-  docActionsObserver?.disconnect();
-  docActionsObserver = null;
-  window.removeEventListener('resize', syncDocActionsWidth);
   cancelGlossaryHide();
   glossaryObserver?.disconnect();
   if (glossaryReapplyTimer !== null) window.clearTimeout(glossaryReapplyTimer);
@@ -1694,7 +1664,6 @@ function formatReadTime(readAt: string): string {
           v-else-if="space"
           class="doc-article iwiki-animate-in"
           :class="{ 'doc-article--nocopy': disableCopyOn, 'doc-article--wide': page.pageType === 'slides' }"
-          :style="{ '--doc-actions-space': `${docActionsWidth}px` }"
         >
         <!-- 演示文稿编辑态：整行隐藏（标题以首页为准，操作按钮传送到 PPT 工具栏右侧） -->
         <header
@@ -1733,12 +1702,7 @@ function formatReadTime(readAt: string): string {
             </div>
           </div>
           </header>
-        <div
-          v-if="page"
-          ref="docActionsRef"
-          class="doc-article__fav"
-          :class="{ 'doc-article__fav--toolbar': slidesEditorMode }"
-        >
+        <div v-if="page" class="doc-article__fav" :class="{ 'doc-article__fav--toolbar': slidesEditorMode }">
             <!-- 编辑入口已收敛到全局顶栏（搜索右侧），正文操作行不再重复；
                  无编辑权限时保留「申请编辑」 -->
             <EditRequestButton v-if="!canEdit && page" :page="page" />
@@ -2399,14 +2363,18 @@ function formatReadTime(readAt: string): string {
 .doc-article__breadcrumb {
   display: none;
 }
+/*
+ * 操作按钮组：排进文档流、放在标题区下方并右对齐。
+ * 之前是绝对定位钉在右上角，标题一长就从按钮底下穿过去（手机上整行被盖住），
+ * 而且它的定位包含块比正文列宽，预留多少空间都不对——索性不浮。
+ */
 .doc-article__fav {
-  position: absolute;
-  top: 0;
-  right: 0;
-  z-index: 30;
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: -0.75rem 0 1rem;
 }
 /* PPT 编辑态：按钮组对齐到工具栏标签行右侧（编辑器顶部） */
 .doc-article__fav--toolbar {
@@ -2423,16 +2391,7 @@ function formatReadTime(readAt: string): string {
   padding-bottom: 1.25rem;
   border-bottom: 1px solid var(--iwiki-border-subtle);
 }
-.doc-article__header-main {
-  min-width: 0;
-  /* 给右上角操作按钮让位（宽度由脚本量出）：长标题换行，而不是被按钮盖住 */
-  padding-right: min(var(--doc-actions-space, 0px), 45%);
-}
-.doc-article__fav {
-  display: flex;
-  gap: 0.4rem;
-  flex-shrink: 0;
-}
+.doc-article__header-main { min-width: 0; }
 .doc-article__fav-btn {
   padding: 0.3rem 0.7rem;
   border: 1px solid var(--iwiki-border-subtle);
@@ -3036,16 +2995,6 @@ function formatReadTime(readAt: string): string {
   /* 六个操作按钮（分享/可见性/收藏/置顶/网格/导出）放不下时换行，
      而不是把整页拖出横向滚动条 */
   .doc-article__fav { flex-wrap: wrap; }
-  /*
-   * 窄屏没有「并排」可言：按钮组直接回到文档流里、排在标题下面，
-   * 绝对定位会在手机上整行压住标题。（PPT 编辑态要保持浮动，排除在外）
-   */
-  .doc-article__fav:not(.doc-article__fav--toolbar) {
-    position: static;
-    justify-content: flex-end;
-    margin: -0.5rem 0 0.75rem;
-  }
-  .doc-article__header-main { padding-right: 0; }
 }
 @media (max-width: 640px) {
   .doc-page__main { padding: 1.25rem 0.875rem 4rem; }
