@@ -3021,24 +3021,23 @@ onUnmounted(() => {
   justify-content: center;
   width: 1.875rem;
   height: 1.875rem;
-  margin: 0 0.125rem 0.0625rem;
+  margin: 0 0.0625rem 0.0625rem;
   padding: 0;
-  border: 1px solid var(--iwiki-border-subtle);
+  border: none;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--iwiki-muted) 55%, var(--iwiki-card));
-  color: var(--iwiki-fg-secondary);
+  /* 默认就是输入框里的一枚浅色图标，不额外描边，免得和输入框抢视线 */
+  background: transparent;
+  color: color-mix(in srgb, var(--iwiki-fg-secondary) 78%, transparent);
   cursor: pointer;
-  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease, transform 0.2s ease;
+  transition: color 0.16s ease, background 0.16s ease, transform 0.2s ease;
 }
 .ai-panel__attach:hover {
-  border-color: color-mix(in srgb, var(--iwiki-primary) 38%, transparent);
-  background: color-mix(in srgb, var(--iwiki-primary) 8%, var(--iwiki-card));
+  background: color-mix(in srgb, var(--iwiki-primary) 9%, transparent);
   color: var(--iwiki-primary);
 }
 .ai-panel__attach--on {
   transform: rotate(45deg);
-  border-color: color-mix(in srgb, var(--iwiki-primary) 45%, transparent);
-  background: color-mix(in srgb, var(--iwiki-primary) 12%, var(--iwiki-card));
+  background: color-mix(in srgb, var(--iwiki-primary) 12%, transparent);
   color: var(--iwiki-primary);
 }
 
