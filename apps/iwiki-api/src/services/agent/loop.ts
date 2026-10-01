@@ -29,9 +29,11 @@ import type { WebSearchHit } from '../web-search.js';
  * Agent 调的模型超时（比 web-search/普通问答宽松）：
  * 每轮都要带工具定义 + 很长的上下文，推理模型还可能先想很久；
  * 太紧会把「模型端偶发卡顿」误报成任务失败。
+ * 实测 GLM-5.3-Flash 流式过程中会出现 20~30 秒的静默（限流/排队），之后自己恢复——
+ * 静默阈值给足，别把「上游喘口气」当成「连接死了」。
  */
 const AGENT_FIRST_BYTE_TIMEOUT_MS = 90_000;
-const AGENT_IDLE_TIMEOUT_MS = 30_000;
+const AGENT_IDLE_TIMEOUT_MS = 120_000;
 /** 模型端瞬时抖动（超时/连接重置）最多自动重试这么多次，每次都在过程里显示给用户 */
 const MODEL_TIMEOUT_RETRIES = 3;
 
@@ -394,6 +396,13 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           writeTouched({
             type: 'interlude',
             content: `模型响应偏慢（${message}，已等待 ${Math.round(elapsedMs / 1000)} 秒），正在自动重试（第 ${attempt}/${max} 次）…`,
+          });
+        },
+        // 写到一半被切断：接着写，而不是把整轮（含前面的检索）判死
+        onContinue: ({ attempt, writtenChars }) => {
+          writeTouched({
+            type: 'interlude',
+            content: `模型连接中断（已写 ${writtenChars} 字），正在从中断处继续写（第 ${attempt} 次）…`,
           });
         },
       });

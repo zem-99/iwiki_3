@@ -224,6 +224,56 @@ async function fetchChatCompletions(
 /** 单次尝试的进度（重试时要拿它判断「这一轮到底有没有吐过字」） */
 type AttemptProgress = { receivedFirstByte: boolean };
 
+/** 上游静默多久就记一条日志（实测 GLM 会有 20~30 秒的停顿，不是连接死了） */
+const SILENCE_WARN_MS = 10_000;
+/** 收到 finish_reason 后最多再等这么久：上游常常不关连接，干等会被误判成超时 */
+const FINISH_GRACE_MS = 2_000;
+/** 回答被切断时最多续写几次 */
+const MAX_CONTINUATIONS = 2;
+
+/** 回答写到一半被切断时的续写指令（别重复、别重开头、别加说明） */
+const CONTINUE_PROMPT =
+  '（上一条回答因连接中断被截断，请从中断处继续写，不要重复已写过的内容，不要重新开头，不要任何说明文字）';
+
+/**
+ * 续写衔接：模型续写时常常把断点前的内容重写一遍，直接拼会重复。
+ * 先攒够一小段，找到「已写内容的结尾」与「续写开头」的最大重叠并剪掉，再往外交付。
+ */
+function makeSeamHandlers(
+  base: StreamChunkHandlers,
+  peekWritten: () => string,
+  appendWritten: (text: string) => void
+): { handlers: StreamChunkHandlers; finish: () => void } {
+  const HOLDBACK = 40;
+  let pending = '';
+  let flushed = false;
+  const flush = (final: boolean) => {
+    if (flushed) return;
+    if (!final && pending.length < HOLDBACK) return;
+    const tail = peekWritten().slice(-240);
+    let overlap = 0;
+    for (let k = Math.min(tail.length, pending.length); k >= 4; k -= 1) {
+      if (tail.slice(-k) === pending.slice(0, k)) { overlap = k; break; }
+    }
+    const out = pending.slice(overlap);
+    pending = '';
+    flushed = true;
+    if (out) { appendWritten(out); base.onContent(out); }
+  };
+  return {
+    handlers: {
+      onThinking: base.onThinking,
+      onContent: (text) => {
+        if (flushed) { appendWritten(text); base.onContent(text); return; }
+        pending += text;
+        flush(false);
+      },
+      onToolCalls: base.onToolCalls,
+    },
+    finish: () => flush(true),
+  };
+}
+
 export type StreamChatOptions = {
   tools?: ChatToolDefinition[];
   tool_choice?: 'auto' | 'none' | 'required';
@@ -238,6 +288,9 @@ export type StreamChatOptions = {
   retries?: number;
   /** 每次准备重试前回调，调用方用它给用户显示「正在重试」 */
   onRetry?: (info: { attempt: number; max: number; message: string; elapsedMs: number }) => void;
+  /** 写到一半被切断时是否续写（默认开）；续写前回调，调用方用它告诉用户「正在接着写」 */
+  continueOnCut?: boolean;
+  onContinue?: (info: { attempt: number; writtenChars: number; message: string }) => void;
 };
 
 /**
@@ -252,13 +305,39 @@ export async function streamChatCompletion(
   opts?: StreamChatOptions
 ): Promise<void> {
   const maxRetries = Math.max(0, opts?.retries ?? DEFAULT_STREAM_RETRIES);
-  for (let attempt = 0; ; attempt += 1) {
+  /** 已经吐给调用方的正文（续写要带着它接着写） */
+  let emittedText = '';
+  /** 本轮是否出现过工具调用：半截的工具调用没法续写，只能重来 */
+  let sawToolCalls = false;
+  const forward: StreamChunkHandlers = {
+    onThinking: (text) => handlers.onThinking(text),
+    onContent: (text) => {
+      emittedText += text;
+      handlers.onContent(text);
+    },
+    onToolCalls: (calls, finishReason) => {
+      sawToolCalls = true;
+      handlers.onToolCalls?.(calls, finishReason);
+    },
+  };
+
+  let workingMessages = messages;
+  let workingHandlers: StreamChunkHandlers = forward;
+  let workingOpts: StreamChatOptions | undefined = opts;
+  /** 续写流的收尾冲洗（把最后一段缓冲按接缝去重后交付） */
+  let flushSeam: (() => void) | null = null;
+
+  for (let attempt = 0, continuations = 0; ; attempt += 1) {
     const startedAt = Date.now();
     const progress: AttemptProgress = { receivedFirstByte: false };
     try {
-      await attemptStreamOnce(messages, handlers, modelId, opts, progress);
+      await attemptStreamOnce(workingMessages, workingHandlers, modelId, workingOpts, progress);
+      flushSeam?.();
       return;
     } catch (error) {
+      // 失败也要冲洗：已经拿到的续写内容不能丢
+      try { flushSeam?.(); } catch { /* 冲洗失败不影响报错 */ }
+      flushSeam = null;
       const message = error instanceof Error ? error.message : String(error ?? '');
       const aborted = Boolean(opts?.signal?.aborted);
       // 空响应也当瞬时故障重试：上游偶发返回空的 200，重试一次通常就好了
@@ -267,17 +346,53 @@ export async function streamChatCompletion(
       const canRetry = !aborted && !progress.receivedFirstByte && transient && attempt < maxRetries;
       console.warn(
         `[ai] 模型调用失败 model=${modelId} attempt=${attempt + 1}/${maxRetries + 1} ` +
-          `elapsed=${Date.now() - startedAt}ms emitted=${progress.receivedFirstByte} retryable=${canRetry}: ${message}`
+          `elapsed=${Date.now() - startedAt}ms emitted=${progress.receivedFirstByte} ` +
+          `written=${emittedText.length}字 retryable=${canRetry}: ${message}`
       );
-      if (!canRetry) throw error;
-      opts?.onRetry?.({
-        attempt: attempt + 1,
-        max: maxRetries,
-        message,
-        elapsedMs: Date.now() - startedAt,
-      });
-      // 退避一下再重试：瞬时抖动往往几百毫秒就恢复了，别把三次重试挤在同一瞬间打出去
-      await new Promise((resolve) => setTimeout(resolve, 600 * attempt + 400));
+      if (canRetry) {
+        opts?.onRetry?.({
+          attempt: attempt + 1,
+          max: maxRetries,
+          message,
+          elapsedMs: Date.now() - startedAt,
+        });
+        // 退避一下再重试：瞬时抖动往往几百毫秒就恢复了，别把三次重试挤在同一瞬间打出去
+        await new Promise((resolve) => setTimeout(resolve, 600 * attempt + 400));
+        workingMessages = messages;
+        workingHandlers = forward;
+        workingOpts = opts;
+        continue;
+      }
+      /*
+       * 写到一半被切断（上游静默超时）——这时候整轮判死最亏：
+       * 前面检索、读文档、已经写出来的正文全白费，用户只看到一句「响应超时」。
+       * 把已写内容当作半成品发回去让模型接着写，绝大多数情况能补完。
+       */
+      const cutMidAnswer =
+        !aborted &&
+        (message.includes('响应超时') || isRetryableFetchError(error)) &&
+        !sawToolCalls &&
+        emittedText.trim().length > 0;
+      if (!cutMidAnswer || continuations >= MAX_CONTINUATIONS || opts?.continueOnCut === false) throw error;
+      continuations += 1;
+      console.warn(
+        `[ai] 上游中断，改为续写 model=${modelId} 已写=${emittedText.length}字 第${continuations}/${MAX_CONTINUATIONS}次: ${message}`
+      );
+      opts?.onContinue?.({ attempt: continuations, writtenChars: emittedText.length, message });
+      const seam = makeSeamHandlers(
+        handlers,
+        () => emittedText,
+        (text) => { emittedText += text; }
+      );
+      flushSeam = seam.finish;
+      workingHandlers = seam.handlers;
+      workingMessages = [
+        ...messages,
+        { role: 'assistant', content: emittedText },
+        { role: 'user', content: CONTINUE_PROMPT },
+      ];
+      // 续写不再带工具：要的是把话说完，不是再发一次工具调用
+      workingOpts = { ...opts, tools: undefined, tool_choice: 'none' };
     }
   }
 }
@@ -292,12 +407,18 @@ async function attemptStreamOnce(
 ): Promise<void> {
   const { apiUrl, apiKey, label, apiModel, requireAuth } = resolveEndpoint(modelId);
   const firstByteTimeoutMs = opts?.firstByteTimeoutMs ?? 30_000;
-  const idleTimeoutMs = opts?.idleTimeoutMs ?? 10_000;
+  /*
+   * 上游静默多久算「连接死了」：实测 GLM 会有 20~30 秒的停顿，之后自己接着吐字。
+   * 原来 10 秒就把整轮打死，长回答经常莫名失败。真正死掉的连接反正有
+   * 外层 finished/静默日志兜着，宁可等久一点也别误杀。
+   */
+  const idleTimeoutMs = opts?.idleTimeoutMs ?? 60_000;
   const linked = new AbortController();
   const abortLinked = () => linked.abort();
   opts?.signal?.addEventListener('abort', abortLinked, { once: true });
   let firstByteTimer: ReturnType<typeof setTimeout> | undefined;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let graceTimer: ReturnType<typeof setTimeout> | undefined;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 
   const armTimer = (ms: number) => {
@@ -335,7 +456,12 @@ async function attemptStreamOnce(
         if (json.error?.message) throw new Error(json.error.message);
         const choice = json.choices?.[0];
         const delta = choice?.delta;
-        if (choice?.finish_reason) finishReason = choice.finish_reason;
+        if (choice?.finish_reason) {
+          finishReason = choice.finish_reason;
+          // 已经收尾了：静默计时立刻停下，改由「收尾宽限」兜底，
+          // 否则是看谁先到点（静默 60s vs 宽限 2s）——上游不关连接时就会误判成超时。
+          if (idleTimer) { clearTimeout(idleTimer); idleTimer = undefined; }
+        }
         const content = typeof delta?.content === 'string' ? delta.content : '';
         const thinking = typeof delta?.reasoning_content === 'string' ? delta.reasoning_content : '';
         if (thinking) { gotThinking = true; handlers.onThinking(thinking); }
@@ -354,14 +480,42 @@ async function attemptStreamOnce(
     };
 
     armTimer(firstByteTimeoutMs);
+    let lastChunkAt = Date.now();
     while (true) {
-      const next = await reader.read();
+      let next: ReadableStreamReadResult<Uint8Array>;
+      if (finishReason !== null) {
+        /*
+         * 模型已经收尾（finish_reason），但上游常常不关连接。
+         * 再等一小会儿收尾分片就够了，别干等到静默超时——那会把一份写完的回答误判成「响应超时」。
+         */
+        const raced = await Promise.race([
+          reader.read(),
+          new Promise<'grace'>((resolve) => { graceTimer = setTimeout(() => resolve('grace'), FINISH_GRACE_MS); }),
+        ]);
+        if (graceTimer) { clearTimeout(graceTimer); graceTimer = undefined; }
+        if (raced === 'grace') {
+          console.warn(`[ai] 上游已发送 finish_reason=${finishReason} 但未关闭连接，按正常结束处理 model=${modelId}`);
+          break;
+        }
+        next = raced as ReadableStreamReadResult<Uint8Array>;
+      } else {
+        next = await reader.read();
+      }
       if (next.value) {
+        const gap = Date.now() - lastChunkAt;
+        lastChunkAt = Date.now();
+        if (gap >= SILENCE_WARN_MS) {
+          // 上游静默是可观测的真实现象（限流/排队），留证据方便判断「超时」到底是谁的锅
+          console.warn(
+            `[ai] 上游静默 ${(gap / 1000).toFixed(1)}s model=${modelId} 已有正文=${gotContent} 已有思考=${gotThinking}`
+          );
+        }
         if (!progress.receivedFirstByte) {
           progress.receivedFirstByte = true;
           if (firstByteTimer) clearTimeout(firstByteTimer);
         }
-        armTimer(idleTimeoutMs);
+        // 收尾之后不再按「静默」计时（只剩用量分片之类的尾巴）
+        if (finishReason === null) armTimer(idleTimeoutMs);
         buffer += decoder.decode(next.value, { stream: true });
         buffer = parseSseLines(buffer, handlePayload);
       }
@@ -385,6 +539,7 @@ async function attemptStreamOnce(
   } finally {
     if (firstByteTimer) clearTimeout(firstByteTimer);
     if (idleTimer) clearTimeout(idleTimer);
+    if (graceTimer) clearTimeout(graceTimer);
     opts?.signal?.removeEventListener('abort', abortLinked);
     try { await reader?.cancel(); } catch { /* reader 已结束 */ }
   }
