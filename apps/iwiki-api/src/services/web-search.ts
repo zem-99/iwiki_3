@@ -132,8 +132,8 @@ export function isFreeSearchFallbackAllowed(): boolean {
 const SCRAPE_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
-/** 统一的抓取请求：8 秒超时 + 跟随重定向 + 桌面 UA */
-async function fetchSearchHtml(url: string, signal?: AbortSignal): Promise<string> {
+/** 统一的抓取请求：8 秒超时 + 跟随重定向 + 桌面 UA；顺带把 cookie 带回来 */
+async function fetchSearchHtml(url: string, signal?: AbortSignal): Promise<{ html: string; cookie: string }> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
@@ -146,7 +146,9 @@ async function fetchSearchHtml(url: string, signal?: AbortSignal): Promise<strin
       signal: controller.signal,
     });
     if (!res.ok) throw new Error(`搜索结果页请求失败 (${res.status})`);
-    return await res.text();
+    // 跳转链接（/link?…）要求同一会话：没 cookie 会被打回首页
+    const cookie = (res.headers.getSetCookie?.() ?? []).map((c) => c.split(';')[0]).join('; ');
+    return { html: await res.text(), cookie };
   } catch (error) {
     if (signal?.aborted) throw error;
     if (controller.signal.aborted) throw new Error('免费搜索响应超时（8 秒）');
@@ -175,14 +177,38 @@ function stripTags(html: string): string {
  * 搜狗 / 百度 的结果链接是跳转地址（/link?url=…），需要跟随一次重定向拿真实地址。
  * 拿不到（风控页、JS 跳转）就退回跳转地址本身——至少还能打开。
  */
-async function resolveRedirectTarget(url: string, signal?: AbortSignal): Promise<string> {
+async function resolveRedirectTarget(
+  url: string,
+  ctx: { cookie?: string; referer?: string } = {},
+  signal?: AbortSignal
+): Promise<string> {
+  const headers: Record<string, string> = { 'User-Agent': SCRAPE_UA };
+  if (ctx.cookie) headers.Cookie = ctx.cookie;
+  if (ctx.referer) headers.Referer = ctx.referer;
   try {
-    const res = await fetch(url, { method: 'GET', redirect: 'manual', headers: { 'User-Agent': SCRAPE_UA }, signal });
+    const res = await fetch(url, { method: 'GET', redirect: 'manual', headers, signal });
     const location = res.headers.get('location');
-    if (res.body) await res.body.cancel().catch(() => undefined);
-    if (location && /^https?:\/\//i.test(location)) return location;
+    if (location && /^https?:\/\//i.test(location)) {
+      if (res.body) await res.body.cancel().catch(() => undefined);
+      return location;
+    }
+    const body = await res.text().catch(() => '');
+    /*
+     * 搜狗/360 的跳转页不是 302，而是正文里带跳转脚本：
+     *   <script>window.location.replace("https://目标")</script>
+     *   <META http-equiv="refresh" content="0;URL='https://目标'">
+     * 只认这几种明确的跳转写法，避免把页面里的图片/统计地址当成目标。
+     */
+    const patterns = [
+      /location\.(?:replace|href\s*=)\s*\(?\s*["'](https?:\/\/[^"']+)["']/i,
+      /http-equiv=["']refresh["'][^>]*URL=['"]?(https?:\/\/[^"'\s>]+)/i,
+    ];
+    for (const pattern of patterns) {
+      const target = body.match(pattern)?.[1];
+      if (target && !/\/\/(www\.)?(sogou|so)\.com\//i.test(target)) return target;
+    }
   } catch {
-    /* 跟随失败就用原地址 */
+    /* 解析失败就用原地址（点开仍能在浏览器里跳转） */
   }
   return url;
 }
@@ -200,7 +226,7 @@ async function resolveRedirectTarget(url: string, signal?: AbortSignal): Promise
  */
 async function scrapeSogouSearch(query: string, limit: number, signal?: AbortSignal): Promise<WebSearchHit[]> {
   const url = `https://www.sogou.com/web?query=${encodeURIComponent(query)}`;
-  const html = await fetchSearchHtml(url, signal);
+  const { html, cookie } = await fetchSearchHtml(url, signal);
   const hits: WebSearchHit[] = [];
   for (const block of html.split(/<div class="vrwrap"/).slice(1)) {
     const link = block.slice(0, 4000).match(/<h3[^>]*>[\s\S]*?<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
@@ -208,7 +234,7 @@ async function scrapeSogouSearch(query: string, limit: number, signal?: AbortSig
     let href = link[1]!.replace(/&amp;/g, '&');
     if (href.startsWith('/')) href = `https://www.sogou.com${href}`;
     if (!/^https?:\/\//.test(href)) continue;
-    if (href.includes('sogou.com/link')) href = await resolveRedirectTarget(href, signal);
+    if (href.includes('sogou.com/link')) href = await resolveRedirectTarget(href, { cookie, referer: url }, signal);
     const title = stripTags(link[2] ?? '') || href;
     const snippet = stripTags(
       block.match(/<div class="(?:str_info|text-layout|fz-mid|space-txt)[^"]*"[^>]*>([\s\S]*?)<\/div>/)?.[1]
@@ -224,7 +250,7 @@ async function scrapeSogouSearch(query: string, limit: number, signal?: AbortSig
 /** 360 搜索：结果块 .res-list，标题在 h3 > a（href 是 www.so.com/link?m=… 跳转地址） */
 async function scrapeSo360Search(query: string, limit: number, signal?: AbortSignal): Promise<WebSearchHit[]> {
   const url = `https://www.so.com/s?q=${encodeURIComponent(query)}&rn=${Math.max(10, limit)}`;
-  const html = await fetchSearchHtml(url, signal);
+  const { html, cookie } = await fetchSearchHtml(url, signal);
   const hits: WebSearchHit[] = [];
   for (const block of html.split(/<li class="res-list/).slice(1)) {
     const link = block.slice(0, 4000).match(/<h3[^>]*>[\s\S]*?<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
@@ -232,7 +258,7 @@ async function scrapeSo360Search(query: string, limit: number, signal?: AbortSig
     let href = link[1]!.replace(/&amp;/g, '&');
     if (href.startsWith('/')) href = `https://www.so.com${href}`;
     if (!/^https?:\/\//.test(href)) continue;
-    if (href.includes('so.com/link')) href = await resolveRedirectTarget(href, signal);
+    if (href.includes('so.com/link')) href = await resolveRedirectTarget(href, { cookie, referer: url }, signal);
     const title = stripTags(link[2] ?? '') || href;
     const snippet = stripTags(
       block.match(/<p class="res-desc"[^>]*>([\s\S]*?)<\/p>/)?.[1]
