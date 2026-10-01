@@ -101,9 +101,11 @@ function revKey(userId: string) {
 /** 墓碑上限：会话本身就有上限，墓碑留最近一批够用了 */
 const MAX_DELETED_IDS = 60;
 
-/** 会话里是否有正在跑的流：本标签页在跑的时候，内存版本永远优先于磁盘版本 */
-function sessionHasLiveRun(session: AiChatSession): boolean {
-  return session.messages.some((m) => m.streaming || m.agentRun?.status === 'running');
+/** 会话里是否有「本标签页正在驱动」的流：有的话，内存版本永远优先于磁盘版本 */
+function sessionHasLiveRun(session: AiChatSession, ownedRunIds: Set<string>): boolean {
+  return session.messages.some(
+    (m) => m.streaming && (!m.agentRun || ownedRunIds.has(m.agentRun.runId))
+  );
 }
 
 /** 磁盘 → 内存的会话归一化（补齐缺省字段，流式标记从 agentRun 状态还原） */
@@ -233,6 +235,12 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
   const messagesRevision = ref(0);
   /** 已删除会话的墓碑（跟着落盘），防止别的标签页把删掉的会话合并回来 */
   const deletedSessionIds = ref<string[]>([]);
+  /**
+   * 本标签页正在驱动的 agent run。别的标签页跑的 run 只是「数据」，
+   * 不能拿来判断本标签页忙不忙——否则一个标签页在跑，另一个标签页会以为自己也在跑，
+   * 永远合并不了、输入框一直转圈。
+   */
+  const ownedRunIds = new Set<string>();
   /** 合并磁盘数据时置位，避免合并触发的刷新再次触发合并 */
   let mergingFromDisk = false;
   /** 本标签页正在跑任务时收到了外部更新：先记下，跑完再并 */
@@ -275,7 +283,15 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
   }
 
   function anySessionBusy() {
-    return sessions.value.some((s) => sessionHasLiveRun(s));
+    return sessions.value.some((s) => sessionHasLiveRun(s, ownedRunIds));
+  }
+
+  /** 本标签页写过的消息里有正在跑的 run → 记下归属；跑完就摘掉 */
+  function noteRunOwnership(msg: RagMessage) {
+    const run = msg.agentRun;
+    if (!run) return;
+    if (run.status === 'running') ownedRunIds.add(run.runId);
+    else ownedRunIds.delete(run.runId);
   }
 
   /**
@@ -320,9 +336,12 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
           continue;
         }
         const local = sessions.value[idx]!;
-        if (sessionHasLiveRun(local)) continue;
+        if (sessionHasLiveRun(local, ownedRunIds)) continue;
         if ((incoming.updatedAt ?? 0) > (local.updatedAt ?? 0)) {
-          sessions.value.splice(idx, 1, normalizeSession(incoming));
+          const merged = normalizeSession(incoming);
+          // 本标签页刚打的字还没进对方的版本里：别让它被合并冲掉
+          if (local.draft && !merged.draft) merged.draft = local.draft;
+          sessions.value.splice(idx, 1, merged);
           changed = true;
         }
       }
@@ -395,6 +414,7 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
 
   function pushMessage(msg: RagMessage) {
     const s = ensureActive();
+    noteRunOwnership(msg);
     s.messages.push(msg);
     s.updatedAt = Date.now();
     if (msg.role === 'user') s.title = deriveTitle(s.messages);
@@ -420,7 +440,9 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
     if (!list) return false;
     const index = list.findIndex((m) => m.id === id);
     if (index < 0) return false;
-    list.splice(index, 1, { ...list[index]!, ...patch });
+    const next = { ...list[index]!, ...patch };
+    noteRunOwnership(next);
+    list.splice(index, 1, next);
     bumpMessages(`patch:${id}`);
     return true;
   }
@@ -494,6 +516,7 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
     const previous = session.messages[index]!;
     const next = update(previous);
     if (next === previous) return true;
+    noteRunOwnership(next);
     session.messages.splice(index, 1, next);
     try { persist(); }
     catch (error) {
