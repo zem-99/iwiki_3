@@ -260,7 +260,7 @@ function onEmbedComment(payload: { blockId: string; blockName: string; kind: str
     <div
       v-if="pageType !== 'slides'"
       class="page-editor__head"
-      :data-doc-font="supportsDocFont ? docFont || 'default' : undefined"
+      :data-doc-font="supportsDocFont ? docFont || undefined : undefined"
     >
       <input
         v-model="title"
@@ -273,17 +273,19 @@ function onEmbedComment(payload: { blockId: string; blockName: string; kind: str
 
     <div
       class="page-editor__body"
-      :data-doc-font="supportsDocFont ? docFont || 'default' : undefined"
+      :data-doc-font="supportsDocFont ? docFont || undefined : undefined"
     >
       <template v-if="ready">
         <SlMarkdownSplitEditor
           v-if="useTextareaCursors"
           ref="splitEditorRef"
           v-model="content"
+          :doc-font="supportsDocFont ? docFont : ''"
           :doc-align="supportsDocFont ? docAlign : ''"
           :upload-image="uploadImage"
           :upload-file="uploadFile"
           placeholder="输入 Markdown… 支持 # 标题、表格、```mermaid 流程图"
+          @update:doc-font="setDocFont"
           @update:doc-align="setDocAlign"
         />
         <SlBlockEditor

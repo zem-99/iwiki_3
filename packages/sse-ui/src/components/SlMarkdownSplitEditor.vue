@@ -3,11 +3,14 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SlMarkdownView from './SlMarkdownView.vue';
 import SlVideoInsertDialog from './SlVideoInsertDialog.vue';
 import { INLINE_ALIGNS, readAlignMark, stripAlignMarks } from '../markdown/inline-align-mark';
+import { INLINE_FONTS } from '../markdown/inline-font-mark';
 
 const props = defineProps<{
   modelValue?: string;
   /** 文档兜底对齐（pageConfig.align）：left/center/right/justify */
   docAlign?: string;
+  /** 文档兜底字体（pageConfig.font）：空＝跟随读者个人偏好 */
+  docFont?: string;
   placeholder?: string;
   uploadImage?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; alt?: string }>;
   uploadFile?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; filename: string; name: string; type: string }>;
@@ -16,6 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [v: string];
   'update:docAlign': [value: string];
+  'update:docFont': [value: string];
 }>();
 
 const source = ref(props.modelValue ?? '');
@@ -300,6 +304,61 @@ function onAlignSelect(align: string) {
 }
 
 /**
+ * 字体：与对齐同一套「有选中改选中、没选中改全文兜底」。
+ *
+ * 选区用 %%font:<档位> …%% 包一层（与阅读端渲染、块编辑器序列化共用同一语法），
+ * 写入前先把选区里已有的字体标记剥掉——包裹式语法不能嵌套，
+ * 反复换字体会留下 `font:kai …%%%%` 的残骸。
+ * 目标档位与文档兜底一致时不写标记，源码里不留多余语法。
+ */
+function stripFontMarks(text: string): string {
+  if (!text || !text.includes('%%font:')) return text;
+  let out = text;
+  for (let round = 0; round < 10; round += 1) {
+    const start = out.indexOf('%%font:');
+    if (start < 0) break;
+    const head = out.slice(start);
+    const m = /^%%font:[a-zA-Z][a-zA-Z0-9]*\s?/.exec(head);
+    if (!m) break;
+    const close = out.lastIndexOf('%%');
+    if (close <= start) {
+      out = out.slice(0, start) + out.slice(start + m[0].length);
+      continue;
+    }
+    const inner = out.slice(start + m[0].length, close);
+    out = out.slice(0, start) + inner + out.slice(close + 2);
+  }
+  return out;
+}
+
+function readFontMark(text: string): string {
+  const m = /%%font:([a-zA-Z][a-zA-Z0-9]*)\s?/.exec(text ?? '');
+  return m ? m[1]! : '';
+}
+
+function onFontSelect(font: string) {
+  const el = textareaRef.value;
+  if (!el) return;
+  const start = el.selectionStart;
+  const end = el.selectionEnd;
+  if (start === end) {
+    emit('update:docFont', font);
+    return;
+  }
+  const base = props.docFont || '';
+  const raw = source.value.slice(start, end);
+  const text = stripFontMarks(raw);
+  const next = font === base || !font ? text : `%%font:${font} ${text}%%`;
+  if (next === raw) return;
+  source.value = source.value.slice(0, start) + next + source.value.slice(end);
+  onInput();
+  void nextTick(() => {
+    el.focus();
+    el.setSelectionRange(start, start + next.length);
+  });
+}
+
+/**
  * 选区浮动气泡：textarea 没有选区矩形，按「选区起始行 × 行高」定位到该行上方，
  * 滚动时同步重算（top 已扣掉 scrollTop）。
  */
@@ -308,17 +367,22 @@ const bubbleStyle = ref<Record<string, string>>({});
 /** 选区里当前的对齐档位（供气泡/工具栏回显），无选区或没有标记时为空 */
 const currentAlign = ref('');
 const activeAlign = computed(() => currentAlign.value || props.docAlign || 'left');
+/** 选区里的字体（供下拉回显）：覆盖档位优先，否则回显文档兜底字体 */
+const currentFont = ref('');
+const activeFont = computed(() => currentFont.value || props.docFont || '');
 
 function updateBubble() {
   const el = textareaRef.value;
   if (!el || document.activeElement !== el) {
     bubbleVisible.value = false;
     currentAlign.value = '';
+    currentFont.value = '';
     return;
   }
   const start = el.selectionStart;
   const end = el.selectionEnd;
   currentAlign.value = start === end ? '' : readAlignMark(source.value.slice(start, end));
+  currentFont.value = start === end ? '' : readFontMark(source.value.slice(start, end));
   if (start === end) {
     bubbleVisible.value = false;
     return;
@@ -504,6 +568,17 @@ defineExpose({
       <button type="button" class="sl-md-split__btn" title="加粗 · Ctrl+B" @click="wrapSelection('**')">B</button>
       <button type="button" class="sl-md-split__btn" title="斜体 · Ctrl+I" @click="wrapSelection('*')">I</button>
       <button type="button" class="sl-md-split__btn" title="行内代码 · Ctrl+E" @click="wrapSelection('`')">``</button>
+      <!-- 字体：有选中改选中（%%font: 语法），无选中改全文兜底 -->
+      <select
+        class="sl-md-split__select"
+        :value="activeFont"
+        aria-label="文档字体"
+        title="字体：有选中改选中，无选中改全文（兜底）"
+        @change="onFontSelect(($event.target as HTMLSelectElement).value)"
+      >
+        <option value="">字体</option>
+        <option v-for="f in INLINE_FONTS" :key="f.value" :value="f.value">{{ f.label }}</option>
+      </select>
       <!-- 对齐：有选中改选中（%%align: 语法），无选中改全文兜底 -->
       <span class="sl-md-split__aligns" role="group" aria-label="对齐方式">
         <button
@@ -671,6 +746,22 @@ defineExpose({
   border-radius: 0.75rem;
   overflow: hidden;
   background: #fff;
+}
+/* 字体下拉：与工具栏按钮同高同字重，不抢视线 */
+.sl-md-split__select {
+  height: 26px;
+  padding: 0 0.3rem;
+  border: 1px solid var(--sl-border, #e6e8ee);
+  border-radius: 6px;
+  background: var(--sl-bg-surface, #fff);
+  color: var(--sl-text-secondary, #52627a);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.sl-md-split__select:hover {
+  border-color: color-mix(in srgb, var(--sl-primary, #3370ff) 40%, transparent);
+  color: var(--sl-primary, #3370ff);
 }
 .sl-md-split__toolbar {
   display: flex;
