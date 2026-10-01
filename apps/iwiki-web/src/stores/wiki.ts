@@ -56,6 +56,9 @@ export interface WikiPage {
   collabMode?: CollabMode;
   pageType?: PageType;
   pageConfig?: Record<string, unknown>;
+  /** 正文版本号：每次正文写入 +1。本地正文缓存按它判断是否过期
+   *  （updatedAt 只到天，同一天多次改正文它不变） */
+  latestRevNo?: number;
 }
 
 export interface WikiSpace {
@@ -875,13 +878,13 @@ export const useWikiStore = defineStore('wiki', () => {
       existing !== undefined &&
       (existing.allowAllEdit === undefined || existing.collabMode === undefined);
     if (!opts?.force && existing && !metaIncomplete) {
-      const cached = await getCachedPageContent(pageId, existing.updatedAt);
+      const cached = await getCachedPageContent(pageId, existing.updatedAt, existing.latestRevNo);
       if (cached != null) {
         if (cached !== existing.content) upsertPage({ ...existing, content: cached });
         return getPage(pageId);
       }
-      // 本地已有正文直接复用，避免重复请求
-      if (existing.content) return existing;
+      // 本地已有正文直接复用，避免重复请求；但服务端版本号对不上时宁可重拉
+      if (existing.content && existing.latestRevNo === undefined) return existing;
     }
 
     try {
@@ -892,6 +895,7 @@ export const useWikiStore = defineStore('wiki', () => {
         id: page.id,
         content: page.content,
         updatedAt: page.updatedAt,
+        revNo: page.latestRevNo,
       });
       return page;
     } catch (e) {

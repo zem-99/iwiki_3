@@ -195,6 +195,7 @@ export function mapPage(row: {
   page_config?: string | null;
   deleted_at?: string | null;
   permission_mode?: string | null;
+  latest_rev_no?: number | null;
 }): Page {
   const editor = getUserById(row.editor_id);
   const editorUserIds = getPageEditorIds(row.id);
@@ -223,6 +224,7 @@ export function mapPage(row: {
     pageConfig: parsePageConfig(row.page_config),
     published: row.published === undefined || row.published === null ? true : Boolean(row.published),
     permissionMode: row.permission_mode === 'inherit' ? 'inherit' : 'custom',
+    latestRevNo: row.latest_rev_no ?? undefined,
   };
 }
 
