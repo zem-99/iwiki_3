@@ -36,8 +36,12 @@ export const useWikiUiStore = defineStore('wikiUi', () => {
     }
   }
 
-  /** Agent 工具模式（后端总开关关闭时面板自动隐藏该入口） */
-  const agentMode = ref(loadBool('iwiki-ai-agent-mode', false));
+  /**
+   * Agent 工具模式（后端总开关关闭时面板自动隐藏该入口）。
+   * 默认开：每一步工具调用都以卡片列在正文上方（可点开看结果），
+   * 关闭时走旧协议——工具调用被折叠进「思考中」，过程不可见。
+   */
+  const agentMode = ref(loadBool('iwiki-ai-agent-mode', true));
   function setAgentMode(v: boolean) {
     agentMode.value = v;
     saveItem('iwiki-ai-agent-mode', v ? '1' : '0');

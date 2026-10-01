@@ -41,7 +41,8 @@ const HERO_PROMPTS = [
 
 const props = withDefaults(
   defineProps<{
-    placement?: 'inline' | 'float';
+    /** inline＝页面内嵌；float＝右下角浮窗；page＝整页模式（会话列表在页面上，面板只负责对话区） */
+    placement?: 'inline' | 'float' | 'page';
     size?: 'default' | 'hero';
     context?: AiContext;
     pageId?: string;
@@ -54,6 +55,9 @@ const props = withDefaults(
 );
 
 const isFloat = computed(() => props.placement === 'float');
+const isPage = computed(() => props.placement === 'page');
+/** 整页模式的顶栏标题＝当前会话名（浮窗/内嵌仍显示产品名） */
+const pageTitle = computed(() => (chat.activeSession?.title ?? '').trim() || '新对话');
 const isHero = computed(() => props.size === 'hero' && !isFloat.value);
 
 const router = useRouter();
@@ -118,8 +122,8 @@ function ensureSessionReady() {
   chat.ensureActive();
   const session = chat.activeSession;
   if (!session) return;
-  // 空会话跟随当前页面上下文默认挂载
-  if (session.messages.length === 0) {
+  // 空会话跟随当前页面上下文默认挂载；用户自己设过挂载范围就不再动它
+  if (session.messages.length === 0 && !session.mount.userSet) {
     const next = defaultMount();
     const cur = session.mount;
     const changed =
@@ -174,7 +178,8 @@ async function refreshAiStatus() {
 }
 
 const inlineExpanded = computed(
-  () => !isFloat.value && (ui.aiInlineFocused || messages.value.length > 0)
+  // 整页模式（page）永远展开：没有「点一下才开始对话」的收起态
+  () => !isFloat.value && (isPage.value || ui.aiInlineFocused || messages.value.length > 0)
 );
 
 const heroChatting = computed(
@@ -203,20 +208,23 @@ const showPin = computed(() => isFloat.value && !floatExpanded.value && ui.aiPin
 
 const mountLabel = computed(() => {
   const m = currentMount.value;
+  /** 附件 = 挂载的文档 + 本地文件（叠加在基础范围之上） */
+  const extra = (m.mode === 'pages' ? 0 : m.pageIds?.length ?? 0) + (m.localDocs?.length ?? 0);
+  const withLocal = (base: string) => (extra ? `${base} +${extra} 附件` : base);
   if (m.mode === 'document') {
     const p = m.pageId ? wiki.getPage(m.pageId) : null;
-    return p ? `当前文档 · ${p.title}` : '当前文档';
+    return withLocal(p ? `当前文档 · ${p.title}` : '当前文档');
   }
   if (m.mode === 'space') {
     const s = m.spaceId ? wiki.getSpace(m.spaceId) : null;
-    return s ? `本空间 · ${s.name}` : '本空间全部文档';
+    return withLocal(s ? `本空间 · ${s.name}` : '本空间全部文档');
   }
   if (m.mode === 'pages') {
     const n = m.pageIds?.length ?? 0;
-    return n ? `已挂载 ${n} 篇文档` : '自选文档';
+    return n ? `只看挂载的 ${n} 篇文档` : '只看挂载的文档';
   }
-  if (effectiveContext.value === 'search') return '全部有权限文档 · 搜索';
-  return '全部有权限文档';
+  if (effectiveContext.value === 'search') return withLocal('全部有权限文档 · 搜索');
+  return withLocal('全部有权限文档');
 });
 
 const welcomeText = computed(() => {
@@ -241,9 +249,10 @@ const examplePrompts = computed(() => {
 
 const placeholder = computed(() => {
   const m = currentMount.value;
+  const local = m.localDocs?.length ?? 0;
   if (m.mode === 'document') return '针对本文档提问…';
   if (m.mode === 'space') return '针对本空间文档提问…';
-  if (m.mode === 'pages') return '针对已挂载文档提问…';
+  if (m.mode === 'pages') return local ? '针对已挂载文档 / 本地文件提问…' : '针对已挂载文档提问…';
   if (effectiveContext.value === 'search') return '结合全库搜索提问…';
   return '例如：如何部署项目？架构设计要点？';
 });
@@ -264,7 +273,7 @@ const mountOptions = computed(() => {
   if (effectivePageId.value) {
     opts.push({ mode: 'document', label: '仅当前文档' });
   }
-  opts.push({ mode: 'pages', label: '自选文档…' });
+  opts.push({ mode: 'pages', label: '只看挂载的文档' });
   return opts;
 });
 
@@ -303,11 +312,82 @@ watch(pickerOpen, (open) => {
 const pickerPages = computed(() => pickerResults.value);
 
 const mountedPageChips = computed(() => {
-  const ids = currentMount.value.pageIds ?? [];
-  return ids
-    .map((id) => wiki.getPage(id))
-    .filter((p): p is NonNullable<typeof p> => !!p);
+  const mount = currentMount.value;
+  return (mount.pageIds ?? []).map((id) => ({
+    id,
+    // 文档不在本地 store（比如在别的空间）时退回挂载时记下的标题
+    title: wiki.getPage(id)?.title ?? mount.pageTitles?.[id] ?? '（已挂载文档）',
+  }));
 });
+
+/** 发给 Agent 的挂载清单（自选文档模式）：带上标题，模型才知道该读哪几篇 */
+const mountedDocsForRequest = computed(() => {
+  const mount = currentMount.value;
+  const docs = (mount.pageIds ?? []).map((id) => ({
+    id,
+    title: wiki.getPage(id)?.title ?? mount.pageTitles?.[id],
+  }));
+  return docs.length ? docs : undefined;
+});
+
+/** 本地文件（挂在会话上，随请求带给模型；不在知识库里） */
+const localDocs = computed(() => currentMount.value.localDocs ?? []);
+const localDocsInput = ref<HTMLInputElement | null>(null);
+/** 本地文件正文上限（服务端同样校验，这里先挡住明显过大的文件） */
+const LOCAL_DOC_MAX_CHARS = 20_000;
+
+/* ---- 挂载文档搜索 + 本地文件（挂载面板） ---- */
+
+function closeDocPicker() {
+  pickerOpen.value = false;
+  pickerQuery.value = '';
+}
+
+function pickLocalDocs() {
+  localDocsInput.value?.click();
+}
+
+async function onLocalDocsPicked(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const files = [...(input.files ?? [])];
+  input.value = '';
+  if (!files.length) return;
+  const next = [...localDocs.value];
+  for (const file of files) {
+    try {
+      const text = await file.text();
+      if (!text.trim()) {
+        pushPickerNote(`「${file.name}」是空文件，已跳过`);
+        continue;
+      }
+      if (next.length >= 5) {
+        pushPickerNote('本地文件最多 5 个');
+        break;
+      }
+      next.push({
+        id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: file.name,
+        text: text.length > LOCAL_DOC_MAX_CHARS ? text.slice(0, LOCAL_DOC_MAX_CHARS) : text,
+        size: file.size,
+      });
+    } catch {
+      pushPickerNote(`「${file.name}」读取失败`);
+    }
+  }
+  chat.setLocalDocs(next);
+}
+
+function removeLocalDoc(id: string) {
+  chat.setLocalDocs(localDocs.value.filter((d) => d.id !== id));
+}
+
+const pickerNote = ref('');
+let pickerNoteTimer: number | null = null;
+function pushPickerNote(text: string) {
+  pickerNote.value = text;
+  if (pickerNoteTimer) window.clearTimeout(pickerNoteTimer);
+  pickerNoteTimer = window.setTimeout(() => { pickerNote.value = ''; }, 4000);
+}
 
 function isThinkingExpanded(msg: RagMessage) {
   if (!msg.thinking) return false;
@@ -341,23 +421,26 @@ const chatHistory = computed(() =>
 
 function buildAskOptions(): AskRagOptions {
   const mount = currentMount.value;
+  const localDocs = (mount.localDocs ?? []).map((d) => ({ name: d.name, text: d.text }));
   const base: AskRagOptions = {
     model: ui.aiModel,
     history: chatHistory.value,
   };
 
   if (mount.mode === 'document' && mount.pageId) {
-    return { ...base, scope: 'document', pageId: mount.pageId };
+    return { ...base, scope: 'document', pageId: mount.pageId, localDocs };
   }
   if (mount.mode === 'space' && mount.spaceId) {
-    return { ...base, scope: 'space', spaceId: mount.spaceId };
+    return { ...base, scope: 'space', spaceId: mount.spaceId, localDocs };
   }
   if (mount.mode === 'pages' && mount.pageIds?.length) {
-    return { ...base, scope: 'pages', pageIds: mount.pageIds };
+    return { ...base, scope: 'pages', pageIds: mount.pageIds, localDocs };
   }
+  // 只挂了本地文件（没有知识库文档）：走全库范围，本地文件正文照样随请求带上
   return {
     ...base,
     scope: 'global',
+    localDocs,
     searchQuery: effectiveContext.value === 'search' ? ui.searchQuery : undefined,
   };
 }
@@ -460,63 +543,102 @@ function removeSession(id: string, e: Event) {
   input.value = chat.draft;
 }
 
-function openDocPicker() {
+/**
+ * 输入框左侧「＋」：开关挂载面板。
+ * 挂载是叠加的——面板里勾文档/传文件只管往附件里加，
+ * 不动「基础范围」（全部有权限 / 本空间 / 仅当前文档）。
+ */
+function toggleAttachPanel() {
   mountOpen.value = false;
   sessionsOpen.value = false;
-  if (currentMount.value.mode !== 'pages') {
-    const seed = effectivePageId.value ? [effectivePageId.value] : currentMount.value.pageIds ?? [];
-    chat.setMount({
-      mode: 'pages',
-      spaceId: effectiveSpaceId.value,
-      pageIds: seed,
-    });
-  }
   pickerOpen.value = !pickerOpen.value;
 }
 
+/** 把当前打开的文档挂成附件（阅读页/编辑页有上下文时才有） */
+function attachCurrentDoc() {
+  const id = effectivePageId.value;
+  if (!id) return;
+  const ids = new Set(currentMount.value.pageIds ?? []);
+  ids.add(id);
+  chat.setMount({
+    ...currentMount.value,
+    pageIds: [...ids],
+    pageTitles: {
+      ...currentMount.value.pageTitles,
+      [id]: wiki.getPage(id)?.title ?? '当前文档',
+    },
+  }, { user: true });
+}
+
+/** 当前文档是否已在附件里 */
+const currentDocAttached = computed(
+  () => !!effectivePageId.value && (currentMount.value.pageIds ?? []).includes(effectivePageId.value)
+);
+
+/** 附件条：挂载的文档 + 本地文件合成一条，输入框上方常驻可见 */
+type AttachmentItem = { key: string; kind: 'doc' | 'file'; title: string; remove: () => void };
+const attachments = computed<AttachmentItem[]>(() => {
+  const mount = currentMount.value;
+  const docs = (mount.pageIds ?? []).map((id) => ({
+    key: `doc-${id}`,
+    kind: 'doc' as const,
+    title: wiki.getPage(id)?.title ?? mount.pageTitles?.[id] ?? '已挂载文档',
+    remove: () => removeMountedPage(id),
+  }));
+  const files = (mount.localDocs ?? []).map((d) => ({
+    key: `file-${d.id}`,
+    kind: 'file' as const,
+    title: d.name,
+    remove: () => removeLocalDoc(d.id),
+  }));
+  return [...docs, ...files];
+});
+
 function applyMountMode(mode: AiMountMode) {
-  if (mode === 'pages') {
-    const existing = currentMount.value.mode === 'pages' ? currentMount.value.pageIds ?? [] : [];
-    const seed =
-      existing.length > 0
-        ? existing
-        : effectivePageId.value
-          ? [effectivePageId.value]
-          : [];
-    chat.setMount({
-      mode: 'pages',
-      spaceId: effectiveSpaceId.value,
-      pageIds: seed,
-    });
-    mountOpen.value = false;
-    pickerOpen.value = true;
-    return;
-  }
+  /*
+   * 只换「基础范围」，已挂载的文档/本地文件一律保留：
+   * 先挂「全部有权限文档」再挂几篇具体的，是叠加关系，不该互相顶掉。
+   */
+  const keep = {
+    pageIds: currentMount.value.pageIds,
+    pageTitles: currentMount.value.pageTitles,
+  };
   if (mode === 'document' && effectivePageId.value) {
     chat.setMount({
       mode: 'document',
       pageId: effectivePageId.value,
       spaceId: effectiveSpaceId.value,
-    });
+      ...keep,
+    }, { user: true });
   } else if (mode === 'space' && effectiveSpaceId.value) {
-    chat.setMount({ mode: 'space', spaceId: effectiveSpaceId.value });
+    chat.setMount({ mode: 'space', spaceId: effectiveSpaceId.value, ...keep }, { user: true });
+  } else if (mode === 'pages') {
+    chat.setMount({ mode: 'pages', spaceId: effectiveSpaceId.value, ...keep }, { user: true });
   } else {
-    chat.setMount({ mode: 'global' });
+    chat.setMount({ mode: 'global', ...keep }, { user: true });
   }
   mountOpen.value = false;
-  pickerOpen.value = false;
 }
 
 function togglePickerPage(pageId: string) {
   const mount = currentMount.value;
   const set = new Set(mount.mode === 'pages' ? mount.pageIds ?? [] : []);
-  if (set.has(pageId)) set.delete(pageId);
-  else set.add(pageId);
+  const titles = { ...mount.pageTitles };
+  if (set.has(pageId)) {
+    set.delete(pageId);
+    delete titles[pageId];
+  } else {
+    set.add(pageId);
+    const hit = pickerPages.value.find((p) => p.id === pageId);
+    const title = hit?.title ?? wiki.getPage(pageId)?.title;
+    if (title) titles[pageId] = title;
+  }
   chat.setMount({
     mode: 'pages',
     spaceId: effectiveSpaceId.value,
     pageIds: [...set],
-  });
+    pageTitles: titles,
+  }, { user: true });
 }
 
 function isPageMounted(pageId: string) {
@@ -529,7 +651,7 @@ function removeMountedPage(pageId: string) {
     mode: 'pages',
     spaceId: effectiveSpaceId.value,
     pageIds: ids,
-  });
+  }, { user: true });
 }
 
 watch(
@@ -605,7 +727,12 @@ async function send() {
 
   ensureSessionReady();
 
-  if (currentMount.value.mode === 'pages' && !(currentMount.value.pageIds?.length)) {
+  // 自选文档模式下一篇都没选就不能发；但只挂了本地文件时可以照常提问
+  if (
+    currentMount.value.mode === 'pages' &&
+    !(currentMount.value.pageIds?.length) &&
+    !(currentMount.value.localDocs?.length)
+  ) {
     pickerOpen.value = true;
     return;
   }
@@ -627,6 +754,9 @@ async function send() {
     await runAgent(q, {
       pageId: mount.mode === 'document' ? mount.pageId : effectivePageId.value,
       spaceId: mount.mode === 'space' ? mount.spaceId : effectiveSpaceId.value,
+      // 自选文档模式：把挂着的那几篇点名告诉 Agent（否则它既不知道 doc_id 也检索不到）
+      mountedDocs: mountedDocsForRequest.value,
+      localDocs: (mount.localDocs ?? []).map((d) => ({ name: d.name, text: d.text })),
       history: historyForApi,
     });
     return;
@@ -777,7 +907,7 @@ function onNetworkOnline() {
 /* ==================== Wiki Agent 工具模式 ==================== */
 const agentActive = computed(() => agentEnabled.value && ui.agentMode);
 
-async function runAgent(q: string, options: { pageId?: string; spaceId?: string; history: { role: 'user' | 'assistant'; content: string }[]; model?: string; webSearchFirst?: boolean; allowWeb?: boolean }) {
+async function runAgent(q: string, options: { pageId?: string; spaceId?: string; mountedDocs?: { id: string; title?: string }[]; localDocs?: { name: string; text: string }[]; history: { role: 'user' | 'assistant'; content: string }[]; model?: string; webSearchFirst?: boolean; allowWeb?: boolean }) {
   const owner = chat.userId;
   const sessionId = chat.activeSessionId;
   if (!owner || !sessionId) return;
@@ -789,6 +919,7 @@ async function runAgent(q: string, options: { pageId?: string; spaceId?: string;
     if (preparing.signal.aborted || chat.userId !== owner || chat.activeSessionId !== sessionId) return;
     const request: AgentRunOptions = {
       question: q, model: options.model ?? ui.aiModel, pageId: options.pageId, spaceId: options.spaceId,
+      mountedDocs: options.mountedDocs, localDocs: options.localDocs,
       history: options.history, allowWeb: options.allowWeb ?? webIncluded.value,
       webSearchFirst: options.webSearchFirst, run_id: ticket.run_id, creation_token: ticket.creation_token,
     };
@@ -920,7 +1051,6 @@ function openUrl(url: string) {
 
 /* ---- 浮窗宽度拖拽 + 全局快捷键 ---- */
 
-let widthDragging = false;
 
 /* ---- 浮窗整体拖动：按住头部拖到任意位置，位置记忆；双击头部复位 ---- */
 const floatPosStyle = computed(() => {
@@ -1037,58 +1167,63 @@ function onDragHandleDown(event: PointerEvent) {
 }
 
 /** 双击把手：回到右下角默认位置 */
+/**
+ * 右上角「整页打开」：**新开一个标签页**进入 /ai（会话是同一份存储，接着聊），
+ * 原来的页面（文档 / 浮窗）保持不动——原先是在原地 push，等于把当前页覆盖掉。
+ */
+function openAiPage() {
+  const href = router.resolve({ name: 'ai-chat' }).href;
+  window.open(href, '_blank', 'noopener');
+}
+
 function onDragHandleDblClick() {
   if (isFloat.value) ui.setAiFloatPos(null);
 }
 
-function onWidthDragStart(e: MouseEvent) {
-  if (!isFloat.value) return;
-  e.preventDefault();
-  widthDragging = true;
-  const startX = e.clientX;
-  const startWidth = ui.aiFloatWidth;
-  const onMove = (ev: MouseEvent) => {
-    if (!widthDragging) return;
-    // 面板贴右缘：向左拖 = 变宽
-    ui.setAiFloatWidth(startWidth + (startX - ev.clientX));
-  };
-  const onUp = () => {
-    widthDragging = false;
-    window.removeEventListener('mousemove', onMove);
-    window.removeEventListener('mouseup', onUp);
-  };
-  window.addEventListener('mousemove', onMove);
-  window.addEventListener('mouseup', onUp);
-}
+/** 浮窗缩放的八个方向（四边 + 四角） */
+type FloatResizeEdge = 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
+const FLOAT_RESIZE_EDGES: FloatResizeEdge[] = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'];
 
-/** 底缘拖拽调高度：向下拖 = 变高 */
-function onHeightDragStart(e: MouseEvent) {
+/**
+ * 八向缩放。浮窗以**右下角**为锚点（贴视口右下，可拖到任意位置后仍按右下偏移记忆）：
+ * - 左缘：向左拖 → 变宽（左边缘跟着鼠标）；
+ * - 上缘：向上拖 → 变高（上边缘跟着鼠标）；
+ * - 右/下缘：边缘跟着鼠标走，宽度/高度相应增减，受「距视口边距」限制（贴边后不再变）；
+ * - 四角＝相邻两边同时生效。
+ * 之前的实现把四角也按「右缘固定」算，拐角处方向与直觉相反，已改为按边分别计算。
+ */
+function onResizeStart(e: MouseEvent, edge: FloatResizeEdge) {
   if (!isFloat.value) return;
   e.preventDefault();
-  const startY = e.clientY;
-  const startHeight = ui.aiFloatHeight;
-  const onMove = (ev: MouseEvent) => {
-    ui.setAiFloatHeight(startHeight + (ev.clientY - startY));
-  };
-  const onUp = () => {
-    window.removeEventListener('mousemove', onMove);
-    window.removeEventListener('mouseup', onUp);
-  };
-  window.addEventListener('mousemove', onMove);
-  window.addEventListener('mouseup', onUp);
-}
-
-/** 右下角斜向手柄：同时调宽高 */
-function onCornerDragStart(e: MouseEvent) {
-  if (!isFloat.value) return;
-  e.preventDefault();
+  e.stopPropagation();
   const startX = e.clientX;
   const startY = e.clientY;
-  const startWidth = ui.aiFloatWidth;
-  const startHeight = ui.aiFloatHeight;
+  const startW = ui.aiFloatWidth;
+  const startH = ui.aiFloatHeight;
+  const startBr = ui.aiFloatPos?.br ?? 20;
+  const startBb = ui.aiFloatPos?.bb ?? 20;
   const onMove = (ev: MouseEvent) => {
-    ui.setAiFloatWidth(startWidth + (startX - ev.clientX));
-    ui.setAiFloatHeight(startHeight + (ev.clientY - startY));
+    const dx = ev.clientX - startX;
+    const dy = ev.clientY - startY;
+    let w = startW;
+    let h = startH;
+    let br = startBr;
+    let bb = startBb;
+    if (edge.includes('w')) w = startW - dx;
+    if (edge.includes('n')) h = startH - dy;
+    if (edge.includes('e')) {
+      const grow = Math.max(0, Math.min(dx, startBr - 8));
+      w = startW + grow;
+      br = startBr - grow;
+    }
+    if (edge.includes('s')) {
+      const grow = Math.max(0, Math.min(dy, startBb - 8));
+      h = startH + grow;
+      bb = startBb - grow;
+    }
+    ui.setAiFloatWidth(w);
+    ui.setAiFloatHeight(h);
+    if (br !== startBr || bb !== startBb) ui.setAiFloatPos({ br, bb });
   };
   const onUp = () => {
     window.removeEventListener('mousemove', onMove);
@@ -1368,6 +1503,7 @@ onUnmounted(() => {
       'ai-panel--hero': isHero,
       'ai-panel--hero-chatting': heroChatting,
       'ai-panel--float': isFloat,
+      'ai-panel--page': isPage,
       'ai-panel--chatting': showHistory,
     }"
   >
@@ -1388,30 +1524,18 @@ onUnmounted(() => {
     </button>
 
     <template v-else>
-      <!-- 浮窗左缘拖拽手柄：横向拖动调整宽度 -->
-      <div
-        v-if="isFloat"
-        class="ai-panel__resize"
-        role="separator"
-        aria-orientation="vertical"
-        title="拖拽调整宽度"
-        @mousedown="onWidthDragStart"
-      />
-      <div
-        v-if="isFloat"
-        class="ai-panel__resize ai-panel__resize--h"
-        role="separator"
-        aria-orientation="horizontal"
-        title="拖拽调整高度"
-        @mousedown="onHeightDragStart"
-      />
-      <div
-        v-if="isFloat"
-        class="ai-panel__corner"
-        role="separator"
-        title="拖拽调整大小"
-        @mousedown="onCornerDragStart"
-      />
+      <!-- 八向缩放手柄：四边 + 四角，透明抓取区（悬停出对应的缩放光标，不画可见把手） -->
+      <template v-if="isFloat">
+        <div
+          v-for="edge in FLOAT_RESIZE_EDGES"
+          :key="edge"
+          class="ai-panel__rz"
+          :class="`ai-panel__rz--${edge}`"
+          :data-edge="edge"
+          aria-hidden="true"
+          @mousedown="onResizeStart($event, edge)"
+        />
+      </template>
       <div class="ai-panel__toolbar">
         <div class="ai-panel__head">
           <button
@@ -1422,7 +1546,13 @@ onUnmounted(() => {
             title="按住拖动移动面板 · 双击回到底部"
             @pointerdown.stop="onDragHandleDown"
             @dblclick="onDragHandleDblClick"
-          >⠿</button>
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="9" cy="7" r="1.5"/><circle cx="15" cy="7" r="1.5"/>
+              <circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/>
+              <circle cx="9" cy="17" r="1.5"/><circle cx="15" cy="17" r="1.5"/>
+            </svg>
+          </button>
           <div class="ai-panel__head-left">
             <div class="ai-panel__brand">
               <span class="ai-panel__brand-icon" aria-hidden="true">
@@ -1430,9 +1560,12 @@ onUnmounted(() => {
                   <path d="M12 3a7 7 0 0 1 7 7c0 2.5-1.2 4.7-3 6.1V19l-3.5-2.1A7 7 0 1 1 12 3z"/>
                 </svg>
               </span>
-              <span class="ai-panel__title">AI 问答</span>
+              <span class="ai-panel__title">{{ isPage ? pageTitle : 'AI 问答' }}</span>
             </div>
+          </div>
 
+          <!-- 右侧：模型 / Agent 是一组「设置」，窗口按钮（整页打开、关闭）自成一组 -->
+          <div class="ai-panel__head-right">
             <div v-if="modelOptions.length > 0" class="ai-panel__model-wrap">
               <button
                 type="button"
@@ -1486,43 +1619,78 @@ onUnmounted(() => {
               </svg>
               Agent
             </button>
-          </div>
 
-          <button
-            v-if="isFloat"
-            type="button"
-            class="ai-panel__minimize"
-            aria-label="收起 AI 问答"
-            @click="closeFloatPanel"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M6 6l12 12M18 6L6 18"/>
-            </svg>
-          </button>
-          <button
-            v-else-if="!isFloat && messages.length === 0"
-            type="button"
-            class="ai-panel__minimize"
-            aria-label="收起"
-            @click="collapseInline"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M6 6l12 12M18 6L6 18"/>
-            </svg>
-          </button>
+            <span v-if="isFloat || !isPage" class="ai-panel__head-sep" aria-hidden="true"></span>
+
+            <!-- 窗口按钮：先「整页打开」，再「关闭」（叉号在最右） -->
+            <button
+              v-if="!isPage"
+              type="button"
+              class="ai-panel__expand"
+              title="在整页中打开（新页面只显示 AI 对话）"
+              aria-label="整页打开 AI 对话"
+              @click="openAiPage"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+              </svg>
+            </button>
+            <button
+              v-if="isFloat"
+              type="button"
+              class="ai-panel__minimize"
+              aria-label="收起 AI 问答"
+              @click="closeFloatPanel"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M6 6l12 12M18 6L6 18"/>
+              </svg>
+            </button>
+            <button
+              v-else-if="!isFloat && !isPage && messages.length === 0"
+              type="button"
+              class="ai-panel__minimize"
+              aria-label="收起"
+              @click="collapseInline"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M6 6l12 12M18 6L6 18"/>
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div class="ai-panel__mount">
+          <!-- 左：会话动作（新建 / 历史 / 写作） -->
+          <div class="ai-panel__tools">
+            <button
+              v-if="!isPage"
+              type="button"
+              class="ai-panel__tool-btn ai-panel__tool-btn--primary"
+              :disabled="streaming"
+              title="新建对话"
+              @click="createNewChat"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M12 5v14M5 12h14"/>
+              </svg>
+              新建
+            </button>
           <div class="ai-panel__sessions-wrap">
               <button
+                v-if="!isPage"
                 type="button"
                 class="ai-panel__tool-btn"
                 :aria-expanded="sessionsOpen"
                 title="历史对话"
                 @click="sessionsOpen = !sessionsOpen; mountOpen = false; modelOpen = false; writingOpen = false"
               >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8.25"/>
+                  <path d="M12 7.5V12l3 1.8"/>
+                </svg>
                 历史
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <svg class="ai-panel__tool-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M6 9l6 6 6-6"/>
                 </svg>
               </button>
@@ -1565,16 +1733,6 @@ onUnmounted(() => {
               </div>
             </div>
 
-            <button
-              type="button"
-              class="ai-panel__tool-btn ai-panel__tool-btn--primary"
-              :disabled="streaming"
-              title="新建对话"
-              @click="createNewChat"
-            >
-              新建
-            </button>
-
           <div v-if="canUseWriting" class="ai-panel__writing-wrap">
               <button
                 type="button"
@@ -1584,8 +1742,12 @@ onUnmounted(() => {
                 title="写作助手"
                 @click="toggleWriting"
               >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                  <path d="M4 20h4L19 9l-4-4L4 16v4z"/>
+                  <path d="M14.5 5.5l4 4"/>
+                </svg>
                 写作
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <svg class="ai-panel__tool-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M6 9l6 6 6-6"/>
                 </svg>
               </button>
@@ -1610,16 +1772,23 @@ onUnmounted(() => {
               </div>
             </div>
 
-          <div class="ai-panel__mount-wrap">
+          </div>
+
+          <!-- 右：检索范围（挂载 / 全网） -->
+          <div class="ai-panel__scope">
+            <div class="ai-panel__mount-wrap">
             <button
               type="button"
               class="ai-panel__mount-btn"
               :aria-expanded="mountOpen"
+              title="挂载范围：决定 AI 检索哪些文档"
               @click="mountOpen = !mountOpen; sessionsOpen = false; modelOpen = false; writingOpen = false"
             >
-              <span class="ai-panel__mount-label">挂载</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M20 11.5 12.3 19.2a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.6 1.6 0 0 1-2.2-2.2l7.4-7.4"/>
+              </svg>
               <span class="ai-panel__mount-value">{{ mountLabel }}</span>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <svg class="ai-panel__tool-caret" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                 <path d="M6 9l6 6 6-6"/>
               </svg>
             </button>
@@ -1636,68 +1805,31 @@ onUnmounted(() => {
                 {{ opt.label }}
               </button>
             </div>
+            </div>
+            <label
+              v-if="agentActive"
+              class="ai-panel__web-toggle"
+              :class="{ 'ai-panel__web-toggle--on': webIncluded }"
+              title="开启后 Agent 可使用全网搜索工具补充知识库没有的内容"
+            >
+              <input v-model="webIncluded" type="checkbox" />
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.5"/>
+                <path d="M3.5 12h17M12 3.5c2.2 2.3 3.3 5.3 3.3 8.5S14.2 18.2 12 20.5c-2.2-2.3-3.3-5.3-3.3-8.5S9.8 5.8 12 3.5z"/>
+              </svg>
+              <span>全网</span>
+            </label>
           </div>
-          <button
-            v-if="currentMount.mode === 'pages' || effectiveSpaceId || effectivePageId"
-            type="button"
-            class="ai-panel__mount-add"
-            @click="openDocPicker"
-          >
-            添加文档
-          </button>
-          <label
-            v-if="agentActive"
-            class="ai-panel__web-toggle"
-            title="开启后 Agent 可使用全网搜索工具补充知识库没有的内容"
-          >
-            <input v-model="webIncluded" type="checkbox" />
-            <span>含全网</span>
-          </label>
         </div>
 
       </div>
 
-      <div v-if="pickerOpen" class="ai-panel__picker">
-        <input
-          v-model="pickerQuery"
-          class="ai-panel__picker-search"
-          type="search"
-          placeholder="搜索可挂载文档…"
-        />
-        <div class="ai-panel__picker-list">
-          <button
-            v-for="p in pickerPages"
-            :key="p.id"
-            type="button"
-            class="ai-panel__picker-item"
-            :class="{ 'ai-panel__picker-item--on': isPageMounted(p.id) }"
-            @click="togglePickerPage(p.id)"
-          >
-            <span>{{ p.title }}</span>
-            <span class="ai-panel__picker-space">{{ 'spaceName' in p ? p.spaceName : '' }}</span>
-            <span class="ai-panel__picker-check">{{ isPageMounted(p.id) ? '✓' : '+' }}</span>
-          </button>
-          <p v-if="pickerLoading" class="ai-panel__picker-empty">搜索中…</p>
-          <p v-else-if="!pickerPages.length" class="ai-panel__picker-empty">没有可挂载的文档</p>
-        </div>
-        <div v-if="mountedPageChips.length" class="ai-panel__chips">
-          <button
-            v-for="p in mountedPageChips"
-            :key="p.id"
-            type="button"
-            class="ai-panel__chip"
-            @click="removeMountedPage(p.id)"
-          >
-            {{ p.title }} ×
-          </button>
-        </div>
-      </div>
 
       <p v-if="aiAvailable === false" class="ai-panel__warn">
         AI 未配置：请管理员在「平台管理 → AI 问答」填写 DeepSeek API Key，或添加自定义 OpenAI 兼容 / vLLM 端点。
       </p>
 
-      <div class="ai-panel__body">
+      <div class="ai-panel__body" :class="{ 'ai-panel__body--welcome': isPage && !showHistory }">
         <div
           v-if="showHistory"
           ref="historyRef"
@@ -1791,7 +1923,6 @@ onUnmounted(() => {
                   v-for="step in msg.agentSteps"
                   :key="step.id"
                   :step="step"
-                  :live="Boolean(msg.streaming && step === msg.agentSteps?.at(-1))"
                   @open="openCitation"
                   @edit="(spaceId, pageId) => router.push({ name: 'page-edit', params: { spaceId, pageId } })"
                   @open-url="openUrl"
@@ -1890,20 +2021,45 @@ onUnmounted(() => {
           </article>
         </div>
 
-        <!-- 浮窗空会话欢迎语 + 示例问题（按上下文微调） -->
-        <div v-else-if="isFloat" class="ai-panel__greet">
-          <p class="ai-panel__greet-text">{{ welcomeText }}</p>
-          <div class="ai-panel__prompts-list">
-            <button
-              v-for="q in examplePrompts"
-              :key="q"
-              type="button"
-              class="ai-panel__prompt-chip"
-              @click="applyPrompt(q)"
-            >
-              {{ q }}
-            </button>
-          </div>
+        <!-- 空会话欢迎区：浮窗走紧凑版，整页模式走「大标题 + 示例卡片」版 -->
+        <div v-else-if="isFloat || isPage" class="ai-panel__greet" :class="{ 'ai-panel__greet--page': isPage }">
+          <template v-if="isPage">
+            <span class="ai-panel__greet-glyph" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                <path d="M12 3a7 7 0 0 1 7 7c0 2.5-1.2 4.7-3 6.1V19l-3.5-2.1A7 7 0 1 1 12 3z" />
+              </svg>
+            </span>
+            <p class="ai-panel__greet-title">有什么可以帮你？</p>
+            <p class="ai-panel__greet-text">{{ welcomeText }}</p>
+            <div class="ai-panel__suggestions">
+              <button
+                v-for="q in examplePrompts"
+                :key="q"
+                type="button"
+                class="ai-panel__suggestion"
+                @click="applyPrompt(q)"
+              >
+                <span class="ai-panel__suggestion-text">{{ q }}</span>
+                <svg class="ai-panel__suggestion-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 17 17 7M9 7h8v8" />
+                </svg>
+              </button>
+            </div>
+          </template>
+          <template v-else>
+            <p class="ai-panel__greet-text">{{ welcomeText }}</p>
+            <div class="ai-panel__prompts-list">
+              <button
+                v-for="q in examplePrompts"
+                :key="q"
+                type="button"
+                class="ai-panel__prompt-chip"
+                @click="applyPrompt(q)"
+              >
+                {{ q }}
+              </button>
+            </div>
+          </template>
         </div>
 
         <form
@@ -1916,7 +2072,119 @@ onUnmounted(() => {
             <p class="ai-panel__hero-desc">{{ welcomeText }}</p>
           </div>
 
+      <div v-if="pickerOpen" class="ai-panel__picker">
+        <div class="ai-panel__picker-head">
+          <span class="ai-panel__picker-title">挂载文档</span>
+          <button
+            v-if="effectivePageId && !currentDocAttached"
+            type="button"
+            class="ai-panel__picker-quick"
+            title="把当前打开的文档挂成附件"
+            @click="attachCurrentDoc"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+              <path d="M14 3v5h5"/>
+            </svg>
+            当前文档
+          </button>
+          <button
+            type="button"
+            class="ai-panel__picker-quick ai-panel__picker-quick--file"
+            title="上传本地文件（txt / md / csv 等纯文本，内容随提问一起给 AI）"
+            @click="pickLocalDocs"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            本地文件
+          </button>
+          <button
+            type="button"
+            class="ai-panel__picker-close"
+            aria-label="收起挂载面板"
+            title="收起"
+            @click="closeDocPicker"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18"/>
+            </svg>
+          </button>
+        </div>
+        <input
+          ref="localDocsInput"
+          class="ai-panel__picker-file"
+          type="file"
+          multiple
+          accept=".txt,.md,.markdown,.csv,.json,.log,.yml,.yaml,.xml,.html,.ts,.js,.vue,.py,.java,.go,.sql,text/*"
+          @change="onLocalDocsPicked"
+        />
+        <input
+          v-model="pickerQuery"
+          class="ai-panel__picker-search"
+          type="search"
+          placeholder="搜索知识库文档…"
+          @keydown.esc="closeDocPicker"
+        />
+        <div class="ai-panel__picker-list">
+          <button
+            v-for="p in pickerPages"
+            :key="p.id"
+            type="button"
+            class="ai-panel__picker-item"
+            :class="{ 'ai-panel__picker-item--on': isPageMounted(p.id) }"
+            @click="togglePickerPage(p.id)"
+          >
+            <span>{{ p.title }}</span>
+            <span class="ai-panel__picker-space">{{ 'spaceName' in p ? p.spaceName : '' }}</span>
+            <span class="ai-panel__picker-check">{{ isPageMounted(p.id) ? '✓' : '+' }}</span>
+          </button>
+          <p v-if="pickerLoading" class="ai-panel__picker-empty">搜索中…</p>
+          <p v-else-if="!pickerPages.length" class="ai-panel__picker-empty">没有可挂载的文档</p>
+        </div>
+        <p v-if="pickerNote" class="ai-panel__picker-note">{{ pickerNote }}</p>
+        <p v-else class="ai-panel__picker-hint">挂载的文档和本地文件会叠加在当前检索范围上，提问时一起给 AI。</p>
+      </div>
+
+          <!-- 附件条：挂着的文档 / 本地文件常驻输入框上方，点一下移除 -->
+          <div v-if="attachments.length" class="ai-panel__attachments">
+            <button
+              v-for="a in attachments"
+              :key="a.key"
+              type="button"
+              class="ai-panel__attachment"
+              :class="`ai-panel__attachment--${a.kind}`"
+              :title="`移除：${a.title}`"
+              @click="a.remove()"
+            >
+              <svg v-if="a.kind === 'doc'" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+                <path d="M14 3v5h5"/>
+              </svg>
+              <svg v-else width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <path d="M20 11.5 12.3 19.2a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.6 1.6 0 0 1-2.2-2.2l7.4-7.4"/>
+              </svg>
+              <span class="ai-panel__attachment-title">{{ a.title }}</span>
+              <svg class="ai-panel__attachment-x" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M6 6l12 12M18 6L6 18"/>
+              </svg>
+            </button>
+          </div>
+
           <div class="ai-panel__input-shell">
+            <button
+              type="button"
+              class="ai-panel__attach"
+              :class="{ 'ai-panel__attach--on': pickerOpen }"
+              :aria-expanded="pickerOpen"
+              title="挂载文档 / 本地文件"
+              aria-label="挂载文档或本地文件"
+              @click="toggleAttachPanel"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14"/>
+              </svg>
+            </button>
             <textarea
               ref="inputRef"
               v-model="input"
@@ -2037,104 +2305,43 @@ onUnmounted(() => {
   animation: ai-float-in 0.25s var(--iwiki-ease);
 }
 /* 浮窗左缘拖拽手柄 */
-.ai-panel__resize {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 6px;
-  cursor: ew-resize;
-  z-index: 5;
-  background: transparent;
-  transition: background 0.15s ease;
-}
-.ai-panel__resize--h {
-  left: 12px;
-  right: 12px;
-  top: auto;
-  bottom: 0;
-  width: auto;
-  height: 8px;
-  cursor: ns-resize;
-  z-index: 55;
-}
-.ai-panel__corner {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 18px;
-  height: 18px;
-  cursor: nwse-resize;
-  z-index: 60;
-  background: linear-gradient(
-    135deg,
-    transparent 0 50%,
-    color-mix(in srgb, var(--iwiki-text-secondary, #6b7280) 45%, transparent) 50% 58%,
-    transparent 58% 66%,
-    color-mix(in srgb, var(--iwiki-text-secondary, #6b7280) 45%, transparent) 66% 74%,
-    transparent 74%
-  );
-}
-.ai-panel__corner:hover {
-  background: linear-gradient(
-    135deg,
-    transparent 0 50%,
-    var(--iwiki-primary, #4f6ef7) 50% 58%,
-    transparent 58% 66%,
-    var(--iwiki-primary, #4f6ef7) 66% 74%,
-    transparent 74%
-  );
-}
-.ai-panel__resize:hover,
-.ai-panel__resize:active {
-  background: color-mix(in srgb, var(--iwiki-primary, #4f6ef7) 30%, transparent);
-}
-/* 右缘 24px 图钉形态 */
-.ai-pin {
-  position: fixed;
-  right: 0;
-  top: 45%;
-  z-index: 89;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.375rem;
-  width: 24px;
-  padding: 0.625rem 0;
-  border: 1px solid var(--iwiki-border-subtle);
-  border-right: none;
-  border-radius: 8px 0 0 8px;
-  background: var(--iwiki-card);
-  color: var(--iwiki-fg);
-  box-shadow: var(--iwiki-shadow-sm);
-  cursor: pointer;
-}
-.ai-pin:hover {
-  color: var(--iwiki-primary, #4f6ef7);
-}
-.ai-pin__icon {
-  display: inline-flex;
-}
-.ai-pin__label {
-  writing-mode: vertical-rl;
-  font-size: 0.6875rem;
-  letter-spacing: 0.15em;
-  color: var(--iwiki-text-secondary, var(--iwiki-text-2, #6b7280));
-}
-/* 「含全网」勾选 */
+/* 八向缩放：只在四边/四角覆盖透明抓取区，靠光标提示可拖拽，不画可见把手 */
+.ai-panel__rz { position: absolute; z-index: 55; }
+.ai-panel__rz--n { top: 0; left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+.ai-panel__rz--s { bottom: 0; left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+.ai-panel__rz--w { left: 0; top: 10px; bottom: 10px; width: 6px; cursor: ew-resize; }
+.ai-panel__rz--e { right: 0; top: 10px; bottom: 10px; width: 6px; cursor: ew-resize; }
+.ai-panel__rz--nw { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.ai-panel__rz--ne { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.ai-panel__rz--sw { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.ai-panel__rz--se { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+
+/* 全网开关做成和同排一致的胶囊：整块 label 就是开关，选中态变蓝 */
 .ai-panel__web-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3125rem;
-  font-size: 0.75rem;
-  color: var(--iwiki-text-secondary, var(--iwiki-text-2, #6b7280));
   cursor: pointer;
   white-space: nowrap;
   user-select: none;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
 .ai-panel__web-toggle input {
-  accent-color: var(--iwiki-primary, #4f6ef7);
-  cursor: pointer;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.ai-panel__web-toggle--on {
+  border-color: color-mix(in srgb, var(--iwiki-primary) 34%, transparent) !important;
+  background: color-mix(in srgb, var(--iwiki-primary) 8%, var(--iwiki-card)) !important;
+  color: var(--iwiki-primary) !important;
+}
+.ai-panel__web-toggle:hover {
+  border-color: color-mix(in srgb, var(--iwiki-primary) 32%, transparent);
+  color: var(--iwiki-primary);
+}
+.ai-panel__web-toggle:focus-within {
+  outline: 2px solid var(--iwiki-primary);
+  outline-offset: 2px;
 }
 /* Agent 步骤卡片容器 */
 .ai-msg__steps {
@@ -2277,6 +2484,20 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 0.375rem 0.5rem;
   min-width: 0;
+}
+/* 头部右侧：模型/Agent 一组，竖线后面是窗口按钮（整页打开、关闭） */
+.ai-panel__head-right {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.ai-panel__head-sep {
+  width: 1px;
+  height: 1rem;
+  margin: 0 0.125rem;
+  background: var(--iwiki-border-subtle);
 }
 .ai-panel__brand {
   margin-right: 0.375rem;
@@ -2556,15 +2777,141 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 .ai-panel__minimize:hover { background: var(--iwiki-muted); color: var(--iwiki-fg); }
+.ai-panel__expand {
+  display: flex;
+  padding: 0.25rem;
+  border: none;
+  background: transparent;
+  color: var(--iwiki-muted-fg);
+  cursor: pointer;
+  border-radius: var(--iwiki-radius);
+  flex-shrink: 0;
+}
+.ai-panel__expand:hover { background: var(--iwiki-muted); color: var(--iwiki-fg); }
+
+/* 整页模式：面板不再是浮层，铺满宿主列（对话区高度撑满） */
+.ai-panel--page {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  animation: none;
+  overflow: hidden;
+}
+/* 整页模式：顶栏做成「会话标题 + 右侧工具」的聊天头，去掉重复品牌名 */
+.ai-panel--page .ai-panel__toolbar {
+  border-bottom: 1px solid var(--iwiki-border-subtle);
+  /* 顶栏和消息区都不铺底色，让整页背景（网格 + 线框图形）从顶到底是一整块 */
+  background: transparent;
+}
+.ai-panel--page .ai-panel__history {
+  background: transparent;
+}
+.ai-panel--page .ai-panel__title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+/* 整页输入区：白底 + 圆角 + 浅投影，发送键做成圆形主按钮（对齐主流对话站） */
+.ai-panel--page .ai-panel__composer {
+  border-top: none;
+  background: transparent;
+  padding: 0.75rem 1.5rem 1.25rem;
+}
+.ai-panel--page .ai-panel__input-shell {
+  padding: 0.5rem 0.5rem 0.5rem 0.5rem;
+  border: 1px solid var(--iwiki-border-subtle, #e6e8ee);
+  border-radius: 16px;
+  background: var(--iwiki-card, #fff);
+  box-shadow: 0 2px 12px -4px rgb(15 23 42 / 8%);
+}
+.ai-panel--page .ai-panel__input-shell:focus-within {
+  border-color: color-mix(in srgb, var(--iwiki-primary) 45%, var(--iwiki-border-subtle));
+  box-shadow: 0 4px 18px -6px rgb(51 112 255 / 22%);
+}
+.ai-panel--page .ai-panel__textarea {
+  padding: 0.4375rem 0.5rem;
+  font-size: 0.9375rem;
+}
+.ai-panel--page .ai-panel__send {
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: 50%;
+}
+.ai-panel--page .ai-panel__composer-tip {
+  text-align: center;
+}
+/*
+ * 整页新建对话：欢迎区与输入框合成一列居中（对齐主流对话站首屏），
+ * 发出第一条消息后这个类消失，输入框自动落回底部。
+ */
+.ai-panel--page .ai-panel__body--welcome {
+  justify-content: center;
+}
+.ai-panel--page .ai-panel__body--welcome .ai-panel__greet {
+  flex: 0 1 auto;
+  padding: 0 1.5rem 1.25rem;
+}
+.ai-panel--page .ai-panel__body--welcome .ai-panel__composer {
+  padding: 0 1.5rem 2.5rem;
+}
+/* 输入框与示例卡片同宽，首屏看起来是一整列 */
+.ai-panel--page .ai-panel__body--welcome .ai-panel__composer > * {
+  max-width: 40rem;
+}
 
 .ai-panel__mount {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: space-between;
+  gap: 0.375rem 0.75rem;
   padding: 0;
   min-width: 0;
   max-width: 100%;
   flex-wrap: wrap;
+}
+/* 第二行工具条分两组：左边会话动作、右边检索范围，窄面板换行时也是整组换行 */
+.ai-panel__tools,
+.ai-panel__scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  min-width: 0;
+}
+.ai-panel__scope {
+  margin-left: auto;
+}
+/* 同排小胶囊统一尺寸与字重，避免参差不齐 */
+.ai-panel__mount :is(.ai-panel__tool-btn, .ai-panel__mount-btn, .ai-panel__web-toggle) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  padding: 0.3125rem 0.5625rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 999px;
+  background: var(--iwiki-card);
+  font-family: inherit;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--iwiki-fg-secondary);
+}
+.ai-panel__mount :is(.ai-panel__tool-btn, .ai-panel__mount-btn):hover {
+  border-color: color-mix(in srgb, var(--iwiki-primary) 32%, transparent);
+  color: var(--iwiki-primary);
+}
+.ai-panel__tool-caret {
+  flex: none;
+  opacity: 0.65;
 }
 .ai-panel__mount-btn {
   display: inline-flex;
@@ -2580,31 +2927,11 @@ onUnmounted(() => {
   color: var(--iwiki-fg-secondary);
   cursor: pointer;
 }
-.ai-panel__mount-label {
-  flex-shrink: 0;
-  font-weight: 700;
-  color: var(--iwiki-primary);
-}
 .ai-panel__mount-value {
   max-width: 14rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.ai-panel__mount-add {
-  margin-left: auto;
-  padding: 0.25rem 0.5rem;
-  border: none;
-  border-radius: 0.375rem;
-  background: transparent;
-  font-family: inherit;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  color: var(--iwiki-primary);
-  cursor: pointer;
-}
-.ai-panel__mount-add:hover {
-  background: var(--iwiki-primary-soft);
 }
 
 .ai-panel__picker {
@@ -2618,6 +2945,182 @@ onUnmounted(() => {
   gap: 0.5rem;
   min-height: 0;
 }
+/* 挂载面板头：标题 + 「本地文件」+ 收起（.ai-panel__picker-close） */
+.ai-panel__picker-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.ai-panel__picker-title {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--iwiki-fg);
+}
+.ai-panel__picker-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--iwiki-primary) 28%, var(--iwiki-border-subtle));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--iwiki-primary) 6%, var(--iwiki-card));
+  color: var(--iwiki-primary);
+  font-family: inherit;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ai-panel__picker-add:hover {
+  background: color-mix(in srgb, var(--iwiki-primary) 12%, var(--iwiki-card));
+}
+.ai-panel__picker-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--iwiki-muted-fg, #94a3b8);
+  cursor: pointer;
+}
+.ai-panel__picker-close:hover {
+  background: var(--iwiki-muted);
+  color: var(--iwiki-fg);
+}
+.ai-panel__picker-file {
+  display: none;
+}
+.ai-panel__picker-note {
+  margin: 0.375rem 0 0;
+  font-size: 0.6875rem;
+  color: var(--iwiki-primary);
+}
+.ai-panel__chips--local {
+  margin-top: 0.375rem;
+}
+.ai-panel__chips-label {
+  align-self: center;
+  font-size: 0.6875rem;
+  color: var(--iwiki-muted-fg, #94a3b8);
+}
+.ai-panel__chip--local {
+  border-style: dashed;
+}
+
+/* ==== 输入框左侧「挂载」＋：和输入框同一套圆角/描边语言，展开时转成 × ==== */
+.ai-panel__attach {
+  flex: none;
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.875rem;
+  height: 1.875rem;
+  margin: 0 0.0625rem 0.0625rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  /* 默认就是输入框里的一枚浅色图标，不额外描边，免得和输入框抢视线 */
+  background: transparent;
+  color: color-mix(in srgb, var(--iwiki-fg-secondary) 78%, transparent);
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, transform 0.2s ease;
+}
+.ai-panel__attach:hover {
+  background: color-mix(in srgb, var(--iwiki-primary) 9%, transparent);
+  color: var(--iwiki-primary);
+}
+.ai-panel__attach--on {
+  transform: rotate(45deg);
+  background: color-mix(in srgb, var(--iwiki-primary) 12%, transparent);
+  color: var(--iwiki-primary);
+}
+
+/* ==== 附件条：挂在输入框正上方，一条条胶囊，点一下移除 ==== */
+.ai-panel__attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-bottom: 0.4375rem;
+}
+.ai-panel__attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  max-width: 16rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 999px;
+  background: var(--iwiki-card);
+  color: var(--iwiki-fg-secondary);
+  font-family: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.ai-panel__attachment:hover {
+  border-color: color-mix(in srgb, #d9480f 35%, transparent);
+  color: #c92a2a;
+}
+.ai-panel__attachment--doc:hover {
+  border-color: color-mix(in srgb, var(--iwiki-primary) 40%, transparent);
+  color: var(--iwiki-primary);
+}
+.ai-panel__attachment-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-panel__attachment-x {
+  flex: none;
+  opacity: 0.5;
+}
+.ai-panel__attachment:hover .ai-panel__attachment-x {
+  opacity: 1;
+}
+
+/* ==== 挂载面板：输入框上方展开，不遮挡输入 ==== */
+.ai-panel__picker {
+  max-height: min(22rem, 42vh);
+  margin-bottom: 0.5rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 14px;
+  box-shadow: 0 10px 30px -14px rgb(15 23 42 / 22%);
+}
+.ai-panel__picker-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 999px;
+  background: var(--iwiki-card);
+  color: var(--iwiki-fg-secondary);
+  font-family: inherit;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ai-panel__picker-quick:hover {
+  border-color: color-mix(in srgb, var(--iwiki-primary) 34%, transparent);
+  color: var(--iwiki-primary);
+}
+.ai-panel__picker-quick--file {
+  color: var(--iwiki-primary);
+  border-color: color-mix(in srgb, var(--iwiki-primary) 28%, var(--iwiki-border-subtle));
+  background: color-mix(in srgb, var(--iwiki-primary) 6%, var(--iwiki-card));
+}
+.ai-panel__picker-hint {
+  margin: 0.375rem 0 0;
+  font-size: 0.6875rem;
+  color: var(--iwiki-muted-fg, #94a3b8);
+}
+
 .ai-panel__picker-search {
   width: 100%;
   padding: 0.375rem 0.625rem;
@@ -2993,7 +3496,7 @@ onUnmounted(() => {
 .ai-panel__input-shell {
   display: flex;
   align-items: flex-end;
-  gap: 0.5rem;
+  gap: 0.4375rem;
   padding: 0.4375rem;
   border: 1px solid var(--iwiki-border-subtle);
   border-radius: 0.875rem;
@@ -3118,6 +3621,83 @@ onUnmounted(() => {
   gap: 0.875rem;
   padding: 1.5rem 1rem;
   overflow-y: auto;
+}
+/* 整页欢迎区：居中大标题 + 说明 + 示例卡片（对齐主流对话站的首屏） */
+.ai-panel__greet--page {
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  padding: 3rem 1.5rem 2rem;
+}
+.ai-panel__greet-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 0.375rem;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #eef3ff, #f7f9ff);
+  color: var(--iwiki-primary, #3370ff);
+  box-shadow: inset 0 0 0 1px rgb(51 112 255 / 12%);
+}
+.ai-panel__greet-title {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--iwiki-fg);
+}
+.ai-panel__greet--page .ai-panel__greet-text {
+  margin: 0;
+  max-width: 30rem;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--iwiki-muted-fg, #94a3b8);
+}
+.ai-panel__suggestions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 40rem;
+  margin-top: 1.125rem;
+}
+.ai-panel__suggestion {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6875rem 0.8125rem;
+  border: 1px solid var(--iwiki-border-subtle, #e6e8ee);
+  border-radius: 12px;
+  background: var(--iwiki-card, #fff);
+  color: var(--iwiki-fg);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+.ai-panel__suggestion:hover {
+  border-color: color-mix(in srgb, var(--iwiki-primary, #3370ff) 40%, transparent);
+  box-shadow: 0 4px 14px -6px rgb(51 112 255 / 35%);
+  transform: translateY(-1px);
+}
+.ai-panel__suggestion-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-panel__suggestion-arrow {
+  flex: none;
+  color: var(--iwiki-muted-fg, #b6bdc9);
+  transition: color 0.15s ease;
+}
+.ai-panel__suggestion:hover .ai-panel__suggestion-arrow {
+  color: var(--iwiki-primary, #3370ff);
 }
 .ai-panel__greet-text {
   margin: 0;
@@ -3245,6 +3825,8 @@ onUnmounted(() => {
 .ai-panel__drag:hover { color: var(--iwiki-primary, #2563eb); }
 .ai-panel__drag:active { cursor: grabbing; }
 .ai-panel--float .ai-panel__mount { width: 100%; }
+/* 浮窗窄：挂载值收窄，保证第二行工具条一行放得下 */
+.ai-panel--float .ai-panel__mount-value { max-width: 5.5rem; }
 .ai-panel--float :is(.ai-panel__sessions-wrap, .ai-panel__model-wrap, .ai-panel__writing-wrap, .ai-panel__mount-wrap) {
   position: static;
 }

@@ -48,6 +48,10 @@ export type AgentToolContext = {
   /** 当前打开文档（阅读/编辑页传入；MCP 场景可空） */
   currentDocId?: string;
   currentSpaceId?: string;
+  /** 会话里另外挂载的知识库文档（自选文档模式）：只告知存在，正文由模型按需 read_doc */
+  mountedDocs?: { id: string; title?: string }[];
+  /** 用户附加的本地文件（不在知识库里）：正文直接进上下文 */
+  localDocs?: { name: string; text: string }[];
 };
 
 export type KbHit = {

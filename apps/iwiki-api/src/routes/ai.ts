@@ -149,9 +149,51 @@ type AskBody = {
   pageIds?: string[];
   searchQuery?: string;
   history?: { role: 'user' | 'assistant'; content: string }[];
+  /** 会话里挂载的知识库文档（自选文档模式） */
+  mountedDocs?: { id?: string; title?: string }[];
+  /** 用户附加的本地文件正文 */
+  localDocs?: { name?: string; text?: string }[];
   /** 是否允许 Agent 联网（search_web / fetch_url），缺省允许 */
   allowWeb?: boolean;
 };
+
+/** 本地文件上限：单文件 2 万字、最多 5 个、合计 6 万字，超出直接拒绝而不是悄悄截断 */
+const LOCAL_DOC_MAX_CHARS = 20_000;
+const LOCAL_DOC_MAX_FILES = 5;
+const LOCAL_DOC_TOTAL_CHARS = 60_000;
+const MOUNTED_DOC_MAX = 50;
+
+/**
+ * 归一化「额外挂载文档 / 本地文件」：两个 AI 入口（/ask/stream 旧协议、/agent/stream）共用，
+ * 免得一边支持一边漏。返回 error 时按 400 处理。
+ */
+function sanitizeContextDocs(
+  body: { mountedDocs?: unknown; localDocs?: unknown }
+): { mountedDocs: { id: string; title?: string }[]; localDocs: { name: string; text: string }[] } | { error: string } {
+  const rawMounted = Array.isArray(body.mountedDocs) ? body.mountedDocs : [];
+  const mountedDocs = rawMounted
+    .map((d) => d as { id?: unknown; title?: unknown })
+    .map((d) => ({ id: String(d?.id ?? '').trim(), title: String(d?.title ?? '').trim().slice(0, 300) || undefined }))
+    .filter((d) => d.id && d.id.length <= 256)
+    .slice(0, MOUNTED_DOC_MAX);
+  if (rawMounted.length > MOUNTED_DOC_MAX) return { error: '挂载文档过多' as const };
+
+  const rawLocal = Array.isArray(body.localDocs) ? body.localDocs : [];
+  if (rawLocal.length > LOCAL_DOC_MAX_FILES) return { error: `本地文件最多 ${LOCAL_DOC_MAX_FILES} 个` as const };
+  const localDocs: { name: string; text: string }[] = [];
+  let total = 0;
+  for (const item of rawLocal) {
+    const d = item as { name?: unknown; text?: unknown };
+    const name = String(d?.name ?? '').trim().slice(0, 200) || '未命名文件';
+    const text = String(d?.text ?? '');
+    if (!text.trim()) return { error: `本地文件「${name}」内容为空` as const };
+    if (text.length > LOCAL_DOC_MAX_CHARS) return { error: `本地文件「${name}」超过 ${LOCAL_DOC_MAX_CHARS / 1000}000 字上限` as const };
+    total += text.length;
+    if (total > LOCAL_DOC_TOTAL_CHARS) return { error: '本地文件合计内容过长' as const };
+    localDocs.push({ name, text });
+  }
+  return { mountedDocs, localDocs };
+}
 
 const ASK_SCOPES = new Set<AskScope>(['global', 'document', 'space', 'pages']);
 
@@ -216,6 +258,9 @@ function validateAskBody(body: AskBody, isAdmin: boolean) {
     ? [...new Set(pageIds.map((id) => String(id).trim()).filter(Boolean))].slice(0, 200)
     : undefined;
 
+  const docsRes = sanitizeContextDocs(body);
+  if ('error' in docsRes) return { error: docsRes.error };
+
   return {
     question: question.trim(),
     model: resolvedModel,
@@ -223,6 +268,8 @@ function validateAskBody(body: AskBody, isAdmin: boolean) {
     pageId: pageId?.trim() || undefined,
     spaceId: spaceId?.trim() || undefined,
     pageIds: cleanedPageIds,
+    mountedDocs: docsRes.mountedDocs,
+    localDocs: docsRes.localDocs,
     searchQuery,
     history,
     allowWeb,
@@ -360,6 +407,14 @@ router.post('/ask/stream', authMiddleware, async (req, res) => {
       case 'interlude':
         writeSse(res, { type: 'thinking', content: event.content });
         break;
+      /*
+       * 正文必须原样透传成旧协议的 delta：Agent 的终稿是逐段 delta 流出来的，
+       * 早先这里漏了 delta 分支，落进 default 被丢掉——旧协议客户端（Agent 开关
+       * 关闭的面板）于是只看到「思考中 + 检索卡片」，正文一个字都不显示。
+       */
+      case 'delta':
+        writeSse(res, { type: 'delta', content: event.content });
+        break;
       case 'tool_call':
         writeSse(res, {
           type: 'thinking',
@@ -419,6 +474,8 @@ router.post('/ask/stream', authMiddleware, async (req, res) => {
       ctx: {
         currentDocId: validated.pageId,
         currentSpaceId: validated.spaceId,
+        mountedDocs: validated.mountedDocs,
+        localDocs: validated.localDocs,
       },
       question: validated.question,
       model: validated.model,
@@ -581,6 +638,8 @@ type AgentStreamBody = {
   model?: string;
   pageId?: string;
   spaceId?: string;
+  mountedDocs?: { id?: string; title?: string }[];
+  localDocs?: { name?: string; text?: string }[];
   allowWeb?: boolean;
   webSearchFirst?: boolean;
   history?: { role: 'user' | 'assistant'; content: string }[];
@@ -625,9 +684,13 @@ router.post('/agent/stream', authMiddleware, (req, res) => {
       if (body.webSearchFirst !== undefined && typeof body.webSearchFirst !== 'boolean') throw new RunStoreError(400, '无效的 webSearchFirst');
       const question = String(body.question ?? '').trim();
       if (!question || question.length > 4000) throw new RunStoreError(400, 'question 需要 1–4000 字符');
+      const docsRes = sanitizeContextDocs(body);
+      if ('error' in docsRes) throw new RunStoreError(400, docsRes.error);
       const ctx: AgentToolContext = {
         currentDocId: String(body.pageId ?? '').trim() || undefined,
         currentSpaceId: String(body.spaceId ?? '').trim() || undefined,
+        mountedDocs: docsRes.mountedDocs,
+        localDocs: docsRes.localDocs,
       };
       const history = Array.isArray(body.history) ? body.history.filter(
         (m): m is { role: 'user' | 'assistant'; content: string } =>
