@@ -280,10 +280,12 @@ function onEmbedComment(payload: { blockId: string; blockName: string; kind: str
           v-if="useTextareaCursors"
           ref="splitEditorRef"
           v-model="content"
+          :doc-font="supportsDocFont ? docFont : ''"
           :doc-align="supportsDocFont ? docAlign : ''"
           :upload-image="uploadImage"
           :upload-file="uploadFile"
           placeholder="输入 Markdown… 支持 # 标题、表格、```mermaid 流程图"
+          @update:doc-font="setDocFont"
           @update:doc-align="setDocAlign"
         />
         <SlBlockEditor
