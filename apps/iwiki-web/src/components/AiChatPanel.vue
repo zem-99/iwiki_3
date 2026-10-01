@@ -1761,12 +1761,11 @@ onUnmounted(() => {
                 {{ opt.label }}
               </button>
               <button
-                v-if="currentMount.mode === 'pages' || effectiveSpaceId || effectivePageId"
                 type="button"
                 class="ai-panel__mount-item ai-panel__mount-item--add"
                 @click="openDocPicker"
               >
-                ＋ 添加文档…
+                ＋ 添加文档 / 本地文件…
               </button>
             </div>
             </div>
