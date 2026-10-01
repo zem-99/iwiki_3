@@ -30,11 +30,12 @@ import commentsRoutes from './routes/comments.js';
 import glossaryRoutes from './routes/glossary.js';
 import { oauthConfig } from './config/oauth.js';
 import { runCollabMaintenance } from './services/collab/maintenance.js';
-import { countStaleChunks, syncPageIndexes } from './services/rag-index.js';
+import { countStaleChunks, pruneOrphanRagVectors, syncPageIndexes } from './services/rag-index.js';
 import { isRagVectorConfigured } from './services/rag-settings.js';
 import { migrateLegacySecrets } from './services/secret-migration.js';
 import { ensureCodeWikiSpace } from './services/code-wiki-space.js';
 import { backfillCodeWikiSubSpaces } from './services/code-wiki.js';
+import { backfillCollectionSpaces } from './services/collection-space.js';
 import { startCodeWikiWorker } from './services/code-wiki-queue.js';
 import { getUploadDir } from './services/upload-store.js';
 import { apiConcurrencyMiddleware, getApiConcurrencyStatus } from './services/api-concurrency.js';
@@ -67,9 +68,19 @@ ensureBootstrapAdmins();
 ensureDefaultTeam();
 ensureCodeWikiSpace();
 backfillCodeWikiSubSpaces();
+// 历史收集补建收集空间（幂等：只处理没有收集空间的收集）
+backfillCollectionSpaces();
 // 把 .env / 明文密钥一次性迁移为数据库 SM4 密文（幂等）
 migrateLegacySecrets();
 startCodeWikiWorker();
+/*
+ * 后台清理历史遗留的孤儿向量（删页面时漏清的 RAG 行）。
+ * 延迟到服务起来之后再跑，别拖慢启动；失败也只是少清点垃圾，不影响功能。
+ */
+setTimeout(() => {
+  const pruned = pruneOrphanRagVectors();
+  if (pruned > 0) console.log(`[rag] 已清理孤儿向量 ${pruned} 行`);
+}, 8000).unref();
 
 // 创建Express应用
 const app = express();

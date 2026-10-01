@@ -160,6 +160,33 @@ export type TeamInvitePreview = {
   role: TeamRole; roleLabel: string; expired: boolean; alreadyMember: boolean;
 };
 
+/** 一次「文档收集」：发起时自动建一个收集空间，提交的文档都落在里面 */
+export type AssignmentCollection = {
+  id: string;
+  /** 发起收集时所在的空间 */
+  spaceId: string;
+  title: string;
+  description: string;
+  dueAt: string | null;
+  pastDue: boolean;
+  createdBy?: string;
+  creatorName: string;
+  createdAt: string;
+  templatePageId?: string | null;
+  templateTitle?: string | null;
+  /** 自动创建的收集空间（老数据可能为空，此时提交仍在发起空间） */
+  collectionSpaceId: string | null;
+  collectionSpaceName: string | null;
+  /** 已提交份数 / 应提交人数（进度条用） */
+  submissionCount?: number;
+  audience?: number;
+  /** 当前用户视角：我的提交 / 我在这个收集里的身份 */
+  myPageId?: string | null;
+  mySubmittedAt?: string | null;
+  myRole?: 'teacher' | 'reviewer';
+  canManage?: boolean;
+};
+
 async function wikiCollabFetch<T>(path: string, options: RequestInit = {}): Promise<{
   ok: boolean;
   status: number;
@@ -910,22 +937,12 @@ export const api = {
     }>(`/pages/${encodeURIComponent(pageId)}/reindex`, { method: 'POST' });
   },
 
-  /* ---- 作业收集（教学场景） ---- */
+  /* ---- 文档收集（教学场景） ---- */
 
   listAssignmentCollections(spaceId: string) {
-    return request<{
-      collections: Array<{
-        id: string;
-        spaceId: string;
-        title: string;
-        description: string;
-        dueAt: string | null;
-        pastDue: boolean;
-        creatorName: string;
-        createdAt: string;
-        submissionCount: number;
-      }>;
-    }>(`/assignments/spaces/${encodeURIComponent(spaceId)}/collections`);
+    return request<{ collections: AssignmentCollection[] }>(
+      `/assignments/spaces/${encodeURIComponent(spaceId)}/collections`
+    );
   },
 
   /** 我可发起收集的目标（我管理的用户组团队空间 + 指定为老师的空间） */
@@ -937,19 +954,7 @@ export const api = {
 
   getAssignmentCollection(collectionId: string) {
     return request<{
-      collection: {
-        id: string;
-        spaceId: string;
-        title: string;
-        description: string;
-        dueAt: string | null;
-        pastDue: boolean;
-        createdBy: string;
-        creatorName: string;
-        createdAt: string;
-        templatePageId: string | null;
-        templateTitle: string | null;
-      };
+      collection: AssignmentCollection;
       mySubmission: { pageId: string; submittedAt: string; updatedAt: string } | null;
       locked: boolean;
       submissions?: Array<{
@@ -967,22 +972,18 @@ export const api = {
     spaceId: string,
     body: { title: string; description?: string; dueAt?: string | null; templatePageId?: string | null }
   ) {
-    return request<{
-      collection: {
-        id: string;
-        spaceId: string;
-        title: string;
-        description: string;
-        dueAt: string | null;
-        pastDue: boolean;
-        createdBy: string;
-        creatorName: string;
-        createdAt: string;
-      };
-    }>(`/assignments/spaces/${encodeURIComponent(spaceId)}/collections`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    });
+    return request<{ collection: AssignmentCollection }>(
+      `/assignments/spaces/${encodeURIComponent(spaceId)}/collections`,
+      { method: 'POST', body: JSON.stringify(body) }
+    );
+  },
+
+  /** 删除收集：连同自动创建的收集空间与其中全部提交文档、RAG 索引一起删除 */
+  deleteAssignmentCollection(collectionId: string) {
+    return request<{ ok: boolean; deletedPages: number; deletedSpaces: number }>(
+      `/assignments/collections/${encodeURIComponent(collectionId)}`,
+      { method: 'DELETE' }
+    );
   },
 
   submitAssignment(collectionId: string, body: { title?: string; content?: string }) {
@@ -1011,25 +1012,18 @@ export const api = {
     );
   },
 
-  /** 主页侧栏「作业」入口：跨空间列出与我相关的收集（可见空间的全部收集 + 我的提交状态） */
+  /** 侧栏「收集」入口：跨空间列出与我相关的收集（可见空间的全部收集 + 我的提交状态） */
   getMyAssignments() {
     return request<{
-      items: Array<{
-        id: string;
-        spaceId: string;
-        spaceName: string;
-        title: string;
-        description: string;
-        dueAt: string | null;
-        pastDue: boolean;
-        creatorName: string;
-        createdAt: string;
-        submissionCount: number;
-        myPageId: string | null;
-        mySubmittedAt: string | null;
-        myRole?: 'teacher' | 'reviewer';
-        canManage: boolean;
-      }>;
+      items: Array<
+        AssignmentCollection & {
+          spaceName: string;
+          myPageId: string | null;
+          mySubmittedAt: string | null;
+          myRole?: 'teacher' | 'reviewer';
+          canManage: boolean;
+        }
+      >;
     }>('/assignments/my');
   },
 

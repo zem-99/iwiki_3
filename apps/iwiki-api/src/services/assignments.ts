@@ -20,7 +20,24 @@ export type CollectionRow = {
   created_by: string;
   created_at: string;
   template_page_id?: string | null;
+  /** 发起收集时自动创建的空间：提交文档都落在里面 */
+  collection_space_id?: string | null;
 };
+
+/**
+ * 应提交人数（收集页进度条的分母）：用户组成员 + 空间白名单用户。
+ * 只统计「能进这个空间的人」，个人空间/无用户组时退回白名单人数。
+ */
+export function countSpaceAudience(space: { teamId?: string; allowedUserIds?: string[] }): number {
+  const ids = new Set<string>(space.allowedUserIds ?? []);
+  if (space.teamId) {
+    const rows = db
+      .prepare('SELECT user_id FROM team_members WHERE team_id = ?')
+      .all(space.teamId) as { user_id: string }[];
+    for (const r of rows) ids.add(r.user_id);
+  }
+  return ids.size;
+}
 
 export type SubmissionRow = {
   id: string;

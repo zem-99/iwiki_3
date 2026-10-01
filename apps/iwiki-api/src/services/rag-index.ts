@@ -86,6 +86,24 @@ export function deletePageRagChunks(pageId: string) {
   db.prepare('DELETE FROM page_rag_chunks WHERE page_id = ?').run(pageId);
 }
 
+/**
+ * 清理孤儿向量：删页面时若没先清 RAG（历史 bug），vec0 里会留下
+ * rowid 在 page_rag_chunks 里已查不到的行——永远召回不到，只是白占空间。
+ * 启动后台跑一次即可，幂等。
+ */
+export function pruneOrphanRagVectors(): number {
+  if (!isVec0Available() || !hasVec0Table()) return 0;
+  try {
+    const info = db
+      .prepare('DELETE FROM rag_chunks_vec0 WHERE rowid NOT IN (SELECT rowid FROM page_rag_chunks)')
+      .run();
+    return Number(info.changes ?? 0);
+  } catch (error) {
+    console.error('[rag] 清理孤儿向量失败:', error);
+    return 0;
+  }
+}
+
 export async function indexPage(pageId: string, title: string, content: string): Promise<number> {
   deletePageRagChunks(pageId);
 

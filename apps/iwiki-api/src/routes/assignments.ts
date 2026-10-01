@@ -16,6 +16,7 @@ import {
 } from '../services/permission.js';
 import {
   canManageAssignments,
+  countSpaceAudience,
   getCollectionRow,
   getSpaceAssignmentRole,
   getSubmissionByPage,
@@ -23,6 +24,7 @@ import {
   isPastDue,
   type CollectionRow,
 } from '../services/assignments.js';
+import { createCollectionSpace, deleteCollectionSpace } from '../services/collection-space.js';
 import { ensureSpaceQuota } from '../services/space-quota.js';
 import { normalizeMarkdownContent } from '../services/markdown-normalize.js';
 import { indexPageAsync } from '../services/rag-index.js';
@@ -53,12 +55,23 @@ function sanitizeDueAt(value: unknown): string | null {
   return Number.isFinite(ts) ? new Date(ts).toISOString() : null;
 }
 
-function serializeCollection(row: CollectionRow & { template_page_id?: string | null }, userNames: Map<string, string>) {
+function serializeCollection(
+  row: CollectionRow & { template_page_id?: string | null },
+  userNames: Map<string, string>,
+  extra: { submissionCount?: number; audience?: number } = {}
+) {
   const templateTitle = row.template_page_id
     ? (db.prepare('SELECT title FROM pages WHERE id = ? AND deleted_at IS NULL').get(row.template_page_id) as
         | { title: string }
         | undefined)?.title ?? null
     : null;
+  // 收集空间：提交文档的落点（老数据没有时回落到发起空间）
+  const collectionSpaceId = row.collection_space_id ?? null;
+  const collectionSpace = collectionSpaceId
+    ? (db.prepare('SELECT id, name FROM spaces WHERE id = ?').get(collectionSpaceId) as
+        | { id: string; name: string }
+        | undefined)
+    : undefined;
   return {
     id: row.id,
     spaceId: row.space_id,
@@ -71,6 +84,10 @@ function serializeCollection(row: CollectionRow & { template_page_id?: string | 
     createdAt: row.created_at,
     templatePageId: row.template_page_id ?? null,
     templateTitle,
+    collectionSpaceId: collectionSpace?.id ?? null,
+    collectionSpaceName: collectionSpace?.name ?? null,
+    submissionCount: extra.submissionCount ?? 0,
+    audience: extra.audience ?? 0,
   };
 }
 
@@ -121,12 +138,13 @@ router.get('/my', authMiddleware, (req, res) => {
       }
       const role = getSpaceAssignmentRole(row.space_id, userId);
       return {
-        ...serializeCollection(row, userNames),
+        ...serializeCollection(row, userNames, {
+          submissionCount: row.submission_count,
+          audience: space ? countSpaceAudience(space) : 0,
+        }),
         spaceName: row.space_name,
-        submissionCount: row.submission_count,
         myPageId: row.my_page_id,
         mySubmittedAt: row.my_submitted_at,
-        pastDue: isPastDue(row.due_at),
         myRole: role,
         canManage: canManageAssignments({ id: row.space_id, teamId: space?.teamId ?? '', ownerId: space?.ownerId }, userId, isAdmin),
       };
@@ -284,6 +302,8 @@ router.get('/spaces/:spaceId/collections', authMiddleware, (req, res) => {
     .prepare('SELECT * FROM assignment_collections WHERE space_id = ? ORDER BY created_at DESC')
     .all(req.params.spaceId) as CollectionRow[];
   const userNames = getUserNameMap();
+  const userId = req.user!.id;
+  const isAdmin = isPlatformAdmin(userId);
   const counts = new Map(
     (
       db
@@ -295,11 +315,40 @@ router.get('/spaces/:spaceId/collections', authMiddleware, (req, res) => {
         .all(req.params.spaceId) as { collection_id: string; c: number }[]
     ).map((r) => [r.collection_id, r.c])
   );
+  // 「我的提交」状态：列表要能按「待我提交 / 已提交」筛选
+  const mine = new Map(
+    (
+      db
+        .prepare(
+          `SELECT s.collection_id, s.page_id, s.submitted_at FROM assignment_submissions s
+           JOIN assignment_collections c2 ON c2.id = s.collection_id
+           WHERE c2.space_id = ? AND s.student_id = ?`
+        )
+        .all(req.params.spaceId, userId) as { collection_id: string; page_id: string; submitted_at: string }[]
+    ).map((r) => [r.collection_id, r])
+  );
+  const spaceRow = getSpaceRow(req.params.spaceId);
+  const space = spaceRow ? mapSpace(spaceRow) : undefined;
+  const audience = space ? countSpaceAudience(space) : 0;
+  const myRole = getSpaceAssignmentRole(req.params.spaceId, userId);
+  const canManage = space
+    ? canManageAssignments({ id: space.id, teamId: space.teamId, ownerId: space.ownerId }, userId, isAdmin)
+    : false;
+
   res.json({
-    collections: rows.map((row) => ({
-      ...serializeCollection(row, userNames),
-      submissionCount: counts.get(row.id) ?? 0,
-    })),
+    collections: rows.map((row) => {
+      const submission = mine.get(row.id);
+      return {
+        ...serializeCollection(row, userNames, {
+          submissionCount: counts.get(row.id) ?? 0,
+          audience,
+        }),
+        myPageId: submission?.page_id ?? null,
+        mySubmittedAt: submission?.submitted_at ?? null,
+        myRole,
+        canManage,
+      };
+    }),
   });
 });
 
@@ -333,11 +382,35 @@ router.post('/spaces/:spaceId/collections', authMiddleware, (req, res) => {
       return;
     }
   }
+  /*
+   * 先建「收集空间」再落收集记录：所有提交都进这个空间，
+   * 发起人和学生都能明确知道文档建在哪、去哪儿找。
+   */
+  let collectionSpaceId: string | null = null;
+  try {
+    const created = createCollectionSpace({ title, sourceSpaceId: space.id, creatorId: userId });
+    collectionSpaceId = created.spaceId;
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : '创建收集空间失败' });
+    return;
+  }
+
   const id = nanoid();
   db.prepare(
-    `INSERT INTO assignment_collections (id, space_id, title, description, due_at, created_by, created_at, template_page_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, space.id, title.slice(0, 200), String(body.description ?? '').slice(0, 2000), sanitizeDueAt(body.dueAt), userId, new Date().toISOString(), templatePageId);
+    `INSERT INTO assignment_collections
+       (id, space_id, title, description, due_at, created_by, created_at, template_page_id, collection_space_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    space.id,
+    title.slice(0, 200),
+    String(body.description ?? '').slice(0, 2000),
+    sanitizeDueAt(body.dueAt),
+    userId,
+    new Date().toISOString(),
+    templatePageId,
+    collectionSpaceId
+  );
   res.json({ collection: serializeCollection(getCollectionRow(id)!, getUserNameMap()) });
 });
 
@@ -389,18 +462,33 @@ router.put('/collections/:collectionId', authMiddleware, (req, res) => {
   res.json({ collection: serializeCollection(getCollectionRow(managed.row.id)!, getUserNameMap()) });
 });
 
-/** 删除收集：提交记录级联清除；学生收集文档保留但脱离收集（变回仅本人可见的普通文档） */
+/**
+ * 删除收集：连同**收集空间**一起删掉——空间、子空间、里面的全部提交文档，
+ * 以及这些文档的 RAG 分块与向量（删空间前先清，否则向量表会留孤儿）。
+ * 收集记录本身随 assignment_submissions 的外键级联清除。
+ */
 router.delete('/collections/:collectionId', authMiddleware, (req, res) => {
   const managed = requireManagedCollection(req, res);
   if (!managed) return;
-  const pages = db
-    .prepare('SELECT page_id FROM assignment_submissions WHERE collection_id = ?')
-    .all(managed.row.id) as { page_id: string }[];
+  const collectionSpaceId = managed.row.collection_space_id ?? null;
+
+  // 老数据（没有收集空间）：文档保留但脱离收集，白名单只剩学生本人
+  if (!collectionSpaceId) {
+    const pages = db
+      .prepare('SELECT page_id FROM assignment_submissions WHERE collection_id = ?')
+      .all(managed.row.id) as { page_id: string }[];
+    const detach = db.prepare('DELETE FROM page_allowed_users WHERE page_id = ?');
+    for (const { page_id } of pages) detach.run(page_id);
+  }
+
+  /*
+   * 顺序要紧：先删收集记录（提交记录随外键级联），再删收集空间。
+   * assignment_collections.collection_space_id 外键指着这个空间，
+   * 反过来先删空间会撞外键约束（FOREIGN KEY constraint failed）。
+   */
   db.prepare('DELETE FROM assignment_collections WHERE id = ?').run(managed.row.id);
-  // 收集文档脱离收集后，白名单只剩学生本人（teacher/reviewer 的动态查看权随收集消失）
-  const detach = db.prepare('DELETE FROM page_allowed_users WHERE page_id = ?');
-  for (const { page_id } of pages) detach.run(page_id);
-  res.json({ ok: true, detached: pages.length });
+  const removed = collectionSpaceId ? deleteCollectionSpace(collectionSpaceId) : { pages: 0, spaces: 0 };
+  res.json({ ok: true, deletedPages: removed.pages, deletedSpaces: removed.spaces });
 });
 
 /* ------------------------------------------------------------------ */
@@ -460,8 +548,17 @@ router.get('/collections/:collectionId', authMiddleware, (req, res) => {
       }))
     : undefined;
 
+  const total = (
+    db.prepare('SELECT COUNT(*) AS c FROM assignment_submissions WHERE collection_id = ?').get(row.id) as {
+      c: number;
+    }
+  ).c;
+
   res.json({
-    collection: serializeCollection(row, userNames),
+    collection: serializeCollection(row, userNames, {
+      submissionCount: total,
+      audience: countSpaceAudience(space),
+    }),
     mySubmission: mine ? { pageId: mine.page_id, submittedAt: mine.submitted_at, updatedAt: mine.updated_at } : null,
     /** 截止后不能再提交/修改（老师不受限） */
     locked: isPastDue(row.due_at) && !isTeacher,
@@ -476,15 +573,17 @@ router.post('/collections/:collectionId/submit', authMiddleware, (req, res) => {
     res.status(404).json({ error: '文档收集不存在' });
     return;
   }
-  const spaceRow = getSpaceRow(row.space_id);
+  /* 提交落在「收集空间」里（老数据没有收集空间时退回发起空间） */
+  const targetSpaceId = row.collection_space_id ?? row.space_id;
+  const spaceRow = getSpaceRow(targetSpaceId);
   if (!spaceRow) {
-    res.status(404).json({ error: '空间不存在' });
+    res.status(404).json({ error: '收集空间不存在' });
     return;
   }
   const space = mapSpace(spaceRow);
   const userId = req.user!.id;
   if (!canCreateInSpace(space, userId)) {
-    res.status(403).json({ error: '无权在该空间提交收集' });
+    res.status(403).json({ error: '无权在该收集空间提交' });
     return;
   }
   const existing = getSubmissionByStudent(row.id, userId);
@@ -512,7 +611,7 @@ router.post('/collections/:collectionId/submit', authMiddleware, (req, res) => {
   }
   const content = normalizeMarkdownContent(initialContent);
 
-  if (!ensureSpaceQuota(res, row.space_id, { pages: 1, bytes: Buffer.byteLength(content, 'utf8') })) {
+  if (!ensureSpaceQuota(res, targetSpaceId, { pages: 1, bytes: Buffer.byteLength(content, 'utf8') })) {
     return;
   }
 
@@ -522,7 +621,7 @@ router.post('/collections/:collectionId/submit', authMiddleware, (req, res) => {
     `INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count,
                         updated_at, published, page_type, collab_mode)
      VALUES (?, ?, NULL, ?, ?, 'private', ?, 0, ?, 1, 'doc', 'normal')`
-  ).run(pageId, row.space_id, title, content, userId, now.slice(0, 10));
+  ).run(pageId, targetSpaceId, title, content, userId, now.slice(0, 10));
   // 白名单仅本人：收集内容只有学生自己能打开；老师 / 批改同学的查看权在判权层动态放行
   setAllowedUsers('page', pageId, [userId]);
   addPageEditor(pageId, userId);
@@ -534,7 +633,7 @@ router.post('/collections/:collectionId/submit', authMiddleware, (req, res) => {
   ).run(nanoid(), row.id, pageId, userId, now, now);
 
   indexPageAsync(pageId, title, content);
-  broadcastCatalogChange(row.space_id, null);
+  broadcastCatalogChange(targetSpaceId, null);
 
   res.json({
     pageId,

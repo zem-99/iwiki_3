@@ -464,13 +464,17 @@ function ensurePageTrashColumn() {
   db.exec('CREATE INDEX IF NOT EXISTS idx_pages_deleted_at ON pages(deleted_at)');
 }
 
-/** 作业收集表加列：模板文档（存量库兼容） */
+/** 作业收集表加列：模板文档 / 收集空间（存量库兼容） */
 function ensureAssignmentColumns() {
   const hasTable = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='assignment_collections'").get();
   if (!hasTable) return;
   const cols = db.prepare('PRAGMA table_info(assignment_collections)').all() as { name: string }[];
   if (!cols.some((c) => c.name === 'template_page_id')) {
     db.exec(`ALTER TABLE assignment_collections ADD COLUMN template_page_id TEXT REFERENCES pages(id) DEFAULT NULL`);
+  }
+  /* 收集空间：发起收集时自动创建，提交文档都落在里面；删除收集即整空间清理 */
+  if (!cols.some((c) => c.name === 'collection_space_id')) {
+    db.exec(`ALTER TABLE assignment_collections ADD COLUMN collection_space_id TEXT REFERENCES spaces(id) DEFAULT NULL`);
   }
 }
 
