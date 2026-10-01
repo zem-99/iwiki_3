@@ -193,7 +193,7 @@ export const AGENT_TOOLS: ChatToolDefinition[] = [
     function: {
       name: 'search_web',
       description:
-        '全网搜索（优先用平台配置的搜索 API；未配置时自动回退到必应/搜狗/百度 免费抓取）。返回网页标题 / 摘要 / URL。知识库没有的内容（外部技术、新闻）可用；引用时注明来自网络。两段式用法：先 search_web 拿 URL 列表，再对相关结果调 fetch_url 精读正文，不要只凭搜索摘要下结论。',
+        '全网搜索（优先用平台配置的搜索 API；未配置时自动回退到搜狗/360 免费抓取）。返回网页标题 / 摘要 / URL。知识库没有的内容（外部技术、新闻）可用；引用时注明来自网络。两段式用法：先 search_web 拿 URL 列表，再对相关结果调 fetch_url 精读正文，不要只凭搜索摘要下结论。',
       parameters: {
         type: 'object',
         properties: {
@@ -866,7 +866,7 @@ async function searchWeb(query: string, signal?: AbortSignal): Promise<AgentTool
   }
   const via = hits[0]?.via;
   const viaNote = via && via !== 'provider'
-    ? `（未配置搜索 API，回退到免费引擎抓取：${via === 'bing' ? '必应' : via === 'sogou' ? '搜狗' : '百度'}；结果质量有限，建议 fetch_url 精读原文）`
+    ? `（未配置搜索 API，回退到免费引擎抓取：${via === 'sogou' ? '搜狗' : '360 搜索'}；结果质量有限，建议 fetch_url 精读原文）`
     : '';
   return {
     ok: true,
