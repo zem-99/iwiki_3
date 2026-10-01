@@ -66,6 +66,7 @@ export { CaptionTable } from './markdown/caption-table';
 export { CaptionWidgets } from './markdown/caption-widgets';
 export {
   applyGlossaryHighlight,
+  clearGlossaryHighlight,
   highlightGlossaryHtml,
   GLOSSARY_ID_ATTR,
   GLOSSARY_SPAN_CLASS,
