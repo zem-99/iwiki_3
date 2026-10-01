@@ -13,6 +13,20 @@
  *     （连续 ASCII 字母数字下划线点号且不含中文，如 fetch_url、user_id、v1.2.3）。
  */
 
+/**
+ * 高亮的重复控制策略：
+ * 同一个词条在一篇文档里反复出现时，处处都标注会让正文花掉，
+ * 也失去「这个词需要解释」的提示意义。默认两条规则：
+ *   1. 同一个块级容器（段落 / 列表项 / 表格单元格 / 标题）内，同一词条只标第一次；
+ *   2. 全篇同一词条最多标 maxPerTerm 次（默认 3），其余保持纯文本。
+ */
+export type GlossaryHighlightOptions = {
+  /** 全篇同一词条最多标注几次（默认 3） */
+  maxPerTerm?: number;
+  /** 同一个块内同一词条只标第一次（默认 true） */
+  oncePerBlock?: boolean;
+};
+
 export type GlossaryHighlightTerm = {
   id: string;
   term: string;
@@ -44,17 +58,23 @@ const URL_PATTERN = /https?:\/\/[^\s<>"'）)】。，；、！？“”‘’]+/
 /** 标识符片段：连续 ASCII 字母数字下划线点号（不含中文） */
 const IDENTIFIER_PATTERN = /[A-Za-z0-9_.]+/g;
 
+/** 块级容器：同一块内同一词条只标一次，避免一段话里反复标注 */
+const BLOCK_TAG_NAMES = new Set([
+  'P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TD', 'TH', 'DT', 'DD',
+  'BLOCKQUOTE', 'FIGCAPTION', 'CAPTION', 'SECTION', 'ARTICLE',
+]);
+
 /** 半开区间 [start, end)；命名避开 DOM 的 Range */
 type TextRange = { start: number; end: number };
 
-type CompiledTerm = { id: string; needle: string };
+export type CompiledTerm = { id: string; needle: string };
 
-type CompiledGlossary = {
+export type CompiledGlossary = {
   /** 首字符（小写）→ 候选词，桶内按长度降序 = 最长匹配优先 */
   byFirst: Map<string, CompiledTerm[]>;
 };
 
-type Match = { start: number; end: number; id: string };
+export type Match = { start: number; end: number; id: string };
 
 function collectRanges(text: string, pattern: RegExp): TextRange[] {
   const ranges: TextRange[] = [];
@@ -95,7 +115,7 @@ function isBlockedRange(
 }
 
 /** 编译词条：原词 + 别名都参与匹配，同一词条的多种写法指向同一个 id */
-function compileGlossaryTerms(terms: GlossaryHighlightTerm[] | null | undefined): CompiledGlossary {
+export function compileGlossaryTerms(terms: GlossaryHighlightTerm[] | null | undefined): CompiledGlossary {
   const byFirst = new Map<string, CompiledTerm[]>();
   for (const term of terms ?? []) {
     const id = typeof term?.id === 'string' ? term.id : '';
@@ -116,7 +136,7 @@ function compileGlossaryTerms(terms: GlossaryHighlightTerm[] | null | undefined)
 }
 
 /** 在单个文本节点的纯文本里找出所有命中区间（不重叠、最长优先） */
-function findMatches(text: string, glossary: CompiledGlossary): Match[] {
+export function findMatches(text: string, glossary: CompiledGlossary): Match[] {
   if (!text.trim()) return [];
   const lower = text.toLowerCase();
   const urls = collectRanges(text, URL_PATTERN);
@@ -146,10 +166,56 @@ function findMatches(text: string, glossary: CompiledGlossary): Match[] {
   return matches;
 }
 
+/** 高亮过程中的重复控制状态 */
+export type HighlightState = {
+  /** 当前块内已标注过的词条 id */
+  blockSeen: Set<string>;
+  /** 全篇每个词条已标注次数 */
+  totalById: Map<string, number>;
+  maxPerTerm: number;
+  oncePerBlock: boolean;
+};
+
+/** 建一个空的重复控制状态（编辑器装饰插件按块逐个复用同一套规则） */
+export function createHighlightState(options: GlossaryHighlightOptions = {}): HighlightState {
+  return {
+    blockSeen: new Set(),
+    totalById: new Map(),
+    maxPerTerm: Math.max(1, options.maxPerTerm ?? 3),
+    oncePerBlock: options.oncePerBlock ?? true,
+  };
+}
+
+/** 该命中是否还允许标注（全篇次数上限 + 块内只标一次） */
+export function allowMatch(match: Match, state: HighlightState): boolean {
+  if (state.oncePerBlock && state.blockSeen.has(match.id)) return false;
+  const used = state.totalById.get(match.id) ?? 0;
+  return used < state.maxPerTerm;
+}
+
+/**
+ * 编辑器装饰插件用：从一段纯文本里挑出「这条还允许标注」的命中，并就地记账。
+ * 与 DOM 版 highlightTextNode 共用 allowMatch，两条渲染路径的策略不会漂。
+ */
+export function pickAllowedMatches(
+  text: string,
+  glossary: CompiledGlossary,
+  state: HighlightState
+): Match[] {
+  const allowed: Match[] = [];
+  for (const match of findMatches(text, glossary)) {
+    if (!allowMatch(match, state)) continue;
+    state.blockSeen.add(match.id);
+    state.totalById.set(match.id, (state.totalById.get(match.id) ?? 0) + 1);
+    allowed.push(match);
+  }
+  return allowed;
+}
+
 /** 命中多个词条时只保留一次文本遍历：文本节点 → 分包后的节点片段 */
-function highlightTextNode(node: Text, glossary: CompiledGlossary): number {
+function highlightTextNode(node: Text, glossary: CompiledGlossary, state: HighlightState): number {
   const text = node.nodeValue ?? '';
-  const matches = findMatches(text, glossary);
+  const matches = findMatches(text, glossary).filter((m) => allowMatch(m, state));
   if (!matches.length) return 0;
 
   const doc = node.ownerDocument;
@@ -157,6 +223,8 @@ function highlightTextNode(node: Text, glossary: CompiledGlossary): number {
   const fragment = doc.createDocumentFragment();
   let cursor = 0;
   for (const match of matches) {
+    state.blockSeen.add(match.id);
+    state.totalById.set(match.id, (state.totalById.get(match.id) ?? 0) + 1);
     if (match.start > cursor) fragment.appendChild(doc.createTextNode(text.slice(cursor, match.start)));
     const span = doc.createElement('span');
     span.className = GLOSSARY_SPAN_CLASS;
@@ -171,9 +239,9 @@ function highlightTextNode(node: Text, glossary: CompiledGlossary): number {
   return matches.length;
 }
 
-function walk(node: Node, glossary: CompiledGlossary, counter: { count: number }): void {
+function walk(node: Node, glossary: CompiledGlossary, state: HighlightState, counter: { count: number }): void {
   if (node.nodeType === 3 /* Text */) {
-    counter.count += highlightTextNode(node as Text, glossary);
+    counter.count += highlightTextNode(node as Text, glossary, state);
     return;
   }
   // 元素与文档片段（template.content）都继续下钻，其余节点类型（注释等）直接跳过
@@ -181,14 +249,23 @@ function walk(node: Node, glossary: CompiledGlossary, counter: { count: number }
 
   if (node.nodeType === 1) {
     const el = node as Element;
-    if (SKIP_TAG_NAMES.has(el.tagName.toUpperCase())) return;
+    const tag = el.tagName.toUpperCase();
+    if (SKIP_TAG_NAMES.has(tag)) return;
     if (el.getAttribute('aria-hidden') === 'true') return;
     for (const className of SKIP_CLASS_NAMES) {
       if (el.classList?.contains(className)) return;
     }
+    // 进入新的块：块内「同词只标一次」重新计数（进入与离开都复位，兄弟块之间不互相影响）
+    if (BLOCK_TAG_NAMES.has(tag)) {
+      const outer = state.blockSeen;
+      state.blockSeen = new Set();
+      for (const child of [...node.childNodes]) walk(child, glossary, state, counter);
+      state.blockSeen = outer;
+      return;
+    }
   }
   // childNodes 会因文本节点被替换而变化，先快照
-  for (const child of [...node.childNodes]) walk(child, glossary, counter);
+  for (const child of [...node.childNodes]) walk(child, glossary, state, counter);
 }
 
 /**
@@ -197,13 +274,15 @@ function walk(node: Node, glossary: CompiledGlossary, counter: { count: number }
  */
 export function applyGlossaryHighlight(
   root: Element | DocumentFragment | null | undefined,
-  terms: GlossaryHighlightTerm[] | null | undefined
+  terms: GlossaryHighlightTerm[] | null | undefined,
+  options: GlossaryHighlightOptions = {}
 ): number {
   if (!root) return 0;
   const glossary = compileGlossaryTerms(terms);
   if (!glossary.byFirst.size) return 0;
+  const state = createHighlightState(options);
   const counter = { count: 0 };
-  walk(root, glossary, counter);
+  walk(root, glossary, state, counter);
   return counter.count;
 }
 

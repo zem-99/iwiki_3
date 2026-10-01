@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { applyGlossaryHighlight, type GlossaryHighlightTerm } from '@sse/ui';
 import PermissionGate from '@/components/PermissionGate.vue';
@@ -1426,11 +1426,31 @@ const glossaryTipPos = ref({ top: 0, left: 0 });
 const GLOSSARY_TIP_WIDTH = 288;
 const GLOSSARY_TIP_HEIGHT = 132;
 
-/** 把已加载的词条套用到正文：只处理文本节点，不改标签名/属性值 */
+/**
+ * 把已加载的词条套用到正文：只处理文本节点，不改标签名/属性值。
+ *
+ * 逐个渲染器分别取根：
+ * - .sl-markdown      Markdown / 富文档阅读渲染
+ * - .sl-doc-viewer    结构化正文（表格 / 流程图 / 简历等的阅读渲染）
+ * - .sl-live          共享在线文档的编辑器（阅读页即编辑器，这里只加标注 span，
+ *                     序列化时会被当作普通文本，不污染正文）
+ * 块编辑器（.sl-block，万能文档）不在这里处理：它由 ProseMirror 装饰负责，
+ * 直接往编辑器 DOM 里塞 span 会被 ProseMirror 冲掉。
+ */
+const GLOSSARY_ROOTS = ['.sl-markdown', '.sl-doc-viewer', '.sl-live'] as const;
+
 function applyGlossary() {
-  const root = docBodyRef.value?.querySelector('.sl-markdown');
-  if (!root || !glossaryTerms.value.length) return;
-  applyGlossaryHighlight(root, glossaryTerms.value);
+  if (!glossaryTerms.value.length) return;
+  const hosts = [docBodyRef.value, editorHostRef.value].filter((el): el is HTMLElement => !!el);
+  for (const host of hosts) {
+    for (const sel of GLOSSARY_ROOTS) {
+      host.querySelectorAll<HTMLElement>(sel).forEach((root) => {
+        if (root.closest('[aria-hidden="true"]')) return;
+        // 已经标注过的不重复处理（高亮函数也会跳过 .iwiki-glossary 自身）
+        applyGlossaryHighlight(root, glossaryTerms.value);
+      });
+    }
+  }
 }
 
 /** 正文渲染完成后套用高亮；词库懒加载（首次进阅读页才拉），拉回来经 glossaryVersion 再套一次 */
@@ -1444,6 +1464,31 @@ function refreshGlossary() {
 watch([() => page.value?.id, displayContent, glossaryVersion], refreshGlossary, {
   immediate: true,
   flush: 'post',
+});
+
+/**
+ * 共享在线文档：正文就是编辑器，用户敲字后重渲染会把标注冲掉。
+ * 监听编辑器 DOM 变化，停手 800ms 后重新套一遍（纯标注，不改内容）。
+ */
+let glossaryObserver: MutationObserver | null = null;
+let glossaryReapplyTimer: number | null = null;
+watch(editorHostRef, (host) => {
+  glossaryObserver?.disconnect();
+  glossaryObserver = null;
+  if (!host || typeof MutationObserver === 'undefined') return;
+  glossaryObserver = new MutationObserver(() => {
+    if (glossaryReapplyTimer !== null) window.clearTimeout(glossaryReapplyTimer);
+    glossaryReapplyTimer = window.setTimeout(() => {
+      glossaryReapplyTimer = null;
+      applyGlossary();
+    }, 800);
+  });
+  glossaryObserver.observe(host, { childList: true, subtree: true, characterData: true });
+  void nextTick().then(() => applyGlossary());
+});
+onBeforeUnmount(() => {
+  glossaryObserver?.disconnect();
+  if (glossaryReapplyTimer !== null) window.clearTimeout(glossaryReapplyTimer);
 });
 // immediate 那次跑在 setup 阶段（正文 DOM 还没挂载），挂载后再补一次
 onMounted(refreshGlossary);
@@ -1752,7 +1797,13 @@ function formatReadTime(readAt: string): string {
         </div>
 
         <!-- 共享在线文档（collab）：有权限时正文即编辑器；普通文档走独立编辑页 -->
-        <div v-if="canEdit && isCollabDoc" ref="editorHostRef" class="doc-article__editor-host">
+        <div
+          v-if="canEdit && isCollabDoc"
+          ref="editorHostRef"
+          class="doc-article__editor-host"
+          @mouseover="onDocBodyMouseOver"
+          @mouseleave="glossaryTip = null"
+        >
           <PageEditorSurface
             ref="editorSurfaceRef"
             :editor="pageEditor"
@@ -1796,6 +1847,7 @@ function formatReadTime(readAt: string): string {
             v-else-if="page.pageType === 'universal' && page.pageConfig?.doc"
             ref="viewBlockEditorRef"
             :doc-json="page.pageConfig.doc as Record<string, unknown>"
+            :glossary-terms="glossaryTerms"
             readonly
             :diagram-node-view="DiagramEmbedNodeView"
             :embed-page-comments="commentsVisible"
@@ -1806,7 +1858,10 @@ function formatReadTime(readAt: string): string {
           <SlDocViewer v-else-if="hasStructuredDoc" :doc="page.pageConfig!.doc as Record<string, unknown>" />
           <SlMarkdownView v-else :content="displayContent" @navigate="onMarkdownNavigate" />
 
-          <!-- 术语提示：挂在正文容器内部，指针移入提示时不会触发容器的 mouseleave -->
+          <!-- 术语提示：Teleport 到 body。
+               挂在正文容器里时，一旦祖先带 transform / filter（页面入场动画、编辑器布局都有），
+               position: fixed 就会以那个祖先为基准，提示框会飘到离术语很远的地方 -->
+          <Teleport to="body">
           <div
             v-if="glossaryTip"
             class="doc-glossary-tip"
@@ -1825,6 +1880,7 @@ function formatReadTime(readAt: string): string {
             </button>
             <p v-else-if="glossaryTip.docId" class="doc-glossary-tip__muted">关联文档无权访问或已删除</p>
           </div>
+          </Teleport>
           </div>
         </div>
 

@@ -5,6 +5,14 @@ import { EditorContent, useEditor } from '@tiptap/vue-3';
 import { NodeSelection } from '@tiptap/pm/state';
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import {
+  compileGlossaryTerms,
+  createHighlightState,
+  pickAllowedMatches,
+  GLOSSARY_SPAN_CLASS,
+  GLOSSARY_ID_ATTR,
+  type GlossaryHighlightTerm,
+} from '../markdown/glossary-highlight';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { EditorEvents } from '@tiptap/core';
 import * as Y from 'yjs';
@@ -97,6 +105,8 @@ const props = withDefaults(
     ) => Promise<{ fileId: string; srcFileId: string; name: string; size: number; warning?: string }>;
     /** 只读渲染（查看页）：隐藏工具栏、禁用编辑与上传，节点内的嵌入块仍可交互 */
     readonly?: boolean;
+    /** 公共词库词条：编辑器用装饰（decoration）标注，不改文档内容，编辑态/只读态都安全 */
+    glossaryTerms?: GlossaryHighlightTerm[] | null;
     /** 流程图嵌入块的 nodeView（由 app 注入平台完整流程图编辑器；不传则静态渲染） */
     diagramNodeView?: Component;
     /**
@@ -289,6 +299,51 @@ interface CommentAnchorInput {
 }
 
 const commentAnchorPluginKey = new PluginKey<CommentAnchorPluginState>('commentAnchors');
+const glossaryPluginKey = new PluginKey('glossaryHighlight');
+
+/**
+ * 术语高亮装饰：只加「装饰」，不写进文档 —— 编辑态下不会污染内容，
+ * 只读态（万能文档阅读页）与协同编辑都适用。
+ * 重复策略与阅读端 DOM 高亮共用：同一块内同词只标一次、全篇最多 3 次。
+ */
+const GlossaryHighlight = Extension.create({
+  name: 'glossaryHighlight',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: glossaryPluginKey,
+        props: {
+          decorations(state) {
+            const terms = props.glossaryTerms;
+            if (!terms?.length) return DecorationSet.empty;
+            const glossary = compileGlossaryTerms(terms);
+            if (!glossary.byFirst.size) return DecorationSet.empty;
+            // 全篇共用一张「已标注次数」总账；块内集合逐块重建（同词块内只标一次）
+            const totals = new Map<string, number>();
+            const decos: Decoration[] = [];
+            state.doc.forEach((block, offset) => {
+              const blockState = createHighlightState();
+              blockState.totalById = totals;
+              block.descendants((node, pos) => {
+                if (!node.isText || !node.text) return;
+                const from = offset + 1 + pos;
+                for (const match of pickAllowedMatches(node.text, glossary, blockState)) {
+                  decos.push(
+                    Decoration.inline(from + match.start, from + match.end, {
+                      class: GLOSSARY_SPAN_CLASS,
+                      [GLOSSARY_ID_ATTR]: match.id,
+                    })
+                  );
+                }
+              });
+            });
+            return decos.length ? DecorationSet.create(state.doc, decos) : DecorationSet.empty;
+          },
+        },
+      }),
+    ];
+  },
+});
 interface CommentAnchorPluginState {
   anchors: CommentAnchorInput[];
   /** 正在查看的锚点（点击评论卡跳转后短暂强调） */
@@ -442,6 +497,7 @@ const editor = useEditor({
     fallbackDocFontExtension,
     yCollabExtension,
     commentAnchorExtension,
+    GlossaryHighlight,
     Link.configure({ openOnClick: true, autolink: true, linkOnPaste: true }),
     Placeholder.configure({ placeholder: props.placeholder }),
     InlineFontMark,
