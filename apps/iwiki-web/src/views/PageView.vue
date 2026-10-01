@@ -585,14 +585,16 @@ function buildChildIndexMarkdown(
 const CHILD_INDEX_HEADING = '子文档';
 
 /** 文档级字体（作者在编辑页选的）：挂在正文容器上，通过 [data-doc-font] 覆盖 --iwiki-font。
- * 只有文字型文档认这个设置；「默认」也固定为 default 档（微软雅黑优先）——
- * 正文是协同内容，两端呈现必须一致，不能跟随读者个人偏好。
+ * 只有文字型文档认这个设置；文档没选字体时**不挂**这个属性，
+ * 正文与标题就跟随读者自己的字体偏好（个人设置里的那一档）。
  */
 const docFont = computed(() => {
   const type = page.value?.pageType ?? '';
   if (type !== 'doc' && type !== 'md') return '';
   const value = page.value?.pageConfig?.font;
-  return typeof value === 'string' && value ? value : 'default';
+  // 文档没选字体就不挂属性：正文/标题跟随读者在「个人设置 → 字体」里的偏好。
+  // （早先这里兜底成 default，等于把整篇钉死微软雅黑，读者的字体偏好就没了。）
+  return typeof value === 'string' && value ? value : '';
 });
 
 /** 文档级对齐（作者在编辑页选的全文兜底）：挂在正文容器上，被 [data-align] 覆盖的段落不受它影响 */
@@ -2387,10 +2389,10 @@ function formatReadTime(readAt: string): string {
   margin: 0 0 0.75rem;
   color: var(--iwiki-fg);
 }
-/* 标题跟随文档字体（含 default 档）：标题是文档内容，须与正文同字族、两端一致 */
+/* 标题跟随文档字体：标题是文档内容，与正文同字族。
+ * 这里不要再写 font-style: normal——那会把标题的轻微斜体一并抹掉。 */
 .doc-article__title[data-doc-font] {
   font-family: var(--iwiki-font);
-  font-style: normal;
 }
 .doc-article__meta {
   display: flex;

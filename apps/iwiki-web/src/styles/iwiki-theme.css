@@ -98,36 +98,37 @@
 }
 
 /* ---- 用户字体偏好（个人主页可选，挂 html[data-font-pref]）----
- * 只替换正文字体栈；标题仍走 display 栈，保持品牌一致性。
+ * 正文与标题一起跟随（-display 也指向同一栈，文档标题才会跟着变）。
+ * 文档自己选了字体时，[data-doc-font] 挂在更近的容器上，压过这里。
  * 楷体/宋体档 latin 一并切换为对应中文字体内置字形，避免中西混排突兀。 */
 html[data-font-pref='yahei'] {
   --iwiki-font: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Inter', sans-serif;
+  --iwiki-font-display: var(--iwiki-font);
 }
 html[data-font-pref='kai'] {
   --iwiki-font: 'Kaiti SC', 'STKaiti', KaiTi, '楷体', 'Noto Serif CJK SC', 'Inter', serif;
   --iwiki-font-sidebar: var(--iwiki-font);
+  --iwiki-font-display: var(--iwiki-font);
 }
 html[data-font-pref='song'] {
   --iwiki-font: 'Songti SC', 'STSong', SimSun, '宋体', 'Noto Serif CJK SC', Georgia, serif;
   --iwiki-font-sidebar: var(--iwiki-font);
+  --iwiki-font-display: var(--iwiki-font);
 }
 html[data-font-pref='hei'] {
   --iwiki-font: 'SimHei', 'Heiti SC', 'Noto Sans SC', 'Source Han Sans SC', 'Inter', sans-serif;
+  --iwiki-font-display: var(--iwiki-font);
 }
 html[data-font-pref='tencent'] {
   --iwiki-font: 'Tencent Sans W7', 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --iwiki-font-sidebar: var(--iwiki-font);
+  --iwiki-font-display: var(--iwiki-font);
 }
 
 /* ---- 文档级字体（阅读端 .doc-article__body / 编辑端 .doc-edit__paper）----
  * 与浏览器偏好是同一批档位，但挂在文档容器上：定义在更近的祖先上，
  * 天然压过 html[data-font-pref] 继承下来的值，且只影响这一篇。
- * 「默认」档也挂 default：文档正文是协同内容，两端的呈现必须一致，
- * 不能跟随读者个人偏好/系统回退，所以固定为微软雅黑优先的确定栈；
- * 编辑区之外（标题、导航等 UI）不受影响，继续走个人偏好。 */
-[data-doc-font='default'] {
-  --iwiki-font: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Inter', sans-serif;
-}
+ * 文档**没选**字体时不挂这个属性，正文与标题就用读者自己的字体偏好。 */
 [data-doc-font='yahei'] {
   --iwiki-font: 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', 'Inter', sans-serif;
 }
