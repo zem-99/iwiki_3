@@ -32,6 +32,9 @@ export type ChatToolDefinition = {
   };
 };
 
+/** 首字节都没等到就失败时的默认自动重试次数（用户最多看到 1+3 次尝试） */
+export const DEFAULT_STREAM_RETRIES = 3;
+
 export type StreamChunkHandlers = {
   onContent: (text: string) => void;
   onThinking: (text: string) => void;
@@ -218,18 +221,74 @@ async function fetchChatCompletions(
   }
 }
 
+/** 单次尝试的进度（重试时要拿它判断「这一轮到底有没有吐过字」） */
+type AttemptProgress = { receivedFirstByte: boolean };
+
+export type StreamChatOptions = {
+  tools?: ChatToolDefinition[];
+  tool_choice?: 'auto' | 'none' | 'required';
+  temperature?: number;
+  signal?: AbortSignal;
+  firstByteTimeoutMs?: number;
+  idleTimeoutMs?: number;
+  /**
+   * 首字节都没等到就失败时自动重试几次（默认 DEFAULT_STREAM_RETRIES）。
+   * 只在「一个字节都还没收到」时重试：已经流给用户的内容重来一遍会变成重复文本。
+   */
+  retries?: number;
+  /** 每次准备重试前回调，调用方用它给用户显示「正在重试」 */
+  onRetry?: (info: { attempt: number; max: number; message: string; elapsedMs: number }) => void;
+};
+
+/**
+ * 调用模型（流式）。
+ * 模型服务偶发卡顿/抖动在真实环境里很常见，而首字节都没等到就失败时客户端什么都没收到——
+ * 这种失败自动重试比直接甩一句「响应超时」合理得多，所以统一在这一层做重试。
+ */
 export async function streamChatCompletion(
   messages: ChatMessage[],
   handlers: StreamChunkHandlers,
   modelId: string,
-  opts?: {
-    tools?: ChatToolDefinition[];
-    tool_choice?: 'auto' | 'none' | 'required';
-    temperature?: number;
-    signal?: AbortSignal;
-    firstByteTimeoutMs?: number;
-    idleTimeoutMs?: number;
+  opts?: StreamChatOptions
+): Promise<void> {
+  const maxRetries = Math.max(0, opts?.retries ?? DEFAULT_STREAM_RETRIES);
+  for (let attempt = 0; ; attempt += 1) {
+    const startedAt = Date.now();
+    const progress: AttemptProgress = { receivedFirstByte: false };
+    try {
+      await attemptStreamOnce(messages, handlers, modelId, opts, progress);
+      return;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error ?? '');
+      const aborted = Boolean(opts?.signal?.aborted);
+      // 空响应也当瞬时故障重试：上游偶发返回空的 200，重试一次通常就好了
+      const transient =
+        message.includes('响应超时') || message.includes('返回内容为空') || isRetryableFetchError(error);
+      const canRetry = !aborted && !progress.receivedFirstByte && transient && attempt < maxRetries;
+      console.warn(
+        `[ai] 模型调用失败 model=${modelId} attempt=${attempt + 1}/${maxRetries + 1} ` +
+          `elapsed=${Date.now() - startedAt}ms emitted=${progress.receivedFirstByte} retryable=${canRetry}: ${message}`
+      );
+      if (!canRetry) throw error;
+      opts?.onRetry?.({
+        attempt: attempt + 1,
+        max: maxRetries,
+        message,
+        elapsedMs: Date.now() - startedAt,
+      });
+      // 退避一下再重试：瞬时抖动往往几百毫秒就恢复了，别把三次重试挤在同一瞬间打出去
+      await new Promise((resolve) => setTimeout(resolve, 600 * attempt + 400));
+    }
   }
+}
+
+/** 单次请求：建立流、解析 SSE、回调 handlers。失败原样抛出，由上层决定要不要重试 */
+async function attemptStreamOnce(
+  messages: ChatMessage[],
+  handlers: StreamChunkHandlers,
+  modelId: string,
+  opts: StreamChatOptions | undefined,
+  progress: AttemptProgress
 ): Promise<void> {
   const { apiUrl, apiKey, label, apiModel, requireAuth } = resolveEndpoint(modelId);
   const firstByteTimeoutMs = opts?.firstByteTimeoutMs ?? 30_000;
@@ -240,7 +299,6 @@ export async function streamChatCompletion(
   let firstByteTimer: ReturnType<typeof setTimeout> | undefined;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-  let receivedFirstByte = false;
 
   const armTimer = (ms: number) => {
     if (idleTimer) clearTimeout(idleTimer);
@@ -299,8 +357,8 @@ export async function streamChatCompletion(
     while (true) {
       const next = await reader.read();
       if (next.value) {
-        if (!receivedFirstByte) {
-          receivedFirstByte = true;
+        if (!progress.receivedFirstByte) {
+          progress.receivedFirstByte = true;
           if (firstByteTimer) clearTimeout(firstByteTimer);
         }
         armTimer(idleTimeoutMs);

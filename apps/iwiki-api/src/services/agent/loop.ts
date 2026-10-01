@@ -2,6 +2,7 @@ import {
   streamChatCompletion,
   type ChatMessage,
   type ChatToolCall,
+  type StreamChunkHandlers,
 } from '../openai-chat.js';
 import {
   AGENT_TOOLS,
@@ -23,6 +24,20 @@ import type { WebSearchHit } from '../web-search.js';
  * - `ask_clarify` 反问 → 发 `clarify` 事件结束本轮等待用户补充；
  * - 任何一步失败都发 `error` 事件，绝不静默卡死。
  */
+
+/**
+ * Agent 调的模型超时（比 web-search/普通问答宽松）：
+ * 每轮都要带工具定义 + 很长的上下文，推理模型还可能先想很久；
+ * 太紧会把「模型端偶发卡顿」误报成任务失败。
+ */
+const AGENT_FIRST_BYTE_TIMEOUT_MS = 90_000;
+const AGENT_IDLE_TIMEOUT_MS = 30_000;
+/** 模型端瞬时抖动（超时/连接重置）最多自动重试这么多次，每次都在过程里显示给用户 */
+const MODEL_TIMEOUT_RETRIES = 3;
+
+function isModelTimeout(error: unknown, message: string): boolean {
+  return message.includes('响应超时') || (error instanceof Error && error.name === 'TimeoutError');
+}
 
 const MAX_TURNS = 10;
 /** 单个工具结果回传给模型的最大字符数 */
@@ -349,6 +364,53 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     write(event);
   };
 
+  /**
+   * 调模型：超时放宽（Agent 每轮上下文长、工具定义多），瞬时抖动自动重试。
+   * 重试逻辑在 openai-chat 里（只在首字节都没等到时重试），这里负责两件事：
+   * - 把「正在重试」写进过程里，让用户看见，而不是干等或直接被判超时；
+   * - 重试到头仍失败时打日志 + 在报错里说明「已重试 N 次」，避免看着像代码 bug。
+   */
+  async function callModel(
+    callMessages: ChatMessage[],
+    handlers: StreamChunkHandlers,
+    callOpts: { tool_choice?: 'auto' | 'none' | 'required'; turn?: number } = {}
+  ): Promise<void> {
+    let retries = 0;
+    try {
+      await streamChatCompletion(callMessages, handlers, model, {
+        tools: availableTools,
+        tool_choice: callOpts.tool_choice,
+        signal,
+        /*
+         * 首字节 30 秒、间隔 10 秒的默认值对 Agent 偏紧：每轮都要带工具定义 + 很长的上下文，
+         * 推理模型还可能先想很久，模型端偶发卡顿一下就把整轮任务打死，
+         * 用户看到「响应超时」但其实前面的检索、读文档全都成功了。
+         */
+        firstByteTimeoutMs: AGENT_FIRST_BYTE_TIMEOUT_MS,
+        idleTimeoutMs: AGENT_IDLE_TIMEOUT_MS,
+        retries: MODEL_TIMEOUT_RETRIES,
+        onRetry: ({ attempt, max, message, elapsedMs }) => {
+          retries = attempt;
+          writeTouched({
+            type: 'interlude',
+            content: `模型响应偏慢（${message}，已等待 ${Math.round(elapsedMs / 1000)} 秒），正在自动重试（第 ${attempt}/${max} 次）…`,
+          });
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error ?? '');
+      console.warn(
+        `[agent] 模型调用最终失败 user=${userId} turn=${callOpts.turn ?? 0} retries=${retries}/${MODEL_TIMEOUT_RETRIES} ` +
+          `model=${model}: ${message}`
+      );
+      if (retries > 0 && isModelTimeout(error, message)) {
+        // 裸的「响应超时」太像代码 bug，用户会以为是我们写坏了
+        throw new Error(`${message}（已自动重试 ${retries} 次仍超时，多为模型服务瞬时卡顿，稍后重试即可）`);
+      }
+      throw error;
+    }
+  }
+
   let linkIndex = 0;
   try {
     if (opts.webSearchFirst) {
@@ -390,7 +452,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
 
       const stopPing = startPing();
       try {
-        await streamChatCompletion(
+        await callModel(
           messages,
           {
             onThinking: (text) => {
@@ -407,8 +469,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
               toolCalls = calls;
             },
           },
-          model,
-          { tools: availableTools, signal }
+          { turn }
         );
       } finally {
         stopPing();
@@ -544,7 +605,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       content: `已经执行了 ${MAX_TURNS} 轮工具调用，请基于以上已获取的信息直接给出最终回答，不要再调用工具。`,
     });
     let finalAnswer = '';
-    await streamChatCompletion(
+    await callModel(
       messages,
       {
         onThinking: (text) => {
@@ -556,8 +617,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           writeTouched({ type: 'delta', content: text });
         },
       },
-      model,
-      { tools: availableTools, tool_choice: 'none', signal }
+      { tool_choice: 'none', turn: MAX_TURNS }
     );
     writeTouched({
       type: 'done',

@@ -85,10 +85,37 @@ export type AiChatSession = {
 type PersistedPayload = {
   sessions: AiChatSession[];
   activeSessionId: string | null;
+  /** 已删除会话的墓碑：别的标签页合并时不能把删掉的会话又带回来 */
+  deletedSessionIds?: string[];
 };
 
 function storageKey(userId: string) {
   return `${STORAGE_PREFIX}:${userId}`;
+}
+
+/** 落盘版本号：只有一个随机串，用来在窗口获得焦点时廉价判断「别的标签页写过了吗」 */
+function revKey(userId: string) {
+  return `${STORAGE_PREFIX}:rev:${userId}`;
+}
+
+/** 墓碑上限：会话本身就有上限，墓碑留最近一批够用了 */
+const MAX_DELETED_IDS = 60;
+
+/** 会话里是否有正在跑的流：本标签页在跑的时候，内存版本永远优先于磁盘版本 */
+function sessionHasLiveRun(session: AiChatSession): boolean {
+  return session.messages.some((m) => m.streaming || m.agentRun?.status === 'running');
+}
+
+/** 磁盘 → 内存的会话归一化（补齐缺省字段，流式标记从 agentRun 状态还原） */
+function normalizeSession(s: AiChatSession): AiChatSession {
+  return {
+    ...s,
+    messages: (s.messages ?? []).map((m) => ({ ...m, streaming: m.agentRun?.status === 'running' })),
+    mount: s.mount ?? { mode: 'global' },
+    title: s.title || deriveTitle(s.messages ?? []),
+    createdAt: s.createdAt || Date.now(),
+    updatedAt: s.updatedAt || Date.now(),
+  };
 }
 
 function legacyKey(userId: string) {
@@ -125,7 +152,12 @@ function writePendingCancels(userId: string, list: PendingAgentCancel[]) {
 
 function toPersistedMessages(messages: RagMessage[]): RagMessage[] {
   return messages
-    .filter((m) => !m.streaming || m.agentRun)
+    /*
+     * 只丢「还没吐字的空占位」，有内容的一律落盘：
+     * 之前失败/中断留下的 streaming 消息会被整条丢掉，重开页面后对话像凭空少了一段，
+     * 用户以为「说了『继续』的话丢了」。
+     */
+    .filter((m) => !m.streaming || m.agentRun || Boolean(m.content?.trim() || m.thinking?.trim()))
     .map((m) => m.agentRun?.status === 'running' ? m : compactAgentPayload({ ...m, streaming: false }));
 }
 
@@ -199,6 +231,14 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
   const loaded = ref(false);
   /** 每次消息变更递增，保证 UI 一定刷新（嵌套数组 mutation 有时不触发） */
   const messagesRevision = ref(0);
+  /** 已删除会话的墓碑（跟着落盘），防止别的标签页把删掉的会话合并回来 */
+  const deletedSessionIds = ref<string[]>([]);
+  /** 合并磁盘数据时置位，避免合并触发的刷新再次触发合并 */
+  let mergingFromDisk = false;
+  /** 本标签页正在跑任务时收到了外部更新：先记下，跑完再并 */
+  let pendingExternalSync = false;
+  /** 上次看到的落盘版本号，窗口获得焦点时用它廉价判断「别的标签页写过了吗」 */
+  let lastSeenRev: string | null = null;
 
   const activeSession = computed(() =>
     sessions.value.find((s) => s.id === activeSessionId.value) ?? null
@@ -227,6 +267,125 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
   function bumpMessages(_reason: string) {
     messagesRevision.value += 1;
     triggerRef(sessions);
+    // 跑任务期间别的标签页写过：等这轮结束（本标签页没有在跑的了）再把差异并进来
+    if (pendingExternalSync && !anySessionBusy()) {
+      pendingExternalSync = false;
+      mergeFromDisk();
+    }
+  }
+
+  function anySessionBusy() {
+    return sessions.value.some((s) => sessionHasLiveRun(s));
+  }
+
+  /**
+   * 把磁盘上的会话并进内存。
+   * 「整页打开」的 AI 页和页面里的浮窗是两个标签页，各自有一份内存副本，
+   * 谁后写谁覆盖——用户在前者里发的「继续」，回到另一个标签页一操作就没了。
+   * 规则：同一会话取 updatedAt 更新的那份；本标签页正在跑的会话以内存为准；
+   *      磁盘上多出来的会话补进来；删除墓碑优先（删掉的不会被复活）。
+   */
+  function mergeFromDisk(rawOverride?: string | null): boolean {
+    if (!userId.value || !loaded.value || mergingFromDisk) return false;
+    let data: PersistedPayload | null = null;
+    try {
+      const raw = rawOverride !== undefined ? rawOverride : localStorage.getItem(storageKey(userId.value));
+      data = raw ? (JSON.parse(raw) as PersistedPayload) : null;
+      lastSeenRev = localStorage.getItem(revKey(userId.value));
+    } catch {
+      return false;
+    }
+    if (!data?.sessions?.length) return false;
+
+    mergingFromDisk = true;
+    let changed = false;
+    try {
+      const tombstones = new Set<string>([...(data.deletedSessionIds ?? []), ...deletedSessionIds.value]);
+      if (tombstones.size) {
+        deletedSessionIds.value = [...tombstones].slice(-MAX_DELETED_IDS);
+        for (const id of tombstones) {
+          const idx = sessions.value.findIndex((s) => s.id === id);
+          if (idx >= 0) {
+            sessions.value.splice(idx, 1);
+            changed = true;
+          }
+        }
+      }
+      for (const incoming of data.sessions) {
+        if (tombstones.has(incoming.id)) continue;
+        const idx = sessions.value.findIndex((s) => s.id === incoming.id);
+        if (idx < 0) {
+          sessions.value.push(normalizeSession(incoming));
+          changed = true;
+          continue;
+        }
+        const local = sessions.value[idx]!;
+        if (sessionHasLiveRun(local)) continue;
+        if ((incoming.updatedAt ?? 0) > (local.updatedAt ?? 0)) {
+          sessions.value.splice(idx, 1, normalizeSession(incoming));
+          changed = true;
+        }
+      }
+      if (!sessions.value.length) {
+        const s = createEmptySession({ mode: 'global' });
+        sessions.value = [s];
+        activeSessionId.value = s.id;
+        changed = true;
+      } else if (!sessions.value.some((s) => s.id === activeSessionId.value)) {
+        activeSessionId.value = sessions.value[0]!.id;
+        changed = true;
+      }
+    } finally {
+      mergingFromDisk = false;
+    }
+    if (changed) bumpMessages('merge-from-disk');
+    return changed;
+  }
+
+  /**
+   * 别的标签页（或同页浮窗的另一个实例）写了会话存储。
+   * 本标签页正在跑就先记下，跑完再并；空闲就直接并。
+   */
+  function onExternalChange(raw?: string | null) {
+    if (!loaded.value) return;
+    if (anySessionBusy()) {
+      pendingExternalSync = true;
+      return;
+    }
+    mergeFromDisk(raw);
+  }
+
+  /** 窗口重新获得焦点：如果别的标签页写过（版本号变了）就补一次合并 */
+  function syncOnFocus() {
+    if (!userId.value || !loaded.value) return;
+    let rev: string | null = null;
+    try {
+      rev = localStorage.getItem(revKey(userId.value));
+    } catch {
+      return;
+    }
+    if (rev === lastSeenRev) return;
+    onExternalChange();
+  }
+
+  let crossTabBound = false;
+  function bindCrossTabSync() {
+    if (crossTabBound || typeof window === 'undefined') return;
+    crossTabBound = true;
+    /*
+     * storage 事件只在「别的标签页」写 localStorage 时触发，天然不会自触发。
+     * 浮窗和整页 AI 是两个标签页，靠它把两边的话对上，不然各写各的、
+     * 用户在前者说的话，回到后者一操作就被旧副本覆盖掉。
+     */
+    window.addEventListener('storage', (event) => {
+      if (!userId.value || event.key !== storageKey(userId.value) || event.newValue == null) return;
+      onExternalChange(event.newValue);
+    });
+    // 切回本标签页时补一次（storage 事件在页面被切走时可能已经错过）
+    window.addEventListener('focus', syncOnFocus);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) syncOnFocus();
+    });
   }
 
   function getActiveMessages(): RagMessage[] | null {
@@ -299,6 +458,11 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
 
   function persist() {
     if (!userId.value) return;
+    /*
+     * 写之前先把磁盘上更新的内容并进来：本标签页的内存副本可能比磁盘旧
+     * （另一个标签页刚发过消息），直接覆盖写就会把对方的内容抹掉。
+     */
+    mergeFromDisk();
     const payload: PersistedPayload = {
       sessions: sessions.value.map((s) => ({
         ...s,
@@ -310,8 +474,16 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
         },
       })),
       activeSessionId: activeSessionId.value,
+      deletedSessionIds: deletedSessionIds.value.length ? [...deletedSessionIds.value] : undefined,
     };
     localStorage.setItem(storageKey(userId.value), JSON.stringify(payload));
+    try {
+      const rev = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      localStorage.setItem(revKey(userId.value), rev);
+      lastSeenRev = rev;
+    } catch {
+      /* 版本号写不进去只影响「焦点补合并」的廉价判断，不影响主存储 */
+    }
   }
 
   function updateSessionMessage(ownerId: string, sessionId: string, messageId: string, update: (message: RagMessage) => RagMessage) {
@@ -445,14 +617,10 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
         sessions.value = [s];
         activeSessionId.value = s.id;
       } else {
-        sessions.value = data.sessions.map((s) => ({
-          ...s,
-          messages: (s.messages ?? []).map((m) => ({ ...m, streaming: m.agentRun?.status === 'running' })),
-          mount: s.mount ?? { mode: 'global' },
-          title: s.title || deriveTitle(s.messages ?? []),
-          createdAt: s.createdAt || Date.now(),
-          updatedAt: s.updatedAt || Date.now(),
-        }));
+        const tombstones = new Set(data.deletedSessionIds ?? []);
+        deletedSessionIds.value = [...tombstones].slice(-MAX_DELETED_IDS);
+        const alive = data.sessions.filter((s) => !tombstones.has(s.id));
+        sessions.value = (alive.length ? alive : data.sessions).map(normalizeSession);
         activeSessionId.value =
           data.activeSessionId && sessions.value.some((s) => s.id === data!.activeSessionId)
             ? data.activeSessionId
@@ -465,6 +633,8 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
     }
     loaded.value = true;
     persist();
+    // 浮窗与「整页打开」是两个标签页：绑定跨标签页同步，避免互相覆盖对话
+    bindCrossTabSync();
   }
 
   function save() {
@@ -508,6 +678,8 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
     const idx = sessions.value.findIndex((s) => s.id === id);
     if (idx < 0) return;
     sessions.value.splice(idx, 1);
+    // 记墓碑：别的标签页合并磁盘数据时不能把这条已删的会话又带回来
+    deletedSessionIds.value = [...deletedSessionIds.value.filter((x) => x !== id), id].slice(-MAX_DELETED_IDS);
     if (!sessions.value.length) {
       const s = createEmptySession({ mode: 'global' });
       sessions.value = [s];
@@ -562,6 +734,9 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
     userId.value = null;
     sessions.value = [];
     activeSessionId.value = null;
+    deletedSessionIds.value = [];
+    pendingExternalSync = false;
+    lastSeenRev = null;
     loaded.value = false;
   }
 

@@ -168,7 +168,7 @@ async function refreshAiStatus() {
     agentEnabled.value = Boolean((res as { agentEnabled?: boolean }).agentEnabled);
     const current = res.models.find((model) => model.id === ui.aiModel && model.available);
     if (!current && res.default) {
-      ui.aiModel = res.default;
+      ui.setAiModel(res.default);
     }
   } catch {
     aiAvailable.value = null;
@@ -1299,7 +1299,7 @@ function closeFloatPanel() {
 function selectModel(id: string) {
   const model = modelOptions.value.find((item) => item.id === id);
   if (!model?.available) return;
-  ui.aiModel = id;
+  ui.setAiModel(id);
   modelOpen.value = false;
 }
 
