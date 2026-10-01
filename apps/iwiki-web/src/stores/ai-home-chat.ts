@@ -557,7 +557,36 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
     return true;
   }
 
+  /** 流式期间合并落盘的最小间隔 */
+  const PERSIST_THROTTLE_MS = 800;
+  let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * 节流落盘：Agent 每来一条事件就整包序列化写一次 localStorage，
+   * 一次长回答几千条事件 = 几千次全量读写，页面越用越卡（打字、拖鼠标都顿）。
+   * 流式过程中按 800ms 合并写一次，收尾时由调用方再走一次即时 persist 兜底。
+   */
+  function persistThrottled() {
+    if (persistTimer !== null) return;
+    persistTimer = setTimeout(() => {
+      persistTimer = null;
+      try {
+        persist();
+      } catch (error) {
+        console.warn('[ai-home-chat] 流式落盘失败:', error);
+      }
+    }, PERSIST_THROTTLE_MS);
+  }
+
+  function flushPersist() {
+    if (persistTimer !== null) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+  }
+
   function persist() {
+    flushPersist();
     if (!userId.value) return;
     /*
      * 写之前先把磁盘上更新的内容并进来：本标签页的内存副本可能比磁盘旧
@@ -599,10 +628,16 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
     // 终态更新（补正文、status=done/error）也要刷新时间戳，跨标签页合并才认得出「这份更新」
     session.updatedAt = Date.now();
     session.messages.splice(index, 1, next);
-    try { persist(); }
-    catch (error) {
-      session.messages.splice(index, 1, previous);
-      throw error;
+    const running = next.streaming || next.agentRun?.status === 'running';
+    if (running) {
+      // 流式中：节流写，避免每条事件都整包落盘把页面拖卡
+      persistThrottled();
+    } else {
+      try { persist(); }
+      catch (error) {
+        session.messages.splice(index, 1, previous);
+        throw error;
+      }
     }
     bumpMessages(`agent:${messageId}`);
     return true;

@@ -307,11 +307,17 @@ export async function streamChatCompletion(
   const maxRetries = Math.max(0, opts?.retries ?? DEFAULT_STREAM_RETRIES);
   /** 已经吐给调用方的正文（续写要带着它接着写） */
   let emittedText = '';
+  /** 是否已经往外吐过任何东西（正文或思考）：吐过了就不能重试，否则用户会看到重复内容 */
+  let emittedAnything = false;
   /** 本轮是否出现过工具调用：半截的工具调用没法续写，只能重来 */
   let sawToolCalls = false;
   const forward: StreamChunkHandlers = {
-    onThinking: (text) => handlers.onThinking(text),
+    onThinking: (text) => {
+      emittedAnything = true;
+      handlers.onThinking(text);
+    },
     onContent: (text) => {
+      emittedAnything = true;
       emittedText += text;
       handlers.onContent(text);
     },
@@ -343,7 +349,12 @@ export async function streamChatCompletion(
       // 空响应也当瞬时故障重试：上游偶发返回空的 200，重试一次通常就好了
       const transient =
         message.includes('响应超时') || message.includes('返回内容为空') || isRetryableFetchError(error);
-      const canRetry = !aborted && !progress.receivedFirstByte && transient && attempt < maxRetries;
+      /*
+       * 能不能重来：只看「有没有真的往外吐过东西」。
+       * 上游先回一个空壳分片（角色/心跳注释）再卡死的情况很常见，
+       * 按「收到过字节」判定会让这种可重试的失败直接判死。
+       */
+      const canRetry = !aborted && !emittedAnything && transient && attempt < maxRetries;
       console.warn(
         `[ai] 模型调用失败 model=${modelId} attempt=${attempt + 1}/${maxRetries + 1} ` +
           `elapsed=${Date.now() - startedAt}ms emitted=${progress.receivedFirstByte} ` +

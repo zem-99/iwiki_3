@@ -48,6 +48,8 @@ const MAX_TOOL_RESULT_CHARS = 12000;
 const TOOL_TIMEOUT_MS = 12_000;
 /** 长等待心跳间隔：期间无任何事件时向 SSE 写 ping，防代理断连 + 客户端判活 */
 const PING_INTERVAL_MS = 15_000;
+/** 静默超过这么久就在界面上说明「还在等模型」，避免用户以为卡死 */
+const SILENCE_NOTICE_MS = 30_000;
 /** 联网类工具名（allowWeb=false 时从工具表中剔除） */
 const WEB_TOOL_NAMES = new Set(['search_web', 'fetch_url']);
 
@@ -349,11 +351,24 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
 
   /** 长等待心跳：模型/工具执行期间定时写 ping（客户端判活 + 防代理空闲断连） */
   let lastEventAt = Date.now();
+  let lastNoticeAt = 0;
   const startPing = () => {
     const timer = setInterval(() => {
-      if (Date.now() - lastEventAt >= PING_INTERVAL_MS) {
+      const silentMs = Date.now() - lastEventAt;
+      if (silentMs >= PING_INTERVAL_MS) {
         lastEventAt = Date.now();
         write({ type: 'ping', ts: Date.now() });
+      }
+      /*
+       * 上游静默超过 30 秒是真实存在的（限流/排队），这时候界面上什么都没有，
+       * 用户会以为卡死了并去点停止。主动说一句「还在等模型」，并把已等时长摆出来。
+       */
+      if (silentMs >= SILENCE_NOTICE_MS && Date.now() - lastNoticeAt >= SILENCE_NOTICE_MS) {
+        lastNoticeAt = Date.now();
+        writeTouched({
+          type: 'interlude',
+          content: `正在等待模型响应…（已等待 ${Math.round(silentMs / 1000)} 秒，连接正常）`,
+        });
       }
     }, 2_000);
     return () => clearInterval(timer);
