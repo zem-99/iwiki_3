@@ -140,7 +140,8 @@ const runningHint = computed(() => {
         <span class="tcc__name">{{ label }}</span>
         <!-- 参数就写在动作后面，整行读起来是一句话：检索知识库：「权限配置」 -->
         <span v-if="step.argsSummary" class="tcc__args">：{{ step.argsSummary }}</span>
-        <span v-if="step.status === 'error'" class="tcc__fail">失败</span>
+        <!-- 历史记录里反问曾被写成失败：旧数据也别再挂「失败」标签 -->
+        <span v-if="step.status === 'error' && step.name !== 'ask_clarify'" class="tcc__fail">失败</span>
         <span v-else-if="isDegraded" class="tcc__degraded-label">已降级</span>
         <span v-if="runningHint" class="tcc__hint">· {{ runningHint }}</span>
       </span>
