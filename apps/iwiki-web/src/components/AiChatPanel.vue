@@ -460,9 +460,36 @@ function onHistoryScroll() {
   stickToBottom.value = distance < 96;
 }
 
+/**
+ * 光标底下的、位于对话区内部的滚动容器（工具返回的长文本、思考过程正文等）。
+ * 滚轮默认应该先滚它，而不是被外层对话区吞掉。
+ */
+function innerScrollerAt(target: EventTarget | null, boundary: HTMLElement): HTMLElement | null {
+  let node = target instanceof HTMLElement ? target : null;
+  while (node && node !== boundary) {
+    const style = getComputedStyle(node);
+    if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && node.scrollHeight - node.clientHeight > 1) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
+
 function onHistoryWheel(e: WheelEvent) {
   const el = historyRef.value;
   if (!el) return;
+  /*
+   * 卡片内部自己就能滚（例如工具返回的详情块）：把滚轮让给它。
+   * 之前这里一律 stopPropagation / 贴底贴顶时还 preventDefault，
+   * 结果鼠标停在卡片里怎么滑都不动——用户以为是「内部滚动失效」。
+   */
+  const inner = innerScrollerAt(e.target, el);
+  if (inner) {
+    const atInnerTop = inner.scrollTop <= 0 && e.deltaY < 0;
+    const atInnerBottom = inner.scrollTop + inner.clientHeight >= inner.scrollHeight - 1 && e.deltaY > 0;
+    if (!atInnerTop && !atInnerBottom) return;
+  }
   // 空会话或消息很短时对话区没有可滚动内容：直接把滚轮交还给页面，
   // 否则用户在面板上滑动会发现「怎么都滑不动」。
   const scrollable = el.scrollHeight - el.clientHeight > 1;
@@ -855,7 +882,23 @@ function applyPrompt(text: string) {
 
 /** Server stages remain visible even while the model emits no text. */
 const progressNow = ref(Date.now());
-const progressTimer = setInterval(() => { progressNow.value = Date.now(); }, 1000);
+/*
+ * 「已用时 N 秒」只需要在真跑任务时走秒。
+ * 之前这里是一个常驻的 1 秒定时器：不管有没有在生成，每秒都改一次响应式值，
+ * 于是整个消息列表（连同所有工具卡片、引用块）每秒重渲染一次——
+ * 对话越长越明显，页面一直开着就一直烧 CPU，用户体感就是「用久了变卡」。
+ */
+let progressTimer: number | null = null;
+const hasLiveRun = computed(() => messages.value.some((m) => m.streaming && m.agentRun));
+watch(hasLiveRun, (on) => {
+  if (on && progressTimer === null) {
+    progressNow.value = Date.now();
+    progressTimer = window.setInterval(() => { progressNow.value = Date.now(); }, 1000);
+  } else if (!on && progressTimer !== null) {
+    window.clearInterval(progressTimer);
+    progressTimer = null;
+  }
+}, { immediate: true });
 const stageText = computed(() => {
   const msg = chat.messages.find((m) => m.streaming && m.agentRun);
   if (!msg?.agentRun) return '';
@@ -1467,7 +1510,7 @@ onUnmounted(() => {
   window.removeEventListener('iwiki-agent-reader-released', resumePendingAgent);
   window.removeEventListener('online', onNetworkOnline);
   abortRef.value?.abort();
-  clearInterval(progressTimer);
+  if (progressTimer !== null) { window.clearInterval(progressTimer); progressTimer = null; }
   document.removeEventListener('mousedown', onDocumentPointerDown, true);
   document.removeEventListener('keydown', onGlobalKeydown);
   if (streamRenderTimer !== null) {

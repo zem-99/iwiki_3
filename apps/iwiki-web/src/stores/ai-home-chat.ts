@@ -370,9 +370,15 @@ export const useAiHomeChatStore = defineStore('aiHomeChat', () => {
     if (!userId.value || !loaded.value || mergingFromDisk) return false;
     let data: PersistedPayload | null = null;
     try {
+      const rev = localStorage.getItem(revKey(userId.value));
+      /*
+       * 只有「别的标签页写过」才值得解析整包：会话长了以后这份 JSON 是 MB 级，
+       * 每次落盘都 getItem + JSON.parse 一遍会把页面拖慢。用版本号先筛一道。
+       */
+      if (rawOverride === undefined && rev !== null && rev === lastSeenRev) return false;
       const raw = rawOverride !== undefined ? rawOverride : localStorage.getItem(storageKey(userId.value));
       data = raw ? (JSON.parse(raw) as PersistedPayload) : null;
-      lastSeenRev = localStorage.getItem(revKey(userId.value));
+      lastSeenRev = rev;
     } catch {
       return false;
     }
