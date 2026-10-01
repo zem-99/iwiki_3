@@ -360,6 +360,14 @@ router.post('/ask/stream', authMiddleware, async (req, res) => {
       case 'interlude':
         writeSse(res, { type: 'thinking', content: event.content });
         break;
+      /*
+       * 正文必须原样透传成旧协议的 delta：Agent 的终稿是逐段 delta 流出来的，
+       * 早先这里漏了 delta 分支，落进 default 被丢掉——旧协议客户端（Agent 开关
+       * 关闭的面板）于是只看到「思考中 + 检索卡片」，正文一个字都不显示。
+       */
+      case 'delta':
+        writeSse(res, { type: 'delta', content: event.content });
+        break;
       case 'tool_call':
         writeSse(res, {
           type: 'thinking',
