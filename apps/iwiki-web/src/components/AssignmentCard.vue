@@ -105,6 +105,8 @@ const createdText = computed(() => {
 .acard {
   display: flex;
   flex-direction: column;
+  /* 卡片是网格项：min-width 归零，长标题才不会把列撑宽（列数才由 minmax 说了算） */
+  min-width: 0;
   gap: 0.4rem;
   padding: 0.9rem 1rem 0.75rem;
   border: 1px solid var(--iwiki-border-subtle, #e6e8ee);

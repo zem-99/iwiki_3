@@ -255,7 +255,14 @@ onMounted(load);
 </template>
 
 <style scoped>
-.mya { max-width: 76rem; margin: 0 auto; padding: 1.5rem 1.5rem 3rem; }
+/* 同空间收集页：必须显式 width:100%，否则 flex 容器里会被 auto 外边距挤成内容宽 */
+.mya {
+  width: 100%;
+  box-sizing: border-box;
+  max-width: var(--iwiki-content-wide, 84rem);
+  margin: 0 auto;
+  padding: 1.5rem 1.5rem 3rem;
+}
 .mya__head {
   display: flex;
   align-items: flex-start;

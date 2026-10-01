@@ -515,8 +515,14 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+/*
+ * width:100% 不能省：容器是 flex 列，margin:0 auto 会让 item 不参与拉伸，
+ * 页面会缩成内容宽（就是之前那种「内容挤在中间一条、两边全空」的观感）。
+ */
 .asg {
-  max-width: 76rem;
+  width: 100%;
+  box-sizing: border-box;
+  max-width: var(--iwiki-content-wide, 84rem);
   margin: 0 auto;
   padding: 1.5rem 1.5rem 3rem;
 }
