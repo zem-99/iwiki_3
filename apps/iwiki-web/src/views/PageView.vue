@@ -1839,7 +1839,7 @@ function formatReadTime(readAt: string): string {
           class="doc-article__editor-host"
           @mouseover="onDocBodyMouseOver"
           @mouseout="onDocBodyMouseOut"
-          @mouseleave="cancelGlossaryHide(); glossaryTip = null"
+          @mouseleave="scheduleGlossaryHide()"
         >
           <PageEditorSurface
             ref="editorSurfaceRef"
@@ -1862,7 +1862,7 @@ function formatReadTime(readAt: string): string {
             @click="onClickDocBody"
             @mouseover="onDocBodyMouseOver"
             @mouseout="onDocBodyMouseOut"
-            @mouseleave="cancelGlossaryHide(); glossaryTip = null"
+            @mouseleave="scheduleGlossaryHide()"
           >
           <p v-if="resolving && !page.content" class="doc-article__loading">正在加载文档…</p>
           <CanvasViewer v-else-if="page.pageType === 'canvas'" :config="page.pageConfig" />
@@ -1905,7 +1905,7 @@ function formatReadTime(readAt: string): string {
             class="doc-glossary-tip"
             :style="{ top: `${glossaryTipPos.top}px`, left: `${glossaryTipPos.left}px` }"
             @mouseenter="cancelGlossaryHide()"
-            @mouseleave="cancelGlossaryHide(); glossaryTip = null"
+            @mouseleave="scheduleGlossaryHide()"
             @click.stop
           >
             <p class="doc-glossary-tip__term">{{ glossaryTip.term }}</p>
