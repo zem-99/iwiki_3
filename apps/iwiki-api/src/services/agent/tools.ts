@@ -22,7 +22,7 @@ import { broadcastCatalogChange } from '../../websocket-server-new.js';
 import { normalizeMarkdownContent } from '../markdown-normalize.js';
 import { normalizePageConfig, pageTypeLabel } from '../page-types.js';
 import { rememberUserMemory, recallUserMemories, normalizeKind, MEMORY_MAX_CHARS } from './user-memory.js';
-import { webSearch, isWebSearchConfigured, type WebSearchHit } from '../web-search.js';
+import { webSearch, isWebSearchConfigured, isFreeSearchFallbackAllowed, type WebSearchHit } from '../web-search.js';
 import { fetchUrlText, FetchUrlError, FETCH_URL_MAX_CHARS } from '../url-fetch.js';
 import type { Page, Space } from '../../types.js';
 import { nanoid } from 'nanoid';
@@ -193,7 +193,7 @@ export const AGENT_TOOLS: ChatToolDefinition[] = [
     function: {
       name: 'search_web',
       description:
-        '全网搜索（平台配置的搜索 API）。返回网页标题 / 摘要 / URL。知识库没有的内容（外部技术、新闻）可用；引用时注明来自网络。两段式用法：先 search_web 拿 URL 列表，再对相关结果调 fetch_url 精读正文，不要只凭搜索摘要下结论。',
+        '全网搜索（优先用平台配置的搜索 API；未配置时自动回退到必应/搜狗/百度 免费抓取）。返回网页标题 / 摘要 / URL。知识库没有的内容（外部技术、新闻）可用；引用时注明来自网络。两段式用法：先 search_web 拿 URL 列表，再对相关结果调 fetch_url 精读正文，不要只凭搜索摘要下结论。',
       parameters: {
         type: 'object',
         properties: {
@@ -827,8 +827,12 @@ async function searchKb(
 
 async function searchWeb(query: string, signal?: AbortSignal): Promise<AgentToolResult> {
   if (!query.trim()) return err('search_web 缺少 query');
-  // 未配置 = 能力降级而非失败：不中断循环，模型拿到指引后改用知识库并如实说明
-  if (!isWebSearchConfigured()) {
+  /*
+   * 未配置付费搜索 API 也能联网：web-search 里内置免费引擎抓取兜底
+   * （必应 → 搜狗 → 百度）。只有管理员「配置过搜索服务又显式关掉」才降级——
+   * 那是明确不要联网，不能偷偷换成抓取。
+   */
+  if (!isWebSearchConfigured() && !isFreeSearchFallbackAllowed()) {
     return {
       ok: true,
       degraded: true,
@@ -836,9 +840,9 @@ async function searchWeb(query: string, signal?: AbortSignal): Promise<AgentTool
         degraded: true,
         reason: 'not_configured',
         hits: [],
-        hint: '联网搜索未配置：平台管理员尚未配置搜索 API。请仅依据知识库内容回答，并如实告知用户当前未联网；如判断联网结果对用户重要，可建议管理员在「平台管理 → AI 问答」中配置。',
+        hint: '联网搜索已被管理员关闭：请仅依据知识库内容回答，并如实告知用户当前未联网。',
       },
-      summary: '请到平台管理 → AI 问答 配置搜索服务（接口地址、API Key 和启用开关）；当前仅使用知识库',
+      summary: '联网搜索已被管理员关闭；当前仅使用知识库',
       webHits: [],
     };
   }
@@ -854,14 +858,16 @@ async function searchWeb(query: string, signal?: AbortSignal): Promise<AgentTool
         degraded: true,
         reason: 'provider_error',
         hits: [],
-        hint: `联网搜索调用失败（${e instanceof Error ? e.message : '未知错误'}）。请仅依据知识库内容回答，并如实说明联网搜索暂不可用。`,
+        hint: `联网搜索失败（${e instanceof Error ? e.message : '未知错误'}）。请仅依据知识库内容回答，并如实说明联网搜索暂不可用。`,
       },
       summary: `联网搜索失败，仅使用知识库（${e instanceof Error ? e.message.slice(0, 60) : '未知错误'}）`,
       webHits: [],
     };
   }
   const via = hits[0]?.via;
-  const viaNote = via === 'bing' ? '（免费搜索引擎，结果质量有限，建议 fetch_url 精读原文）' : '';
+  const viaNote = via && via !== 'provider'
+    ? `（未配置搜索 API，回退到免费引擎抓取：${via === 'bing' ? '必应' : via === 'sogou' ? '搜狗' : '百度'}；结果质量有限，建议 fetch_url 精读原文）`
+    : '';
   return {
     ok: true,
     data: { hits },

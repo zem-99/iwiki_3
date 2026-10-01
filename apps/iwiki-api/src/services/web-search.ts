@@ -25,8 +25,8 @@ export type WebSearchHit = {
   title: string;
   url: string;
   snippet: string;
-  /** 结果来源引擎：provider=付费 API；bing=免费抓取兜底 */
-  via?: 'provider' | 'bing';
+  /** 结果来源：provider=付费 API；bing / sogou / baidu=免费抓取兜底 */
+  via?: 'provider' | 'bing' | 'sogou' | 'baidu';
 };
 
 export function getWebSearchConfig(): WebSearchConfig {
@@ -115,49 +115,177 @@ function normalizeHits(payload: ProviderPayload): WebSearchHit[] {
   return hits;
 }
 
-/** 廉价兜底：抓取 Bing（国内版）搜索结果页解析标题/链接/摘要——无需 API Key */
-async function scrapeBingSearch(query: string, limit: number, signal?: AbortSignal): Promise<WebSearchHit[]> {
+/**
+ * 付费 API 未配置时，是否允许用免费搜索引擎抓取兜底。
+ *
+ * 例外：管理员**配置过**搜索服务却显式关掉（enabled=false 且有地址/Key）时不兜底——
+ * 那是明确的「不要联网」，不能偷偷换成抓取；从没配置过（默认状态）则允许，
+ * 否则「未配置」就等于「联网能力不存在」，而实际上 Bing/搜狗/百度 抓取就够用。
+ */
+export function isFreeSearchFallbackAllowed(): boolean {
+  const cfg = getWebSearchConfig();
+  const hasProvider = Boolean(cfg.baseUrl) && Boolean(decryptSecret(cfg.apiKeyEncrypted)?.trim());
+  return !(hasProvider && !cfg.enabled);
+}
+
+/** 抓取用的浏览器 UA（三家引擎都按桌面浏览器返回桌面版结果页） */
+const SCRAPE_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+/** 统一的抓取请求：8 秒超时 + 跟随重定向 + 桌面 UA */
+async function fetchSearchHtml(url: string, signal?: AbortSignal): Promise<string> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort', abort, { once: true });
   const timeout = setTimeout(abort, 8_000);
   try {
-    const url = `https://cn.bing.com/search?q=${encodeURIComponent(query)}&count=${Math.max(10, limit)}&mkt=zh-CN`;
     const res = await fetch(url, {
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Accept-Language': 'zh-CN,zh;q=0.9',
-        Accept: 'text/html',
-      },
+      headers: { 'User-Agent': SCRAPE_UA, 'Accept-Language': 'zh-CN,zh;q=0.9', Accept: 'text/html' },
       redirect: 'follow',
       signal: controller.signal,
     });
-    if (!res.ok) throw new Error(`Bing 结果页请求失败 (${res.status})`);
-    const html = await res.text();
-
-    const hits: WebSearchHit[] = [];
-    const strip = (s: string) => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-    const blockRe = /<li class="b_algo"[\s\S]*?<\/li>/g;
-    for (const block of html.match(blockRe) ?? []) {
-      const link = block.match(/<h2[^>]*><a[^>]+href="(http[^"]+)"[^>]*>([\s\S]*?)<\/a><\/h2>/);
-      if (!link) continue;
-      const href = link[1]!.replace(/&amp;/g, '&');
-      if (!/^https?:\/\//.test(href)) continue;
-      const title = strip(link[2] ?? '') || href;
-      const snippet = strip(block.match(/<p[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? '').slice(0, 300);
-      hits.push({ title, url: href, snippet, via: 'bing' });
-      if (hits.length >= limit) break;
-    }
-    return hits;
+    if (!res.ok) throw new Error(`搜索结果页请求失败 (${res.status})`);
+    return await res.text();
   } catch (error) {
-    if (signal?.aborted || controller.signal.aborted) throw new Error('免费搜索响应超时（8 秒）');
+    if (signal?.aborted) throw error;
+    if (controller.signal.aborted) throw new Error('免费搜索响应超时（8 秒）');
     throw error instanceof Error ? error : new Error('免费搜索失败');
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener('abort', abort);
   }
+}
+
+/** 剥标签取纯文本（结果页里标题/摘要是 HTML 片段） */
+function stripTags(html: string): string {
+  return html
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * 搜狗 / 百度 的结果链接是跳转地址（/link?url=…），需要跟随一次重定向拿真实地址。
+ * 拿不到（风控页、JS 跳转）就退回跳转地址本身——至少还能打开。
+ */
+async function resolveRedirectTarget(url: string): Promise<string> {
+  try {
+    const res = await fetch(url, { method: 'GET', redirect: 'manual', headers: { 'User-Agent': SCRAPE_UA } });
+    const location = res.headers.get('location');
+    if (res.body) await res.body.cancel().catch(() => undefined);
+    if (location && /^https?:\/\//i.test(location)) return location;
+  } catch {
+    /* 跟随失败就用原地址 */
+  }
+  return url;
+}
+
+/**
+ * 免费引擎抓取（无需任何 API Key）：必应 → 搜狗 → 百度 依次尝试，够条数即止。
+ *
+ * 三家都可能给风控页/改版，所以：
+ * - 每个引擎单独 try/catch，一家失败不影响其他家；
+ * - 按 URL 去重后再返回；
+ * - 全部失败时抛错，由工具层给模型「联网暂不可用」的降级提示。
+ */
+async function scrapeBingSearch(query: string, limit: number, signal?: AbortSignal): Promise<WebSearchHit[]> {
+  const url = `https://cn.bing.com/search?q=${encodeURIComponent(query)}&count=${Math.max(10, limit)}&mkt=zh-CN`;
+  const html = await fetchSearchHtml(url, signal);
+  const hits: WebSearchHit[] = [];
+  for (const block of html.match(/<li class="b_algo"[\s\S]*?<\/li>/g) ?? []) {
+    const link = block.match(/<h2[^>]*><a[^>]+href="(http[^"]+)"[^>]*>([\s\S]*?)<\/a><\/h2>/);
+    if (!link) continue;
+    const href = link[1]!.replace(/&amp;/g, '&');
+    if (!/^https?:\/\//.test(href)) continue;
+    const title = stripTags(link[2] ?? '') || href;
+    const snippet = stripTags(block.match(/<p[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? '').slice(0, 300);
+    hits.push({ title, url: href, snippet, via: 'bing' });
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
+/** 搜狗结果页：结果块 .vrwrap，标题在 h3 > a（href 是 /link?url=… 跳转地址） */
+async function scrapeSogouSearch(query: string, limit: number, signal?: AbortSignal): Promise<WebSearchHit[]> {
+  const url = `https://www.sogou.com/web?query=${encodeURIComponent(query)}`;
+  const html = await fetchSearchHtml(url, signal);
+  const hits: WebSearchHit[] = [];
+  for (const block of html.match(/<div class="vrwrap"[\s\S]*?<\/div>\s*<\/div>/g) ?? []) {
+    const link = block.match(/<h3[^>]*>[\s\S]*?<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
+    if (!link) continue;
+    let href = link[1]!.replace(/&amp;/g, '&');
+    if (href.startsWith('/')) href = `https://www.sogou.com${href}`;
+    if (!/^https?:\/\//.test(href)) continue;
+    if (href.includes('sogou.com/link')) href = await resolveRedirectTarget(href);
+    const title = stripTags(link[2] ?? '') || href;
+    const snippet = stripTags(block.match(/<div class="(?:str_info|text-layout|fz-mid|space-txt)[^"]*"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '')
+      .slice(0, 300);
+    hits.push({ title, url: href, snippet, via: 'sogou' });
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
+/** 百度结果页：结果块 .result，标题在 h3.t > a（href 是 www.baidu.com/link?url=… 跳转地址） */
+async function scrapeBaiduSearch(query: string, limit: number, signal?: AbortSignal): Promise<WebSearchHit[]> {
+  const url = `https://www.baidu.com/s?wd=${encodeURIComponent(query)}&rn=${Math.max(10, limit)}`;
+  const html = await fetchSearchHtml(url, signal);
+  const hits: WebSearchHit[] = [];
+  for (const block of html.match(/<div[^>]+class="result[^"]*"[\s\S]*?(?=<div[^>]+class="result|$)/g) ?? []) {
+    const link = block.match(/<h3[^>]*>[\s\S]*?<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
+    if (!link) continue;
+    let href = link[1]!.replace(/&amp;/g, '&');
+    if (href.startsWith('/')) href = `https://www.baidu.com${href}`;
+    if (!/^https?:\/\//.test(href)) continue;
+    if (href.includes('baidu.com/link')) href = await resolveRedirectTarget(href);
+    const title = stripTags(link[2] ?? '') || href;
+    const snippet = stripTags(
+      block.match(/<span class="content-right_[^"]*"[^>]*>([\s\S]*?)<\/span>/)?.[1]
+      ?? block.match(/<div class="c-abstract"[^>]*>([\s\S]*?)<\/div>/)?.[1]
+      ?? ''
+    ).slice(0, 300);
+    hits.push({ title, url: href, snippet, via: 'baidu' });
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
+/** 免费引擎依次兜底：必应 → 搜狗 → 百度；按 URL 去重后返回 */
+export async function scrapeFreeSearch(query: string, limit: number, signal?: AbortSignal): Promise<WebSearchHit[]> {
+  const engines: { name: string; run: (q: string, n: number, sig?: AbortSignal) => Promise<WebSearchHit[]> }[] = [
+    { name: 'bing', run: scrapeBingSearch },
+    { name: 'sogou', run: scrapeSogouSearch },
+    { name: 'baidu', run: scrapeBaiduSearch },
+  ];
+  const merged: WebSearchHit[] = [];
+  const seen = new Set<string>();
+  let lastError: Error | null = null;
+  for (const engine of engines) {
+    if (signal?.aborted) break;
+    try {
+      const hits = await engine.run(query, limit, signal);
+      for (const hit of hits) {
+        const key = hit.url.replace(/[#?].*$/, '');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(hit);
+        if (merged.length >= limit) return merged;
+      }
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      lastError = error instanceof Error ? error : new Error(String(error));
+      console.warn(`[web-search] ${engine.name} 抓取失败：`, lastError.message);
+    }
+  }
+  if (!merged.length && lastError) throw lastError;
+  return merged;
 }
 
 /** 执行全网搜索：已配置付费 API 用之；未配置（或付费失败）时自动降级为 Bing 抓取兜底 */
@@ -203,6 +331,7 @@ export async function webSearch(query: string, limit = 6, signal?: AbortSignal):
     }
   }
 
-  // 未配置 / 付费失败 / 空结果 → Bing 抓取兜底（廉价引擎，无需 Key）
-  return scrapeBingSearch(query, count, signal);
+  // 未配置 / 付费失败 / 空结果 → 免费引擎抓取兜底（必应 → 搜狗 → 百度，无需 Key）
+  if (!isFreeSearchFallbackAllowed()) return [];
+  return scrapeFreeSearch(query, count, signal);
 }
