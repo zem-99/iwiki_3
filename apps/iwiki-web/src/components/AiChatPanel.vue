@@ -1791,7 +1791,6 @@ onUnmounted(() => {
                   v-for="step in msg.agentSteps"
                   :key="step.id"
                   :step="step"
-                  :live="Boolean(msg.streaming && step === msg.agentSteps?.at(-1))"
                   @open="openCitation"
                   @edit="(spaceId, pageId) => router.push({ name: 'page-edit', params: { spaceId, pageId } })"
                   @open-url="openUrl"

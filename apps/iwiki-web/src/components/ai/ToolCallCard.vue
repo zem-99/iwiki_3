@@ -3,14 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { agentProgressLabel } from '@/services/agent-message';
 import type { AgentStep } from '@/services/ai-agent-client';
 
-const props = withDefaults(
-  defineProps<{
-    step: AgentStep;
-    /** 运行中默认展开；完成后收起（search_kb 命中默认展开） */
-    live?: boolean;
-  }>(),
-  { live: false }
-);
+const props = defineProps<{ step: AgentStep }>();
 
 const emit = defineEmits<{
   (e: 'open', spaceId: string, pageId: string): void;
@@ -62,13 +55,8 @@ const TOOL_LABELS: Record<string, string> = {
 const isNarration = computed(() => props.step.name === '_narration');
 const label = computed(() => TOOL_LABELS[props.step.name] ?? props.step.name);
 
-const defaultExpanded = computed(() => {
-  if (props.step.status === 'running') return true;
-  if (props.step.status === 'error') return true;
-  if (props.step.name === 'search_kb' && (props.step.kbHits?.length ?? 0) > 0) return true;
-  // 读取/检索类的结果详情**默认收起**：卡片保持紧凑，点击展开查看
-  return false;
-});
+/** 结果详情默认收起：卡片只留一行「动作：参数」，点开才看结果（失败时自动展开） */
+const defaultExpanded = computed(() => props.step.status === 'error');
 const expanded = ref(defaultExpanded.value);
 
 function toggle() {
@@ -148,12 +136,15 @@ const runningHint = computed(() => {
           <path v-for="(d, i) in toolIcon" :key="i" :d="d" />
         </svg>
       </span>
-      <span class="tcc__name">{{ label }}</span>
-      <span class="tcc__state" :class="`tcc__state--${step.status}`" aria-hidden="true">
-        <span v-if="step.status === 'running'" class="tcc__spinner" />
+      <span class="tcc__line">
+        <span class="tcc__name">{{ label }}</span>
+        <!-- 参数就写在动作后面，整行读起来是一句话：检索知识库：「权限配置」 -->
+        <span v-if="step.argsSummary" class="tcc__args">：{{ step.argsSummary }}</span>
+        <span v-if="step.status === 'error'" class="tcc__fail">失败</span>
+        <span v-else-if="isDegraded" class="tcc__degraded-label">已降级</span>
+        <span v-if="runningHint" class="tcc__hint">· {{ runningHint }}</span>
       </span>
-      <span v-if="step.argsSummary" class="tcc__args">{{ step.argsSummary }}</span>
-      <span v-if="runningHint" class="tcc__hint">{{ runningHint }}</span>
+      <span v-if="step.status === 'running'" class="tcc__spinner" aria-hidden="true" />
       <span
         v-if="step.status === 'running' || (step.status === 'ok' && step.ms != null)"
         class="tcc__ms"
@@ -232,58 +223,65 @@ const runningHint = computed(() => {
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* 工具卡片走「写作流里的一行」：无底色无边框，悬停才浮出一层浅底表示可点开 */
 .tcc {
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--iwiki-muted, #f1f2f4) 55%, transparent);
-  margin-bottom: 0.25rem;
+  border-radius: 6px;
+  background: transparent;
+  margin-bottom: 0.0625rem;
   min-width: 0;
   color: var(--iwiki-fg);
-  overflow: hidden;
   transition: background 0.15s ease;
 }
 .tcc:hover {
-  background: color-mix(in srgb, var(--iwiki-muted, #f1f2f4) 85%, transparent);
-}
-.tcc--running {
-  border-color: color-mix(in srgb, var(--iwiki-primary, #4f6ef7) 40%, transparent);
+  background: color-mix(in srgb, var(--iwiki-muted, #f1f2f4) 70%, transparent);
 }
 .tcc--error {
-  border-color: #ef9a9a;
-  background: color-mix(in srgb, #ef5350 5%, var(--iwiki-card));
+  color: #c62828;
 }
 .tcc--degraded {
-  border-color: var(--iwiki-border-subtle);
-  background: color-mix(in srgb, #64748b 6%, var(--iwiki-card));
+  color: var(--iwiki-text-secondary, #64748b);
 }
 .tcc__degraded-label {
-  display: inline-block;
-  margin-right: 0.35rem;
+  flex: none;
   color: var(--iwiki-text-secondary, #64748b);
   font-size: 0.6875rem;
+}
+.tcc__fail {
+  flex: none;
+  color: #c62828;
+  font-size: 0.75rem;
 }
 .tcc__head {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.375rem;
   width: 100%;
-  padding: 0.4375rem 0.625rem;
+  padding: 0.1875rem 0.375rem;
   background: none;
   border: none;
   cursor: pointer;
   text-align: left;
   font: inherit;
   color: inherit;
+  min-width: 0;
+}
+/* 一行式：图标 + 「动作：参数」，参数用正文色，读起来是一句话 */
+.tcc__line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
 }
 .tcc__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   flex: none;
-  border-radius: 6px;
-  color: var(--iwiki-text-secondary, #6b7280);
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: var(--iwiki-muted-fg, #94a3b8);
 }
 .tcc--running .tcc__icon {
   color: var(--iwiki-primary, #4f6ef7);
@@ -291,22 +289,10 @@ const runningHint = computed(() => {
 .tcc--error .tcc__icon {
   color: #c62828;
 }
-.tcc__state {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 8px;
-  height: 8px;
-  flex: none;
-  margin-left: auto;
-  border-radius: 50%;
-}
-.tcc__state--ok { background: #34a853; }
-.tcc__state--error { background: #ea4335; }
-.tcc__state--running { background: transparent; }
 .tcc__spinner {
-  width: 11px;
-  height: 11px;
+  flex: none;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   border: 2px solid color-mix(in srgb, var(--iwiki-primary, #4f6ef7) 30%, transparent);
   border-top-color: var(--iwiki-primary, #4f6ef7);
@@ -318,17 +304,18 @@ const runningHint = computed(() => {
   }
 }
 .tcc__name {
-  font-size: 0.8125rem;
-  font-weight: 600;
   flex: none;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--iwiki-text-secondary, var(--iwiki-text-2, #6b7280));
 }
 .tcc__args {
-  font-size: 0.75rem;
-  color: var(--iwiki-text-secondary, var(--iwiki-text-2, #6b7280));
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
+  font-size: 0.8125rem;
+  color: var(--iwiki-fg);
 }
 .tcc__hint {
   flex: 0 1 auto;
@@ -337,30 +324,21 @@ const runningHint = computed(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.6875rem;
-  color: var(--iwiki-text-secondary, var(--iwiki-text-2, #6b7280));
-}
-.tcc__hint + .tcc__ms {
-  margin-left: auto;
+  color: var(--iwiki-muted-fg, #94a3b8);
 }
 .tcc__ms {
   flex: none;
   font-size: 0.6875rem;
-  color: var(--iwiki-text-secondary, var(--iwiki-text-2, #6b7280));
+  color: var(--iwiki-muted-fg, #94a3b8);
   font-variant-numeric: tabular-nums;
 }
 .tcc__ms + .tcc__chevron {
-  margin-left: 0.25rem;
+  margin-left: 0.125rem;
 }
 .tcc__chevron {
   flex: none;
-  color: var(--iwiki-text-secondary, var(--iwiki-text-2, #6b7280));
+  color: var(--iwiki-muted-fg, #94a3b8);
   transition: transform 0.15s ease;
-}
-.tcc__ms + .tcc__chevron {
-  margin-left: 0.25rem;
-}
-.tcc__head > .tcc__chevron {
-  margin-left: 0.25rem;
 }
 .tcc__chevron--open {
   transform: rotate(180deg);
@@ -380,7 +358,8 @@ const runningHint = computed(() => {
   overflow: hidden;
 }
 .tcc__body {
-  padding: 0.125rem 0.625rem 0.5rem;
+  /* 与「动作：参数」那行左对齐，展开的内容缩进在图标右侧 */
+  padding: 0.125rem 0.5rem 0.5rem 1.375rem;
   overflow-wrap: anywhere;
 }
 .tcc__head:focus-visible,
