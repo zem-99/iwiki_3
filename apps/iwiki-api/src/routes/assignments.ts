@@ -470,18 +470,24 @@ router.put('/collections/:collectionId', authMiddleware, (req, res) => {
 router.delete('/collections/:collectionId', authMiddleware, (req, res) => {
   const managed = requireManagedCollection(req, res);
   if (!managed) return;
-  const removed = managed.row.collection_space_id
-    ? deleteCollectionSpace(managed.row.collection_space_id)
-    : { pages: 0, spaces: 0 };
+  const collectionSpaceId = managed.row.collection_space_id ?? null;
+
   // 老数据（没有收集空间）：文档保留但脱离收集，白名单只剩学生本人
-  if (!managed.row.collection_space_id) {
+  if (!collectionSpaceId) {
     const pages = db
       .prepare('SELECT page_id FROM assignment_submissions WHERE collection_id = ?')
       .all(managed.row.id) as { page_id: string }[];
     const detach = db.prepare('DELETE FROM page_allowed_users WHERE page_id = ?');
     for (const { page_id } of pages) detach.run(page_id);
   }
+
+  /*
+   * 顺序要紧：先删收集记录（提交记录随外键级联），再删收集空间。
+   * assignment_collections.collection_space_id 外键指着这个空间，
+   * 反过来先删空间会撞外键约束（FOREIGN KEY constraint failed）。
+   */
   db.prepare('DELETE FROM assignment_collections WHERE id = ?').run(managed.row.id);
+  const removed = collectionSpaceId ? deleteCollectionSpace(collectionSpaceId) : { pages: 0, spaces: 0 };
   res.json({ ok: true, deletedPages: removed.pages, deletedSpaces: removed.spaces });
 });
 

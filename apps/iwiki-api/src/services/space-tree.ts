@@ -59,6 +59,14 @@ export function deleteSpaceCascade(spaceId: string): { spaceIds: string[]; pageI
       const ph = pageIds.map(() => '?').join(',');
       db.prepare(`DELETE FROM pages WHERE id IN (${ph})`).run(...pageIds);
     }
+    /*
+     * 被删的若是「收集空间」，挂在它上面的收集记录一起清掉：
+     * 一是不清就违反外键（collection_space_id 指着这个空间），
+     * 二是空间都没了，留着空壳收集只会让列表点进去报错。
+     */
+    db.prepare(`DELETE FROM assignment_collections WHERE collection_space_id IN (${placeholders})`).run(
+      ...spaceIds
+    );
     db.prepare(`DELETE FROM spaces WHERE id IN (${placeholders})`).run(...spaceIds);
   });
   tx();
