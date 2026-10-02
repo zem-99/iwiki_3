@@ -6,6 +6,7 @@ import { IWIKI_LOGO_URL } from '@/config/brand';
 import {
   NAV_ICON_ASSIGNMENTS,
   NAV_ICON_DOCUMENTS,
+  NAV_ICON_HERITAGE,
   NAV_ICON_SETTINGS,
   NAV_ICON_SPACES,
   NAV_ICON_STROKE_WIDTH,
@@ -33,6 +34,7 @@ const items = computed<RailItem[]>(() => {
     { key: 'my-documents', label: '我的文档', to: 'my-documents', icon: NAV_ICON_DOCUMENTS },
     { key: 'assignments', label: '收集', to: 'my-assignments', icon: NAV_ICON_ASSIGNMENTS },
     { key: 'teams', label: '用户组', to: 'teams', icon: NAV_ICON_TEAMS },
+    { key: 'heritage', label: '传承库', to: 'heritage', icon: NAV_ICON_HERITAGE },
   ];
   if (wiki.isPlatformAdmin) {
     list.push({

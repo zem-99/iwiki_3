@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
   NAV_ICON_DOCUMENTS,
+  NAV_ICON_HERITAGE,
   NAV_ICON_PROFILE,
   NAV_ICON_SPACES,
   NAV_ICON_STROKE_WIDTH,
@@ -29,6 +30,7 @@ const DOC_ROUTES = ['spaces', 'space', 'space-catalog', 'page', 'page-edit', 'pa
 
 const items = computed<TabItem[]>(() => [
   { key: 'spaces', label: '知识库', to: 'spaces', icon: NAV_ICON_SPACES },
+  { key: 'heritage', label: '传承库', to: 'heritage', icon: NAV_ICON_HERITAGE },
   { key: 'my-documents', label: '我的文档', to: 'my-documents', icon: NAV_ICON_DOCUMENTS },
   { key: 'teams', label: '用户组', to: 'teams', icon: NAV_ICON_TEAMS },
   { key: 'profile', label: '我的', to: 'profile', icon: NAV_ICON_PROFILE },

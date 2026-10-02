@@ -324,6 +324,7 @@ export function initSchema() {
   ensureCodeWikiProUsageTable();
   ensureTeamJoinTables();
   ensureGlossaryTermsTable();
+  ensureHeritageTables();
 }
 
 /**
@@ -680,6 +681,83 @@ function ensureGlossaryTermsTable() {
     );
     CREATE INDEX IF NOT EXISTS idx_glossary_terms_term ON glossary_terms(term);
   `);
+}
+
+function ensureHeritageTables() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS heritage_plans (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      activity_type TEXT NOT NULL,
+      host_dept TEXT NOT NULL,
+      file_id TEXT NOT NULL,
+      package_id TEXT,
+      author_id TEXT REFERENCES users(id),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_heritage_plans_activity ON heritage_plans(activity_type);
+    CREATE INDEX IF NOT EXISTS idx_heritage_plans_dept ON heritage_plans(host_dept);
+
+    CREATE TABLE IF NOT EXISTS heritage_method_types (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS heritage_methods (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      type_id TEXT NOT NULL REFERENCES heritage_method_types(id) ON DELETE CASCADE,
+      file_id TEXT NOT NULL,
+      package_id TEXT,
+      author_id TEXT REFERENCES users(id),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_heritage_methods_type ON heritage_methods(type_id);
+
+    CREATE TABLE IF NOT EXISTS heritage_notes (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL DEFAULT '',
+      author_id TEXT REFERENCES users(id),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_heritage_notes_updated ON heritage_notes(updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS heritage_media (
+      id TEXT PRIMARY KEY,
+      activity_type TEXT NOT NULL,
+      host_dept TEXT NOT NULL,
+      activity_name TEXT NOT NULL,
+      media_type TEXT NOT NULL CHECK (media_type IN ('image', 'video')),
+      file_id TEXT NOT NULL,
+      package_id TEXT,
+      author_id TEXT REFERENCES users(id),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_heritage_media_activity ON heritage_media(activity_type, activity_name);
+    CREATE INDEX IF NOT EXISTS idx_heritage_media_dept ON heritage_media(host_dept);
+  `);
+
+  const preload = db.prepare('SELECT COUNT(*) AS c FROM heritage_method_types').get() as { c: number };
+  if (preload.c === 0) {
+    const now = new Date().toISOString();
+    const insert = db.prepare(
+      'INSERT INTO heritage_method_types (id, name, sort_order, created_at) VALUES (?, ?, ?, ?)'
+    );
+    [
+      ['mtype-seed-1', '资金报销流程', 1],
+      ['mtype-seed-2', '志愿时上报流程', 2],
+      ['mtype-seed-3', '场地申请流程', 3],
+      ['mtype-seed-4', '嘉宾对接流程', 4],
+      ['mtype-seed-5', '活动拍摄方法', 5],
+    ].forEach(([id, name, sort]) => insert.run(id, name, sort, now));
+  }
 }
 
 function ensureAccessRequestColumns() {

@@ -95,6 +95,11 @@ const router = createRouter({
           component: () => import('@/views/MyAssignmentsView.vue'),
         },
         {
+          path: 'heritage',
+          name: 'heritage',
+          component: () => import('@/views/HeritageView.vue'),
+        },
+        {
           path: 'space/:spaceId/catalog',
           name: 'space-catalog',
           component: () => import('@/views/SpaceCatalogView.vue'),
