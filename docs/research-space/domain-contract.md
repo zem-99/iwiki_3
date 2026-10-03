@@ -578,4 +578,3 @@ JSON 为权威格式，CSV 由 C15 转为相同内部结构：
 6. 无真实科研数据；C15 可先做 importer，真实内容验收依赖后续数据。
 7. SQLite outbox 多实例要防重复消费；唯一 event/sync key 是最终防线。
 8. V1 不支持 collab 模式 CRDT 局部 patch；若未来切换，须重新评审 ManagedSection Contract。
-
