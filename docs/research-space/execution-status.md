@@ -13,12 +13,12 @@
 | C06 | Projects/competitions/recruitment backend | Gate B | yes | codex/research-c06-projects-competitions | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
 | C07 | UniversalDocumentAdapter/binding/ACL | Gate B | yes | codex/research-c07-document-adapter | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
 | C08 | KnowledgeRef backend | Gate B | yes | codex/research-c08-knowledge-ref | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
-| C09 | Research-space frontend shell/API client | Gate B + frontend design spec | yes | codex/research-c09-frontend-shell | WAITING | 2026-10-04 01:07 +08:00 | Gate B; `frontend-design-spec.md` missing/unreviewed | - |
-| C10 | Professors frontend | Gate C + frontend design spec | yes | codex/research-c10-professors-ui | WAITING | 2026-10-04 01:07 +08:00 | Gate C; `frontend-design-spec.md` missing/unreviewed | - |
-| C11 | Directions frontend | Gate C + frontend design spec | yes | codex/research-c11-directions-ui | WAITING | 2026-10-04 01:07 +08:00 | Gate C; `frontend-design-spec.md` missing/unreviewed | - |
-| C12 | Meetings frontend | Gate C + frontend design spec | yes | codex/research-c12-meetings-ui | WAITING | 2026-10-04 01:07 +08:00 | Gate C; `frontend-design-spec.md` missing/unreviewed | - |
-| C13 | Projects/competitions frontend | Gate C + frontend design spec | yes | codex/research-c13-projects-ui | WAITING | 2026-10-04 01:07 +08:00 | Gate C; `frontend-design-spec.md` missing/unreviewed | - |
-| C14 | Professor document managed-section sync/template structure | C06 + C07; preferably Gate C; frontend design spec | no | codex/research-c14-document-sync | WAITING | 2026-10-04 01:07 +08:00 | C06 + C07; `frontend-design-spec.md` missing/unreviewed | - |
+| C09 | Research-space frontend shell/API client | Gate B + frontend design spec | yes | codex/research-c09-frontend-shell | WAITING | 2026-10-04 01:12 +08:00 | Gate B; pending C02/design compatibility check | - |
+| C10 | Professors frontend | Gate C + frontend design spec | yes | codex/research-c10-professors-ui | WAITING | 2026-10-04 01:12 +08:00 | Gate C; pending C02/design compatibility check | - |
+| C11 | Directions frontend | Gate C + frontend design spec | yes | codex/research-c11-directions-ui | WAITING | 2026-10-04 01:12 +08:00 | Gate C; pending C02/design compatibility check | - |
+| C12 | Meetings frontend | Gate C + frontend design spec | yes | codex/research-c12-meetings-ui | WAITING | 2026-10-04 01:12 +08:00 | Gate C; pending C02/design compatibility check | - |
+| C13 | Projects/competitions frontend | Gate C + frontend design spec | yes | codex/research-c13-projects-ui | WAITING | 2026-10-04 01:12 +08:00 | Gate C; pending C02/design compatibility check | - |
+| C14 | Professor document managed-section sync/template structure | C06 + C07; preferably Gate C; frontend design spec | no | codex/research-c14-document-sync | WAITING | 2026-10-04 01:12 +08:00 | C06 + C07; pending C02/design compatibility check | - |
 | C15 | Seed/import/admin completion | C03-C08 stable | limited | codex/research-c15-seed-import | WAITING | 2026-10-04 01:01 +08:00 | C03-C08 | - |
 | C16 | Integration/E2E/regression fixes | Gate D | no | codex/research-c16-integration | WAITING | 2026-10-04 01:01 +08:00 | Gate D | - |
 | C17 | Release preparation/acceptance docs | Gate E | no | codex/research-c17-release | WAITING | 2026-10-04 01:01 +08:00 | Gate E | - |
@@ -36,11 +36,12 @@
 ## Frontend Design Input Gate
 
 - Required file: `docs/research-space/frontend-design-spec.md`.
-- Current state: not provided; M0 has not reviewed it.
+- Current state: provided and fully read by M0 on 2026-10-04 01:12 +08:00. It is the final visual/interaction specification.
 - This is a targeted block for C09-C14 only. It is not a blocker for C01-C08, Gate A, C03, Gate B, or the C04-C08 backend parallel stage.
-- C09-C14 must remain `WAITING` until the file exists and M0 has checked it against `domain-contract.md`.
+- C09-C14 remain `WAITING` for their original dependency Gates. In addition, M0 must compare the completed C02 `domain-contract.md` with this specification before any of them starts; that comparison is pending because C02 has not completed yet.
 - Before any frontend worker starts, it must read all four documents: `existing-iwiki-contract.md`, `domain-contract.md`, `frontend-design-spec.md`, and `master-orchestration-plan.md`.
 - No frontend worker may invent the visual design, page layout, card structure, or interaction details from prose requirements before this gate is cleared.
+- Confirmed design constraints: four modules live in the research-space left navigation with no duplicate top navigation; no professor detail page; professor cards/names go directly to the bound universal document; dynamic direction data; existing iWiki components/styles/mobile navigation are reused; KnowledgeLink degrades to non-clickable text; managed document sections are limited to recruitments and project/competition updates while manual sections are protected.
 
 ## M0 Notes
 
