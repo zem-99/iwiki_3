@@ -213,7 +213,8 @@ async function handleFileInput(e: Event, field: 'file_id' | 'package_id', form: 
   uploadProgress.value[key] = 0;
   try {
     const res = await heritageApi.uploadFile(file, (p) => { uploadProgress.value[key] = p; });
-    form[field] = res.id;
+    const target = form.value ?? form;
+    target[field] = res.id;
   } catch (err: any) {
     errorMsg.value = '上传失败: ' + err.message;
   } finally {
