@@ -1,0 +1,50 @@
+# Research Space Execution Status
+
+> M0 总控状态板。状态只使用：`WAITING`、`READY`、`IN_PROGRESS`、`BLOCKED`、`REVIEW_READY`、`PASSED`、`MERGED`、`FAILED`。
+
+| ID | Task | Depends On | Can Parallel | Branch | Status | Last Check | Blocking | Commit |
+|---|---|---|---|---|---|---|---|---|
+| C00 | Existing iWiki reconnaissance | - | no | master | MERGED | 2026-10-04 01:01 +08:00 | - | 5cde4d4 + M0 docs baseline |
+| C01 | Toolchain baseline | C00 | yes | codex/research-c01-toolchain-baseline | READY | 2026-10-04 01:01 +08:00 | - | - |
+| C02 | Domain contract | C00 | yes | codex/research-c02-domain-contract | READY | 2026-10-04 01:01 +08:00 | - | - |
+| C03 | Schema/shared backend skeleton | Gate A | no | codex/research-c03-schema-skeleton | WAITING | 2026-10-04 01:01 +08:00 | Gate A | - |
+| C04 | Professors/directions backend | Gate B | yes | codex/research-c04-professors-directions | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
+| C05 | Meetings backend | Gate B | yes | codex/research-c05-meetings | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
+| C06 | Projects/competitions/recruitment backend | Gate B | yes | codex/research-c06-projects-competitions | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
+| C07 | UniversalDocumentAdapter/binding/ACL | Gate B | yes | codex/research-c07-document-adapter | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
+| C08 | KnowledgeRef backend | Gate B | yes | codex/research-c08-knowledge-ref | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
+| C09 | Research-space frontend shell/API client | Gate B + frontend design spec | yes | codex/research-c09-frontend-shell | WAITING | 2026-10-04 01:07 +08:00 | Gate B; `frontend-design-spec.md` missing/unreviewed | - |
+| C10 | Professors frontend | Gate C + frontend design spec | yes | codex/research-c10-professors-ui | WAITING | 2026-10-04 01:07 +08:00 | Gate C; `frontend-design-spec.md` missing/unreviewed | - |
+| C11 | Directions frontend | Gate C + frontend design spec | yes | codex/research-c11-directions-ui | WAITING | 2026-10-04 01:07 +08:00 | Gate C; `frontend-design-spec.md` missing/unreviewed | - |
+| C12 | Meetings frontend | Gate C + frontend design spec | yes | codex/research-c12-meetings-ui | WAITING | 2026-10-04 01:07 +08:00 | Gate C; `frontend-design-spec.md` missing/unreviewed | - |
+| C13 | Projects/competitions frontend | Gate C + frontend design spec | yes | codex/research-c13-projects-ui | WAITING | 2026-10-04 01:07 +08:00 | Gate C; `frontend-design-spec.md` missing/unreviewed | - |
+| C14 | Professor document managed-section sync/template structure | C06 + C07; preferably Gate C; frontend design spec | no | codex/research-c14-document-sync | WAITING | 2026-10-04 01:07 +08:00 | C06 + C07; `frontend-design-spec.md` missing/unreviewed | - |
+| C15 | Seed/import/admin completion | C03-C08 stable | limited | codex/research-c15-seed-import | WAITING | 2026-10-04 01:01 +08:00 | C03-C08 | - |
+| C16 | Integration/E2E/regression fixes | Gate D | no | codex/research-c16-integration | WAITING | 2026-10-04 01:01 +08:00 | Gate D | - |
+| C17 | Release preparation/acceptance docs | Gate E | no | codex/research-c17-release | WAITING | 2026-10-04 01:01 +08:00 | Gate E | - |
+
+## Gate Status
+
+| Gate | Status | Last Check | Evidence / Blocking |
+|---|---|---|---|
+| A | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C01 and C02 |
+| B | WAITING | 2026-10-04 01:01 +08:00 | Waiting for Gate A and C03 |
+| C | WAITING | 2026-10-04 01:01 +08:00 | Waiting for Gate B and C04-C09 |
+| D | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C10-C15 |
+| E | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C16 |
+
+## Frontend Design Input Gate
+
+- Required file: `docs/research-space/frontend-design-spec.md`.
+- Current state: not provided; M0 has not reviewed it.
+- This is a targeted block for C09-C14 only. It is not a blocker for C01-C08, Gate A, C03, Gate B, or the C04-C08 backend parallel stage.
+- C09-C14 must remain `WAITING` until the file exists and M0 has checked it against `domain-contract.md`.
+- Before any frontend worker starts, it must read all four documents: `existing-iwiki-contract.md`, `domain-contract.md`, `frontend-design-spec.md`, and `master-orchestration-plan.md`.
+- No frontend worker may invent the visual design, page layout, card structure, or interaction details from prose requirements before this gate is cleared.
+
+## M0 Notes
+
+- C00 artifact reviewed against `master` at `5cde4d4`; no obvious stale contract requiring repeat reconnaissance.
+- Current shell is Node `22.19.0`; `.nvmrc` requires `18.20.2`; no configured Node 18 candidate was found in the launcher’s common Windows paths. C01 owns resolution and the real baseline.
+- C01 and C02 are the only tasks eligible to start before Gate A.
+- Backend progression remains active while the frontend design input is pending: Gate A -> C03 -> Gate B -> C04-C08.
