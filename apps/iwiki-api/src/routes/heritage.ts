@@ -19,7 +19,7 @@ function asyncHandler(fn: (req: any, res: any, next: any) => Promise<any> | any)
 router.get('/plans', asyncHandler((_req, res) => {
   const rows = db
     .prepare(
-      `SELECT p.*, u.username as author_name
+      `SELECT p.*, u.name as author_name
        FROM heritage_plans p
        LEFT JOIN users u ON p.author_id = u.id
        ORDER BY p.updated_at DESC`
@@ -31,7 +31,7 @@ router.get('/plans', asyncHandler((_req, res) => {
 router.get('/plans/by-activity/:activityType', asyncHandler((req, res) => {
   const rows = db
     .prepare(
-      `SELECT p.*, u.username as author_name
+      `SELECT p.*, u.name as author_name
        FROM heritage_plans p
        LEFT JOIN users u ON p.author_id = u.id
        WHERE p.activity_type = ?
@@ -44,7 +44,7 @@ router.get('/plans/by-activity/:activityType', asyncHandler((req, res) => {
 router.get('/plans/by-dept/:dept', asyncHandler((req, res) => {
   const rows = db
     .prepare(
-      `SELECT p.*, u.username as author_name
+      `SELECT p.*, u.name as author_name
        FROM heritage_plans p
        LEFT JOIN users u ON p.author_id = u.id
        WHERE p.host_dept = ?
@@ -57,7 +57,7 @@ router.get('/plans/by-dept/:dept', asyncHandler((req, res) => {
 router.get('/plans/:id', asyncHandler((req, res) => {
   const row = db
     .prepare(
-      `SELECT p.*, u.username as author_name
+      `SELECT p.*, u.name as author_name
        FROM heritage_plans p
        LEFT JOIN users u ON p.author_id = u.id
        WHERE p.id = ?`
@@ -140,7 +140,7 @@ router.delete('/methods/types/:id', authMiddleware, asyncHandler((req, res) => {
 router.get('/methods', asyncHandler((_req, res) => {
   const rows = db
     .prepare(
-      `SELECT m.*, u.username as author_name
+      `SELECT m.*, u.name as author_name
        FROM heritage_methods m
        LEFT JOIN users u ON m.author_id = u.id
        ORDER BY m.updated_at DESC`
@@ -152,7 +152,7 @@ router.get('/methods', asyncHandler((_req, res) => {
 router.get('/methods/by-type/:typeId', asyncHandler((req, res) => {
   const rows = db
     .prepare(
-      `SELECT m.*, u.username as author_name
+      `SELECT m.*, u.name as author_name
        FROM heritage_methods m
        LEFT JOIN users u ON m.author_id = u.id
        WHERE m.type_id = ?
@@ -195,7 +195,7 @@ router.delete('/methods/:id', authMiddleware, asyncHandler((req, res) => {
 router.get('/notes', asyncHandler((_req, res) => {
   const rows = db
     .prepare(
-      `SELECT n.*, u.username as author_name
+      `SELECT n.*, u.name as author_name
        FROM heritage_notes n
        LEFT JOIN users u ON n.author_id = u.id
        ORDER BY n.created_at DESC`
@@ -207,7 +207,7 @@ router.get('/notes', asyncHandler((_req, res) => {
 router.get('/notes/:id', asyncHandler((req, res) => {
   const row = db
     .prepare(
-      `SELECT n.*, u.username as author_name
+      `SELECT n.*, u.name as author_name
        FROM heritage_notes n
        LEFT JOIN users u ON n.author_id = u.id
        WHERE n.id = ?`
@@ -234,7 +234,7 @@ router.post('/notes', authMiddleware, asyncHandler((req, res) => {
   ).run(id, title.trim(), content || '', req.user!.id, now, now);
   const row = db
     .prepare(
-      `SELECT n.*, u.username as author_name
+      `SELECT n.*, u.name as author_name
        FROM heritage_notes n
        LEFT JOIN users u ON n.author_id = u.id
        WHERE n.id = ?`
@@ -262,7 +262,7 @@ router.put('/notes/:id', authMiddleware, asyncHandler((req, res) => {
   }
   const row = db
     .prepare(
-      `SELECT n.*, u.username as author_name
+      `SELECT n.*, u.name as author_name
        FROM heritage_notes n
        LEFT JOIN users u ON n.author_id = u.id
        WHERE n.id = ?`
@@ -288,7 +288,7 @@ router.delete('/notes/:id', authMiddleware, asyncHandler((req, res) => {
 router.get('/media', asyncHandler((_req, res) => {
   const rows = db
     .prepare(
-      `SELECT m.*, u.username as author_name
+      `SELECT m.*, u.name as author_name
        FROM heritage_media m
        LEFT JOIN users u ON m.author_id = u.id
        ORDER BY m.activity_name ASC, m.created_at DESC`
@@ -300,7 +300,7 @@ router.get('/media', asyncHandler((_req, res) => {
 router.get('/media/by-activity/:activityType', asyncHandler((req, res) => {
   const rows = db
     .prepare(
-      `SELECT m.*, u.username as author_name
+      `SELECT m.*, u.name as author_name
        FROM heritage_media m
        LEFT JOIN users u ON m.author_id = u.id
        WHERE m.activity_type = ?
@@ -313,7 +313,7 @@ router.get('/media/by-activity/:activityType', asyncHandler((req, res) => {
 router.get('/media/by-dept/:dept', asyncHandler((req, res) => {
   const rows = db
     .prepare(
-      `SELECT m.*, u.username as author_name
+      `SELECT m.*, u.name as author_name
        FROM heritage_media m
        LEFT JOIN users u ON m.author_id = u.id
        WHERE m.host_dept = ?
