@@ -4,9 +4,9 @@
 
 | ID | Task | Depends On | Can Parallel | Branch | Status | Last Check | Blocking | Commit |
 |---|---|---|---|---|---|---|---|---|
-| C00 | Existing iWiki reconnaissance | - | no | master | MERGED | 2026-10-04 01:01 +08:00 | - | 5cde4d4 + M0 docs baseline |
-| C01 | Toolchain baseline | C00 | yes | codex/research-c01-toolchain-baseline | READY | 2026-10-04 01:01 +08:00 | - | - |
-| C02 | Domain contract | C00 | yes | codex/research-c02-domain-contract | READY | 2026-10-04 01:01 +08:00 | - | - |
+| C00 | Existing iWiki reconnaissance | - | no | master | MERGED | 2026-10-04 01:26 +08:00 | - | a5cd407 |
+| C01 | Toolchain baseline | C00 | yes | codex/research-c01-toolchain-baseline | IN_PROGRESS | 2026-10-04 01:26 +08:00 | - | - |
+| C02 | Domain contract | C00 | yes | codex/research-c02-domain-contract | IN_PROGRESS | 2026-10-04 01:26 +08:00 | - | - |
 | C03 | Schema/shared backend skeleton | Gate A | no | codex/research-c03-schema-skeleton | WAITING | 2026-10-04 01:01 +08:00 | Gate A | - |
 | C04 | Professors/directions backend | Gate B | yes | codex/research-c04-professors-directions | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
 | C05 | Meetings backend | Gate B | yes | codex/research-c05-meetings | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
