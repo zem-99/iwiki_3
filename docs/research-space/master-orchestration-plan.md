@@ -100,6 +100,36 @@ M0 不承担大块业务实现。M0 负责：
 
 ## 2.2 Git 并行规则
 
+### 最高优先级：仅限本地 Git
+
+整个科研与项目空间开发、测试、集成、验收过程中，所有 Git 操作默认仅限本地。
+
+允许的本地操作：
+
+- `git status`
+- `git diff`
+- `git add`
+- `git commit`
+- `git branch`
+- `git switch` / `git checkout`
+- `git worktree`
+- 本地 merge / rebase
+
+未经用户明确、单独授权，绝对禁止任何远程写操作，包括但不限于：
+
+- `git push`、`git push origin ...`
+- `git push --force`、`git push --force-with-lease`
+- 创建远程 branch
+- 推送 tag
+- 创建 Pull Request / Merge Request
+- 调用 Gitee/GitHub API 修改远程仓库
+- 上传 release
+- 修改远程仓库设置
+
+即使 C01～C17 全部完成并通过验收，也只能停留在本地 Git 仓库。最终是否推送到 Gitee、推送哪个分支、推送哪些 commit，必须等待用户后续明确授权。
+
+任何 worker 如果发现必须远程写入才能继续，必须停止相关操作，在 handoff 与状态板中标记 `BLOCKED`，写明所需远程动作并等待用户确认，不得自行执行或用其他工具绕过。
+
 主仓库：
 
 `C:\Users\huang\iwiki`

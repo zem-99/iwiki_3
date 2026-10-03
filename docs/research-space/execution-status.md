@@ -48,4 +48,5 @@
 - C00 artifact reviewed against `master` at `5cde4d4`; no obvious stale contract requiring repeat reconnaissance.
 - Current shell is Node `22.19.0`; `.nvmrc` requires `18.20.2`; no configured Node 18 candidate was found in the launcher’s common Windows paths. C01 owns resolution and the real baseline.
 - C01 and C02 are the only tasks eligible to start before Gate A.
-- Backend progression remains active while the frontend design input is pending: Gate A -> C03 -> Gate B -> C04-C08.
+- Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
+- Highest-priority Git safety boundary: all work remains local. Remote writes (`push`, remote branch/tag creation, PR/MR creation, release upload, or remote repository API/settings mutation) are forbidden without separate explicit user authorization. Any task that genuinely requires a remote write must become `BLOCKED` and wait for the user.
