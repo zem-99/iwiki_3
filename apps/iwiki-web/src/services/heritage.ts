@@ -1,4 +1,5 @@
 import { request, getToken } from '@/services/api';
+import { apiUrl } from '@/config/api-base';
 
 export interface HeritagePlan {
   id: string;
@@ -59,7 +60,7 @@ export interface HeritageMedia {
 function uploadFile(file: File, onProgress?: (p: number) => void): Promise<{ id: string; filename: string; url: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/uploads/file');
+    xhr.open('POST', apiUrl('/uploads/file'));
     const token = getToken();
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
@@ -180,5 +181,5 @@ export const heritageApi = {
 export function fileUrl(fileId: string | null | undefined): string {
   if (!fileId) return '';
   if (fileId.startsWith('http://') || fileId.startsWith('https://')) return fileId;
-  return `/api/uploads/files/${fileId}`;
+  return apiUrl(`/uploads/files/${fileId}`);
 }
