@@ -124,3 +124,43 @@ test('极小窗口：压缩后仍超限则继续丢弃最老中间消息', () =>
   assert.equal(messages[0]!.role, 'assistant');
   assert.equal(messages[1]!.content, '问题');
 });
+
+test('多模态消息：图片按固定成本估算，绝不按 base64 字符数', () => {
+  const bigDataUrl = `data:image/png;base64,${'A'.repeat(2_000_000)}`;
+  const messages = [
+    msg('system' as never, 's'),
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: '看看这几张图' },
+        { type: 'image_url', image_url: { url: bigDataUrl } },
+        { type: 'image_url', image_url: { url: bigDataUrl } },
+      ],
+    } as import('../openai-chat.js').ChatMessage,
+  ];
+  const est = estimateMessagesTokens(messages);
+  // 若按字符数估算：2 张 × 200 万字符 × 0.75 ≈ 300 万 token，会瞬间误触发压缩
+  assert.ok(est < 10_000, `图片应按固定成本估算，实际=${est}`);
+  assert.ok(est >= 3000, `两张图的固定成本不应被忽略，实际=${est}`);
+});
+
+test('含图对话被压缩时：摘要保留图片地址提示，不出现 [object Object]', () => {
+  const messages = buildLongHistory(30, LONG.repeat(3));
+  messages.splice(2, 0, {
+    role: 'user',
+    content: [
+      { type: 'text', text: '这张架构图里画了什么？' },
+      { type: 'image_url', image_url: { url: 'https://image.ssemarket.cn/arch-1.png' } },
+    ],
+  } as import('../openai-chat.js').ChatMessage);
+
+  const result = compactAgentContext({ userId: U, model: 'test-model', messages });
+  assert.equal(result.compacted, true);
+
+  const page = db
+    .prepare('SELECT content FROM pages WHERE title = ? ORDER BY updated_at DESC LIMIT 1')
+    .get(AGENT_DIGEST_TITLE) as { content: string } | undefined;
+  assert.ok(page?.content, '沉淀文档应存在');
+  assert.ok(!page!.content.includes('[object Object]'), '摘要不能把内容段数组序列化成 [object Object]');
+  assert.ok(page!.content.includes('张图片'), '摘要应保留「含 N 张图片」提示');
+});

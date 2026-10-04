@@ -18,6 +18,7 @@ const TOOL_ICONS: Record<string, string[]> = {
   search_web: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M3 12h18', 'M12 3c2.5 2.6 3.8 5.7 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.7-3.8-9s1.3-6.4 3.8-9z'],
   fetch_url: ['M14 3v4a1 1 0 0 0 1 1h4', 'M5 3h9l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M9 13h6'],
   read_doc: ['M13.6 3.2H7.4A2.4 2.4 0 0 0 5 5.6v12.8a2.4 2.4 0 0 0 2.4 2.4h9.2a2.4 2.4 0 0 0 2.4-2.4V8.6z', 'M13.6 3.2v4.2a1.2 1.2 0 0 0 1.2 1.2h4.2', 'M9 13.4h6', 'M9 17h4'],
+  read_image: ['M3 5.5A1.5 1.5 0 0 1 4.5 4h15A1.5 1.5 0 0 1 21 5.5v13A1.5 1.5 0 0 1 19.5 20h-15A1.5 1.5 0 0 1 3 18.5z', 'M8.5 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', 'M21 15.5 16.5 11 6 20'],
   read_current_doc: ['M13.6 3.2H7.4A2.4 2.4 0 0 0 5 5.6v12.8a2.4 2.4 0 0 0 2.4 2.4h9.2a2.4 2.4 0 0 0 2.4-2.4V8.6z', 'M13.6 3.2v4.2a1.2 1.2 0 0 0 1.2 1.2h4.2', 'M9 13.4h6', 'M9 17h4'],
   get_doc_outline: ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3.5 6h.01', 'M3.5 12h.01', 'M3.5 18h.01'],
   list_spaces: ['M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'],
@@ -41,6 +42,7 @@ const TOOL_LABELS: Record<string, string> = {
   list_docs: '列出文档',
   read_current_doc: '读取当前文档',
   read_doc: '读取文档',
+  read_image: '查看图片',
   search_kb: '检索知识库',
   search_web: '全网搜索',
   fetch_url: '抓取网页',
@@ -207,6 +209,17 @@ const runningHint = computed(() => {
             </li>
           </ul>
 
+          <!-- read_image：模型读过的图（缩略图，点击新窗口看原图） -->
+          <button
+            v-if="step.imageUrl"
+            type="button"
+            class="tcc__thumb"
+            :title="`打开原图：${step.imageUrl}`"
+            @click.stop="emit('openUrl', step.imageUrl!)"
+          >
+            <img :src="step.imageUrl" alt="工具读取的图片" loading="lazy" />
+          </button>
+
           <!-- 读取 / 检索 / 大纲 / 树等工具的结果详情（人类可读文本） -->
           <pre v-if="step.detail" class="tcc__detail">{{ step.detail }}</pre>
         </div>
@@ -217,6 +230,24 @@ const runningHint = computed(() => {
 
 <style scoped>
 .tcc__actions { display: flex; gap: 1rem; padding: 0.25rem 0.625rem 0.625rem; }
+/* read_image 的缩略图：限高、圆角、悬停描边（点击看原图） */
+.tcc__thumb {
+  display: block;
+  padding: 0;
+  margin: 0.375rem 0.625rem 0.5rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 8px;
+  background: var(--iwiki-muted, #eef0f3);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.tcc__thumb img {
+  display: block;
+  max-width: min(16rem, 100%);
+  max-height: 10rem;
+  object-fit: contain;
+}
+.tcc__thumb:hover { border-color: var(--iwiki-primary, #3370ff); }
 .tcc__elapsed { margin: 0; padding: 0.25rem 0.625rem 0.5rem; font-size: 0.75rem; color: var(--iwiki-muted-fg); }
 .tcc-narration {
   margin: 0 0 0.5rem;

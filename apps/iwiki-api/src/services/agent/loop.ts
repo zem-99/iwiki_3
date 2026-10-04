@@ -17,6 +17,8 @@ import {
 import { loadUserMemoriesForPrompt } from './user-memory.js';
 import { compactAgentContext, estimateMessagesTokens, estimateTokens } from './context-compactor.js';
 import { getModelContextWindow } from '../platform-settings.js';
+import { createImageCache, MAX_IMAGES_PER_RUN, MAX_USER_IMAGES, resolveImageToDataUrl } from './image-resolver.js';
+import type { ChatContentPart } from '../openai-chat.js';
 import type { WebSearchHit } from '../web-search.js';
 
 /**
@@ -125,6 +127,8 @@ export type AgentSseEvent =
       noteRef?: AgentNoteRef;
       /** 人类可读的结果详情（读取/检索类工具的正文或条目文本），前端卡片展开展示 */
       detail?: string;
+      /** read_image 的原始图片地址（卡片缩略图用；绝不能是 data URL，事件要能进 journal） */
+      imageUrl?: string;
     }
   | { type: 'clarify'; question: string }
   | {
@@ -148,6 +152,8 @@ type RunOptions = {
   webSearchFirst?: boolean;
   /** 显式停止/运行期限触发取消；断开 SSE 连接本身不取消。 */
   signal?: AbortSignal;
+  /** 用户随消息上传的图片地址（http(s) 或平台 upload 路径；服务端解析成多模态内容） */
+  images?: string[];
   write: (event: AgentSseEvent) => void;
   isAborted: () => boolean;
 };
@@ -163,7 +169,8 @@ const SYSTEM_PROMPT = `你是 sse-iwiki（企业知识库平台）的 Wiki Agent
 6. 用户请求的信息确实不足时用 ask_clarify 反问，不要瞎猜。
 7. 回答使用简体中文，条理清晰，可用 Markdown；引用文档内容时在句末标注来源文档标题，如（《三级权限配置指南》）。
 8. 无权限或检索不到时如实说明，不要假设内容存在。
-9. 长期记忆（让 Agent 越用越顺手）：当用户透露出**稳定的偏好、称呼、长期事实或工作习惯**——例如「以后都先给结论」「我们组用词偏好叫 XX」「我是这次评审的负责人」——就静默调用 remember_user 记下：不要停下来专门询问、不要向用户宣布「我记住了」、不要改变当前任务节奏；一次性任务、当前会话细节、密码等敏感信息不要存。相关的记忆已自动注入上下文，recall_user 仅在需要确认某条细节时才调用。`;
+9. 长期记忆（让 Agent 越用越顺手）：当用户透露出**稳定的偏好、称呼、长期事实或工作习惯**——例如「以后都先给结论」「我们组用词偏好叫 XX」「我是这次评审的负责人」——就静默调用 remember_user 记下：不要停下来专门询问、不要向用户宣布「我记住了」、不要改变当前任务节奏；一次性任务、当前会话细节、密码等敏感信息不要存。相关的记忆已自动注入上下文，recall_user 仅在需要确认某条细节时才调用。
+10. 图片（多模态）：用户随消息上传的图片会直接出现在上下文里，看图回答即可；文档正文里的图片（read_doc 结果会给出图片清单）或公网图片，需要其内容时调 read_image 读取（单次会话最多 3 张，别重复读同一张）。图片内容与文字冲突时以图片为准并说明。`;
 
 function truncate(s: string, max = MAX_TOOL_RESULT_CHARS): string {
   if (s.length <= max) return s;
@@ -495,6 +502,38 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     write(event);
   };
 
+  /*
+   * 用户随消息上传的图片：解析成 data URL 并替换掉最后一条 user 消息
+   * （在这里做是因为它要用到 writeTouched 发提示；messages 此时还只有
+   *  system + 历史 + 本轮问题，替换尾部不会打乱顺序）。
+   */
+  const imageCache = createImageCache();
+  const userImages = (opts.images ?? []).slice(0, MAX_USER_IMAGES);
+  if (userImages.length) {
+    const parts: ChatContentPart[] = [{ type: 'text', text: opts.question }];
+    const failed: string[] = [];
+    for (const url of userImages) {
+      try {
+        const resolved = await resolveImageToDataUrl(url, { cache: imageCache, signal });
+        parts.push({ type: 'image_url', image_url: { url: resolved.dataUrl } });
+      } catch (error) {
+        console.warn(`[agent] 用户附图解析失败 user=${userId} url=${url.slice(0, 120)}: ${error instanceof Error ? error.message : error}`);
+        failed.push(url);
+      }
+    }
+    if (parts.length > 1) {
+      messages[messages.length - 1] = { role: 'user', content: parts };
+    }
+    if (failed.length) {
+      writeTouched({
+        type: 'interlude',
+        content: `有 ${failed.length} 张图片无法读取（可能已过期或不是有效图片），本次已忽略。`,
+      });
+    }
+  }
+  /** read_image 单 run 读图计数（限流，避免一次任务把大量图片塞进上下文） */
+  let imagesReadInRun = 0;
+
   /**
    * 调模型：超时放宽（Agent 每轮上下文长、工具定义多），瞬时抖动自动重试。
    * 重试逻辑在 openai-chat 里（只在首字节都没等到时重试），这里负责两件事：
@@ -560,7 +599,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       writeTouched({ type: 'progress', stage: 'searching_web', toolCallId: id });
       writeTouched({ type: 'tool_call', id, name: 'search_web', args, argsSummary: summarizeArgs('search_web', args), turn: 0 });
       const started = Date.now();
-      const result = await withTimeout(executeTool(userId, ctx, 'search_web', args, { allowWeb, signal }), TOOL_TIMEOUT_MS);
+      const result = await withTimeout(executeTool(userId, ctx, 'search_web', args, { allowWeb, signal, imageCache }), TOOL_TIMEOUT_MS);
       if (isAborted()) return;
       writeTouched({ type: 'tool_result', id, name: 'search_web', ok: result.ok, ms: Date.now() - started,
         summary: result.summary, degraded: result.degraded, error: result.ok ? undefined : result.summary, webHits: result.webHits });
@@ -659,7 +698,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           ? { ok: false, data: { error: 'invalid_arguments', reason: parseError }, summary: '参数 JSON 无法解析' }
           : opts.webSearchFirst && ['write_note', 'append_to_doc'].includes(name)
             ? { ok: false, data: { error: 'read_only_continuation' }, summary: '联网补充不会重复写入文档' }
-            : await withTimeout(executeTool(userId, ctx, name, args, { allowWeb, signal }), TOOL_TIMEOUT_MS);
+            : await withTimeout(executeTool(userId, ctx, name, args, { allowWeb, signal, imageCache }), TOOL_TIMEOUT_MS);
         if (isAborted()) return;
         let ms = Date.now() - started;
 
@@ -699,6 +738,20 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           ms = Date.now() - started;
         }
 
+        /*
+         * read_image 单 run 读图上限：超限就不再把图喂给模型，降级为可读的错误提示，
+         * 否则一次任务可以把几十张图塞进上下文（成本和窗口都吃不消）。
+         */
+        if (result.imageForModel && imagesReadInRun >= MAX_IMAGES_PER_RUN) {
+          result = {
+            ...result,
+            ok: false,
+            imageForModel: undefined,
+            data: { error: 'image_budget_exceeded', hint: `单次会话最多读取 ${MAX_IMAGES_PER_RUN} 张图片，请基于已读到的图片与文字信息继续。` },
+            summary: `已达单次会话读图上限（${MAX_IMAGES_PER_RUN} 张）`,
+          };
+        }
+
         // 状态栏：工具耗时与步数
         usageTotals.steps += 1;
         usageTotals.toolMs += ms;
@@ -723,6 +776,8 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           webHits: result.webHits,
           noteRef: result.noteRef,
           detail: result.ok ? summarizeResultData(name, result.data) : undefined,
+          // 只带原始 URL（绝不带 data URL：事件会进 journal，且有 8MB/run 预算）
+          imageUrl: result.imageForModel?.url,
         });
 
         if (result.kbHits) {
@@ -745,6 +800,20 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           name,
           content: truncate(JSON.stringify({ ok: result.ok, data: result.data })),
         });
+        /*
+         * read_image：工具结果本身只有文字（协议要求 role:'tool' 的 content 是字符串），
+         * 图片以紧跟其后的一条 user 多模态消息喂给模型。
+         */
+        if (result.imageForModel) {
+          imagesReadInRun += 1;
+          messages.push({
+            role: 'user',
+            content: [
+              { type: 'text', text: `（以下是 read_image 读取的图片：${result.imageForModel.url}）` },
+              { type: 'image_url', image_url: { url: result.imageForModel.dataUrl } },
+            ],
+          });
+        }
         if (name === 'fetch_url' || result.webHits || result.kbHits) {
           writeTouched({ type: 'progress', stage: 'organizing_sources', toolCallId: call.id });
         }

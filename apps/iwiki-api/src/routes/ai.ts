@@ -27,6 +27,7 @@ import {
   executeTool,
   type AgentToolContext,
 } from '../services/agent/tools.js';
+import { isPlatformUploadUrl } from '../services/agent/image-resolver.js';
 
 const AGENT_TOOL_NAMES = new Set(AGENT_TOOLS.map((t) => t.function.name));
 
@@ -153,6 +154,8 @@ type AskBody = {
   mountedDocs?: { id?: string; title?: string }[];
   /** 用户附加的本地文件正文 */
   localDocs?: { name?: string; text?: string }[];
+  /** 用户随消息上传的图片地址（多模态；服务端解析后喂给模型） */
+  images?: string[];
   /** 是否允许 Agent 联网（search_web / fetch_url），缺省允许 */
   allowWeb?: boolean;
 };
@@ -162,6 +165,34 @@ const LOCAL_DOC_MAX_CHARS = 20_000;
 const LOCAL_DOC_MAX_FILES = 5;
 const LOCAL_DOC_TOTAL_CHARS = 60_000;
 const MOUNTED_DOC_MAX = 50;
+/** 用户附图上限（只收 URL：base64 会撑爆 localStorage 与请求体） */
+const USER_IMAGE_MAX = 4;
+const USER_IMAGE_URL_MAX_CHARS = 2048;
+
+/**
+ * 归一化用户附图：只允许「平台 upload 地址」或 http(s) 公网地址，
+ * 由服务端在 loop 里抓取/读取并转成多模态内容（见 agent/image-resolver）。
+ */
+function sanitizeImages(body: { images?: unknown }): { images: string[] } | { error: string } {
+  const raw = Array.isArray(body.images) ? body.images : [];
+  if (!raw.length) return { images: [] };
+  if (raw.length > USER_IMAGE_MAX) return { error: `图片最多 ${USER_IMAGE_MAX} 张` };
+  const seen = new Set<string>();
+  const images: string[] = [];
+  for (const item of raw) {
+    const url = String(item ?? '').trim();
+    if (!url) continue;
+    if (url.length > USER_IMAGE_URL_MAX_CHARS) return { error: '图片地址过长' };
+    if (url.startsWith('data:')) return { error: '图片请先上传后再发送（不支持直接传 base64）' };
+    if (!/^https?:\/\//i.test(url) && !isPlatformUploadUrl(url)) {
+      return { error: '图片地址必须是 http(s) 链接或本平台上传的图片' };
+    }
+    if (seen.has(url)) continue;
+    seen.add(url);
+    images.push(url);
+  }
+  return { images };
+}
 
 /**
  * 归一化「额外挂载文档 / 本地文件」：两个 AI 入口（/ask/stream 旧协议、/agent/stream）共用，
@@ -261,6 +292,9 @@ function validateAskBody(body: AskBody, isAdmin: boolean) {
   const docsRes = sanitizeContextDocs(body);
   if ('error' in docsRes) return { error: docsRes.error };
 
+  const imagesRes = sanitizeImages(body);
+  if ('error' in imagesRes) return { error: imagesRes.error };
+
   return {
     question: question.trim(),
     model: resolvedModel,
@@ -270,6 +304,7 @@ function validateAskBody(body: AskBody, isAdmin: boolean) {
     pageIds: cleanedPageIds,
     mountedDocs: docsRes.mountedDocs,
     localDocs: docsRes.localDocs,
+    images: imagesRes.images,
     searchQuery,
     history,
     allowWeb,
@@ -480,6 +515,8 @@ router.post('/ask/stream', authMiddleware, async (req, res) => {
       question: validated.question,
       model: validated.model,
       history: validated.history ?? [],
+      // 旧协议（Agent 开关关闭）也支持附图：同一套多模态解析
+      images: validated.images,
       allowWeb: validated.allowWeb !== false,
       write: convert,
       isAborted: () => clientAborted,
@@ -640,6 +677,7 @@ type AgentStreamBody = {
   spaceId?: string;
   mountedDocs?: { id?: string; title?: string }[];
   localDocs?: { name?: string; text?: string }[];
+  images?: string[];
   allowWeb?: boolean;
   webSearchFirst?: boolean;
   history?: { role: 'user' | 'assistant'; content: string }[];
@@ -686,6 +724,8 @@ router.post('/agent/stream', authMiddleware, (req, res) => {
       if (!question || question.length > 4000) throw new RunStoreError(400, 'question 需要 1–4000 字符');
       const docsRes = sanitizeContextDocs(body);
       if ('error' in docsRes) throw new RunStoreError(400, docsRes.error);
+      const imagesRes = sanitizeImages(body);
+      if ('error' in imagesRes) throw new RunStoreError(400, imagesRes.error);
       const ctx: AgentToolContext = {
         currentDocId: String(body.pageId ?? '').trim() || undefined,
         currentSpaceId: String(body.spaceId ?? '').trim() || undefined,
@@ -701,7 +741,8 @@ router.post('/agent/stream', authMiddleware, (req, res) => {
       const allowWeb = body.allowWeb !== false;
       const webSearchFirst = body.webSearchFirst === true;
       if (webSearchFirst && !allowWeb) throw new RunStoreError(400, '联网补充需要开启含全网');
-      const fingerprint = createHash('sha256').update(JSON.stringify({ question, model: body.model?.trim() || '', ctx, history, allowWeb, webSearchFirst })).digest('hex');
+      // images 必须进指纹：同一 run_id 换了图不能被当成同一次运行（重放语义会错乱）
+      const fingerprint = createHash('sha256').update(JSON.stringify({ question, model: body.model?.trim() || '', ctx, images: imagesRes.images, history, allowWeb, webSearchFirst })).digest('hex');
       if (!agentRunStore.existing(userId, runId, fingerprint)) {
         if (after !== 0) throw new RunStoreError(410, '运行不存在，不能从此事件继续');
         if (!isAgentEnabled()) throw new RunStoreError(403, 'Agent 工具模式未开启，请联系管理员');
@@ -709,7 +750,7 @@ router.post('/agent/stream', authMiddleware, (req, res) => {
         if ('error' in modelRes) throw new RunStoreError(modelRes.status, modelRes.error);
         agentRunStore.create(userId, runId, fingerprint, req.get('X-Agent-Creation-Token'),
           (write, signal) => runAgentStream({ userId, ctx, question, model: modelRes.model,
-            history, allowWeb, webSearchFirst, signal, write, isAborted: () => signal.aborted }), legacy);
+            history, images: imagesRes.images, allowWeb, webSearchFirst, signal, write, isAborted: () => signal.aborted }), legacy);
       }
     }
     agentRunStore.validateCursor(userId, runId, after);

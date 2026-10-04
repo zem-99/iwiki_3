@@ -75,6 +75,8 @@ export interface AgentStep {
   noteRef?: AgentNoteRef;
   /** 人类可读的工具结果详情（读取/检索类的正文或条目文本），卡片展开查看 */
   detail?: string;
+  /** read_image 读取的原始图片地址（卡片缩略图；服务端事件只带 URL，不带 base64） */
+  imageUrl?: string;
   startedAt?: number;
   progress?: string;
   linkIndex?: number;
@@ -100,6 +102,8 @@ export type AgentStreamEvent = (
       webHits?: AgentWebHit[];
       noteRef?: AgentNoteRef;
       detail?: string;
+      /** read_image 的原始图片地址（只带 URL，data URL 绝不进事件） */
+      imageUrl?: string;
     }
   | { type: 'clarify'; question: string }
   | { type: 'usage'; turn: number; totals: AgentUsageTotals; context: AgentContextUsage }
@@ -134,6 +138,8 @@ export interface AgentRunOptions {
   mountedDocs?: { id: string; title?: string }[];
   /** 用户附加的本地文件正文（非知识库内容），直接进上下文 */
   localDocs?: { name: string; text: string }[];
+  /** 用户上传的图片地址（只传 URL，服务端解析成多模态内容喂给模型） */
+  images?: string[];
   /** 是否允许 search_web（前端「含全网」勾选，默认允许） */
   allowWeb?: boolean;
   history?: { role: 'user' | 'assistant'; content: string }[];

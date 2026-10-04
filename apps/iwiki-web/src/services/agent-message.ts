@@ -24,7 +24,7 @@ export function applyAgentEvent(message: RagMessage, event: AgentStreamEvent): R
     case 'tool_result': {
       const index = next.agentSteps!.findIndex((step) => step.id === event.id);
       const previous = next.agentSteps![index];
-      const step = { ...previous, id: event.id, name: event.name, argsSummary: previous?.argsSummary ?? '', turn: previous?.turn ?? 0, status: event.ok ? 'ok' as const : 'error' as const, ms: event.ms, summary: event.summary, error: event.error, degraded: event.degraded, kbHits: event.kbHits, webHits: event.webHits, noteRef: event.noteRef, detail: event.detail };
+      const step = { ...previous, id: event.id, name: event.name, argsSummary: previous?.argsSummary ?? '', turn: previous?.turn ?? 0, status: event.ok ? 'ok' as const : 'error' as const, ms: event.ms, summary: event.summary, error: event.error, degraded: event.degraded, kbHits: event.kbHits, webHits: event.webHits, noteRef: event.noteRef, detail: event.detail, imageUrl: event.imageUrl };
       if (index >= 0) next.agentSteps![index] = step;
       else next.agentSteps!.push(step);
       break;
