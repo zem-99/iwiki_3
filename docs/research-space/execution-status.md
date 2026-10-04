@@ -1,6 +1,6 @@
 # Research Space Execution Status
 
-> M0 总控状态板。状态只使用：`WAITING`、`READY`、`IN_PROGRESS`、`BLOCKED`、`REVIEW_READY`、`PASSED`、`MERGED`、`FAILED`。
+> M0 总控状态板。状态只使用：`WAITING`、`READY`、`IN_PROGRESS`、`BLOCKED`、`REVIEW_READY`、`NEEDS_CHANGES`、`PASSED`、`MERGED`、`FAILED`。
 
 | ID | Task | Depends On | Can Parallel | Branch | Status | Last Check | Blocking | Commit |
 |---|---|---|---|---|---|---|---|---|
@@ -11,7 +11,7 @@
 | C04 | Professors/directions backend | Gate B | yes | codex/research-c04-professors-directions | IN_PROGRESS | 2026-10-04 18:36 +08:00 | resumed from preserved worktree; runtime model/effort UNKNOWN (original spawn requested gpt-6-luna/medium) | - |
 | C05 | Meetings backend | Gate B | yes | codex/research-c05-meetings | READY | 2026-10-04 14:09 +08:00 | - | - |
 | C06 | Projects/competitions/recruitment backend | Gate B | yes | codex/research-c06-projects-competitions | IN_PROGRESS | 2026-10-04 18:20 +08:00 | spawn config gpt-6-luna/medium; runtime introspection unavailable; requested GPT-5.6 Terra Medium unavailable in current worker model choices | - |
-| C07 | UniversalDocumentAdapter/binding/ACL | Gate B | yes | codex/research-c07-document-adapter | IN_PROGRESS | 2026-10-04 18:34 +08:00 | independent top-level Codex session confirmed by user: GPT-5.6 Sol High; exclusive owner of C07 worktree | - |
+| C07 | UniversalDocumentAdapter/binding/ACL | Gate B | yes | codex/research-c07-document-adapter | NEEDS_CHANGES | 2026-10-04 19:28 +08:00 | private/restricted Page can be bound despite student-read contract; GET document response envelope conflicts with C09/C04 direct DTO | b06a384 / a823e93 |
 | C08 | KnowledgeRef backend | Gate B | yes | codex/research-c08-knowledge-ref | READY | 2026-10-04 14:09 +08:00 | - | - |
 | C09 | Research-space frontend shell/API client | Gate B + frontend design spec | yes | codex/research-c09-frontend-shell | IN_PROGRESS | 2026-10-04 18:36 +08:00 | resumed from preserved worktree; runtime model/effort UNKNOWN (original spawn requested gpt-6-luna/medium) | - |
 | C10 | Professors frontend | Gate C + frontend design spec | yes | codex/research-c10-professors-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
@@ -58,6 +58,7 @@
 - C06 successfully spawned nested worker `/root/c06_luna/c07_sol_high` for C07 at 2026-10-04 18:33 +08:00 with requested override `gpt-5.6-sol` / `high`. The live-agent interface confirms the worker is running but does not expose actual runtime model/effort, so both actual fields remain `UNKNOWN`.
 - At 2026-10-04 18:34 +08:00 the user confirmed an independent top-level GPT-5.6 Sol High C07 session is running and exclusively owns the C07 worktree. M0 immediately interrupted `/root/c06_luna/c07_sol_high` and instructed C06 to stop all C07 activity. M0 will not spawn C07 again and will wait for `handoffs/C07.md` before review/local merge.
 - C04 and C09 resumed at 2026-10-04 18:36 +08:00 in their existing worktrees with all prior edits preserved. Together with C06 they fill the three internal worker slots; C05/C08 will be started when a slot opens.
+- C07 Sol High final review inspected the real `5073400..a823e93` diff and reran 7/7 focused tests. Review result is `NEEDS_CHANGES`: require public Page visibility for existing bindings and align `GET /professors/:id/document` to the direct DTO expected by C04/C09. Detailed evidence is in `handoffs/C07-review.md`; C07 was not merged.
 - C02 passed M0 review and was merged locally at `5eef45c`; its V1 contract is frozen for downstream workers. Frontend design compatibility is confirmed.
 - Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
 - Highest-priority Git safety boundary: all work remains local. Remote writes (`push`, remote branch/tag creation, PR/MR creation, release upload, or remote repository API/settings mutation) are forbidden without separate explicit user authorization. Any task that genuinely requires a remote write must become `BLOCKED` and wait for the user.
