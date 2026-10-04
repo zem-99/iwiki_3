@@ -6,7 +6,7 @@
 |---|---|---|---|---|---|---|---|---|
 | C00 | Existing iWiki reconnaissance | - | no | master | MERGED | 2026-10-04 01:26 +08:00 | - | a5cd407 |
 | C01 | Toolchain baseline | C00 | yes | codex/research-c01-toolchain-baseline | IN_PROGRESS | 2026-10-04 01:26 +08:00 | - | - |
-| C02 | Domain contract | C00 | yes | codex/research-c02-domain-contract | IN_PROGRESS | 2026-10-04 01:26 +08:00 | - | - |
+| C02 | Domain contract | C00 | yes | codex/research-c02-domain-contract | MERGED | 2026-10-04 02:10 +08:00 | - | 359129f / merge 5eef45c |
 | C03 | Schema/shared backend skeleton | Gate A | no | codex/research-c03-schema-skeleton | WAITING | 2026-10-04 01:01 +08:00 | Gate A | - |
 | C04 | Professors/directions backend | Gate B | yes | codex/research-c04-professors-directions | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
 | C05 | Meetings backend | Gate B | yes | codex/research-c05-meetings | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
@@ -27,7 +27,7 @@
 
 | Gate | Status | Last Check | Evidence / Blocking |
 |---|---|---|---|
-| A | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C01 and C02 |
+| A | WAITING | 2026-10-04 02:10 +08:00 | C02 accepted and merged; waiting for C01 |
 | B | WAITING | 2026-10-04 01:01 +08:00 | Waiting for Gate A and C03 |
 | C | WAITING | 2026-10-04 01:01 +08:00 | Waiting for Gate B and C04-C09 |
 | D | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C10-C15 |
@@ -38,7 +38,7 @@
 - Required file: `docs/research-space/frontend-design-spec.md`.
 - Current state: provided and fully read by M0 on 2026-10-04 01:12 +08:00. It is the final visual/interaction specification.
 - This is a targeted block for C09-C14 only. It is not a blocker for C01-C08, Gate A, C03, Gate B, or the C04-C08 backend parallel stage.
-- C09-C14 remain `WAITING` for their original dependency Gates. In addition, M0 must compare the completed C02 `domain-contract.md` with this specification before any of them starts; that comparison is pending because C02 has not completed yet.
+- C02 `domain-contract.md` has been compared with this specification by its worker and independently reviewed by M0. No hard conflict was found; the frontend-design compatibility input is cleared. C09-C14 remain `WAITING` only for their original dependency Gates.
 - Before any frontend worker starts, it must read all four documents: `existing-iwiki-contract.md`, `domain-contract.md`, `frontend-design-spec.md`, and `master-orchestration-plan.md`.
 - No frontend worker may invent the visual design, page layout, card structure, or interaction details from prose requirements before this gate is cleared.
 - Confirmed design constraints: four modules live in the research-space left navigation with no duplicate top navigation; no professor detail page; professor cards/names go directly to the bound universal document; dynamic direction data; existing iWiki components/styles/mobile navigation are reused; KnowledgeLink degrades to non-clickable text; managed document sections are limited to recruitments and project/competition updates while manual sections are protected.
@@ -48,5 +48,6 @@
 - C00 artifact reviewed against `master` at `5cde4d4`; no obvious stale contract requiring repeat reconnaissance.
 - Current shell is Node `22.19.0`; `.nvmrc` requires `18.20.2`; no configured Node 18 candidate was found in the launcher’s common Windows paths. C01 owns resolution and the real baseline.
 - C01 and C02 are the only tasks eligible to start before Gate A.
+- C02 passed M0 review and was merged locally at `5eef45c`; its V1 contract is frozen for downstream workers. Frontend design compatibility is confirmed.
 - Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
 - Highest-priority Git safety boundary: all work remains local. Remote writes (`push`, remote branch/tag creation, PR/MR creation, release upload, or remote repository API/settings mutation) are forbidden without separate explicit user authorization. Any task that genuinely requires a remote write must become `BLOCKED` and wait for the user.
