@@ -5,20 +5,20 @@
 | ID | Task | Depends On | Can Parallel | Branch | Status | Last Check | Blocking | Commit |
 |---|---|---|---|---|---|---|---|---|
 | C00 | Existing iWiki reconnaissance | - | no | master | MERGED | 2026-10-04 01:26 +08:00 | - | a5cd407 |
-| C01 | Toolchain baseline | C00 | yes | codex/research-c01-toolchain-baseline | IN_PROGRESS | 2026-10-04 01:26 +08:00 | - | - |
+| C01 | Toolchain baseline | C00 | yes | codex/research-c01-toolchain-baseline | MERGED | 2026-10-04 13:02 +08:00 | - | 6c93d54 / merge f3b09b9 |
 | C02 | Domain contract | C00 | yes | codex/research-c02-domain-contract | MERGED | 2026-10-04 02:10 +08:00 | - | 359129f / merge 5eef45c |
-| C03 | Schema/shared backend skeleton | Gate A | no | codex/research-c03-schema-skeleton | WAITING | 2026-10-04 01:01 +08:00 | Gate A | - |
+| C03 | Schema/shared backend skeleton | Gate A | no | codex/research-c03-schema-skeleton | READY | 2026-10-04 13:02 +08:00 | - | - |
 | C04 | Professors/directions backend | Gate B | yes | codex/research-c04-professors-directions | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
 | C05 | Meetings backend | Gate B | yes | codex/research-c05-meetings | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
 | C06 | Projects/competitions/recruitment backend | Gate B | yes | codex/research-c06-projects-competitions | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
 | C07 | UniversalDocumentAdapter/binding/ACL | Gate B | yes | codex/research-c07-document-adapter | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
 | C08 | KnowledgeRef backend | Gate B | yes | codex/research-c08-knowledge-ref | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
-| C09 | Research-space frontend shell/API client | Gate B + frontend design spec | yes | codex/research-c09-frontend-shell | WAITING | 2026-10-04 01:12 +08:00 | Gate B; pending C02/design compatibility check | - |
-| C10 | Professors frontend | Gate C + frontend design spec | yes | codex/research-c10-professors-ui | WAITING | 2026-10-04 01:12 +08:00 | Gate C; pending C02/design compatibility check | - |
-| C11 | Directions frontend | Gate C + frontend design spec | yes | codex/research-c11-directions-ui | WAITING | 2026-10-04 01:12 +08:00 | Gate C; pending C02/design compatibility check | - |
-| C12 | Meetings frontend | Gate C + frontend design spec | yes | codex/research-c12-meetings-ui | WAITING | 2026-10-04 01:12 +08:00 | Gate C; pending C02/design compatibility check | - |
-| C13 | Projects/competitions frontend | Gate C + frontend design spec | yes | codex/research-c13-projects-ui | WAITING | 2026-10-04 01:12 +08:00 | Gate C; pending C02/design compatibility check | - |
-| C14 | Professor document managed-section sync/template structure | C06 + C07; preferably Gate C; frontend design spec | no | codex/research-c14-document-sync | WAITING | 2026-10-04 01:12 +08:00 | C06 + C07; pending C02/design compatibility check | - |
+| C09 | Research-space frontend shell/API client | Gate B + frontend design spec | yes | codex/research-c09-frontend-shell | WAITING | 2026-10-04 13:02 +08:00 | Gate B | - |
+| C10 | Professors frontend | Gate C + frontend design spec | yes | codex/research-c10-professors-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
+| C11 | Directions frontend | Gate C + frontend design spec | yes | codex/research-c11-directions-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
+| C12 | Meetings frontend | Gate C + frontend design spec | yes | codex/research-c12-meetings-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
+| C13 | Projects/competitions frontend | Gate C + frontend design spec | yes | codex/research-c13-projects-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
+| C14 | Professor document managed-section sync/template structure | C06 + C07; preferably Gate C; frontend design spec | no | codex/research-c14-document-sync | WAITING | 2026-10-04 13:02 +08:00 | C06 + C07 | - |
 | C15 | Seed/import/admin completion | C03-C08 stable | limited | codex/research-c15-seed-import | WAITING | 2026-10-04 01:01 +08:00 | C03-C08 | - |
 | C16 | Integration/E2E/regression fixes | Gate D | no | codex/research-c16-integration | WAITING | 2026-10-04 01:01 +08:00 | Gate D | - |
 | C17 | Release preparation/acceptance docs | Gate E | no | codex/research-c17-release | WAITING | 2026-10-04 01:01 +08:00 | Gate E | - |
@@ -27,8 +27,8 @@
 
 | Gate | Status | Last Check | Evidence / Blocking |
 |---|---|---|---|
-| A | WAITING | 2026-10-04 02:10 +08:00 | C02 accepted and merged; waiting for C01 |
-| B | WAITING | 2026-10-04 01:01 +08:00 | Waiting for Gate A and C03 |
+| A | PASSED | 2026-10-04 13:02 +08:00 | C01 and C02 accepted/merged; Node 18.20.2, npm ci, real build and V1 contract verified |
+| B | WAITING | 2026-10-04 13:02 +08:00 | Waiting for C03 |
 | C | WAITING | 2026-10-04 01:01 +08:00 | Waiting for Gate B and C04-C09 |
 | D | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C10-C15 |
 | E | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C16 |
@@ -46,8 +46,8 @@
 ## M0 Notes
 
 - C00 artifact reviewed against `master` at `5cde4d4`; no obvious stale contract requiring repeat reconnaissance.
-- Current shell is Node `22.19.0`; `.nvmrc` requires `18.20.2`; no configured Node 18 candidate was found in the launcher’s common Windows paths. C01 owns resolution and the real baseline.
-- C01 and C02 are the only tasks eligible to start before Gate A.
+- The system default remains Node `22.19.0`, but C01 verified the exact Node `18.20.2` official portable runtime and completed `npm ci`, root build, and 107/107 existing tests in the correct workspace contexts.
+- Gate A passed after C01 and C02 were accepted and merged; C03 is unlocked.
 - C02 passed M0 review and was merged locally at `5eef45c`; its V1 contract is frozen for downstream workers. Frontend design compatibility is confirmed.
 - Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
 - Highest-priority Git safety boundary: all work remains local. Remote writes (`push`, remote branch/tag creation, PR/MR creation, release upload, or remote repository API/settings mutation) are forbidden without separate explicit user authorization. Any task that genuinely requires a remote write must become `BLOCKED` and wait for the user.
