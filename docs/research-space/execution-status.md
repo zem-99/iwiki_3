@@ -14,12 +14,12 @@
 | C07 | UniversalDocumentAdapter/binding/ACL | Gate B | yes | codex/research-c07-document-adapter | MERGED | 2026-10-05 00:20 +08:00 | - | b06a384 / a823e93 / fix f1fa2d0 / merge 2b262aa |
 | C08 | KnowledgeRef backend | Gate B | yes | codex/research-c08-knowledge-ref | MERGED | 2026-10-04 23:49 +08:00 | - | 9180450 / merge 502069f |
 | C09 | Research-space frontend shell/API client | Gate B + frontend design spec | yes | codex/research-c09-frontend-shell | MERGED | 2026-10-04 19:40 +08:00 | browser/manual responsive verification deferred to integration | 04d278d / merge b649d29 |
-| C10 | Professors frontend | Gate C + frontend design spec | yes | codex/research-c10-professors-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
-| C11 | Directions frontend | Gate C + frontend design spec | yes | codex/research-c11-directions-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
-| C12 | Meetings frontend | Gate C + frontend design spec | yes | codex/research-c12-meetings-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
-| C13 | Projects/competitions frontend | Gate C + frontend design spec | yes | codex/research-c13-projects-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
-| C14 | Professor document managed-section sync/template structure | C06 + C07; preferably Gate C; frontend design spec | no | codex/research-c14-document-sync | WAITING | 2026-10-04 13:02 +08:00 | C06 + C07 | - |
-| C15 | Seed/import/admin completion | C03-C08 stable | limited | codex/research-c15-seed-import | WAITING | 2026-10-04 01:01 +08:00 | C03-C08 | - |
+| C10 | Professors frontend | Gate C + frontend design spec | yes | codex/research-c10-professors-ui | IN_PROGRESS | 2026-10-05 00:28 +08:00 | requested GPT-6 Luna Medium; actual runtime metadata UNKNOWN | - |
+| C11 | Directions frontend | Gate C + frontend design spec | yes | codex/research-c11-directions-ui | IN_PROGRESS | 2026-10-05 00:28 +08:00 | requested GPT-6 Luna Medium; actual runtime metadata UNKNOWN | - |
+| C12 | Meetings frontend | Gate C + frontend design spec | yes | codex/research-c12-meetings-ui | IN_PROGRESS | 2026-10-05 00:30 +08:00 | requested GPT-6 Luna Medium; actual runtime metadata UNKNOWN | - |
+| C13 | Projects/competitions frontend | Gate C + frontend design spec | yes | codex/research-c13-projects-ui | READY | 2026-10-05 00:28 +08:00 | waiting for worker slot; request GPT-6 Luna Medium | - |
+| C14 | Professor document managed-section sync/template structure | C06 + C07; preferably Gate C; frontend design spec | no | codex/research-c14-document-sync | BLOCKED | 2026-10-05 00:30 +08:00 | BLOCKED_WAITING_SOL_HIGH: worker could not confirm actual Sol High and made no changes | - |
+| C15 | Seed/import/admin completion | C03-C08 stable | limited | codex/research-c15-seed-import | READY | 2026-10-05 00:28 +08:00 | waiting for worker slot; request GPT-6 Luna Medium | - |
 | C16 | Integration/E2E/regression fixes | Gate D | no | codex/research-c16-integration | WAITING | 2026-10-04 01:01 +08:00 | Gate D | - |
 | C17 | Release preparation/acceptance docs | Gate E | no | codex/research-c17-release | WAITING | 2026-10-04 01:01 +08:00 | Gate E | - |
 
@@ -29,7 +29,7 @@
 |---|---|---|---|
 | A | PASSED | 2026-10-04 13:02 +08:00 | C01 and C02 accepted/merged; Node 18.20.2, npm ci, real build and V1 contract verified |
 | B | PASSED | 2026-10-04 14:09 +08:00 | C03 merged; 20-table schema, shared types/errors/pagination, idempotence, empty DB, regression and API smoke verified |
-| C | WAITING | 2026-10-05 00:20 +08:00 | C04-C09 implementation branches merged; waiting for central router/cross-module integration and Gate C verification |
+| C | PASSED | 2026-10-05 00:28 +08:00 | C04-C09 merged; central routes, KnowledgeRef DTO, professor-document ACL reconciliation integrated at 6e94017; Node 18 build, 37/37 regression and 2/2 integration smoke passed |
 | D | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C10-C15 |
 | E | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C16 |
 
@@ -65,6 +65,16 @@
 - C05 commit `6654212` was not merged after M0 found a public `status=active` privacy bypass, a missing weekday filter, and route shapes that cannot satisfy the frozen `/groups`, `/meetings`, and `/admin/meetings` paths. Detailed findings are in `handoffs/C05-review.md`; the original worker owns the focused repair.
 - C05 fixed all four review findings in `06fb49e`. M0 inspected the focused diff and reran the Node 18 suite (3/3): public filters remain fail-closed, weekday validation works, and the three composable routers match `/groups`, `/meetings`, and `/admin/meetings`. C05 was merged locally at `05609ef`.
 - C07 fix `f1fa2d0` closed both review blockers: professor Pages must remain public and the GET document endpoint returns the direct DTO. M0 reran the Node 18 focused suite (8/8), confirmed the prior ACL/manual-content/managed-section/C14-boundary findings remain valid, and merged C07 locally at `2b262aa`. Gate C now waits only for central route and cross-module integration verification.
+- Gate C passed after local integration commit `6e94017`: C04-C08 routers are mounted through the C07 research router; C04 professor document DTOs use the C07 authority; direction DTOs use the C08 resolver; professor user-binding changes reconcile C07 Page editors. Node 18 API build passed, the research regression suite passed 37/37, and new central-route/ACL smoke passed 2/2. C10/C11 and explicitly configured Sol High C14 started; C12/C13/C15 are READY for subsequent slots.
+
+## Active Worker Runtime Requests
+
+| Task | Status | Requested model | Actual model / effort | Branch | Worktree | Review result |
+|---|---|---|---|---|---|---|
+| C10 | IN_PROGRESS | GPT-6 Luna Medium | UNKNOWN / UNKNOWN | codex/research-c10-professors-ui | `C:\Users\huang\iwiki-worktrees\c10-professors-ui` | pending |
+| C11 | IN_PROGRESS | GPT-6 Luna Medium | UNKNOWN / UNKNOWN | codex/research-c11-directions-ui | `C:\Users\huang\iwiki-worktrees\c11-directions-ui` | pending |
+| C12 | IN_PROGRESS | GPT-6 Luna Medium | UNKNOWN / UNKNOWN | codex/research-c12-meetings-ui | `C:\Users\huang\iwiki-worktrees\c12-meetings-ui` | pending |
+| C14 | BLOCKED_WAITING_SOL_HIGH | GPT-5.6 Sol High | UNKNOWN / UNKNOWN | codex/research-c14-document-sync | `C:\Users\huang\iwiki-worktrees\c14-document-sync` | no changes; not reviewed |
 - C02 passed M0 review and was merged locally at `5eef45c`; its V1 contract is frozen for downstream workers. Frontend design compatibility is confirmed.
 - Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
 - Highest-priority Git safety boundary: all work remains local. Remote writes (`push`, remote branch/tag creation, PR/MR creation, release upload, or remote repository API/settings mutation) are forbidden without separate explicit user authorization. Any task that genuinely requires a remote write must become `BLOCKED` and wait for the user.
