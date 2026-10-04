@@ -804,7 +804,7 @@ async function readImage(rawUrl: string, toolOpts: ExecuteToolOptions): Promise<
           : error.reason === 'unsupported_type'
             ? '该地址不是可读取的图片（或为 SVG）；请改用 fetch_url 看网页，或用 read_doc 看文档正文。'
             : error.reason === 'too_large'
-              ? `图片超过 ${IMAGE_MAX_BYTES / 1024 / 1024}MB，无法读取；可让用户压缩后再试。`
+              ? `${error.message}；请如实说明该图暂时读不了，并基于文档文字继续。`
               : '请检查地址是否有效、是否为公开可访问的图片。';
       return {
         ok: false,

@@ -17,6 +17,13 @@ import { FetchUrlError, fetchPublicBinary } from '../safe-fetch.js';
  */
 
 export const IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+/**
+ * 交给模型看的图片体积上限。
+ * 实测（Qwen-3.8 网关）：超过约 190KB 的图片，上游不再按视觉 token 计数，
+ * 而是退化成按原始字节计数（222KB → 11.8 万 tokens），直接顶爆上下文并报 400。
+ * 因此超过这个体积的图不发给模型，而是返回可操作的提示（换小图 / 压缩后重传）。
+ */
+export const IMAGE_MODEL_MAX_BYTES = 150 * 1024;
 /** 单条用户消息最多附图 */
 export const MAX_USER_IMAGES = 4;
 /** read_image 单次 run 最多读几张 */
@@ -108,6 +115,12 @@ async function loadLocalUpload(name: string): Promise<ResolvedImage> {
   if (bytes.length > IMAGE_MAX_BYTES) {
     throw new ImageResolveError('too_large', `图片超过 ${IMAGE_MAX_BYTES / 1024 / 1024}MB`);
   }
+  if (bytes.length > IMAGE_MODEL_MAX_BYTES) {
+    throw new ImageResolveError(
+      'too_large',
+      `图片约 ${Math.round(bytes.length / 1024)}KB，超过模型可处理的上限（${Math.round(IMAGE_MODEL_MAX_BYTES / 1024)}KB）；请在文档中改用更小的图片，或压缩后重新上传`
+    );
+  }
   const mimeType = sniffImageMime(bytes);
   if (!mimeType) throw new ImageResolveError('unsupported_type', '文件内容不是有效图片');
   return { url: name, dataUrl: toDataUrl(mimeType, bytes), mimeType, bytes: bytes.length, source: 'upload' };
@@ -122,6 +135,12 @@ async function loadRemote(url: string, signal?: AbortSignal): Promise<ResolvedIm
       timeoutMs: IMAGE_FETCH_TIMEOUT_MS,
       mimePrefix: 'image/',
     });
+    if (res.bytes.length > IMAGE_MODEL_MAX_BYTES) {
+      throw new ImageResolveError(
+        'too_large',
+        `图片约 ${Math.round(res.bytes.length / 1024)}KB，超过模型可处理的上限（${Math.round(IMAGE_MODEL_MAX_BYTES / 1024)}KB）；请换一张更小的图，或压缩后重新上传`
+      );
+    }
     const mimeType = sniffImageMime(res.bytes);
     if (!mimeType) throw new ImageResolveError('unsupported_type', '远端内容不是有效图片');
     return { url, dataUrl: toDataUrl(mimeType, res.bytes), mimeType, bytes: res.bytes.length, source: 'remote' };
@@ -166,7 +185,11 @@ export function createImageCache(maxEntries = 8): ImageCache {
 
 /**
  * 图片地址 → data URL。
- * @param opts.allowRemote false（用户关闭「含全网」）时只允许平台本地上传的图片
+ *
+ * 平台 upload 形态的地址先按「本地文件」直读（免网络，站点不需要公网可达）；
+ * 本地没有这个文件时（例如地址来自另一套部署：测试站 / 生产互访）回落到远程抓取。
+ *
+ * @param opts.allowRemote false（用户关闭「含全网」）时只允许本平台本地上传的图片
  */
 export async function resolveImageToDataUrl(
   rawUrl: string,
@@ -174,10 +197,26 @@ export async function resolveImageToDataUrl(
 ): Promise<ResolvedImage> {
   const url = String(rawUrl ?? '').trim();
   if (!url || url.length > 2048) throw new ImageResolveError('invalid_url', '图片地址无效');
-  const load = (): Promise<ResolvedImage> => {
+  const remoteAllowed = opts.allowRemote !== false;
+  const load = async (): Promise<ResolvedImage> => {
     const name = uploadFileNameFromUrl(url);
-    if (name) return loadLocalUpload(name);
-    if (opts.allowRemote === false) {
+    if (name) {
+      try {
+        return await loadLocalUpload(name);
+      } catch (error) {
+        /*
+         * 本地没有这份文件：只有「绝对 http(s) 地址」才可能是别的部署的地址，
+         * 值得回落远程抓取；相对路径（文档里的 /api/uploads/files/x）本地没有就是没有。
+         */
+        const canFallback =
+          error instanceof ImageResolveError &&
+          error.reason === 'not_found' &&
+          remoteAllowed &&
+          /^https?:\/\//i.test(url);
+        if (!canFallback) throw error;
+      }
+    }
+    if (!remoteAllowed) {
       throw new ImageResolveError('remote_disabled', '本次会话未开启「含全网」，只能读取本平台上传的图片');
     }
     return loadRemote(url, opts.signal);

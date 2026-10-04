@@ -93,11 +93,14 @@ const context = computed<AgentContextUsage | null>(() => {
   return null;
 });
 
-/** 输出速度：输出 token / 生成耗时（模型总用时去掉各次首 token 等待） */
+/**
+ * 输出速度：输出 token / 生成耗时（模型总用时去掉各次首 token 等待）。
+ * 采样太短（<0.5 秒）时除法会给出几千上万 tok/s 的假数字，宁可不显示。
+ */
 const tps = computed(() => {
   const t = totals.value;
   const genMs = t.modelMs - t.ttftMsSum;
-  if (!t.completion || genMs <= 0) return null;
+  if (!t.completion || genMs < 500) return null;
   return t.completion / (genMs / 1000);
 });
 const avgTtftMs = computed(() =>

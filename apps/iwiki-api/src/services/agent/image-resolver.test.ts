@@ -87,6 +87,19 @@ test('本地图片：扩展名白名单拒绝 svg；内容与扩展名不符拒�
   await expectReason(resolveImageToDataUrl('/api/uploads/files/huge.png'), 'too_large');
 });
 
+test('超过模型上限（150KB）的图不发给模型，提示可操作', async () => {
+  writeFileSync(
+    join(uploadDir, 'medium.png'),
+    Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200 * 1024)])
+  );
+  await assert.rejects(resolveImageToDataUrl('/api/uploads/files/medium.png'), (error: unknown) => {
+    assert.ok(error instanceof ImageResolveError);
+    assert.equal(error.reason, 'too_large');
+    assert.match(error.message, /KB/);
+    return true;
+  });
+});
+
 test('本地图片：带协议与生产前缀的完整 URL 也能直读（不需要公网可达）', async () => {
   const image = await resolveImageToDataUrl(
     'https://iwiki.ssemarket.cn/iwiki-api/api/uploads/files/pic-abc123.png'

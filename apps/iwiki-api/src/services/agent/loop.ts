@@ -457,9 +457,12 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       context: buildContextUsage(callResult.usage),
     });
     if (callResult.imagesDropped > 0) {
+      // 如实转述上游原因（可能是「不支持图片」，也可能是「图片把上下文顶爆了」）
       writeTouched({
         type: 'interlude',
-        content: `当前模型不支持图片输入，本次已忽略 ${callResult.imagesDropped} 张图片并按纯文本继续。`,
+        content: callResult.imagesDroppedReason
+          ? `图片未能交给模型（${callResult.imagesDroppedReason}），本次已忽略 ${callResult.imagesDropped} 张图片继续；可尝试换一张更小的图。`
+          : `当前模型不支持图片输入，本次已忽略 ${callResult.imagesDropped} 张图片并按纯文本继续。`,
       });
     }
   }
@@ -517,8 +520,9 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
         const resolved = await resolveImageToDataUrl(url, { cache: imageCache, signal });
         parts.push({ type: 'image_url', image_url: { url: resolved.dataUrl } });
       } catch (error) {
-        console.warn(`[agent] 用户附图解析失败 user=${userId} url=${url.slice(0, 120)}: ${error instanceof Error ? error.message : error}`);
-        failed.push(url);
+        const reason = error instanceof Error ? error.message : '读取失败';
+        console.warn(`[agent] 用户附图解析失败 user=${userId} url=${url.slice(0, 120)}: ${reason}`);
+        failed.push(reason);
       }
     }
     if (parts.length > 1) {
@@ -527,7 +531,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     if (failed.length) {
       writeTouched({
         type: 'interlude',
-        content: `有 ${failed.length} 张图片无法读取（可能已过期或不是有效图片），本次已忽略。`,
+        content: `有 ${failed.length} 张图片无法读取，本次已忽略（${failed.join('；').slice(0, 200)}）。`,
       });
     }
   }

@@ -415,7 +415,9 @@ async function addImageFiles(files: File[]) {
     }
     imageUploading.value += 1;
     try {
-      const uploaded = await api.uploadImage(file);
+      // AI 面板专用压缩：模型侧对图片体积敏感（>150KB 会被上游按字节计 token 顶爆）
+      const { AI_IMAGE_UPLOAD_OPTS } = await import('@/utils/compress-image');
+      const uploaded = await api.uploadImage(file, undefined, AI_IMAGE_UPLOAD_OPTS);
       composerImages.value = [
         ...composerImages.value,
         { id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, url: uploaded.url, name: file.name },

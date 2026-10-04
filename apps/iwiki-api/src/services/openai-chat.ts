@@ -167,6 +167,8 @@ export type StreamCallResult = {
   };
   /** 模型拒绝图片输入、已去图重发时，被忽略的图片数量 */
   imagesDropped: number;
+  /** 去图原因（上游的原始报错，截断；用于把「为什么忽略图片」如实告诉用户） */
+  imagesDroppedReason?: string;
 };
 
 /** 首字节都没等到就失败时的默认自动重试次数（用户最多看到 1+3 次尝试） */
@@ -477,7 +479,7 @@ export async function streamChatCompletion(
   let flushSeam: (() => void) | null = null;
 
   /** 跨 attempt / 续写累计的用量与耗时（状态栏展示用） */
-  const totals: { usage?: UsageInfo; ttftMs: number | null; durationMs: number; attempts: number; imagesDropped: number } = {
+  const totals: { usage?: UsageInfo; ttftMs: number | null; durationMs: number; attempts: number; imagesDropped: number; imagesDroppedReason?: string } = {
     ttftMs: null,
     durationMs: 0,
     attempts: 0,
@@ -487,6 +489,7 @@ export async function streamChatCompletion(
     usage: totals.usage,
     timing: { ttftMs: totals.ttftMs, durationMs: totals.durationMs, attempts: totals.attempts },
     imagesDropped: totals.imagesDropped,
+    imagesDroppedReason: totals.imagesDroppedReason,
   });
 
   for (let attempt = 0, continuations = 0; ; attempt += 1) {
@@ -501,6 +504,7 @@ export async function streamChatCompletion(
       if (totals.ttftMs === null && result.ttftMs !== null) totals.ttftMs = result.ttftMs;
       if (result.imagesDropped > 0) {
         totals.imagesDropped += result.imagesDropped;
+        totals.imagesDroppedReason = result.imagesDroppedReason ?? totals.imagesDroppedReason;
         baseMessages = result.messages;
         workingMessages = baseMessages;
       }
@@ -590,6 +594,8 @@ type AttemptResult = {
   imagesDropped: number;
   /** 本次尝试真实发出的上游请求次数（含 stream_options / 去图的探测重发） */
   requests: number;
+  /** 去图时上游的原始报错（截断；供上层如实转述） */
+  imagesDroppedReason?: string;
   /** 实际使用的消息数组：图片被拒时是去图后的版本，必须作为续写基线 */
   messages: ChatMessage[];
 };
@@ -622,6 +628,7 @@ async function attemptStreamOnce(
   let ttftMs: number | null = null;
   let usage: UsageInfo | null = null;
   let imagesDropped = 0;
+  let imagesDroppedReason: string | undefined;
   let requests = 0;
   let effectiveMessages = messages;
 
@@ -673,7 +680,13 @@ async function attemptStreamOnce(
     if (!res.ok && (res.status === 400 || res.status === 422) && effectiveMessages.some((m) => hasImageParts(m.content))) {
       const stripped = stripImageParts(effectiveMessages);
       if (stripped.droppedImages > 0) {
+        // 留证据：到底是不是「不支持图片」，还是图片格式/体积被拒（否则用户只看到一句「已忽略」）
+        const rejectMessage = await readErrorMessage(res, label);
+        console.warn(
+          `[ai] 上游拒绝带图请求（HTTP ${res.status}）→ 去图重试 model=${modelId} 图片=${stripped.droppedImages} 张：${rejectMessage}`
+        );
         imagesDropped = stripped.droppedImages;
+        imagesDroppedReason = rejectMessage.slice(0, 160);
         effectiveMessages = stripped.messages;
         body.messages = effectiveMessages;
         armFirstByte();
@@ -788,6 +801,7 @@ async function attemptStreamOnce(
       ttftMs,
       durationMs: Date.now() - startedAt,
       imagesDropped,
+      imagesDroppedReason,
       requests,
       messages: effectiveMessages,
     };
