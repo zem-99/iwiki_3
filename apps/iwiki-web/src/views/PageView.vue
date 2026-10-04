@@ -2954,6 +2954,27 @@ function formatReadTime(readAt: string): string {
     max-height: 40vh;
     border-right: 0;
     border-bottom: 1px solid var(--iwiki-border-subtle);
+    /*
+     * 高度必须真的卡住：列和面板此前都是 height:auto + overflow:visible，
+     * max-height 只约束了盒子，条目照样往下长、直接画在标题和正文上
+     * （手机上看到的就是「大纲压在文章上」）。这里让盒子裁掉溢出，
+     * 由列表自己滚——和桌面上左栏的行为一致。
+     */
+    overflow: hidden;
+  }
+  .doc-page__col--outline .doc-page__col-body {
+    height: auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .doc-page__col--outline :deep(.doc-outline) {
+    height: auto;
+    max-height: 40vh;
+  }
+  .doc-page__col--outline :deep(.doc-outline__list) {
+    /* 40vh 减去「大纲 N」标题行的高度，列表内部滚动 */
+    max-height: calc(40vh - 2.75rem);
+    overscroll-behavior: contain;
   }
   .doc-page__col--comments {
     position: fixed;
