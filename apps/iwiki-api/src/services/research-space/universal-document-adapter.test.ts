@@ -24,6 +24,8 @@ const {
   replaceManagedSection,
 } = await import('./universal-document-adapter.js');
 const { ResearchSpaceError } = await import('./errors.js');
+const { default: express } = await import('express');
+const { default: researchSpaceRoutes } = await import('../../routes/research-space.js');
 
 const now = '2026-10-04T00:00:00.000Z';
 
@@ -280,6 +282,27 @@ test('managed section replacement preserves manual content and updates by stable
 });
 
 test('binding an existing universal document preserves its manual body', () => {
+  for (const visibility of ['private', 'restricted'] as const) {
+    const nonPublicPage = createPage({
+      actorUserId: 'user_admin',
+      spaceId: 'space_research',
+      title: `Non-public professor document (${visibility})`,
+      visibility,
+      editorMode: 'block',
+      collabMode: 'normal',
+      pageType: 'universal',
+    });
+    assert.throws(
+      () => bindProfessorDocument('professor_two', nonPublicPage.id, 'user_admin'),
+      (error: unknown) =>
+        error instanceof ResearchSpaceError && error.code === 'DOCUMENT_PERMISSION_SYNC_FAILED',
+    );
+    const bindingCount = db.prepare(
+      'SELECT COUNT(*) AS count FROM research_professor_document_bindings WHERE professor_id = ?',
+    ).get('professor_two') as { count: number };
+    assert.equal(bindingCount.count, 0);
+  }
+
   const content = '# 李教授\n\n## 在研课题与本科生招募\n\n已有人工正文\n\n## 项目与竞赛动态\n\n暂无公开信息\n';
   const page = createPage({
     actorUserId: 'user_admin',
@@ -309,6 +332,62 @@ test('binding an existing universal document preserves its manual body', () => {
   assert.equal(loadPage(page.id).content, content);
   assert.equal(getProfessorDocument('professor_two', 'user_other_professor').canEdit, true);
   assert.equal(getProfessorDocument('professor_two', 'user_professor').canEdit, false);
+  assert.deepEqual(getProfessorDocument('professor_two', 'user_student'), {
+    state: 'ready',
+    clickable: true,
+    pageId: page.id,
+    spaceId: 'space_research',
+    href: `/space/space_research/page/${page.id}`,
+    canEdit: false,
+  });
+
+  db.prepare('UPDATE pages SET visibility = ? WHERE id = ?').run('restricted', page.id);
+  assert.deepEqual(getProfessorDocument('professor_two', 'user_student'), {
+    state: 'unavailable',
+    clickable: false,
+    pageId: page.id,
+    spaceId: 'space_research',
+    href: null,
+    canEdit: false,
+  });
+  assert.equal((db.prepare(
+    'SELECT status FROM research_professor_document_bindings WHERE professor_id = ?',
+  ).get('professor_two') as { status: string }).status, 'unavailable');
+
+  db.prepare('UPDATE pages SET visibility = ? WHERE id = ?').run('public', page.id);
+  assert.equal(getProfessorDocument('professor_two', 'user_student').state, 'ready');
+});
+
+test('GET professor document requires authentication and returns the direct DTO', async () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/research-space', researchSpaceRoutes);
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+    const listeningServer = app.listen(0, '127.0.0.1', () => resolve(listeningServer));
+  });
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const url = `http://127.0.0.1:${address.port}/api/research-space/professors/professor_two/document`;
+
+    const unauthenticated = await fetch(url, { headers: { Connection: 'close' } });
+    assert.equal(unauthenticated.status, 401);
+    assert.deepEqual(await unauthenticated.json(), { error: '未登录' });
+
+    const response = await fetch(url, {
+      headers: { Authorization: 'Bearer user_student', Connection: 'close' },
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json() as Record<string, unknown>;
+    assert.equal('document' in body, false);
+    assert.deepEqual(body, getProfessorDocument('professor_two', 'user_student'));
+    assert.equal(body.canEdit, false);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+    });
+  }
 });
 
 test('research administrator grants reconcile to Page ACL and removal revokes them', () => {

@@ -36,7 +36,7 @@ function requireResearchAdmin(userId: string): void {
 
 router.get('/professors/:professorId/document', authMiddleware, (req, res) => {
   try {
-    res.json({ document: getProfessorDocument(req.params.professorId, req.user!.id) });
+    res.json(getProfessorDocument(req.params.professorId, req.user!.id));
   } catch (error) {
     sendError(res, error);
   }

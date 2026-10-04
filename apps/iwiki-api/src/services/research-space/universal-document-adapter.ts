@@ -160,6 +160,12 @@ function validateProfessorPage(page: Page): void {
   if (page.deletedAt) {
     throw new ResearchSpaceError('DOCUMENT_SOFT_DELETED', '已绑定的导师文档在回收站中');
   }
+  if (page.visibility !== 'public') {
+    throw new ResearchSpaceError(
+      'DOCUMENT_PERMISSION_SYNC_FAILED',
+      '导师文档本身必须对已登录学生公开可见',
+    );
+  }
   if (
     page.pageType !== 'universal' ||
     page.editorMode !== 'block' ||
