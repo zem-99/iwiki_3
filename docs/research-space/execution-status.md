@@ -11,7 +11,7 @@
 | C04 | Professors/directions backend | Gate B | yes | codex/research-c04-professors-directions | MERGED | 2026-10-04 19:40 +08:00 | - | 1a9fa31 / merge 8f42352 |
 | C05 | Meetings backend | Gate B | yes | codex/research-c05-meetings | MERGED | 2026-10-05 00:14 +08:00 | - | 6654212 / fix 06fb49e / merge 05609ef |
 | C06 | Projects/competitions/recruitment backend | Gate B | yes | codex/research-c06-projects-competitions | MERGED | 2026-10-04 19:40 +08:00 | - | 74799e1 / 2ed64d5 / merge f9812c4 |
-| C07 | UniversalDocumentAdapter/binding/ACL | Gate B | yes | codex/research-c07-document-adapter | NEEDS_CHANGES | 2026-10-04 23:31 +08:00 | independent Sol High session owns the worktree and is repairing the two review blockers; M0 must not write/spawn | b06a384 / a823e93 |
+| C07 | UniversalDocumentAdapter/binding/ACL | Gate B | yes | codex/research-c07-document-adapter | MERGED | 2026-10-05 00:20 +08:00 | - | b06a384 / a823e93 / fix f1fa2d0 / merge 2b262aa |
 | C08 | KnowledgeRef backend | Gate B | yes | codex/research-c08-knowledge-ref | MERGED | 2026-10-04 23:49 +08:00 | - | 9180450 / merge 502069f |
 | C09 | Research-space frontend shell/API client | Gate B + frontend design spec | yes | codex/research-c09-frontend-shell | MERGED | 2026-10-04 19:40 +08:00 | browser/manual responsive verification deferred to integration | 04d278d / merge b649d29 |
 | C10 | Professors frontend | Gate C + frontend design spec | yes | codex/research-c10-professors-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
@@ -29,7 +29,7 @@
 |---|---|---|---|
 | A | PASSED | 2026-10-04 13:02 +08:00 | C01 and C02 accepted/merged; Node 18.20.2, npm ci, real build and V1 contract verified |
 | B | PASSED | 2026-10-04 14:09 +08:00 | C03 merged; 20-table schema, shared types/errors/pagination, idempotence, empty DB, regression and API smoke verified |
-| C | WAITING | 2026-10-05 00:14 +08:00 | C04-C06/C08/C09 merged; waiting for C07 focused fixes/re-review and central integration |
+| C | WAITING | 2026-10-05 00:20 +08:00 | C04-C09 implementation branches merged; waiting for central router/cross-module integration and Gate C verification |
 | D | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C10-C15 |
 | E | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C16 |
 
@@ -64,6 +64,7 @@
 - C08 passed M0 review and 5/5 focused Node 18 tests, including authenticated fallback behavior, forbidden/deleted target non-disclosure, batch cap, and administrator lifecycle. It was merged locally at `502069f`; central router mounting and the C04 direction DTO resolver call remain M0 integration work before Gate C.
 - C05 commit `6654212` was not merged after M0 found a public `status=active` privacy bypass, a missing weekday filter, and route shapes that cannot satisfy the frozen `/groups`, `/meetings`, and `/admin/meetings` paths. Detailed findings are in `handoffs/C05-review.md`; the original worker owns the focused repair.
 - C05 fixed all four review findings in `06fb49e`. M0 inspected the focused diff and reran the Node 18 suite (3/3): public filters remain fail-closed, weekday validation works, and the three composable routers match `/groups`, `/meetings`, and `/admin/meetings`. C05 was merged locally at `05609ef`.
+- C07 fix `f1fa2d0` closed both review blockers: professor Pages must remain public and the GET document endpoint returns the direct DTO. M0 reran the Node 18 focused suite (8/8), confirmed the prior ACL/manual-content/managed-section/C14-boundary findings remain valid, and merged C07 locally at `2b262aa`. Gate C now waits only for central route and cross-module integration verification.
 - C02 passed M0 review and was merged locally at `5eef45c`; its V1 contract is frozen for downstream workers. Frontend design compatibility is confirmed.
 - Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
 - Highest-priority Git safety boundary: all work remains local. Remote writes (`push`, remote branch/tag creation, PR/MR creation, release upload, or remote repository API/settings mutation) are forbidden without separate explicit user authorization. Any task that genuinely requires a remote write must become `BLOCKED` and wait for the user.

@@ -1,7 +1,7 @@
 # C07 M0 Final Review
 
 ## Status
-NEEDS_CHANGES
+REVIEWED / MERGED
 
 ## Review Scope
 - Reviewer runtime: GPT-5.6 Sol High（用户确认）。
@@ -49,6 +49,7 @@ Required change:
 - The existing tests do not cover private/restricted Page binding or the Express route response envelope, which is why both defects remain despite the green suite.
 
 ## Merge Decision
-- Do not merge C07 yet.
-- Return these two focused changes to the independent C07 Sol High session. Preserve the current implementation and patch only the identified defects plus tests.
+- Both focused blockers were fixed by `f1fa2d0` and independently re-reviewed by M0.
+- M0 reran the focused suite on Node 18.20.2: 8/8 passed.
+- C07 was merged locally into `master` at `2b262aa`; no remote operation was performed.
 - C14 remains a separate task and is not considered complete.
