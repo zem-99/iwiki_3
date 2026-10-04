@@ -49,6 +49,7 @@
 - The system default remains Node `22.19.0`, but C01 verified the exact Node `18.20.2` official portable runtime and completed `npm ci`, root build, and 107/107 existing tests in the correct workspace contexts.
 - Gate A passed after C01 and C02 were accepted and merged; C03 is unlocked.
 - C03 started in its dedicated local worktree at 2026-10-04 13:04 +08:00; it is the only worker authorized to modify the central DB initialization wiring in this stage.
+- M0 resolved a C02 handoff count typo: the frozen contract defines 20 research tables (3 + 3 + 7 + 7), not 19. C03 must implement all 20; no table or contract behavior was removed.
 - C02 passed M0 review and was merged locally at `5eef45c`; its V1 contract is frozen for downstream workers. Frontend design compatibility is confirmed.
 - Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
 - Highest-priority Git safety boundary: all work remains local. Remote writes (`push`, remote branch/tag creation, PR/MR creation, release upload, or remote repository API/settings mutation) are forbidden without separate explicit user authorization. Any task that genuinely requires a remote write must become `BLOCKED` and wait for the user.
