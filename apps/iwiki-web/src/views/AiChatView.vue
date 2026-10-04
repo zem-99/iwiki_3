@@ -42,6 +42,11 @@ function label(session: AiChatSession): string {
   return (session.title ?? '').trim() || '新对话';
 }
 
+/** 会话里有正在生成的回答（含别的标签页在跑的：streaming 由 agentRun 状态还原） */
+function sessionRunning(session: AiChatSession): boolean {
+  return session.messages.some((m) => m.streaming || m.agentRun?.status === 'running');
+}
+
 function newChat() {
   if (busy.value) return;
   chat.newSession();
@@ -100,6 +105,10 @@ onMounted(() => {
           <button type="button" class="ai-page__session-main" :title="label(session)" @click="openSession(session.id)">
             <span class="ai-page__session-title">{{ label(session) }}</span>
           </button>
+          <span v-if="sessionRunning(session)" class="ai-page__session-live" title="正在生成回答">
+            <span class="ai-page__session-live-dot" aria-hidden="true" />
+            生成中
+          </span>
           <button
             type="button"
             class="ai-page__session-del"
@@ -336,6 +345,23 @@ onMounted(() => {
 .ai-page__me-more:hover {
   background: #eef0f5;
   color: var(--iwiki-fg);
+}
+/* 正在生成的会话：脉冲圆点 + 「生成中」 */
+.ai-page__session-live {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.6875rem;
+  color: var(--iwiki-primary, #3370ff);
+  white-space: nowrap;
+}
+.ai-page__session-live-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: currentColor;
+  animation: iwiki-pulse 1.4s ease-in-out infinite;
 }
 .ai-page__session-del {
   flex: none;

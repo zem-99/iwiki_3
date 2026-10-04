@@ -6,6 +6,7 @@ import { useWikiUiStore, type AiContext } from '@/stores/wiki-ui';
 import {
   useAiHomeChatStore,
   CANCEL_PENDING_NOTE,
+  type AiChatSession,
   type AiMountConfig,
   type AiMountMode,
 } from '@/stores/ai-home-chat';
@@ -13,6 +14,7 @@ import { askRagStream, type AskRagOptions, type RagMessage } from '@/services/ai
 import { api, getToken } from '@/services/api';
 import { useUserAvatar } from '@/composables/useUserAvatar';
 import ToolCallCard from './ai/ToolCallCard.vue';
+import AiUsageBar from './ai/AiUsageBar.vue';
 import {
   runAgentStream,
   createAgentRun,
@@ -564,6 +566,15 @@ function switchToSession(id: string) {
   input.value = chat.draft;
   sessionsOpen.value = false;
   nextTick(() => scrollToBottom(true));
+}
+
+/**
+ * 会话里是否有正在生成的回答。
+ * 别的标签页跑的 run 不归本标签页所有，但 normalizeSession 已从 agentRun 还原
+ * streaming 标记，所以历史列表里同样能看到「生成中」——用户才找得到正在跑的会话。
+ */
+function sessionRunning(session: AiChatSession): boolean {
+  return session.messages.some((m) => m.streaming || m.agentRun?.status === 'running');
 }
 
 function removeSession(id: string, e: Event) {
@@ -1288,6 +1299,11 @@ function onResizeStart(e: MouseEvent, edge: FloatResizeEdge) {
 }
 
 function onGlobalKeydown(e: KeyboardEvent) {
+  // Esc：关掉所有弹层（有弹层打开时才消费，别抢其它组件的 Esc）
+  if (e.key === 'Escape' && anyPopoverOpen()) {
+    closeAllPopovers();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && (e.key === 'j' || e.key === 'J')) {
     if (!isFloat.value) return;
     const target = e.target as HTMLElement | null;
@@ -1432,17 +1448,43 @@ function canCollapseOnOutsideClick() {
   );
 }
 
-function onDocumentPointerDown(e: MouseEvent) {
-  const root = panelRef.value;
-  if (!root) return;
-  const target = e.target as Node;
-  if (root.contains(target)) return;
+/**
+ * 本次点击是否落在某个弹层「自己的区域」之外。
+ * 每个弹层（含触发按钮）都有自己的 wrapper：点 wrapper 之外的任何地方——包括面板内
+ * 的其它区域——都应当把它关掉，而不是只有点面板外部才关（用户不必去找 ✕）。
+ */
+function clickedOutside(target: EventTarget | null, ...selectors: string[]): boolean {
+  const el = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  if (!el) return true;
+  return !selectors.some((selector) => el.closest(selector));
+}
 
+/** 关掉所有弹层（点外部 / Esc 共用） */
+function closeAllPopovers() {
   modelOpen.value = false;
   sessionsOpen.value = false;
   mountOpen.value = false;
-  pickerOpen.value = false;
   writingOpen.value = false;
+  if (pickerOpen.value) closeDocPicker();
+}
+
+function anyPopoverOpen(): boolean {
+  return modelOpen.value || sessionsOpen.value || mountOpen.value || writingOpen.value || pickerOpen.value;
+}
+
+function onDocumentPointerDown(e: MouseEvent) {
+  const target = e.target as Node;
+
+  // 各自判外：点这个弹层自己的 wrapper 之外就关，不再要求点到面板外
+  if (sessionsOpen.value && clickedOutside(e.target, '.ai-panel__sessions-wrap')) sessionsOpen.value = false;
+  if (modelOpen.value && clickedOutside(e.target, '.ai-panel__model-wrap')) modelOpen.value = false;
+  if (mountOpen.value && clickedOutside(e.target, '.ai-panel__mount-wrap')) mountOpen.value = false;
+  if (writingOpen.value && clickedOutside(e.target, '.ai-panel__writing-wrap')) writingOpen.value = false;
+  // 挂载文档卡片：卡片本体或输入框里的 ＋（触发按钮）都算内部，避免点 ＋ 先关又开
+  if (pickerOpen.value && clickedOutside(e.target, '.ai-panel__picker', '.ai-panel__attach')) closeDocPicker();
+
+  const root = panelRef.value;
+  if (!root || root.contains(target)) return;
 
   if (canCollapseOnOutsideClick()) {
     collapseInline();
@@ -1792,7 +1834,9 @@ onUnmounted(() => {
                     class="ai-panel__session-item"
                     :class="{
                       'ai-panel__session-item--active': s.id === chat.activeSessionId,
-                      'ai-panel__session-item--disabled': streaming,
+                      // 正在生成的会话不去灰显：它是用户最需要看到的那条
+                      'ai-panel__session-item--disabled': streaming && !sessionRunning(s),
+                      'ai-panel__session-item--running': sessionRunning(s),
                     }"
                     role="button"
                     tabindex="0"
@@ -1800,6 +1844,14 @@ onUnmounted(() => {
                     @keydown.enter.prevent="!streaming && switchToSession(s.id)"
                   >
                     <span class="ai-panel__session-title">{{ s.title }}</span>
+                    <span
+                      v-if="sessionRunning(s)"
+                      class="ai-panel__session-live"
+                      title="正在生成回答"
+                    >
+                      <span class="ai-panel__session-live-dot" aria-hidden="true" />
+                      生成中
+                    </span>
                     <button
                       type="button"
                       class="ai-panel__session-del"
@@ -2305,6 +2357,9 @@ onUnmounted(() => {
             Enter 发送 · Shift+Enter 换行 · 挂载范围决定检索文档
           </p>
 
+          <!-- 用量/速度状态栏（浮窗与整页共用；没有用量数据时不渲染） -->
+          <AiUsageBar :messages="messages" />
+
           <div v-if="isHero && !heroChatting" class="ai-panel__prompts">
             <span class="ai-panel__prompts-label">试试问</span>
             <div class="ai-panel__prompts-list">
@@ -2778,6 +2833,24 @@ onUnmounted(() => {
 .ai-panel__session-item--disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+/* 正在生成的会话：脉冲圆点 + 「生成中」，别的标签页跑的会话在这里同样可见 */
+.ai-panel__session-live {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.25rem;
+  color: var(--iwiki-primary);
+  font-size: 0.6875rem;
+  font-weight: 500;
+}
+.ai-panel__session-live-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: currentColor;
+  animation: iwiki-pulse 1.4s ease-in-out infinite;
 }
 .ai-panel__session-title {
   flex: 1;

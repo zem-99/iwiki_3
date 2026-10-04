@@ -27,6 +27,34 @@ export interface AgentNoteRef {
 
 export type AgentStepStatus = 'running' | 'ok' | 'error';
 
+/** 状态栏：run 级累计用量与耗时（与服务端 loop.ts 的 AgentUsageTotals 对应） */
+export interface AgentUsageTotals {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cachedTokens: number;
+  cacheMissTokens: number;
+  calls: number;
+  /** 已完成的工具调用步数 */
+  steps: number;
+  turns: number;
+  modelMs: number;
+  toolMs: number;
+  ttftMsSum: number;
+  ttftCount: number;
+  estimated: boolean;
+}
+
+/** 状态栏：上下文占用构成（估算后按真实 prompt_tokens 缩放） */
+export interface AgentContextUsage {
+  windowTokens: number;
+  promptTokens: number;
+  system: number;
+  tools: number;
+  dialogue: number;
+  estimated: boolean;
+}
+
 /** 一次工具调用的完整生命周期（卡片） */
 export interface AgentStep {
   id: string;
@@ -74,6 +102,7 @@ export type AgentStreamEvent = (
       detail?: string;
     }
   | { type: 'clarify'; question: string }
+  | { type: 'usage'; turn: number; totals: AgentUsageTotals; context: AgentContextUsage }
   | {
       type: 'done';
       kbCitations: AgentKbHit[];

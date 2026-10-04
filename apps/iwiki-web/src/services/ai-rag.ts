@@ -40,6 +40,10 @@ export interface RagMessage {
     linkIndex?: number;
     reconnecting?: boolean;
     webFollowupUsed?: boolean;
+    /** 状态栏：本次 run 的累计用量/耗时（服务端逐个快照下发，重放幂等） */
+    usage?: import('./ai-agent-client').AgentUsageTotals;
+    /** 状态栏：最近一次模型调用的上下文占用构成 */
+    context?: import('./ai-agent-client').AgentContextUsage;
   };
 }
 

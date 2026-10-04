@@ -34,6 +34,12 @@ export function applyAgentEvent(message: RagMessage, event: AgentStreamEvent): R
       next.agentRun!.linkIndex = event.linkIndex;
       next.agentSteps = next.agentSteps!.map((step) => step.id === event.toolCallId ? { ...step, progress: event.stage, linkIndex: event.linkIndex } : step);
       break;
+    case 'usage':
+      // 服务端每次下发的是「截至当前的累计快照」：整体覆盖而不是累加，
+      // 这样断线重放/续传重复收到同一事件也不会把数字算多。
+      next.agentRun!.usage = event.totals;
+      next.agentRun!.context = event.context;
+      break;
     case 'done':
       next.kbCitations = event.kbCitations;
       next.webCitations = event.webCitations;
