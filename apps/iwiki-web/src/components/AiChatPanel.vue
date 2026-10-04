@@ -153,7 +153,15 @@ function syncDraft(value: string) {
 }
 
 const availableModels = computed(() => aiModels.value.filter((model) => model.available));
-const modelOptions = computed(() => aiModels.value);
+/*
+ * 模型下拉：
+ * - 普通用户只列「可用」的模型——未配置（如还没有 DeepSeek Key）或被管理员停用的模型
+ *   直接不出现，避免选到一个永远失败的名字；
+ * - 管理员保留完整列表（不可用的灰显 +「当前不可用」），便于判断该配哪个 Key。
+ */
+const modelOptions = computed(() =>
+  wiki.isPlatformAdmin ? aiModels.value : aiModels.value.filter((m) => m.available)
+);
 
 async function refreshAiStatus() {
   if (!getToken()) {
