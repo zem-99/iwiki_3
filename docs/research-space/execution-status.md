@@ -7,13 +7,13 @@
 | C00 | Existing iWiki reconnaissance | - | no | master | MERGED | 2026-10-04 01:26 +08:00 | - | a5cd407 |
 | C01 | Toolchain baseline | C00 | yes | codex/research-c01-toolchain-baseline | MERGED | 2026-10-04 13:02 +08:00 | - | 6c93d54 / merge f3b09b9 |
 | C02 | Domain contract | C00 | yes | codex/research-c02-domain-contract | MERGED | 2026-10-04 02:10 +08:00 | - | 359129f / merge 5eef45c |
-| C03 | Schema/shared backend skeleton | Gate A | no | codex/research-c03-schema-skeleton | IN_PROGRESS | 2026-10-04 13:04 +08:00 | - | - |
-| C04 | Professors/directions backend | Gate B | yes | codex/research-c04-professors-directions | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
-| C05 | Meetings backend | Gate B | yes | codex/research-c05-meetings | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
-| C06 | Projects/competitions/recruitment backend | Gate B | yes | codex/research-c06-projects-competitions | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
-| C07 | UniversalDocumentAdapter/binding/ACL | Gate B | yes | codex/research-c07-document-adapter | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
-| C08 | KnowledgeRef backend | Gate B | yes | codex/research-c08-knowledge-ref | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
-| C09 | Research-space frontend shell/API client | Gate B + frontend design spec | yes | codex/research-c09-frontend-shell | WAITING | 2026-10-04 13:02 +08:00 | Gate B | - |
+| C03 | Schema/shared backend skeleton | Gate A | no | codex/research-c03-schema-skeleton | MERGED | 2026-10-04 14:09 +08:00 | - | d5dea84 / merge 706af43 |
+| C04 | Professors/directions backend | Gate B | yes | codex/research-c04-professors-directions | READY | 2026-10-04 14:09 +08:00 | - | - |
+| C05 | Meetings backend | Gate B | yes | codex/research-c05-meetings | READY | 2026-10-04 14:09 +08:00 | - | - |
+| C06 | Projects/competitions/recruitment backend | Gate B | yes | codex/research-c06-projects-competitions | READY | 2026-10-04 14:09 +08:00 | - | - |
+| C07 | UniversalDocumentAdapter/binding/ACL | Gate B | yes | codex/research-c07-document-adapter | READY | 2026-10-04 14:09 +08:00 | - | - |
+| C08 | KnowledgeRef backend | Gate B | yes | codex/research-c08-knowledge-ref | READY | 2026-10-04 14:09 +08:00 | - | - |
+| C09 | Research-space frontend shell/API client | Gate B + frontend design spec | yes | codex/research-c09-frontend-shell | READY | 2026-10-04 14:09 +08:00 | - | - |
 | C10 | Professors frontend | Gate C + frontend design spec | yes | codex/research-c10-professors-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
 | C11 | Directions frontend | Gate C + frontend design spec | yes | codex/research-c11-directions-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
 | C12 | Meetings frontend | Gate C + frontend design spec | yes | codex/research-c12-meetings-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
@@ -28,8 +28,8 @@
 | Gate | Status | Last Check | Evidence / Blocking |
 |---|---|---|---|
 | A | PASSED | 2026-10-04 13:02 +08:00 | C01 and C02 accepted/merged; Node 18.20.2, npm ci, real build and V1 contract verified |
-| B | WAITING | 2026-10-04 13:02 +08:00 | Waiting for C03 |
-| C | WAITING | 2026-10-04 01:01 +08:00 | Waiting for Gate B and C04-C09 |
+| B | PASSED | 2026-10-04 14:09 +08:00 | C03 merged; 20-table schema, shared types/errors/pagination, idempotence, empty DB, regression and API smoke verified |
+| C | WAITING | 2026-10-04 14:09 +08:00 | Waiting for C04-C08 REVIEW_READY and C09 MERGED |
 | D | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C10-C15 |
 | E | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C16 |
 
@@ -50,6 +50,7 @@
 - Gate A passed after C01 and C02 were accepted and merged; C03 is unlocked.
 - C03 started in its dedicated local worktree at 2026-10-04 13:04 +08:00; it is the only worker authorized to modify the central DB initialization wiring in this stage.
 - M0 resolved a C02 handoff count typo: the frozen contract defines 20 research tables (3 + 3 + 7 + 7), not 19. C03 must implement all 20; no table or contract behavior was removed.
+- C03 passed M0 review and was merged locally at `706af43`; Gate B passed. C04-C09 are unlocked. With three worker slots available, M0 prioritizes the C04/C06/C07 critical backend path first and keeps C05/C08/C09 `READY` for the next available slots.
 - C02 passed M0 review and was merged locally at `5eef45c`; its V1 contract is frozen for downstream workers. Frontend design compatibility is confirmed.
 - Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
 - Highest-priority Git safety boundary: all work remains local. Remote writes (`push`, remote branch/tag creation, PR/MR creation, release upload, or remote repository API/settings mutation) are forbidden without separate explicit user authorization. Any task that genuinely requires a remote write must become `BLOCKED` and wait for the user.
