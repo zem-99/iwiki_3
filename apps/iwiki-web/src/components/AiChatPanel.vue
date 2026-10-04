@@ -1565,7 +1565,7 @@ function anyPopoverOpen(): boolean {
   return modelOpen.value || sessionsOpen.value || mountOpen.value || writingOpen.value || pickerOpen.value;
 }
 
-function onDocumentPointerDown(e: MouseEvent) {
+function onDocumentPointerDown(e: PointerEvent) {
   const target = e.target as Node;
 
   // 各自判外：点这个弹层自己的 wrapper 之外就关，不再要求点到面板外
@@ -1645,7 +1645,11 @@ onMounted(() => {
   // 需求12：面板挂载时补发一次待取消意图，并监听浏览器恢复联网
   window.addEventListener('online', onNetworkOnline);
   void chat.flushPendingCancels();
-  document.addEventListener('mousedown', onDocumentPointerDown, true);
+  /*
+   * 用 pointerdown 而不是 mousedown：浮窗拖动把手在自己的 pointerdown 里 preventDefault()，
+   * 浏览器随后不会补发 mousedown —— 用 mousedown 的话「点把手」永远关不掉弹层。
+   */
+  document.addEventListener('pointerdown', onDocumentPointerDown, true);
   document.addEventListener('keydown', onGlobalKeydown);
 });
 
@@ -1656,7 +1660,7 @@ onUnmounted(() => {
   window.removeEventListener('online', onNetworkOnline);
   abortRef.value?.abort();
   if (progressTimer !== null) { window.clearInterval(progressTimer); progressTimer = null; }
-  document.removeEventListener('mousedown', onDocumentPointerDown, true);
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true);
   document.removeEventListener('keydown', onGlobalKeydown);
   if (streamRenderTimer !== null) {
     window.clearTimeout(streamRenderTimer);

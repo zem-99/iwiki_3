@@ -23,7 +23,7 @@ function toggle(which: Popover) {
 }
 
 /** 点状态栏之外（含面板内其它区域）或 Esc 都关掉明细弹层 */
-function onDocumentPointerDown(e: MouseEvent) {
+function onDocumentPointerDown(e: PointerEvent) {
   if (!open.value) return;
   const target = e.target;
   if (rootRef.value && target instanceof Node && rootRef.value.contains(target)) return;
@@ -33,11 +33,12 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && open.value) open.value = null;
 }
 onMounted(() => {
-  document.addEventListener('mousedown', onDocumentPointerDown, true);
+  // pointerdown：与面板一致，避免被拖动把手的 preventDefault 吞掉 compat mousedown
+  document.addEventListener('pointerdown', onDocumentPointerDown, true);
   document.addEventListener('keydown', onKeydown);
 });
 onUnmounted(() => {
-  document.removeEventListener('mousedown', onDocumentPointerDown, true);
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true);
   document.removeEventListener('keydown', onKeydown);
 });
 
