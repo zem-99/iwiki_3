@@ -44,6 +44,34 @@ const router = createRouter({
       path: '/',
       component: () => import('@/layouts/WikiLayout.vue'),
       children: [
+        {
+          path: 'research',
+          name: 'research-space',
+          component: () => import('@/layouts/ResearchSpaceLayout.vue'),
+          redirect: '/research/professors',
+          children: [
+            {
+              path: 'professors',
+              name: 'research-professors',
+              component: () => import('@/views/research-space/ProfessorsView.vue'),
+            },
+            {
+              path: 'directions',
+              name: 'research-directions',
+              component: () => import('@/views/research-space/DirectionsView.vue'),
+            },
+            {
+              path: 'meetings',
+              name: 'research-meetings',
+              component: () => import('@/views/research-space/MeetingsView.vue'),
+            },
+            {
+              path: 'projects',
+              name: 'research-projects',
+              component: () => import('@/views/research-space/ProjectsView.vue'),
+            },
+          ],
+        },
         { path: 'spaces', name: 'spaces', component: () => import('@/views/SpacesView.vue') },
         { path: 'my-docs', name: 'my-documents', component: () => import('@/views/MyDocumentsView.vue') },
         { path: 'search', name: 'search', component: () => import('@/views/SearchView.vue') },

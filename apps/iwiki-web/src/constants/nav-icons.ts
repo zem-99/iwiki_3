@@ -65,3 +65,20 @@ export const NAV_ICON_ASSIGNMENTS: NavIcon = {
     'M9.8 16.8h4.4',
   ],
 };
+
+/** 科研空间与四个模块导航图标，沿用站内 24×24 描边几何规范。 */
+export const NAV_ICON_RESEARCH: NavIcon = {
+  paths: ['M12 3.5 20 7.7v8.6L12 20.5 4 16.3V7.7z', 'M4.3 7.9 12 12l7.7-4.1', 'M12 12v8.2'],
+};
+export const NAV_ICON_RESEARCH_PROFESSORS: NavIcon = {
+  paths: ['M12 4.1a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4z', 'M5.2 20v-1.1a6.8 6.8 0 0 1 13.6 0V20'],
+};
+export const NAV_ICON_RESEARCH_DIRECTIONS: NavIcon = {
+  paths: ['M5 4.5h14v15H5z', 'M8 8h8', 'M8 12h5', 'M8 16h3'],
+};
+export const NAV_ICON_RESEARCH_MEETINGS: NavIcon = {
+  paths: ['M4 6.5h16v13H4z', 'M8 4v5', 'M16 4v5', 'M4.5 10h15'],
+};
+export const NAV_ICON_RESEARCH_PROJECTS: NavIcon = {
+  paths: ['M4 7h16v13H4z', 'M9 7V4h6v3', 'M4 12h16', 'M10 12v2h4v-2'],
+};
