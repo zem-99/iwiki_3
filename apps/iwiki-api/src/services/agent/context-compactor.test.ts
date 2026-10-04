@@ -18,6 +18,7 @@ initSchema();
 const { estimateTokens, estimateMessagesTokens, compactAgentContext, AGENT_DIGEST_TITLE } = await import(
   './context-compactor.js'
 );
+const { textOfContent } = await import('../openai-chat.js');
 
 const U = 'compact_user';
 db.prepare('INSERT INTO users (id, name, role) VALUES (?, ?, ?)').run(U, '压缩测试用户', '编辑者');
@@ -76,9 +77,9 @@ test('超阈值触发压缩：中段替换为摘要、保护段保留、沉淀�
   assert.equal(messages[0]!.role, 'assistant');
   assert.equal(messages[1]!.content, '帮我调研一下 XX 主题');
   // 压缩点是一条带说明的 user 摘要消息
-  const compacted = messages.find((m) => m.role === 'user' && m.content?.includes('此前对话已被压缩'));
+  const compacted = messages.find((m) => m.role === 'user' && textOfContent(m.content).includes('此前对话已被压缩'));
   assert.ok(compacted);
-  assert.ok(compacted!.content!.includes('search_kb'));
+  assert.ok(textOfContent(compacted!.content).includes('search_kb'));
 
   // 沉淀文档已创建，标题与来源标注正确
   const page = db

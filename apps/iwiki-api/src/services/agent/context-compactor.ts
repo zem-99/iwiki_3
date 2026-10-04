@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid';
 import { db } from '../../db/init.js';
-import type { ChatMessage } from '../openai-chat.js';
+import { imageUrlsOfContent, textOfContent, type ChatMessage } from '../openai-chat.js';
 import { getModelContextWindow } from '../platform-settings.js';
 import { indexPageAsync } from '../rag-index.js';
 import { personalSpaceId } from '../personal-space.js';
@@ -33,34 +33,48 @@ export function estimateTokens(text: string): number {
   return Math.ceil((text?.length ?? 0) * 0.75);
 }
 
+/**
+ * 图片按固定 token 成本估算（多模态模型的视觉 token 一般几百到一千多）。
+ * 绝不能按 data URL 的字符数估算——一张 8MB 图 base64 上千万字符，
+ * 会瞬间把「窗口占用」顶到 100% 并误触发压缩。
+ */
+export const IMAGE_TOKEN_COST = 1500;
+
 export function estimateMessagesTokens(messages: ChatMessage[]): number {
   let chars = 0;
+  let imageTokens = 0;
   for (const message of messages) {
-    chars += message.content?.length ?? 0;
+    chars += textOfContent(message.content).length;
+    imageTokens += imageUrlsOfContent(message.content).length * IMAGE_TOKEN_COST;
     for (const call of message.tool_calls ?? []) {
       chars += (call.function?.name?.length ?? 0) + (call.function?.arguments?.length ?? 0) + 32;
     }
   }
-  return Math.ceil(chars * 0.75);
+  return Math.ceil(chars * 0.75) + imageTokens;
 }
 
 /** 压缩时的消息片段整理：tool 结果 / assistant 正文 / 工具调用各自摘一段 */
 function fragmentize(message: ChatMessage): string {
+  // 多模态 content 必须先取文字段：直接对数组 slice 会把 [object Object] 写进沉淀文档
+  const text = textOfContent(message.content);
+  const imageUrls = imageUrlsOfContent(message.content);
+  // 图片只留原图地址（短），压缩后模型仍可 read_image 回读
+  const imageNote = imageUrls.length ? `【含 ${imageUrls.length} 张图片，原图：${imageUrls.slice(0, 5).join(' ')}】` : '';
   if (message.role === 'tool') {
-    return `工具结果：${(message.content ?? '').slice(0, FRAGMENT_MAX_CHARS)}${(message.content?.length ?? 0) > FRAGMENT_MAX_CHARS ? '…' : ''}`;
+    return `工具结果：${text.slice(0, FRAGMENT_MAX_CHARS)}${text.length > FRAGMENT_MAX_CHARS ? '…' : ''}${imageNote}`;
   }
   if (message.role === 'assistant') {
     const calls = (message.tool_calls ?? [])
       .map((call) => `${call.function?.name ?? '?'}(${(call.function?.arguments ?? '').slice(0, 80)})`)
       .join('；');
-    const text = (message.content ?? '').slice(0, FRAGMENT_MAX_CHARS);
+    const body = text.slice(0, FRAGMENT_MAX_CHARS);
     const parts = [
       calls ? `调用了工具：${calls}` : '',
-      text ? `说明/结论：${text}${(message.content?.length ?? 0) > FRAGMENT_MAX_CHARS ? '…' : ''}` : '',
+      body ? `说明/结论：${body}${text.length > FRAGMENT_MAX_CHARS ? '…' : ''}` : '',
     ].filter(Boolean);
     return parts.join('；') || '（空轮次）';
   }
-  return `用户：${(message.content ?? '').slice(0, FRAGMENT_MAX_CHARS)}`;
+  return `用户：${text.slice(0, FRAGMENT_MAX_CHARS)}${imageNote}`;
 }
 
 /** 个人空间里的沉淀文档（没有则创建；返回 null 表示个人空间不可用） */

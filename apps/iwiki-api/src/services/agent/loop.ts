@@ -2,7 +2,10 @@ import {
   streamChatCompletion,
   type ChatMessage,
   type ChatToolCall,
+  type ChatToolDefinition,
+  type StreamCallResult,
   type StreamChunkHandlers,
+  type UsageInfo,
 } from '../openai-chat.js';
 import {
   AGENT_TOOLS,
@@ -12,7 +15,8 @@ import {
   type KbHit,
 } from './tools.js';
 import { loadUserMemoriesForPrompt } from './user-memory.js';
-import { compactAgentContext } from './context-compactor.js';
+import { compactAgentContext, estimateMessagesTokens, estimateTokens } from './context-compactor.js';
+import { getModelContextWindow } from '../platform-settings.js';
 import type { WebSearchHit } from '../web-search.js';
 
 /**
@@ -53,8 +57,45 @@ const SILENCE_NOTICE_MS = 30_000;
 /** 联网类工具名（allowWeb=false 时从工具表中剔除） */
 const WEB_TOOL_NAMES = new Set(['search_web', 'fetch_url']);
 
+/** 状态栏用的 run 级累计用量与耗时 */
+export type AgentUsageTotals = {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  /** 命中缓存的输入 token */
+  cachedTokens: number;
+  /** 未命中缓存的输入 token */
+  cacheMissTokens: number;
+  /** 模型调用次数 */
+  calls: number;
+  /** 已完成的工具调用步数 */
+  steps: number;
+  /** 当前进行到第几轮 */
+  turns: number;
+  /** 模型用时（含重试与续写） */
+  modelMs: number;
+  /** 工具调用累计用时 */
+  toolMs: number;
+  /** 首 token 延迟累计（ttftMsSum / ttftCount 得平均） */
+  ttftMsSum: number;
+  ttftCount: number;
+  /** 上游未返回 usage、数字按字符估算 */
+  estimated: boolean;
+};
+
+/** 上下文占用构成（估算后按真实 prompt_tokens 等比缩放） */
+export type AgentContextUsage = {
+  windowTokens: number;
+  promptTokens: number;
+  system: number;
+  tools: number;
+  dialogue: number;
+  estimated: boolean;
+};
+
 export type AgentSseEvent =
   | { type: 'meta'; model: string; agent: true; maxTurns: number }
+  | { type: 'usage'; turn: number; totals: AgentUsageTotals; context: AgentContextUsage }
   | { type: 'ping'; ts: number }
   | { type: 'cancelled' }
   | { type: 'progress'; stage: string; toolCallId?: string; linkIndex?: number }
@@ -343,6 +384,79 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     { role: 'user', content: opts.question },
   ];
 
+  /* ---------- 状态栏数据：run 级用量/耗时累计 ---------- */
+  const usageTotals: AgentUsageTotals = {
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    cachedTokens: 0,
+    cacheMissTokens: 0,
+    calls: 0,
+    steps: 0,
+    turns: 0,
+    modelMs: 0,
+    toolMs: 0,
+    ttftMsSum: 0,
+    ttftCount: 0,
+    estimated: false,
+  };
+
+  /**
+   * 上下文构成：系统提示词 / 工具定义 / 对话消息三段字符估算，
+   * 再用本轮真实 prompt_tokens 等比缩放（拿不到 usage 时直接用估算值并标 estimated）。
+   */
+  function buildContextUsage(callUsage: UsageInfo | undefined): AgentContextUsage {
+    const windowTokens = getModelContextWindow(model);
+    const estSystem = estimateTokens(fullSystemPrompt);
+    const estTools = availableTools.length ? estimateTokens(JSON.stringify(availableTools)) : 0;
+    // messages[0] 是 system，已在上面单算，避免重复计入
+    const estDialogue = estimateMessagesTokens(messages.slice(1));
+    const estTotal = Math.max(1, estSystem + estTools + estDialogue);
+    const real = callUsage?.promptTokens;
+    const scale = real && real > 0 ? real / estTotal : 1;
+    return {
+      windowTokens,
+      promptTokens: real ?? Math.round(estTotal),
+      system: Math.round(estSystem * scale),
+      tools: Math.round(estTools * scale),
+      dialogue: Math.round(estDialogue * scale),
+      estimated: !callUsage,
+    };
+  }
+
+  /** 每轮模型调用后把累计值作为一条小事件发出（非终态，journal/重放天然支持） */
+  function emitUsage(turn: number, callResult: StreamCallResult): void {
+    usageTotals.calls += 1;
+    usageTotals.turns = turn;
+    usageTotals.modelMs += callResult.timing.durationMs;
+    if (callResult.timing.ttftMs !== null) {
+      usageTotals.ttftMsSum += callResult.timing.ttftMs;
+      usageTotals.ttftCount += 1;
+    }
+    if (callResult.usage) {
+      usageTotals.promptTokens += callResult.usage.promptTokens;
+      usageTotals.completionTokens += callResult.usage.completionTokens;
+      usageTotals.totalTokens += callResult.usage.totalTokens;
+      usageTotals.cachedTokens += callResult.usage.cachedTokens;
+      usageTotals.cacheMissTokens += callResult.usage.cacheMissTokens;
+    } else {
+      // 上游没给 usage：标记为估算，前端加「≈」提示，别把估算当精确值展示
+      usageTotals.estimated = true;
+    }
+    writeTouched({
+      type: 'usage',
+      turn,
+      totals: { ...usageTotals },
+      context: buildContextUsage(callResult.usage),
+    });
+    if (callResult.imagesDropped > 0) {
+      writeTouched({
+        type: 'interlude',
+        content: `当前模型不支持图片输入，本次已忽略 ${callResult.imagesDropped} 张图片并按纯文本继续。`,
+      });
+    }
+  }
+
   const kbByPage = new Map<string, KbHit>();
   const webByUrl = new Map<string, WebSearchHit>();
   const notes: AgentNoteRef[] = [];
@@ -391,10 +505,10 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     callMessages: ChatMessage[],
     handlers: StreamChunkHandlers,
     callOpts: { tool_choice?: 'auto' | 'none' | 'required'; turn?: number } = {}
-  ): Promise<void> {
+  ): Promise<StreamCallResult> {
     let retries = 0;
     try {
-      await streamChatCompletion(callMessages, handlers, model, {
+      return await streamChatCompletion(callMessages, handlers, model, {
         tools: availableTools,
         tool_choice: callOpts.tool_choice,
         signal,
@@ -475,8 +589,9 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       let streamedAnswer = '';
 
       const stopPing = startPing();
+      let callResult: StreamCallResult;
       try {
-        await callModel(
+        callResult = await callModel(
           messages,
           {
             onThinking: (text) => {
@@ -500,6 +615,8 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       }
 
       if (isAborted()) return;
+      // 每轮模型调用后更新状态栏数据（先于工具执行，保证 done 之前一定已发）
+      emitUsage(turn, callResult);
 
       // 无工具调用 → streamedAnswer 即终稿，结束
       if (!toolCalls.length) {
@@ -582,6 +699,10 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           ms = Date.now() - started;
         }
 
+        // 状态栏：工具耗时与步数
+        usageTotals.steps += 1;
+        usageTotals.toolMs += ms;
+
         writeTouched({
           type: 'tool_result',
           id: call.id,
@@ -636,7 +757,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       content: `已经执行了 ${MAX_TURNS} 轮工具调用，请基于以上已获取的信息直接给出最终回答，不要再调用工具。`,
     });
     let finalAnswer = '';
-    await callModel(
+    const finalResult = await callModel(
       messages,
       {
         onThinking: (text) => {
@@ -650,6 +771,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       },
       { tool_choice: 'none', turn: MAX_TURNS }
     );
+    emitUsage(MAX_TURNS, finalResult);
     writeTouched({
       type: 'done',
       kbCitations: [...kbByPage.values()],
