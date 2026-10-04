@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { nanoid } from 'nanoid';
 import { db } from '../db/init.js';
 import { authMiddleware } from '../middleware/auth.js';
 import {
@@ -34,7 +33,7 @@ import {
   getUserById,
 } from '../services/permission.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
-import type { PermissionMode, SpaceAccessRole, Visibility } from '../types.js';
+import type { SpaceAccessRole, Visibility } from '../types.js';
 import { deleteOwnPage, publishPageToSpace } from '../services/page-publish.js';
 import { getAssignmentEditLock } from './assignments.js';
 import { broadcastCatalogChange, broadcastPageMetaChange } from '../websocket-server-new.js';
@@ -49,8 +48,8 @@ import { hasStructuredConfig, normalizePageConfig, PAGE_TYPES, parsePageType, ty
 import {
   normalizeMarkdownContent,
   parseEditorMode,
-  resolveCreateEditorMode,
 } from '../services/markdown-normalize.js';
+import { createPage } from '../services/page-create.js';
 
 import { listTrashedPages, restorePageRecursive } from '../services/page-delete.js';
 
@@ -1011,139 +1010,17 @@ router.post('/:pageId/view', authMiddleware, (req, res) => {
 });
 
 router.post('/', authMiddleware, (req, res) => {
-  const {
-    spaceId,
-    title,
-    parentId = null,
-    // 不给 visibility 默认值：未显式指定时走「继承父文档/所属空间」，
-    // 否则继承分支是死代码，裸 API 建出来的文档一律 public（越权泄漏面）
-    visibility,
-    allowedUserIds,
-    allowedTeams,
-    editorUserIds = [],
-    content = '',
-    editorMode,
-    collabMode,
-    pageType,
-    pageConfig,
-    allowAllEdit = false,
-    published = true,
-  } = req.body as {
-    spaceId?: string;
-    title?: string;
-    parentId?: string | null;
-    visibility?: Visibility;
-    allowedUserIds?: string[];
-    allowedTeams?: { teamId: string; role: SpaceAccessRole }[];
-    editorUserIds?: string[];
-    content?: string;
-    editorMode?: string;
-    collabMode?: string;
-    pageType?: string;
-    pageConfig?: unknown;
-    allowAllEdit?: boolean;
-    published?: boolean;
-  };
-  if (!spaceId || !title?.trim()) {
-    res.status(400).json({ error: '缺少 spaceId 或 title' });
-    return;
+  try {
+    const page = createPage({
+      ...(req.body as Record<string, unknown>),
+      actorUserId: req.user!.id,
+      actorUserRole: req.user!.role,
+    });
+    res.status(201).json({ page });
+  } catch (error) {
+    const failure = error as Error & { status?: number };
+    res.status(failure.status ?? 500).json({ error: failure.message || '创建文档失败' });
   }
-  const spaceRow = getSpaceRow(spaceId);
-  if (!spaceRow) {
-    res.status(404).json({ error: '空间不存在' });
-    return;
-  }
-  const space = mapSpace(spaceRow);
-  const userId = req.user!.id;
-  if (!canCreateInSpace(space, userId, req.user!.role)) {
-    res.status(403).json({ error: '无权在该空间创建文档' });
-    return;
-  }
-  if (parentId) {
-    const parentRow = db.prepare('SELECT * FROM pages WHERE id = ?').get(parentId) as Parameters<typeof mapPage>[0] | undefined;
-    if (!parentRow || parentRow.space_id !== spaceId || !canViewPage(mapPage(parentRow), space, userId, getGrantedPageIds(userId))) {
-      res.status(400).json({ error: '父文档不存在或无权访问' });
-      return;
-    }
-  }
-  /*
-   * 权限继承（快照式）+ 新建默认私密，两套语义合并：
-   * - 显式传了 visibility：按显式来，标记 custom（模板/导入/创建菜单带权限等旧流程）。
-   * - 没传：继承父文档/所属空间（私密/指定成员空间里新建的文档继承限制，
-   *   不再莫名其妙变成公开——master 的权限继承）；继承结果是 public 时
-   *   回落为 private（对标腾讯文档：新建默认「仅我可见」，进入文档后由用户
-   *   在分享/权限弹窗里改——C 的产品决定）。真正继承了限制的标记为 inherit，
-   *   移动时跟随目标位置重算；套用默认私密的标记为 custom，移动不再覆盖。
-   */
-  const inherited = resolveInheritedPermission({ parentPageId: parentId, space });
-  const vis: Visibility =
-    visibility ?? (inherited.visibility === 'public' ? 'private' : inherited.visibility);
-  const permissionMode: PermissionMode =
-    visibility === undefined && vis === inherited.visibility ? 'inherit' : 'custom';
-  /*
-   * 区分「没传」与「传了空数组」：前端建文档不应再固定传 allowedUserIds=[]，
-   * 那会把继承来的白名单 / 用户组授权静默清空——组成员自己都看不了
-   * （历史反向 bug 的根源）。只有显式传了数组才覆盖继承值。
-   */
-  const allowed =
-    vis === 'public'
-      ? []
-      : withCreatorAllowed(userId, Array.isArray(allowedUserIds) ? allowedUserIds : inherited.allowedUserIds);
-  const teams = normalizeTeamGrants(
-    Array.isArray(allowedTeams) ? allowedTeams : inherited.allowedTeams
-  );
-  const rawContent = typeof content === 'string' ? content : '';
-  const normalizedContent = normalizeMarkdownContent(rawContent);
-  const mode = resolveCreateEditorMode(editorMode, normalizedContent);
-  const type = parsePageType(pageType ?? (mode === 'markdown' ? 'md' : 'doc'));
-  const config = normalizePageConfig(type, pageConfig);
-  const collab = collabMode === 'normal' ? 'normal' : 'collab';
-  // 空间配额：新增文档占用 1 篇 + 正文字节数（含祖先空间配额）
-  if (
-    !ensureSpaceQuota(res, spaceId, {
-      pages: 1,
-      bytes: Buffer.byteLength(normalizedContent, 'utf8'),
-    })
-  ) {
-    return;
-  }
-  const id = `page-${nanoid(8)}`;
-  const now = new Date().toISOString().slice(0, 10);
-  // 去发布化：新建即落库且默认 published=1（靠权限控制谁能看，对标腾讯文档）。
-  // 显式传 published=false 仍可创建未发布草稿（模板/导入等旧流程兼容）。
-  db.prepare(`
-    INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count, updated_at, editor_mode, published, collab_mode, page_type, page_config, allow_all_edit, permission_mode)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    id,
-    spaceId,
-    parentId,
-    title.trim(),
-    normalizedContent,
-    vis,
-    req.user!.id,
-    now,
-    mode,
-    published ? 1 : 0,
-    collab,
-    type,
-    JSON.stringify(config),
-    allowAllEdit ? 1 : 0,
-    permissionMode
-  );
-  setAllowedUsers('page', id, allowed);
-  setAllowedPageTeams(id, teams);
-  recordPageEditors(id, userId, userId, editorUserIds);
-  db.prepare('UPDATE spaces SET updated_at = ? WHERE id = ?').run(now, spaceId);
-  const page = mapPage(
-    db.prepare('SELECT * FROM pages WHERE id = ?').get(id) as Parameters<typeof mapPage>[0]
-  );
-  if (normalizedContent.trim()) {
-    indexPageAsync(page.id, page.title, page.content);
-  }
-  // 通知其他在线客户端刷新该空间的文档列表/目录树
-  broadcastCatalogChange(page.spaceId, page.parentId ?? null);
-  res.status(201).json({ page });
 });
 
 /**
