@@ -160,6 +160,26 @@ worktree: C:\Users\huang\iwiki-worktrees\cXX-<short-name>
 
 M0 检查后才 merge。
 
+## 2.3 模型调度与可核验性
+
+目标模型分配：
+
+- M0：GPT-5.6 Sol Medium。
+- C04、C05、C06、C08、C09、C10、C11、C12、C13、C15：GPT-5.6 Terra Medium。
+- C07、C14、C16：GPT-5.6 Sol High；最终 review 和 merge 前检查也必须由 Sol High 完成。
+- C17：GPT-5.6 Luna；不可用时使用 Terra Medium。
+
+执行规则：
+
+1. 独立 Codex conversation/session 必须在该 conversation 中选择目标模型。
+2. multi-agent subagent 只有在创建调用明确支持相应 model/effort override 时，才可声称应用了该配置。
+3. 若运行时不提供 model/effort 查询，状态输出必须写 `UNKNOWN`，并可另列 spawn 时请求的配置；不得把计划值或 spawn 请求值冒充为运行时实测值。
+4. 当前调度环境未暴露的模型不可伪装为已切换；保留现有 branch/worktree/代码进度，待可用的正确模型从下一 turn 继续。
+5. Terra Medium 对同一问题连续失败两轮后升级 Terra High；仍失败再升级 Sol High。
+6. 普通 CRUD/UI 不无故升级到 Sol High。
+7. 每次创建 worker 后输出：`CXX | actual model | actual reasoning | branch | worktree`。无法核验 actual 值时写 `UNKNOWN`。
+8. 模型切换不得导致重做已经完成的代码。
+
 ---
 
 # 3. 统一状态板
