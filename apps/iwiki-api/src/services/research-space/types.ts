@@ -134,6 +134,16 @@ export interface MeetingScheduleDto {
   version: number;
 }
 
+export interface ResearchGroupDto {
+  id: string;
+  kind: ResearchGroupKind;
+  name: string;
+  description: string;
+  status: 'active' | 'inactive';
+  professorIds: string[];
+  version: number;
+}
+
 export interface CompetitionDto {
   id: string;
   name: string;
