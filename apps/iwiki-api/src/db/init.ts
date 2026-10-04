@@ -3,6 +3,7 @@ import { mkdirSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import * as sqliteVec from 'sqlite-vec';
+import { ensureResearchSpaceSchema } from './research-space-schema.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.IWIKI_DATA_DIR ?? join(__dirname, '../../data');
@@ -324,6 +325,7 @@ export function initSchema() {
   ensureCodeWikiProUsageTable();
   ensureTeamJoinTables();
   ensureGlossaryTermsTable();
+  ensureResearchSpaceSchema(db);
 }
 
 /**
@@ -984,6 +986,27 @@ export function isSeeded(): boolean {
 export function resetDatabase() {
   db.exec('PRAGMA foreign_keys = OFF');
   const tables = [
+    // 科研与项目空间：先删依赖表，再删根实体。
+    'research_sync_logs',
+    'research_domain_events',
+    'research_managed_sections',
+    'research_knowledge_refs',
+    'research_space_admins',
+    'research_professor_document_bindings',
+    'research_team_post_roles',
+    'research_team_posts',
+    'research_recruitments',
+    'research_project_professors',
+    'research_projects',
+    'research_activities',
+    'research_competitions',
+    'research_meeting_schedules',
+    'research_group_professors',
+    'research_groups',
+    'research_professor_directions',
+    'research_directions',
+    'research_professors',
+    'research_import_runs',
     'audit_logs',
     'page_annotations',
     'page_comments',
