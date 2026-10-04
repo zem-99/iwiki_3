@@ -10,6 +10,7 @@ import {
   NAV_ICON_SPACES,
   NAV_ICON_STROKE_WIDTH,
   NAV_ICON_TEAMS,
+  NAV_ICON_RESEARCH,
   type NavIcon,
 } from '@/constants/nav-icons';
 
@@ -29,6 +30,7 @@ interface RailItem {
 /** 一级导航：只放「去哪」，搜索/通知/账号都收敛到顶栏，避免重复入口 */
 const items = computed<RailItem[]>(() => {
   const list: RailItem[] = [
+    { key: 'research-space', label: '科研与项目空间', to: 'research-professors', icon: NAV_ICON_RESEARCH },
     { key: 'spaces', label: '知识库', to: 'spaces', icon: NAV_ICON_SPACES },
     { key: 'my-documents', label: '我的文档', to: 'my-documents', icon: NAV_ICON_DOCUMENTS },
     { key: 'assignments', label: '收集', to: 'my-assignments', icon: NAV_ICON_ASSIGNMENTS },
@@ -48,11 +50,18 @@ const items = computed<RailItem[]>(() => {
 
 /** 文档相关路由都算「知识库」的激活态 */
 const DOC_ROUTES = ['spaces', 'space', 'space-catalog', 'page', 'page-edit', 'page-conflict'];
+const RESEARCH_ROUTES = [
+  'research-professors',
+  'research-directions',
+  'research-meetings',
+  'research-projects',
+];
 /** 作业相关路由（全局入口与空间内作业页）都算「作业」的激活态 */
 const ASSIGNMENT_ROUTES = ['my-assignments', 'space-assignments'];
 
 const isActive = (item: RailItem) => {
   if (item.key === 'spaces') return DOC_ROUTES.includes(String(route.name));
+  if (item.key === 'research-space') return RESEARCH_ROUTES.includes(String(route.name));
   if (item.key === 'assignments') return ASSIGNMENT_ROUTES.includes(String(route.name));
   return route.name === item.to;
 };

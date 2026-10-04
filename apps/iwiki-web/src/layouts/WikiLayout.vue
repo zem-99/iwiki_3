@@ -41,6 +41,14 @@ const showSidebar = computed(() =>
 );
 
 const isDocPage = computed(() => route.name === 'page' || route.name === 'page-edit');
+const isResearchPage = computed(() =>
+  [
+    'research-professors',
+    'research-directions',
+    'research-meetings',
+    'research-projects',
+  ].includes(String(route.name))
+);
 
 /**
  * 移动端底部标签栏：只在「浏览型」页面出现。
@@ -74,6 +82,7 @@ const showMobileTabBar = computed(
             'iwiki-main--with-sidebar': showSidebar,
             'iwiki-main--search': ui.searchOpen,
             'iwiki-main--tabbar': showMobileTabBar,
+            'iwiki-main--research': isResearchPage,
           }"
         >
           <WikiInlineSearch v-if="ui.searchOpen" />
@@ -156,6 +165,10 @@ const showMobileTabBar = computed(
 .iwiki-main--search {
   padding: 0;
   background: var(--iwiki-card);
+}
+.iwiki-main--research {
+  padding: 0;
+  background: var(--iwiki-bg);
 }
 .iwiki-main__view {
   flex: 1;

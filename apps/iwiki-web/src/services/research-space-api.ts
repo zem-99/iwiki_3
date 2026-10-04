@@ -1,0 +1,138 @@
+import { apiUrl } from '@/config/api-base';
+import { getToken } from '@/services/api';
+import type {
+  ActivityDto,
+  ActivityListQuery,
+  CompetitionDto,
+  CompetitionListQuery,
+  DirectionListQuery,
+  MeetingListQuery,
+  MeetingScheduleDto,
+  PageResult,
+  ProfessorCardDto,
+  ProfessorDocumentTargetDto,
+  ProfessorListQuery,
+  ProjectDto,
+  ProjectListQuery,
+  RecruitmentDto,
+  RecruitmentListQuery,
+  ResearchApiErrorBody,
+  ResearchDirectionDto,
+  TeamPostDto,
+  TeamPostListQuery,
+} from '@/types/research-space';
+
+const BASE = '/research-space';
+
+export class ResearchApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string,
+    readonly requestId?: string,
+    readonly details?: Record<string, unknown>
+  ) {
+    super(message);
+    this.name = 'ResearchApiError';
+  }
+}
+
+type Query = Record<string, string | number | boolean | null | undefined>;
+
+function withQuery(path: string, query: Query = {}) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
+  }
+  const suffix = params.toString();
+  return suffix ? `${path}?${suffix}` : path;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const headers = new Headers(init.headers);
+  headers.set('Accept', 'application/json');
+  if (init.body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+
+  let response: Response;
+  try {
+    response = await fetch(apiUrl(path), { ...init, headers });
+  } catch {
+    throw new ResearchApiError('无法连接科研空间服务，请稍后重试。', 0, 'NETWORK_ERROR');
+  }
+
+  const body = (await response.json().catch(() => ({}))) as Partial<ResearchApiErrorBody>;
+  if (!response.ok) {
+    throw new ResearchApiError(
+      body.error || `科研空间请求失败 (${response.status})`,
+      response.status,
+      body.code || 'REQUEST_FAILED',
+      body.requestId,
+      body.details
+    );
+  }
+  return body as T;
+}
+
+function get<T>(path: string, query?: Query) {
+  return request<T>(withQuery(`${BASE}${path}`, query));
+}
+
+export const researchSpaceApi = {
+  getProfessors(query: ProfessorListQuery = {}) {
+    return get<PageResult<ProfessorCardDto>>('/professors', query);
+  },
+  getProfessor(professorId: string) {
+    return get<ProfessorCardDto>(`/professors/${encodeURIComponent(professorId)}`);
+  },
+  getProfessorDocument(professorId: string) {
+    return get<ProfessorDocumentTargetDto>(`/professors/${encodeURIComponent(professorId)}/document`);
+  },
+  getDirections(query: DirectionListQuery = {}) {
+    return get<PageResult<ResearchDirectionDto>>('/directions', query);
+  },
+  getDirection(directionId: string) {
+    return get<ResearchDirectionDto>(`/directions/${encodeURIComponent(directionId)}`);
+  },
+  getDirectionProfessors(directionId: string, query: Pick<ProfessorListQuery, 'page' | 'pageSize'> = {}) {
+    return get<PageResult<ProfessorCardDto>>(`/directions/${encodeURIComponent(directionId)}/professors`, query);
+  },
+  getMeetings(query: MeetingListQuery = {}) {
+    return get<PageResult<MeetingScheduleDto>>('/meetings', query);
+  },
+  getCompetitions(query: CompetitionListQuery = {}) {
+    return get<PageResult<CompetitionDto>>('/competitions', query);
+  },
+  getCompetition(competitionId: string) {
+    return get<CompetitionDto>(`/competitions/${encodeURIComponent(competitionId)}`);
+  },
+  getActivities(query: ActivityListQuery = {}) {
+    return get<PageResult<ActivityDto>>('/activities', query);
+  },
+  getActivity(activityId: string) {
+    return get<ActivityDto>(`/activities/${encodeURIComponent(activityId)}`);
+  },
+  getProjects(query: ProjectListQuery = {}) {
+    return get<PageResult<ProjectDto>>('/projects', query);
+  },
+  getProject(projectId: string) {
+    return get<ProjectDto>(`/projects/${encodeURIComponent(projectId)}`);
+  },
+  getRecruitments(query: RecruitmentListQuery = {}) {
+    return get<PageResult<RecruitmentDto>>('/recruitments', query);
+  },
+  getRecruitment(recruitmentId: string) {
+    return get<RecruitmentDto>(`/recruitments/${encodeURIComponent(recruitmentId)}`);
+  },
+  getTeamPosts(query: TeamPostListQuery = {}) {
+    return get<PageResult<TeamPostDto>>('/team-posts', query);
+  },
+  getTeamPost(teamPostId: string) {
+    return get<TeamPostDto>(`/team-posts/${encodeURIComponent(teamPostId)}`);
+  },
+};
+
+export type { PageResult } from '@/types/research-space';

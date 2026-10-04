@@ -4,6 +4,11 @@ import { useRoute, useRouter } from 'vue-router';
 import {
   NAV_ICON_DOCUMENTS,
   NAV_ICON_PROFILE,
+  NAV_ICON_RESEARCH,
+  NAV_ICON_RESEARCH_DIRECTIONS,
+  NAV_ICON_RESEARCH_MEETINGS,
+  NAV_ICON_RESEARCH_PROFESSORS,
+  NAV_ICON_RESEARCH_PROJECTS,
   NAV_ICON_SPACES,
   NAV_ICON_STROKE_WIDTH,
   NAV_ICON_TEAMS,
@@ -26,16 +31,30 @@ interface TabItem {
 }
 
 const DOC_ROUTES = ['spaces', 'space', 'space-catalog', 'page', 'page-edit', 'page-conflict'];
+const RESEARCH_TABS: TabItem[] = [
+  { key: 'research-professors', label: '导师库', to: 'research-professors', icon: NAV_ICON_RESEARCH_PROFESSORS },
+  { key: 'research-directions', label: '研究方向', to: 'research-directions', icon: NAV_ICON_RESEARCH_DIRECTIONS },
+  { key: 'research-meetings', label: '组会橱窗', to: 'research-meetings', icon: NAV_ICON_RESEARCH_MEETINGS },
+  { key: 'research-projects', label: '项目与竞赛', to: 'research-projects', icon: NAV_ICON_RESEARCH_PROJECTS },
+];
 
-const items = computed<TabItem[]>(() => [
-  { key: 'spaces', label: '知识库', to: 'spaces', icon: NAV_ICON_SPACES },
-  { key: 'my-documents', label: '我的文档', to: 'my-documents', icon: NAV_ICON_DOCUMENTS },
-  { key: 'teams', label: '用户组', to: 'teams', icon: NAV_ICON_TEAMS },
-  { key: 'profile', label: '我的', to: 'profile', icon: NAV_ICON_PROFILE },
-]);
+const RESEARCH_ROUTE_NAMES = new Set(RESEARCH_TABS.map((item) => item.to));
+const items = computed<TabItem[]>(() =>
+  RESEARCH_ROUTE_NAMES.has(String(route.name))
+    ? RESEARCH_TABS
+    : [
+        { key: 'spaces', label: '知识库', to: 'spaces', icon: NAV_ICON_SPACES },
+        { key: 'my-documents', label: '我的文档', to: 'my-documents', icon: NAV_ICON_DOCUMENTS },
+        { key: 'teams', label: '用户组', to: 'teams', icon: NAV_ICON_TEAMS },
+        { key: 'profile', label: '我的', to: 'profile', icon: NAV_ICON_PROFILE },
+        { key: 'research-space', label: '科研空间', to: 'research-professors', icon: NAV_ICON_RESEARCH },
+      ]
+);
 
 function isActive(item: TabItem) {
   if (item.key === 'spaces') return DOC_ROUTES.includes(String(route.name));
+  if (item.key === 'research-space') return RESEARCH_ROUTE_NAMES.has(String(route.name));
+  if (item.key.startsWith('research-')) return route.name === item.to;
   return route.name === item.to;
 }
 
