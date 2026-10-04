@@ -91,6 +91,12 @@ export const researchSpaceApi = {
   getProfessorDocument(professorId: string) {
     return get<ProfessorDocumentTargetDto>(`/professors/${encodeURIComponent(professorId)}/document`);
   },
+  createProfessorDocument(professorId: string) {
+    return request<{ documentId: string }>(`${BASE}/professors/${encodeURIComponent(professorId)}/document:get-or-create`, { method: 'POST' });
+  },
+  getResearchAdmins() {
+    return get<{ admins: Array<{ userId: string; name: string; addedBy: string | null; createdAt: string }> }>('/admins');
+  },
   getDirections(query: DirectionListQuery = {}) {
     return get<PageResult<ResearchDirectionDto>>('/directions', query);
   },
