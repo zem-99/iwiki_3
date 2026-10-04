@@ -1,3 +1,4 @@
+import { assertManagedPageMutation, runHostPageAccessMutation } from './course-resources/managed-page-policy.js';
 import { db } from '../db/init.js';
 import {
   canCreateInSpace,
@@ -49,6 +50,7 @@ export function publishPageToSpace(
     throw new Error('无权在该空间发布');
   }
 
+  assertManagedPageMutation(pageId,'content');
   /*
    * 发布到用户组空间时不能默认 public（否则非组成员凭链接就能看）：
    * 未显式指定权限时，继承目标空间的权限并把所属用户组物化到页面上。
@@ -59,6 +61,7 @@ export function publishPageToSpace(
     vis === 'public' ? [] : withCreatorAllowed(userId, allowedUserIds ?? inherited.allowedUserIds);
   const now = new Date().toISOString().slice(0, 10);
 
+  runHostPageAccessMutation({userId},[pageId],()=>{
   db.prepare(
     'UPDATE pages SET space_id = ?, visibility = ?, editor_id = ?, updated_at = ? WHERE id = ?'
   ).run(targetSpaceId, vis, userId, now, pageId);
@@ -66,6 +69,7 @@ export function publishPageToSpace(
   setAllowedPageTeams(pageId, inherited.allowedTeams);
   db.prepare('UPDATE spaces SET updated_at = ? WHERE id = ?').run(now, targetSpaceId);
 
+  });
   return mapPage(
     db.prepare('SELECT * FROM pages WHERE id = ?').get(pageId) as Parameters<typeof mapPage>[0]
   );

@@ -11,9 +11,25 @@ import { SlButton, SlModal } from '@sse/ui';
 import { removeLocalDraft } from '@/services/local-draft';
 import { isPersonalSpace } from '@/composables/wiki/permission';
 import { useWikiUiStore } from '@/stores/wiki-ui';
+import { api } from '@/services/api';
 
 const router = useRouter();
 const route = useRoute();
+const courseContextReady = ref(false), courseContextFailed = ref(false), managedCourse = ref(false);
+let courseContextGeneration = 0;
+watch([() => route.params.spaceId, () => route.params.pageId], async ([spaceId, pageId]) => {
+  const generation = ++courseContextGeneration;
+  courseContextReady.value = false; courseContextFailed.value = false; managedCourse.value = false;
+  if (pageId === 'new') { courseContextReady.value = true; return; }
+  try {
+    const context = await api.getCourseContext(String(spaceId), String(pageId));
+    if (generation !== courseContextGeneration) return;
+    managedCourse.value = context.kind === 'course';
+    if (managedCourse.value) await router.replace({ name: 'page', params: { spaceId, pageId }, query: context.canMaintain ? { courseMaintain: '1' } : {} });
+  } catch { if (generation === courseContextGeneration) courseContextFailed.value = true; }
+  finally { if (generation === courseContextGeneration) courseContextReady.value = true; }
+}, { immediate: true });
+onBeforeUnmount(() => { courseContextGeneration++; });
 
 const editor = usePageEditor();
 const {
@@ -281,8 +297,11 @@ onBeforeRouteLeave(async (_to, _from, next) => {
 </script>
 
 <template>
+  <div v-if="!courseContextReady" class="doc-edit__not-found" role="status">正在确认文档编辑方式…</div>
+  <div v-else-if="courseContextFailed" class="doc-edit__not-found" role="alert">文档编辑方式加载失败，请刷新重试。</div>
+  <div v-else-if="managedCourse" class="doc-edit__not-found" role="status">课程索引由登记生成，请使用课程维护入口。</div>
   <div
-    v-if="(page || isDraftNew) && canEdit"
+    v-else-if="(page || isDraftNew) && canEdit"
     class="doc-edit iwiki-animate-in"
     :class="{ 'doc-edit--slides': pageType === 'slides' }"
   >

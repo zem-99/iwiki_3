@@ -1,3 +1,4 @@
+import { isManagedIndex } from './course-resources/managed-page-policy.js';
 import { nanoid } from 'nanoid';
 import { db, isVec0Available } from '../db/init.js';
 import { chunkIds, mapPage } from './permission.js';
@@ -105,12 +106,20 @@ export function pruneOrphanRagVectors(): number {
 }
 
 export async function indexPage(pageId: string, title: string, content: string): Promise<number> {
+  const readCurrent=()=>db.prepare('SELECT title,content,latest_rev_no,deleted_at FROM pages WHERE id=?').get(pageId) as
+    {title:string;content:string;latest_rev_no:number|null;deleted_at:string|null}|undefined;
+  const source=readCurrent();
+  if (!source || source.deleted_at || !isRagVectorConfigured()) return 0;
+  if (isManagedIndex(pageId)) {title=source.title;content=source.content;}
+  else if (title!==source.title || content!==source.content) return 0;
+  const isCurrent=()=>{
+    const current=readCurrent();
+    return Boolean(current && !current.deleted_at && current.title===source.title && current.content===source.content
+      && current.latest_rev_no===source.latest_rev_no);
+  };
+  // Superseded snapshots must never remove newer chunks or serialize obsolete shared content.
+  if (!isCurrent()) return 0;
   deletePageRagChunks(pageId);
-
-  const isActive = () => Boolean(
-    db.prepare('SELECT 1 FROM pages WHERE id = ? AND deleted_at IS NULL').get(pageId)
-  );
-  if (!isActive() || !isRagVectorConfigured()) return 0;
 
   const chunks = buildPageChunks(title, content);
   if (!chunks.length) return 0;
@@ -126,11 +135,9 @@ export async function indexPage(pageId: string, title: string, content: string):
   for (let start = 0; start < chunks.length; start += EMBED_BATCH) {
     const batch = chunks.slice(start, start + EMBED_BATCH);
     const vectors = await createEmbeddings(batch.map((c) => c.embedText));
-    // Deletion can happen while the embedding request is in flight.
-    if (!isActive()) {
-      deletePageRagChunks(pageId);
-      return 0;
-    }
+    // ACL invalidation or a newer revision can commit while embeddings are in flight.
+    // The mutating transaction already removed old chunks; never delete a newer job's result.
+    if (!isCurrent()) return 0;
     const firstVec = vectors.find((v) => v.length > 0);
     if (firstVec && isVec0Available()) ensureRagVec0(firstVec.length);
     const insertVec =

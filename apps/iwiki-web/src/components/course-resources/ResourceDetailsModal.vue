@@ -1,0 +1,50 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import type { Resource, Teacher } from '@/types/course-resources';
+import { appPath } from '@/utils/app-path';
+const props = defineProps<{ open: boolean; resource: Resource | null; teacher?: Teacher | null; spaceId?: string; downloadable?: boolean }>();
+const emit = defineEmits<{ 'update:open': [open: boolean]; download: [id: string]; report: [resource: Resource]; openDocument: [resource: Resource] }>();
+const dialog = ref<HTMLDialogElement>();
+function containFocus(event: KeyboardEvent) {
+  if (event.key !== 'Tab' || !dialog.value) return;
+  const controls = Array.from(dialog.value.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]'))
+    .filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0);
+  const first = controls[0], last = controls[controls.length - 1];
+  if (!first || !last) { event.preventDefault(); dialog.value.focus(); return; }
+  if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.value)) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog.value)) { event.preventDefault(); first.focus(); }
+}
+const href = computed(() => props.resource && props.spaceId ? appPath(`/space/${encodeURIComponent(props.spaceId)}/page/${encodeURIComponent(props.resource.pageId)}`) : undefined);
+const size = computed(() => !props.resource ? '' : props.resource.sizeBytes < 1048576 ? `${(props.resource.sizeBytes / 1024).toFixed(1)} KiB` : `${(props.resource.sizeBytes / 1048576).toFixed(1)} MiB`);
+const previewSupported = computed(() => Boolean(props.resource && /\.(pdf|txt|md|png|jpe?g|gif|webp)$/i.test(props.resource.originalName)));
+watch(() => props.open, async open => { await nextTick(); if (open && !dialog.value?.open) dialog.value?.showModal(); else if (!open && dialog.value?.open) dialog.value.close(); }, { immediate: true });
+onBeforeUnmount(() => dialog.value?.close());
+</script>
+
+<template>
+  <dialog ref="dialog" class="resource-details" aria-labelledby="resource-details-title" @keydown="containFocus" @close="emit('update:open', false)" @cancel.prevent="emit('update:open', false)" @click="($event.target === dialog) && emit('update:open', false)">
+    <template v-if="resource">
+      <header><div><span class="resource-details__kind">{{ resource.kind }}</span><h3 id="resource-details-title">{{ resource.title }}</h3></div><button type="button" class="resource-details__close" aria-label="关闭资料详情" autofocus @click="emit('update:open', false)">×</button></header>
+      <dl><dt>教师</dt><dd>{{ teacher?.name ?? '未登记教师' }}</dd><dt>教学年份 / 学期</dt><dd>{{ resource.year }}年 · {{ resource.semester }}</dd><dt>贡献时间</dt><dd>{{ resource.createdAt.replace('T', ' ').replace('Z', ' UTC') }}</dd><dt>原文件名</dt><dd>{{ resource.originalName }}</dd><dt>文件大小</dt><dd>{{ size }}</dd><dt>补充说明</dt><dd>{{ resource.note || '暂无补充说明' }}</dd></dl>
+      <p v-if="!previewSupported" class="resource-details__hint">此格式不支持直接预览，请下载原文件后打开。</p>
+      <footer><component :is="href ? 'a' : 'button'" :href="href" :type="href ? undefined : 'button'" class="resource-details__document" @click="!href && emit('openDocument', resource)">打开资料文档</component><button type="button" @click="emit('report', resource)">举报</button><button type="button" class="resource-details__download" :disabled="!downloadable || resource.status !== 'active'" @click="emit('download', resource.id)">下载原文件</button></footer>
+    </template>
+  </dialog>
+</template>
+
+<style scoped>
+.resource-details { box-sizing: border-box; width: min(540px,calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 25px; border: 1px solid #cbdff5; border-radius: 15px; background: #fff; color: #173968; box-shadow: 0 8px 30px rgb(38 75 126 / 20%); font-family: 'PingFang SC','Microsoft YaHei',sans-serif; }
+.resource-details::backdrop { background: rgb(21 40 73 / 32%); }
+.resource-details header { display: flex; justify-content: space-between; align-items: flex-start; gap: 15px; }
+.resource-details h3 { margin: 9px 0 24px; font-size: 23px; line-height: 1.4; overflow-wrap: anywhere; }
+.resource-details__kind { padding: 5px 11px; border-radius: 20px; background: #eaf5fe; color: #087bff; font-size: 13px; }
+.resource-details button,.resource-details__document { padding: 10px 14px; border: 1px solid #d5e5f7; border-radius: 9px; background: #fff; color: #2768b3; font: inherit; font-size: 15px; cursor: pointer; text-decoration: none; text-align: center; }
+.resource-details .resource-details__close { padding: 0; width: 30px; height: 30px; border: 0; background: #f0f7fe; font-size: 24px; flex: none; }
+.resource-details dl { display: grid; grid-template-columns: 120px minmax(0,1fr); gap: 15px 12px; margin: 0; font-size: 15px; line-height: 1.5; }
+.resource-details dt { color: #647b9e; }.resource-details dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.resource-details__hint { margin: 22px 0 0; padding: 12px; background: #eff7fd; border-radius: 9px; color: #52688f; font-size: 14px; line-height: 1.6; }
+.resource-details footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+.resource-details .resource-details__download { background: #087bff; color: #fff; border-color: #087bff; }.resource-details button:disabled { opacity: .5; cursor: default; }
+.resource-details button:focus-visible,.resource-details a:focus-visible { outline: 3px solid #087bff; outline-offset: 3px; }
+@media(max-width:600px) { .resource-details { padding: 20px; }.resource-details dl { grid-template-columns: 1fr; gap: 5px; }.resource-details dd { margin-bottom: 10px; }.resource-details footer { justify-content: stretch; }.resource-details footer>* { flex: 1; } }
+</style>

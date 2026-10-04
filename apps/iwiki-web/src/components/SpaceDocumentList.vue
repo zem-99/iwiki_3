@@ -9,9 +9,46 @@ import type {
   SpaceDocumentPublished,
   SpaceDocumentSort,
 } from '@/types/document-list';
+import type { Course, CourseContext, Grade, Resource, Teacher, RegisterResult } from '@/types/course-resources';
+import { useCourseLibrary } from '@/composables/course-resources/useCourseLibrary';
+import CourseLibraryContent from '@/components/course-resources/CourseLibraryContent.vue';
+import CourseContributionModal from '@/components/course-resources/CourseContributionModal.vue';
 
-const props = defineProps<{ spaceId: string }>();
+const props = defineProps<{ spaceId: string; courseContext?: CourseContext | null }>();
 const router = useRouter();
+const registeredLibrary = computed(() => props.courseContext?.kind === 'library' ? props.courseContext.library : null);
+const courseLibraryId = computed(() => registeredLibrary.value?.id ?? '');
+const courseState = useCourseLibrary(courseLibraryId, api);
+const activeGrade = computed(() => {
+  const library = registeredLibrary.value;
+  return library && props.spaceId !== library.rootSpaceId
+    ? (Object.entries(library.gradeSpaceIds).find(([, id]) => id === props.spaceId)?.[0] as Grade | undefined) ?? null : null;
+});
+watch([activeGrade, () => courseState.library.value?.id], ([grade, id]) => {
+  if (id && grade !== courseState.query.value.grade) void courseState.setGrade(grade);
+});
+const contributionOpen = ref(false), contributionCourses = ref<Course[]>([]), contributionTeachers = ref<Teacher[]>([]);
+const contributionNotice = ref('');
+let contributionGeneration = 0;
+watch(courseLibraryId, () => { contributionGeneration++; contributionOpen.value = false; contributionCourses.value = []; contributionTeachers.value = []; contributionNotice.value = ''; });
+async function openContribution() {
+  const id = courseLibraryId.value, generation = ++contributionGeneration;
+  if (!id) return;
+  try {
+    const [lists, teachers] = await Promise.all([
+      Promise.all((['大一','大二','大三','大四','其他'] as Grade[]).map(grade => api.listCourses(id, grade))), api.listTeachers(id),
+    ]);
+    if (generation !== contributionGeneration || id !== courseLibraryId.value) return;
+    contributionCourses.value = lists.flat(); contributionTeachers.value = teachers; contributionOpen.value = true;
+  } catch { if (generation === contributionGeneration) contributionNotice.value = '贡献信息不可用，请重试。'; }
+}
+function courseSearch(q: string) { const library = registeredLibrary.value; if (library) void router.push({ name: 'search', query: { q, mode: 'courses', courseSpaceId: library.rootSpaceId } }); }
+function selectGrade(grade: Grade | null) { const library = registeredLibrary.value; const id = grade ? library?.gradeSpaceIds[grade] : library?.rootSpaceId; if (id) void router.push({ name: 'space', params: { spaceId: id } }); }
+function openCourse(course: Course) { const id = registeredLibrary.value?.gradeSpaceIds[course.grade]; if (id) void router.push({ name: 'page', params: { spaceId: id, pageId: course.indexPageId } }); }
+function openContributionResource(resource: Resource) { const course = contributionCourses.value.find(c => c.id === resource.courseId); const id = course && registeredLibrary.value?.gradeSpaceIds[course.grade]; if (id) void router.push({ name: 'page', params: { spaceId: id, pageId: resource.pageId } }); }
+function courseCreated(course: Course) { if (course.libraryId !== courseLibraryId.value) return; contributionCourses.value = [...contributionCourses.value.filter(c => c.id !== course.id), course]; void courseState.loadLibrary(activeGrade.value); }
+function teacherCreated(teacher: Teacher) { if (teacher.libraryId === courseLibraryId.value) contributionTeachers.value = [...contributionTeachers.value.filter(t => t.id !== teacher.id), teacher]; }
+function registered(result: RegisterResult) { if (!contributionCourses.value.some(c => c.id === result.resource.courseId)) return; contributionNotice.value = result.indexSync === 'pending' ? '资料已登记，课程索引待同步。' : '资料已登记。'; void courseState.loadLibrary(activeGrade.value); }
 
 const PAGE_SIZE = 20;
 
@@ -32,6 +69,7 @@ let requestSeq = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 async function load(targetPage = 1) {
+  if (registeredLibrary.value) { requestSeq++; documents.value = []; total.value = 0; loading.value = false; return; }
   const seq = ++requestSeq;
   loading.value = true;
   error.value = null;
@@ -67,7 +105,7 @@ watch(keyword, () => {
 
 // 排序 / 筛选改动立即重查；切换空间回到第一页
 watch([sort, published, favorited], () => void load(1));
-watch(() => props.spaceId, () => void load(1), { immediate: true });
+watch([() => props.spaceId, registeredLibrary], () => void load(1), { immediate: true });
 
 /* ---- 实时刷新：其他端在任意空间增删改文档/权限时（全平台广播），防抖重查当前列表；
    广播事件低频且服务端按权限过滤，收到即刷可覆盖「子空间文档也列在本空间」的场景 ---- */
@@ -96,6 +134,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  contributionGeneration++;
   if (timer) clearTimeout(timer);
   if (refreshTimer) clearTimeout(refreshTimer);
   unsubCatalog?.();
@@ -136,7 +175,14 @@ function formatTime(iso: string) {
 </script>
 
 <template>
-  <div class="doc-list">
+  <template v-if="registeredLibrary">
+    <CourseLibraryContent :courses="courseState.courses.value" :active-grade="activeGrade" :grade-space-ids="registeredLibrary.gradeSpaceIds"
+      :loading="courseState.loading.value" :error="courseState.error.value" :notice="contributionNotice || courseState.downloadNotice.value"
+      :can-contribute="registeredLibrary.enabled" :query="courseState.query.value.q" @select-grade="selectGrade" @open-course="openCourse" @search="courseSearch" @contribute="openContribution" />
+    <CourseContributionModal v-model:open="contributionOpen" :client="api" :library="registeredLibrary" :courses="contributionCourses" :teachers="contributionTeachers"
+      @registered="registered" @course-created="courseCreated" @teacher-created="teacherCreated" @open-resource="openContributionResource" />
+  </template>
+  <div v-else class="doc-list">
     <div class="doc-list__toolbar">
       <input
         v-model="keyword"

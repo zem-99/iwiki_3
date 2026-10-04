@@ -1,3 +1,4 @@
+import { assertManagedPageMutation } from '../services/course-resources/managed-page-policy.js';
 /**
  * 实时协同编辑（Yjs over WebSocket）
  *
@@ -55,7 +56,10 @@ function resolveCollabRole(pageId: string, user: { id: string; role?: string }):
   const spaceRow = getSpaceRow(page.spaceId);
   if (!spaceRow) return null;
   const space = mapSpace(spaceRow);
-  if (canEditPage(page, space, user.id, user.role)) return 'editor';
+  if (canEditPage(page, space, user.id, user.role)) {
+    assertManagedPageMutation(pageId,'collab');
+    return 'editor';
+  }
   if (canViewPage(page, space, user.id, getGrantedPageIds(user.id))) return 'viewer';
   return null;
 }
@@ -153,6 +157,7 @@ function loadState(pageId: string): Uint8Array | null {
 /** Y.Doc 二进制状态 + 正文快照落盘（版本历史与阅读页保持一致） */
 function persistRoom(room: CollabRoom): void {
   if (!isPageActive(room.pageId)) return;
+  assertManagedPageMutation(room.pageId,'collab');
   const text = room.doc.getText('content').toString();
   const normalized = normalizeMarkdownContent(text);
   const page = db.prepare('SELECT content FROM pages WHERE id = ?').get(room.pageId) as
@@ -188,6 +193,7 @@ function persistRoom(room: CollabRoom): void {
   void enqueueWrite(() => {
     if (room.discarded || !isPageActive(room.pageId)) return;
     try {
+      assertManagedPageMutation(room.pageId,'collab');
       appendRevision(room.pageId, editorUid, normalized);
       // 协同编辑不走 REST 保存：把实际编辑者记入 page_editors，否则成员面板「可编辑」永远看不到他
       if (editorUid !== 'system') {
@@ -439,7 +445,9 @@ function setupConnection(conn: WebSocket, pageId: string, user: CollabUser, role
       return;
     }
     // 权限每条消息实时重算：被移出白名单 / 文档改回 private 后，已连接会话立即降级或断开
-    const freshRole = resolveCollabRole(pageId, user);
+    let freshRole: CollabRole | null;
+    try {freshRole = resolveCollabRole(pageId,user);}
+    catch (error) {conn.close(1008,(error as Error).message);return;}
     if (!freshRole) {
       conn.close(1008, 'Document unavailable');
       return;
@@ -498,7 +506,9 @@ export function setupCollabServer(server: HttpServer): WebSocketServer {
       return;
     }
     // 三态：可编辑→editor（完整协同）；可查看→viewer（只读在线状态）；都否→403
-    const role = resolveCollabRole(pageId, user);
+    let role: CollabRole | null;
+    try {role = resolveCollabRole(pageId,user);}
+    catch {rejectUpgrade(socket,409,'Managed document; use course maintenance form');return;}
     if (!pageId || !role) {
       rejectUpgrade(socket, 403, 'Forbidden');
       return;

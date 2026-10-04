@@ -1,3 +1,4 @@
+import { assertManagedPageMutation } from '../course-resources/managed-page-policy.js';
 import { nanoid } from 'nanoid';
 import { db } from '../../db/init.js';
 import type { ChatMessage } from '../openai-chat.js';
@@ -102,6 +103,7 @@ export function ensureAgentDigestPage(userId: string): { pageId: string } | null
 export function appendAgentDigest(userId: string, body: string): { pageId: string } | null {
   const created = ensureAgentDigestPage(userId);
   if (!created) return null;
+  assertManagedPageMutation(created.pageId,'content');
   const now = new Date().toISOString();
   const row = db.prepare('SELECT content FROM pages WHERE id = ?').get(created.pageId) as
     | { content: string }

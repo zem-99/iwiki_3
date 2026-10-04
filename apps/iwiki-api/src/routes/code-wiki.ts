@@ -41,7 +41,7 @@ router.post('/', authMiddleware, (req, res) => {
     return;
   }
   try {
-    ensureCodeWikiSpace();
+    ensureCodeWikiSpace({userId:req.user!.id});
     const result = registerCodeWiki(req.user!.id, repoUrl.trim(), modelId);
     const status = result.kind === 'created' ? 201 : 200;
     const quotaInfo = getUserCodeWikiQuota(req.user!.id);
@@ -61,7 +61,7 @@ router.post('/', authMiddleware, (req, res) => {
 });
 
 router.get('/me', authMiddleware, (req, res) => {
-  ensureCodeWikiSpace();
+  ensureCodeWikiSpace({userId:req.user!.id});
   const quotaInfo = getUserCodeWikiQuota(req.user!.id);
   const proQuota = getCodeWikiProQuota(req.user!.id);
   res.json({

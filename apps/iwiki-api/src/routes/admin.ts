@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { nanoid } from 'nanoid';
 import { db, ensureAgentNotesPrivate } from '../db/init.js';
+import { runHostSpaceAccessMutation, invalidateAffectedCourseIndexes } from '../services/course-resources/managed-page-policy.js';
 import { resetAllPagePermissions } from '../services/permission-reset.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { requirePlatformAdmin } from '../middleware/platform-admin.js';
@@ -336,20 +337,20 @@ router.get('/rag/reindex/:jobId', (req, res) => {
 /** 【全站权限强制重置】按空间类型归位全部文档可见性，清空页面白名单/组授权（破坏性，需确认） */
 router.post('/permissions/reset-all', (req, res) => {
   try {
-    const stats = resetAllPagePermissions();
+    const stats = resetAllPagePermissions({userId:req.user!.id});
     res.json(stats);
   } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : '重置失败' });
+    res.status((e as {status?:number}).status??500).json({ error: e instanceof Error ? e.message : '重置失败' });
   }
 });
 
 /** 手动收敛存量 Agent 笔记为私有（管理员触发；识别署名头，幂等） */
 router.post('/rag/fix-agent-notes', (req, res) => {
   try {
-    const fixed = ensureAgentNotesPrivate();
+    const fixed = ensureAgentNotesPrivate(ids=>invalidateAffectedCourseIndexes(ids,{userId:req.user!.id}));
     res.json({ fixed });
   } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : '收敛失败' });
+    res.status((e as {status?:number}).status??500).json({ error: e instanceof Error ? e.message : '收敛失败' });
   }
 });
 
@@ -614,6 +615,7 @@ router.put('/spaces/:spaceId', (req, res) => {
     visibility?: Visibility;
     allowedUserIds?: string[];
   };
+  try {runHostSpaceAccessMutation({userId:req.user!.id},req.params.spaceId,()=>{
   if (name?.trim()) {
     db.prepare('UPDATE spaces SET name = ? WHERE id = ?').run(name.trim(), req.params.spaceId);
   }
@@ -640,6 +642,7 @@ router.put('/spaces/:spaceId', (req, res) => {
     new Date().toISOString().slice(0, 10),
     req.params.spaceId
   );
+  });} catch (error) {res.status((error as {status?:number}).status??500).json({error:(error as Error).message});return;}
   const updated = db.prepare('SELECT * FROM spaces WHERE id = ?').get(req.params.spaceId);
   res.json({ space: mapSpace(updated as Parameters<typeof mapSpace>[0]) });
 });

@@ -1,3 +1,5 @@
+import { assertManagedPagesCanPurge, assertManagedSpacesCanPurge } from '../services/course-resources/managed-page-policy.js';
+import { collectSpaceSubtreeIds, collectSpacePageIds } from '../services/space-tree.js';
 import { Router, type Request, type Response } from 'express';
 import { nanoid } from 'nanoid';
 import { db } from '../db/init.js';
@@ -471,6 +473,16 @@ router.delete('/collections/:collectionId', authMiddleware, (req, res) => {
   const managed = requireManagedCollection(req, res);
   if (!managed) return;
   const collectionSpaceId = managed.row.collection_space_id ?? null;
+  if (collectionSpaceId) {
+    try {
+      const ids=collectSpaceSubtreeIds(collectionSpaceId);
+      assertManagedPagesCanPurge(collectSpacePageIds(ids));
+      assertManagedSpacesCanPurge(ids);
+    } catch (error) {
+      if ((error as {status?:number}).status !== 409) throw error;
+      res.status(409).json({error:(error as Error).message});return;
+    }
+  }
 
   // 老数据（没有收集空间）：文档保留但脱离收集，白名单只剩学生本人
   if (!collectionSpaceId) {

@@ -1,0 +1,85 @@
+# 课程资料模块交接
+
+## 当前交付
+
+功能分支：`feature/course-resources-v1`。原实现基线是 `5cde4d4e19355081dc8c665d5fbc682beaec5e07`；本次云端整合基线是 `8e61519555aa154395ebf9b914775a9e9a784dcf`。完整保留其手机大纲防溢出修复与普通用户 AI 模型可见性修复。
+
+交付增量为 **93 个文件：27 个修改、66 个新增，无删除**。来源交接包 SHA-256 为 `2a580f5dd4f3853a9223458b02ae84e856fbfa91e8a1cb7572443d7935ae3b94`；恢复后 93 个文件均与清单哈希一致。随后仅整合上游改动并清理这五份设计、计划、验收和交接文档中的失效本机路径及历史状态。原需求和功能范围不变。
+
+包含课程登记、规则与授权、受管理索引守卫、原子登记及幂等、业务历史与恢复同步、查询/维护/举报、原文件与 ZIP 下载，以及原生空间、文档、编辑、搜索挂载。普通资料正文继续使用宿主编辑、导出和协作；首页仅大一/大二/大三，历史大四/其他保留。
+
+共享上传接口及 **50 MiB** 限制未修改。没有生产数据库、真实用户上传、环境文件、凭证或合成运行数据进入提交。
+
+## 2026-10-04 云端验证
+
+- Node **18.20.2**，按仓库锁文件 `npm ci` 安装依赖成功
+- 发现全部 **28 个 `.test.ts`**：**279/279 PASS**，失败/跳过/取消/todo 均为 0
+- `npm run build:api`：exit 0
+- `npm run build:web`：exit 0
+- 原生合成 HTTP 烟测 6/6：health、课程库上下文、课程文档上下文、普通宿主上下文、bootstrap、Vite 入口均 HTTP 200（不等于浏览器 UI 验证）
+- 构建期间全部 571 个源码路径哈希稳定；之后只编辑交接文档
+- 合并时逐项保留上游 `PageView.vue` 手机大纲样式；`AiChatPanel.vue` 与该 master 基线逐字节一致
+- 当前浏览器 UI 回归 **未完成**：Chromium 被云端执行环境的本地 socket 权限限制，授权提升后仍无法启动；未产生新的浏览器通过证据，手机大纲与课程页面并存须在共享测试站复核
+
+初次测试启动漏设 `TSX_TSCONFIG_PATH`，导致两份前端测试无法解析 `@/`；修正运行环境后完整重跑通过，没有因此修改产品代码。首次依赖下载曾临时返回 HTTP 403；同一官方源重试成功，未改锁文件或换源。
+
+现有依赖仍有高于 Node 18 的 engine 声明及弃用提示；构建保留动态导入和 >500 kB chunk 提示。本次没有顺手升级依赖。测试通过不等于消除这些现有兼容性和维护风险。
+
+### 可重复验证命令
+
+在工程根目录，使用 `.nvmrc` 指定的 Node 18.20.2：
+
+```sh
+npm ci
+sandbox=$(mktemp -d)
+: > "$sandbox/empty.env"
+export IWIKI_DATA_DIR="$sandbox/data"
+export IWIKI_UPLOAD_DIR="$sandbox/uploads"
+export IWIKI_ENV_FILE="$sandbox/empty.env"
+export TSX_TSCONFIG_PATH="$PWD/apps/iwiki-web/tsconfig.json"
+node --import tsx --test $(find apps packages -name '*.test.ts' -not -path '*/node_modules/*' | sort)
+npm run build:api
+npm run build:web
+```
+
+浏览器集成驱动位于 `apps/iwiki-web/tests/`，需要显式提供 `IWIKI_BROWSER_DRIVER`、`IWIKI_T8_FIXTURE`、`IWIKI_T8_EVIDENCE`。合成 harness 是单独交接的测试工具，未作为生产文件发布；旧状态驱动有本机 Node 路径，需在隔离测试副本中按运行环境适配。不能把历史 localhost 地址或临时会话视为共享测试入口。禁止将真实受限资料导入合成环境。
+
+## 历史证据边界
+
+交接包附带的旧记录包括 279/279 软件测试、API/Web 构建成功、一次整分支审查及四项发现的定向复审通过。历史原生浏览器 26 案例、后续定向修复、预览与压力记录各有自己的源码边界。本轮不重复大范围设计或独立审查，也不把历史证据称为当前共享测试或生产验收。详见 [验收清单](./acceptance.md)。原始本地日志和截图不随仓库发布。
+
+## 迁移、停用与恢复
+
+启动 `initSchema()` 追加九张表：`course_libraries`、`course_courses`、`course_teachers`、`course_course_teachers`、`course_resources`、`course_reports`、`course_history`、`course_idempotency`、`course_index_sync`。举报处理字段是附加列。迁移不自动创建资料库、空间、页面或导入文件。
+
+配置默认 `enabled=false`、`attachmentMode=blocked`，生产附件适配器继续返回 `PLATFORM_DEPENDENCY`。仅批准的现有全登录可见资料库子树可配置映射，不授予新权限。首次配置 `expectedVersion=0`，之后使用实际版本 CAS；已有课程时不可更换根/年级映射。
+
+停用由真实管理员保留完整映射及维护者配置，以当前版本提交 `enabled=false` 并保存返回的新版本。停用不删除登记、历史、宿主修订或原附件；移除登记同样保留原附件。已停用库不可通过查询猜下一版本，原生可读登记索引仍受只读守卫保护。
+
+自动历史权限修复若确需改变登记引用行而没有真实 actor，会受控拒绝。CodeWiki/collection 启动回填先检查需要移动的受保护引用，warning/skip 后留原位；普通、无变化及初始表未建路径保留。真实旧库如需修复，应由有权操作账号实施，不能假冒存储 owner/creator；本次没有新增迁移端点。
+
+同步持久化 desired/applied 版本及合法 actor；撤权后保持 pending，交由当前有权账号重试。启动及每 30 秒扫描 pending；`stop()` 停扫描，不保证异步 drain。生产停止接受 HTTP、关闭 WebSocket，并有 5 秒退出兜底；中断投影依赖持久化 pending 恢复。
+
+回退先停写并保留备份，不删表或附件。真实数据回滚由平台按一致备份流程恢复数据库、附件和对应 release，并保全回滚后新增数据。本次未执行真实迁移、回滚或生产部署。
+
+## 未闭合依赖
+
+| 依赖 | 状态与需要的证据 |
+| --- | --- |
+| D01 授权附件 | **BLOCKED**：附件与文档可信绑定、原生登录/撤权/无登录保护、既有公共静态 URL 处理与真实预览兼容；公开 URL 不能替代授权 |
+| D02 上传者与全入口限频 | **BLOCKED**：平台可信上传者/handle 与全入口限频；登记账号及每分钟 5 次模块登记限制不能替代这两项 |
+| 部署内存预算 | **UNRESOLVED**：历史受控 RSS 峰值 872,529,920 B，约 832 MiB；256 MiB 是 worker V8 旧生代限额，不是 RSS/external buffer 上限 |
+| 多副本生成协调 | 每用户 1、当前进程全局 2；未证明跨副本协调。每批 20 文件、100 MiB 输入/输出、每用户 60 秒 2 次、120 秒 deadline 保持 |
+
+完整说明见 [平台依赖](./platform-dependencies.md)。以上未闭合前不得启用受限真实资料或宣称生产就绪。
+
+## 团队交付顺序
+
+1. 完成本地/云端验证并推送功能分支，不直接写 master
+2. 先与相关开发者确认共享测试站空闲，避免覆盖他人的验证
+3. 打开 [iWiki Web 部署台](https://deploy.ssemarket.cn/scripts/sapp-RRdGFeTe6t)，进入“iWiki 部署 → 部署到测试站”，填写 `feature/course-resources-v1`
+4. 在 [共享测试站](https://test.iwiki.ssemarket.cn/) 验证批准的合成范围，记录实际 commit、release ID、功能/权限/界面/控制台/接口和普通模块回归结果
+5. 共享测试通过后向 [Gitee 仓库](https://gitee.com/xindonhub/iwiki) 提交 PR，由维护者审查并合并
+6. 最新 master 再部署测试站整体验收，维护者仅发布该次已验收的同一 release
+
+共享测试部署和验收、PR、维护者合并、master 整体验收及正式发布均不能由上述云端验证替代。部署台需要对应账号的登录与执行权限；Gitee 登录不自动提供该权限。

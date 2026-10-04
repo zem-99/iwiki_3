@@ -4,7 +4,7 @@ import { existsSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { loadEnvFile } from './config/load-env.js';
-import { initSchema } from './db/init.js';
+import { db, initSchema } from './db/init.js';
 import { ensureNotificationsTable } from './db/notifications-init.js';
 import { seedDatabase } from './db/seed.js';
 import { ensureBootstrapAdmins } from './services/platform-admin.js';
@@ -25,6 +25,16 @@ import wikiCollabRoutes from './routes/wiki-collab.js';
 import tokensRoutes from './routes/tokens.js';
 import codeWikiRoutes from './routes/code-wiki.js';
 import uploadsRoutes from './routes/uploads.js';
+import { authMiddleware } from './middleware/auth.js';
+import { createCourseResourcesRouter } from './routes/course-resources.js';
+import { CourseHostAdapter } from './services/course-resources/host-adapter.js';
+import { renderCourseIndex } from './services/course-resources/projection.js';
+import { createCourseSyncService } from './services/course-resources/sync.js';
+import { createCourseRegistrationService } from './services/course-resources/registration.js';
+import { createCourseQueryService } from './services/course-resources/query.js';
+import { createCourseMaintenanceService } from './services/course-resources/maintenance.js';
+import { createCourseDownloadService } from './services/course-resources/download.js';
+import type { AttachmentPlatform } from './services/course-resources/contracts.js';
 import notificationsRoutes from './routes/notifications.js';
 import commentsRoutes from './routes/comments.js';
 import glossaryRoutes from './routes/glossary.js';
@@ -82,6 +92,23 @@ setTimeout(() => {
   if (pruned > 0) console.log(`[rag] 已清理孤儿向量 ${pruned} 行`);
 }, 8000).unref();
 
+// One shared recovery instance; production attachment access stays fail-closed until D01/D02.
+const courseHost = new CourseHostAdapter(renderCourseIndex);
+const courseSync = createCourseSyncService({ db, host: courseHost });
+const unavailableAttachment = async (): Promise<never> => {
+  throw Object.assign(new Error('附件权限平台尚未验证'), { code: 'PLATFORM_DEPENDENCY' });
+};
+const coursePlatform: AttachmentPlatform = {
+  resolveAuthorized: unavailableAttachment,
+  validateContribution: unavailableAttachment,
+};
+const courseRegistration = createCourseRegistrationService({ db, host: courseHost, platform: coursePlatform, sync: courseSync });
+const courseQuery = createCourseQueryService({ db, host: courseHost });
+const courseMaintenance = createCourseMaintenanceService({ db, host: courseHost, platform: coursePlatform, sync: courseSync });
+const courseDownload = createCourseDownloadService({ query: courseQuery, platform: coursePlatform, uploadRoot: getUploadDir() });
+await courseDownload.cleanupStaleArtifacts();
+void courseSync.start().catch(() => console.warn('[course-resources] 索引恢复启动失败'));
+
 // 创建Express应用
 const app = express();
 
@@ -97,7 +124,13 @@ if (corsOrigins?.length) {
 }
 
 // 设置中间件
-app.use(express.json({ limit: '2mb' }));
+const hostJsonParser = express.json({ limit: '2mb' });
+app.use((req, res, next) => {
+  // Course requests keep concurrency/audit protection below, then use the module's
+  // authenticated parser/error boundary. Ordinary routes retain the host parser.
+  if (/^\/api\/course-resources(?:\/|$)/i.test(req.path)) next();
+  else hostJsonParser(req, res, next);
+});
 
 // 健康检查
 app.get('/api/health', (_req, res) => {
@@ -136,6 +169,7 @@ app.use('/api/wiki/page', wikiCollabRoutes);
 app.use('/api/tokens', tokensRoutes);
 app.use('/api/code-wiki', codeWikiRoutes);
 app.use('/api/uploads', uploadsRoutes);
+app.use('/api/course-resources', createCourseResourcesRouter({ query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler }));
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/glossary', glossaryRoutes);
 app.use('/api', commentsRoutes);
@@ -207,7 +241,25 @@ const server = app.listen(PORT, () => {
   }
 });
 
+server.once('close', () => courseSync.stop());
+
 // 初始化WebSocket服务器
 const wsServer = new WebSocketServerManager(server);
 // 实时协同编辑通道（Yjs）：/ws/collab/:pageId
-setupCollabServer(server);
+const collabWsServer = setupCollabServer(server);
+let shuttingDown = false;
+function shutdownCourseResources(): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  courseSync.stop();
+  // Stop HTTP acceptance; accepted requests may finish. Interrupted projections remain durable.
+  const deadline = setTimeout(() => process.exit(0), 5000);
+  deadline.unref();
+  wsServer.close();
+  for (const client of collabWsServer.clients) client.close(1001, 'Server shutdown');
+  collabWsServer.close();
+  server.close(() => { clearTimeout(deadline); process.exit(0); });
+  server.closeIdleConnections();
+}
+process.once('SIGINT', shutdownCourseResources);
+process.once('SIGTERM', shutdownCourseResources);

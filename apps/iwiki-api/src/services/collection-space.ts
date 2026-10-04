@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import { db } from '../db/init.js';
+import { db, assertActorlessCourseAccessRepair } from '../db/init.js';
 import {
   getSpaceRow,
   mapSpace,
@@ -113,14 +113,16 @@ export function backfillCollectionSpaces(): number {
     const source = getSpaceRow(row.space_id);
     if (!source) continue;
     try {
+      const pages = db.prepare(`SELECT p.id AS page_id FROM assignment_submissions s
+        JOIN pages p ON p.id=s.page_id WHERE s.collection_id = ?`).all(row.id) as {page_id:string}[];
+      // The stored creator owns the collection, but is not an actor of this startup repair.
+      assertActorlessCourseAccessRepair(pages.map(p=>p.page_id));
       const { spaceId } = createCollectionSpace({
         title: row.title,
         sourceSpaceId: row.space_id,
         creatorId: row.created_by,
       });
-      const pages = db
-        .prepare('SELECT page_id FROM assignment_submissions WHERE collection_id = ?')
-        .all(row.id) as { page_id: string }[];
+
       const move = db.prepare('UPDATE pages SET space_id = ? WHERE id = ?');
       const tx = db.transaction(() => {
         db.prepare('UPDATE assignment_collections SET collection_space_id = ? WHERE id = ?').run(spaceId, row.id);
