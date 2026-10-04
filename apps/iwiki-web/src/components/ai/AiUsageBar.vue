@@ -253,18 +253,21 @@ const contextSegments = computed(() => {
  * 状态栏是输入区下方的细分隔行：默认低对比不抢戏，悬停/展开才提亮。
  * 浮窗窄屏时允许横向滚动，不换行、不挤压输入框。
  */
+/*
+ * 注意：这里不能用 overflow:auto 做横向滚动——CSS 会把另一轴也变成 auto，
+ * 明细弹层（向上展开）会被整条状态栏裁掉，看起来像「点了没反应」。
+ * 窄面板上让条目换行即可。
+ */
 .ai-usage {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
   margin-top: 0.375rem;
   color: var(--iwiki-muted-fg, #94a3b8);
   font-size: 0.6875rem;
   line-height: 1.2;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.ai-usage::-webkit-scrollbar { display: none; }
 .ai-usage__item {
   position: relative;
   flex: none;
