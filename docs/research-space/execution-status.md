@@ -7,7 +7,7 @@
 | C00 | Existing iWiki reconnaissance | - | no | master | MERGED | 2026-10-04 01:26 +08:00 | - | a5cd407 |
 | C01 | Toolchain baseline | C00 | yes | codex/research-c01-toolchain-baseline | MERGED | 2026-10-04 13:02 +08:00 | - | 6c93d54 / merge f3b09b9 |
 | C02 | Domain contract | C00 | yes | codex/research-c02-domain-contract | MERGED | 2026-10-04 02:10 +08:00 | - | 359129f / merge 5eef45c |
-| C03 | Schema/shared backend skeleton | Gate A | no | codex/research-c03-schema-skeleton | READY | 2026-10-04 13:02 +08:00 | - | - |
+| C03 | Schema/shared backend skeleton | Gate A | no | codex/research-c03-schema-skeleton | IN_PROGRESS | 2026-10-04 13:04 +08:00 | - | - |
 | C04 | Professors/directions backend | Gate B | yes | codex/research-c04-professors-directions | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
 | C05 | Meetings backend | Gate B | yes | codex/research-c05-meetings | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
 | C06 | Projects/competitions/recruitment backend | Gate B | yes | codex/research-c06-projects-competitions | WAITING | 2026-10-04 01:01 +08:00 | Gate B | - |
@@ -48,6 +48,7 @@
 - C00 artifact reviewed against `master` at `5cde4d4`; no obvious stale contract requiring repeat reconnaissance.
 - The system default remains Node `22.19.0`, but C01 verified the exact Node `18.20.2` official portable runtime and completed `npm ci`, root build, and 107/107 existing tests in the correct workspace contexts.
 - Gate A passed after C01 and C02 were accepted and merged; C03 is unlocked.
+- C03 started in its dedicated local worktree at 2026-10-04 13:04 +08:00; it is the only worker authorized to modify the central DB initialization wiring in this stage.
 - C02 passed M0 review and was merged locally at `5eef45c`; its V1 contract is frozen for downstream workers. Frontend design compatibility is confirmed.
 - Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
 - Highest-priority Git safety boundary: all work remains local. Remote writes (`push`, remote branch/tag creation, PR/MR creation, release upload, or remote repository API/settings mutation) are forbidden without separate explicit user authorization. Any task that genuinely requires a remote write must become `BLOCKED` and wait for the user.
