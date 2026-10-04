@@ -20,6 +20,10 @@ import type {
   ProfessorDto,
   ProfessorOpportunityDto,
 } from './types.js';
+import {
+  getProfessorDocument as resolveProfessorDocument,
+  reconcileProfessorDocumentEditors,
+} from './universal-document-adapter.js';
 
 type SqlValue = string | number | null;
 
@@ -252,6 +256,9 @@ export function getProfessorDocumentTarget(
   viewerUserId: string,
   database: Database.Database = db,
 ): ProfessorDocumentTargetDto {
+  // C07 is the authority for Page visibility, soft-delete state and the
+  // stricter bound-professor edit gate. Keep this C04 seam for callers.
+  if (database === db) return resolveProfessorDocument(professorId, viewerUserId);
   requireProfessorRow(professorId, database);
   const binding = database
     .prepare(
@@ -607,6 +614,10 @@ export function updateProfessor(
     }
   });
   transaction();
+  const updatedProfessor = requireProfessorRow(professorId, database);
+  if (database === db && updatedProfessor.user_id !== current.user_id) {
+    reconcileProfessorDocumentEditors(professorId, actorUserId);
+  }
   return getProfessor(professorId, actorUserId, database);
 }
 
@@ -642,6 +653,7 @@ export function setProfessorUserBinding(
     if (error instanceof ResearchSpaceError) throw error;
     mapProfessorConstraint(error);
   }
+  if (database === db) reconcileProfessorDocumentEditors(professorId, actorUserId);
   return getProfessor(professorId, actorUserId, database);
 }
 

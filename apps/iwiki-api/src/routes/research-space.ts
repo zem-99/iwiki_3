@@ -15,6 +15,11 @@ import {
   toResearchApiError,
   validationError,
 } from '../services/research-space/errors.js';
+import { professorsRouter } from './research-space/professors.js';
+import { directionsRouter } from './research-space/directions.js';
+import { adminMeetingsRouter, groupsRouter, meetingsRouter } from './research-space/meetings.js';
+import { knowledgeRefsRouter } from './research-space/knowledge-refs.js';
+import researchSpaceProjectsRouter from './research-space-projects.js';
 
 const router = Router();
 
@@ -104,5 +109,15 @@ router.delete('/admins/:userId', authMiddleware, (req, res) => {
     sendError(res, error);
   }
 });
+
+// Mount module routers after document/admin routes so the adapter remains the
+// sole owner of professor-document ACL and response semantics.
+router.use('/professors', professorsRouter);
+router.use('/directions', directionsRouter);
+router.use('/groups', groupsRouter);
+router.use('/meetings', meetingsRouter);
+router.use('/admin/meetings', adminMeetingsRouter);
+router.use('/knowledge-refs', knowledgeRefsRouter);
+router.use('/', researchSpaceProjectsRouter);
 
 export default router;

@@ -16,7 +16,7 @@ directionsRouter.get('/', (req, res) => {
       q: oneQuery(req.query.q, 'q'),
       featured: booleanQuery(req.query.featured, 'featured'),
       enabled: booleanQuery(req.query.enabled, 'enabled'),
-    }, isResearchAdmin(req.user!.id)));
+    }, isResearchAdmin(req.user!.id), undefined, req.user!.id));
   } catch (error) { sendResearchError(error, req, res); }
 });
 
@@ -27,7 +27,7 @@ directionsRouter.get('/:directionId/professors', (req, res) => {
 });
 
 directionsRouter.get('/:directionId', (req, res) => {
-  try { res.json(getDirection(req.params.directionId, isResearchAdmin(req.user!.id))); }
+  try { res.json(getDirection(req.params.directionId, isResearchAdmin(req.user!.id), undefined, req.user!.id)); }
   catch (error) { sendResearchError(error, req, res); }
 });
 

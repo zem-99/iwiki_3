@@ -4,6 +4,7 @@ import { db } from '../../db/init.js';
 import { ResearchSpaceError, validationError } from './errors.js';
 import { buildPageResult, type Pagination } from './pagination.js';
 import { getProfessor } from './professors.js';
+import { resolveKnowledgeRefTarget } from './knowledge-refs.js';
 import type { PageResult, ProfessorRefDto, ResearchDirectionDto } from './types.js';
 
 type SqlValue = string | number | null;
@@ -96,7 +97,7 @@ function requireDirection(id: string, database: Database.Database): DirectionRow
   return row;
 }
 
-function mapDirection(row: DirectionRow, database: Database.Database): ResearchDirectionDto {
+function mapDirection(row: DirectionRow, database: Database.Database, viewerUserId?: string): ResearchDirectionDto {
   let parsed: unknown;
   try {
     parsed = JSON.parse(row.keywords_json);
@@ -136,7 +137,9 @@ function mapDirection(row: DirectionRow, database: Database.Database): ResearchD
     sortOrder: row.sort_order,
     professorCount,
     professorPreview: refs,
-    knowledgeRef: null,
+    knowledgeRef: viewerUserId
+      ? resolveKnowledgeRefTarget('research_direction', row.id, viewerUserId, database, row.name)
+      : null,
     version: row.version,
   };
 }
@@ -149,6 +152,7 @@ export function listDirections(
   query: DirectionListQuery,
   canManage: boolean,
   database: Database.Database = db,
+  viewerUserId?: string,
 ): PageResult<ResearchDirectionDto> {
   if (query.enabled === false && !canManage) {
     throw new ResearchSpaceError('FORBIDDEN', '无权查看已停用的研究方向');
@@ -182,13 +186,18 @@ export function listDirections(
     .prepare(`SELECT d.* FROM research_directions d ${where}
       ORDER BY d.is_featured DESC, d.sort_order, d.name COLLATE NOCASE, d.id LIMIT ? OFFSET ?`)
     .all(...params, query.limit, query.offset) as DirectionRow[];
-  return buildPageResult(rows.map((row) => mapDirection(row, database)), total, query);
+  return buildPageResult(rows.map((row) => mapDirection(row, database, viewerUserId)), total, query);
 }
 
-export function getDirection(id: string, canManage: boolean, database: Database.Database = db): ResearchDirectionDto {
+export function getDirection(
+  id: string,
+  canManage: boolean,
+  database: Database.Database = db,
+  viewerUserId?: string,
+): ResearchDirectionDto {
   const row = requireDirection(id, database);
   if (!row.is_enabled && !canManage) throw new ResearchSpaceError('NOT_FOUND', '研究方向不存在');
-  return mapDirection(row, database);
+  return mapDirection(row, database, viewerUserId);
 }
 
 export function listDirectionProfessors(

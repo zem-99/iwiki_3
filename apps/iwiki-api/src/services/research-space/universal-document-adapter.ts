@@ -583,6 +583,22 @@ export function revokeProfessorEditor(
   broadcastPageMetaChange(page.id);
 }
 
+/** Reconcile the currently bound professor identity after C04 changes userId. */
+export function reconcileProfessorDocumentEditors(
+  professorId: string,
+  actorUserId: string,
+): void {
+  assertResearchAdmin(actorUserId);
+  const professor = getProfessor(professorId);
+  const binding = getBinding(professorId);
+  if (!binding) return;
+  const row = getPageRow(binding.document_id);
+  if (!row) return;
+  const page = mapPage(row);
+  reconcileDocumentEditors(professor, page);
+  broadcastPageMetaChange(page.id);
+}
+
 export function reconcileResearchAdminEditors(actorUserId: string): void {
   assertResearchAdmin(actorUserId);
   const rows = db.prepare(
@@ -1142,6 +1158,7 @@ export interface UniversalDocumentAdapter {
   bindProfessorDocument: typeof bindProfessorDocument;
   grantProfessorEditor: typeof grantProfessorEditor;
   revokeProfessorEditor: typeof revokeProfessorEditor;
+  reconcileProfessorDocumentEditors: typeof reconcileProfessorDocumentEditors;
   reconcileResearchAdminEditors: typeof reconcileResearchAdminEditors;
   updateTitle: typeof updateTitle;
   replaceManagedSection: typeof replaceManagedSection;
@@ -1154,6 +1171,7 @@ export const universalDocumentAdapter: UniversalDocumentAdapter = {
   bindProfessorDocument,
   grantProfessorEditor,
   revokeProfessorEditor,
+  reconcileProfessorDocumentEditors,
   reconcileResearchAdminEditors,
   updateTitle,
   replaceManagedSection,
