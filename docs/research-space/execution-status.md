@@ -9,10 +9,10 @@
 | C02 | Domain contract | C00 | yes | codex/research-c02-domain-contract | MERGED | 2026-10-04 02:10 +08:00 | - | 359129f / merge 5eef45c |
 | C03 | Schema/shared backend skeleton | Gate A | no | codex/research-c03-schema-skeleton | MERGED | 2026-10-04 14:09 +08:00 | - | d5dea84 / merge 706af43 |
 | C04 | Professors/directions backend | Gate B | yes | codex/research-c04-professors-directions | MERGED | 2026-10-04 19:40 +08:00 | - | 1a9fa31 / merge 8f42352 |
-| C05 | Meetings backend | Gate B | yes | codex/research-c05-meetings | IN_PROGRESS | 2026-10-04 19:40 +08:00 | runtime model/effort UNKNOWN (reused worker; original spawn requested gpt-6-luna/medium) | - |
+| C05 | Meetings backend | Gate B | yes | codex/research-c05-meetings | IN_PROGRESS | 2026-10-04 23:31 +08:00 | runtime model/effort UNKNOWN; worker resumed on preserved worktree | - |
 | C06 | Projects/competitions/recruitment backend | Gate B | yes | codex/research-c06-projects-competitions | MERGED | 2026-10-04 19:40 +08:00 | - | 74799e1 / 2ed64d5 / merge f9812c4 |
-| C07 | UniversalDocumentAdapter/binding/ACL | Gate B | yes | codex/research-c07-document-adapter | NEEDS_CHANGES | 2026-10-04 19:28 +08:00 | private/restricted Page can be bound despite student-read contract; GET document response envelope conflicts with C09/C04 direct DTO | b06a384 / a823e93 |
-| C08 | KnowledgeRef backend | Gate B | yes | codex/research-c08-knowledge-ref | IN_PROGRESS | 2026-10-04 19:40 +08:00 | runtime model/effort UNKNOWN (reused worker; original spawn requested gpt-6-luna/medium) | - |
+| C07 | UniversalDocumentAdapter/binding/ACL | Gate B | yes | codex/research-c07-document-adapter | NEEDS_CHANGES | 2026-10-04 23:31 +08:00 | independent Sol High session owns the worktree and is repairing the two review blockers; M0 must not write/spawn | b06a384 / a823e93 |
+| C08 | KnowledgeRef backend | Gate B | yes | codex/research-c08-knowledge-ref | IN_PROGRESS | 2026-10-04 23:31 +08:00 | runtime model/effort UNKNOWN; worker resumed on preserved worktree | - |
 | C09 | Research-space frontend shell/API client | Gate B + frontend design spec | yes | codex/research-c09-frontend-shell | MERGED | 2026-10-04 19:40 +08:00 | browser/manual responsive verification deferred to integration | 04d278d / merge b649d29 |
 | C10 | Professors frontend | Gate C + frontend design spec | yes | codex/research-c10-professors-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
 | C11 | Directions frontend | Gate C + frontend design spec | yes | codex/research-c11-directions-ui | WAITING | 2026-10-04 13:02 +08:00 | Gate C | - |
@@ -29,7 +29,7 @@
 |---|---|---|---|
 | A | PASSED | 2026-10-04 13:02 +08:00 | C01 and C02 accepted/merged; Node 18.20.2, npm ci, real build and V1 contract verified |
 | B | PASSED | 2026-10-04 14:09 +08:00 | C03 merged; 20-table schema, shared types/errors/pagination, idempotence, empty DB, regression and API smoke verified |
-| C | WAITING | 2026-10-04 19:40 +08:00 | C04/C06/C09 merged; waiting for C05/C08 and C07 focused fixes/re-review |
+| C | WAITING | 2026-10-04 23:31 +08:00 | C04/C06/C09 merged; C05/C08 active; waiting for C07 focused fixes/re-review |
 | D | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C10-C15 |
 | E | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C16 |
 
@@ -60,6 +60,7 @@
 - C04 and C09 resumed at 2026-10-04 18:36 +08:00 in their existing worktrees with all prior edits preserved. Together with C06 they fill the three internal worker slots; C05/C08 will be started when a slot opens.
 - C07 Sol High final review inspected the real `5073400..a823e93` diff and reran 7/7 focused tests. Review result is `NEEDS_CHANGES`: require public Page visibility for existing bindings and align `GET /professors/:id/document` to the direct DTO expected by C04/C09. Detailed evidence is in `handoffs/C07-review.md`; C07 was not merged.
 - C04, C06, and C09 passed M0 review and were merged locally at `8f42352`, `f9812c4`, and `b649d29`. C05 and C08 then started in new dedicated worktrees from current master; C05/C08 plus the C07 focused repair are the remaining Gate C inputs.
+- At 2026-10-04 23:31 +08:00 M0 rechecked the real local state: `master` is clean at `1661bfd`; C05 and C08 preserve their `b649d29` worktrees and are assigned to active low-cost workers; their runtime model/effort remain `UNKNOWN` because the agent interface does not expose them. C07 remains exclusively owned by the independent Sol High session, with focused edits in the reviewed route, adapter, and adapter test files; M0 did not modify or respawn C07.
 - C02 passed M0 review and was merged locally at `5eef45c`; its V1 contract is frozen for downstream workers. Frontend design compatibility is confirmed.
 - Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
 - Highest-priority Git safety boundary: all work remains local. Remote writes (`push`, remote branch/tag creation, PR/MR creation, release upload, or remote repository API/settings mutation) are forbidden without separate explicit user authorization. Any task that genuinely requires a remote write must become `BLOCKED` and wait for the user.
