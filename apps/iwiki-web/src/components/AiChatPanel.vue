@@ -6,6 +6,7 @@ import { useWikiUiStore, type AiContext } from '@/stores/wiki-ui';
 import {
   useAiHomeChatStore,
   CANCEL_PENDING_NOTE,
+  type AiChatSession,
   type AiMountConfig,
   type AiMountMode,
 } from '@/stores/ai-home-chat';
@@ -13,6 +14,7 @@ import { askRagStream, type AskRagOptions, type RagMessage } from '@/services/ai
 import { api, getToken } from '@/services/api';
 import { useUserAvatar } from '@/composables/useUserAvatar';
 import ToolCallCard from './ai/ToolCallCard.vue';
+import AiUsageBar from './ai/AiUsageBar.vue';
 import {
   runAgentStream,
   createAgentRun,
@@ -389,6 +391,75 @@ function removeLocalDoc(id: string) {
   chat.setLocalDocs(localDocs.value.filter((d) => d.id !== id));
 }
 
+/* ---- 随消息上传的图片（多模态；只上传拿 URL，不把 base64 落进会话存储） ---- */
+const MAX_SEND_IMAGES = 4;
+type ComposerImage = { id: string; url: string; name: string };
+const composerImages = ref<ComposerImage[]>([]);
+const imageInput = ref<HTMLInputElement | null>(null);
+const imageUploading = ref(0);
+
+function pickImages() {
+  imageInput.value?.click();
+}
+
+async function addImageFiles(files: File[]) {
+  if (!files.length) return;
+  for (const file of files) {
+    if (composerImages.value.length >= MAX_SEND_IMAGES) {
+      pushPickerNote(`最多一次带 ${MAX_SEND_IMAGES} 张图片`);
+      break;
+    }
+    if (!file.type.startsWith('image/')) {
+      pushPickerNote(`「${file.name}」不是图片，已跳过`);
+      continue;
+    }
+    imageUploading.value += 1;
+    try {
+      // AI 面板专用压缩：模型侧对图片体积敏感（>150KB 会被上游按字节计 token 顶爆）
+      const { AI_IMAGE_UPLOAD_OPTS } = await import('@/utils/compress-image');
+      const uploaded = await api.uploadImage(file, undefined, AI_IMAGE_UPLOAD_OPTS);
+      composerImages.value = [
+        ...composerImages.value,
+        { id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, url: uploaded.url, name: file.name },
+      ];
+    } catch (error) {
+      pushPickerNote(`「${file.name}」上传失败：${error instanceof Error ? error.message : '未知错误'}`);
+    } finally {
+      imageUploading.value -= 1;
+    }
+  }
+}
+
+function onImagesPicked(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const files = [...(input.files ?? [])];
+  input.value = '';
+  void addImageFiles(files);
+}
+
+function removeComposerImage(id: string) {
+  composerImages.value = composerImages.value.filter((item) => item.id !== id);
+}
+
+/** 输入框粘贴图片（截图直接 Ctrl+V） */
+function onComposerPaste(event: ClipboardEvent) {
+  const files = [...(event.clipboardData?.items ?? [])]
+    .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => Boolean(file));
+  if (!files.length) return;
+  event.preventDefault();
+  void addImageFiles(files);
+}
+
+/** 拖拽图片到输入区 */
+function onComposerDrop(event: DragEvent) {
+  const files = [...(event.dataTransfer?.files ?? [])].filter((file) => file.type.startsWith('image/'));
+  if (!files.length) return;
+  event.preventDefault();
+  void addImageFiles(files);
+}
+
 const pickerNote = ref('');
 let pickerNoteTimer: number | null = null;
 function pushPickerNote(text: string) {
@@ -424,7 +495,17 @@ onErrorCaptured(onRenderError);
 const chatHistory = computed(() =>
   messages.value
     .filter((m) => m.id !== 'welcome' && !m.streaming)
-    .map((m) => ({ role: m.role, content: m.content }))
+    .map((m) => ({
+      role: m.role,
+      /*
+       * 历史协议是纯文本：之前发过的图不在上下文里了。
+       * 把图片地址附在历史文案里，模型追问时可用 read_image 重新读取同一张图，
+       * 而不是回答「我看不到你之前发的图片」。
+       */
+      content: m.images?.length
+        ? `${m.content}\n（本条消息附带 ${m.images.length} 张图片：${m.images.map((img) => img.url).join('、')}；需要查看图片内容时可调 read_image）`
+        : m.content,
+    }))
 );
 
 function buildAskOptions(): AskRagOptions {
@@ -564,6 +645,15 @@ function switchToSession(id: string) {
   input.value = chat.draft;
   sessionsOpen.value = false;
   nextTick(() => scrollToBottom(true));
+}
+
+/**
+ * 会话里是否有正在生成的回答。
+ * 别的标签页跑的 run 不归本标签页所有，但 normalizeSession 已从 agentRun 还原
+ * streaming 标记，所以历史列表里同样能看到「生成中」——用户才找得到正在跑的会话。
+ */
+function sessionRunning(session: AiChatSession): boolean {
+  return session.messages.some((m) => m.streaming || m.agentRun?.status === 'running');
 }
 
 function removeSession(id: string, e: Event) {
@@ -757,9 +847,14 @@ watch(floatExpanded, (open) => {
 });
 
 async function send() {
-  const q = input.value.trim();
+  // 允许「只发图片」：带图时用一句中性提问兜底（服务端要求 question 非空）
+  const q = input.value.trim() || (composerImages.value.length ? '请看图片' : '');
   if (!q || streaming.value) return;
   if (aiAvailable.value === false) return;
+  if (imageUploading.value > 0) {
+    pushPickerNote('图片还在上传，稍等一下再发送');
+    return;
+  }
 
   ensureSessionReady();
 
@@ -777,10 +872,18 @@ async function send() {
     ui.focusAiInline();
   }
 
+  const sentImages = composerImages.value.map((item) => ({ url: item.url, name: item.name }));
+  const imageUrls = sentImages.map((item) => item.url);
   const historyForApi = chatHistory.value;
-  const askOptions = { ...buildAskOptions(), history: historyForApi };
+  const askOptions = { ...buildAskOptions(), history: historyForApi, images: imageUrls };
 
-  appendMessage({ id: `u-${Date.now()}`, role: 'user', content: q });
+  appendMessage({
+    id: `u-${Date.now()}`,
+    role: 'user',
+    content: q,
+    images: sentImages.length ? sentImages : undefined,
+  });
+  composerImages.value = [];
   input.value = '';
   syncDraft('');
 
@@ -793,6 +896,7 @@ async function send() {
       // 自选文档模式：把挂着的那几篇点名告诉 Agent（否则它既不知道 doc_id 也检索不到）
       mountedDocs: mountedDocsForRequest.value,
       localDocs: (mount.localDocs ?? []).map((d) => ({ name: d.name, text: d.text })),
+      images: imageUrls.length ? imageUrls : undefined,
       history: historyForApi,
     });
     return;
@@ -959,7 +1063,7 @@ function onNetworkOnline() {
 /* ==================== Wiki Agent 工具模式 ==================== */
 const agentActive = computed(() => agentEnabled.value && ui.agentMode);
 
-async function runAgent(q: string, options: { pageId?: string; spaceId?: string; mountedDocs?: { id: string; title?: string }[]; localDocs?: { name: string; text: string }[]; history: { role: 'user' | 'assistant'; content: string }[]; model?: string; webSearchFirst?: boolean; allowWeb?: boolean }) {
+async function runAgent(q: string, options: { pageId?: string; spaceId?: string; mountedDocs?: { id: string; title?: string }[]; localDocs?: { name: string; text: string }[]; images?: string[]; history: { role: 'user' | 'assistant'; content: string }[]; model?: string; webSearchFirst?: boolean; allowWeb?: boolean }) {
   const owner = chat.userId;
   const sessionId = chat.activeSessionId;
   if (!owner || !sessionId) return;
@@ -971,7 +1075,7 @@ async function runAgent(q: string, options: { pageId?: string; spaceId?: string;
     if (preparing.signal.aborted || chat.userId !== owner || chat.activeSessionId !== sessionId) return;
     const request: AgentRunOptions = {
       question: q, model: options.model ?? ui.aiModel, pageId: options.pageId, spaceId: options.spaceId,
-      mountedDocs: options.mountedDocs, localDocs: options.localDocs,
+      mountedDocs: options.mountedDocs, localDocs: options.localDocs, images: options.images,
       history: options.history, allowWeb: options.allowWeb ?? webIncluded.value,
       webSearchFirst: options.webSearchFirst, run_id: ticket.run_id, creation_token: ticket.creation_token,
     };
@@ -1288,6 +1392,11 @@ function onResizeStart(e: MouseEvent, edge: FloatResizeEdge) {
 }
 
 function onGlobalKeydown(e: KeyboardEvent) {
+  // Esc：关掉所有弹层（有弹层打开时才消费，别抢其它组件的 Esc）
+  if (e.key === 'Escape' && anyPopoverOpen()) {
+    closeAllPopovers();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && (e.key === 'j' || e.key === 'J')) {
     if (!isFloat.value) return;
     const target = e.target as HTMLElement | null;
@@ -1432,17 +1541,43 @@ function canCollapseOnOutsideClick() {
   );
 }
 
-function onDocumentPointerDown(e: MouseEvent) {
-  const root = panelRef.value;
-  if (!root) return;
-  const target = e.target as Node;
-  if (root.contains(target)) return;
+/**
+ * 本次点击是否落在某个弹层「自己的区域」之外。
+ * 每个弹层（含触发按钮）都有自己的 wrapper：点 wrapper 之外的任何地方——包括面板内
+ * 的其它区域——都应当把它关掉，而不是只有点面板外部才关（用户不必去找 ✕）。
+ */
+function clickedOutside(target: EventTarget | null, ...selectors: string[]): boolean {
+  const el = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  if (!el) return true;
+  return !selectors.some((selector) => el.closest(selector));
+}
 
+/** 关掉所有弹层（点外部 / Esc 共用） */
+function closeAllPopovers() {
   modelOpen.value = false;
   sessionsOpen.value = false;
   mountOpen.value = false;
-  pickerOpen.value = false;
   writingOpen.value = false;
+  if (pickerOpen.value) closeDocPicker();
+}
+
+function anyPopoverOpen(): boolean {
+  return modelOpen.value || sessionsOpen.value || mountOpen.value || writingOpen.value || pickerOpen.value;
+}
+
+function onDocumentPointerDown(e: PointerEvent) {
+  const target = e.target as Node;
+
+  // 各自判外：点这个弹层自己的 wrapper 之外就关，不再要求点到面板外
+  if (sessionsOpen.value && clickedOutside(e.target, '.ai-panel__sessions-wrap')) sessionsOpen.value = false;
+  if (modelOpen.value && clickedOutside(e.target, '.ai-panel__model-wrap')) modelOpen.value = false;
+  if (mountOpen.value && clickedOutside(e.target, '.ai-panel__mount-wrap')) mountOpen.value = false;
+  if (writingOpen.value && clickedOutside(e.target, '.ai-panel__writing-wrap')) writingOpen.value = false;
+  // 挂载文档卡片：卡片本体或输入框里的 ＋（触发按钮）都算内部，避免点 ＋ 先关又开
+  if (pickerOpen.value && clickedOutside(e.target, '.ai-panel__picker', '.ai-panel__attach')) closeDocPicker();
+
+  const root = panelRef.value;
+  if (!root || root.contains(target)) return;
 
   if (canCollapseOnOutsideClick()) {
     collapseInline();
@@ -1510,7 +1645,11 @@ onMounted(() => {
   // 需求12：面板挂载时补发一次待取消意图，并监听浏览器恢复联网
   window.addEventListener('online', onNetworkOnline);
   void chat.flushPendingCancels();
-  document.addEventListener('mousedown', onDocumentPointerDown, true);
+  /*
+   * 用 pointerdown 而不是 mousedown：浮窗拖动把手在自己的 pointerdown 里 preventDefault()，
+   * 浏览器随后不会补发 mousedown —— 用 mousedown 的话「点把手」永远关不掉弹层。
+   */
+  document.addEventListener('pointerdown', onDocumentPointerDown, true);
   document.addEventListener('keydown', onGlobalKeydown);
 });
 
@@ -1521,7 +1660,7 @@ onUnmounted(() => {
   window.removeEventListener('online', onNetworkOnline);
   abortRef.value?.abort();
   if (progressTimer !== null) { window.clearInterval(progressTimer); progressTimer = null; }
-  document.removeEventListener('mousedown', onDocumentPointerDown, true);
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true);
   document.removeEventListener('keydown', onGlobalKeydown);
   if (streamRenderTimer !== null) {
     window.clearTimeout(streamRenderTimer);
@@ -1792,7 +1931,9 @@ onUnmounted(() => {
                     class="ai-panel__session-item"
                     :class="{
                       'ai-panel__session-item--active': s.id === chat.activeSessionId,
-                      'ai-panel__session-item--disabled': streaming,
+                      // 正在生成的会话不去灰显：它是用户最需要看到的那条
+                      'ai-panel__session-item--disabled': streaming && !sessionRunning(s),
+                      'ai-panel__session-item--running': sessionRunning(s),
                     }"
                     role="button"
                     tabindex="0"
@@ -1800,6 +1941,14 @@ onUnmounted(() => {
                     @keydown.enter.prevent="!streaming && switchToSession(s.id)"
                   >
                     <span class="ai-panel__session-title">{{ s.title }}</span>
+                    <span
+                      v-if="sessionRunning(s)"
+                      class="ai-panel__session-live"
+                      title="正在生成回答"
+                    >
+                      <span class="ai-panel__session-live-dot" aria-hidden="true" />
+                      生成中
+                    </span>
                     <button
                       type="button"
                       class="ai-panel__session-del"
@@ -2012,13 +2161,26 @@ onUnmounted(() => {
                 />
               </div>
 
-              <div v-if="msg.content || (msg.streaming && msg.role === 'assistant')" class="ai-msg__bubble">
+              <div v-if="msg.content || msg.images?.length || (msg.streaming && msg.role === 'assistant')" class="ai-msg__bubble">
+                <!-- 用户消息附带的图片：缩略图，点击新窗口看原图 -->
+                <div v-if="msg.images?.length" class="ai-msg__images">
+                  <button
+                    v-for="img in msg.images"
+                    :key="img.url"
+                    type="button"
+                    class="ai-msg__image"
+                    :title="img.name ? `${img.name}（点击看原图）` : '点击看原图'"
+                    @click="openUrl(img.url)"
+                  >
+                    <img :src="img.url" :alt="img.alt || img.name || '上传的图片'" loading="lazy" />
+                  </button>
+                </div>
                 <SlMarkdownView
                   v-if="msg.role === 'assistant'"
                   :content="!msg.agentRun && msg.streaming && streaming ? streamingDisplay || msg.content : msg.content"
                   class="ai-msg__markdown"
                 />
-                <span v-else class="ai-msg__text">{{ msg.content }}</span>
+                <span v-else-if="msg.content" class="ai-msg__text">{{ msg.content }}</span>
                 <span
                   v-if="msg.role === 'assistant' && msg.streaming && streaming && stageText"
                   class="ai-msg__stage"
@@ -2183,6 +2345,19 @@ onUnmounted(() => {
           </button>
           <button
             type="button"
+            class="ai-panel__picker-quick ai-panel__picker-quick--file"
+            title="上传图片（多模态：AI 直接看图回答；也可在输入框粘贴截图或拖入图片）"
+            @click="pickImages"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <rect x="3" y="4.5" width="18" height="15" rx="2"/>
+              <circle cx="8.5" cy="9.5" r="1.6"/>
+              <path d="M21 16 16 11 6 20"/>
+            </svg>
+            图片
+          </button>
+          <button
+            type="button"
             class="ai-panel__picker-close"
             aria-label="收起挂载面板"
             title="收起"
@@ -2200,6 +2375,14 @@ onUnmounted(() => {
           multiple
           accept=".txt,.md,.markdown,.csv,.json,.log,.yml,.yaml,.xml,.html,.ts,.js,.vue,.py,.java,.go,.sql,text/*"
           @change="onLocalDocsPicked"
+        />
+        <input
+          ref="imageInput"
+          class="ai-panel__picker-file"
+          type="file"
+          multiple
+          accept="image/*"
+          @change="onImagesPicked"
         />
         <input
           v-model="pickerQuery"
@@ -2253,14 +2436,36 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <div class="ai-panel__input-shell">
+          <!-- 待发图片：上传完就出缩略图，发出后随消息展示 -->
+          <div v-if="composerImages.length || imageUploading" class="ai-panel__image-strip">
+            <span
+              v-for="img in composerImages"
+              :key="img.id"
+              class="ai-panel__image-chip"
+              :title="img.name"
+            >
+              <img :src="img.url" :alt="img.name" loading="lazy" />
+              <button
+                type="button"
+                class="ai-panel__image-x"
+                :aria-label="`移除图片：${img.name}`"
+                title="移除"
+                @click="removeComposerImage(img.id)"
+              >×</button>
+            </span>
+            <span v-if="imageUploading" class="ai-panel__image-chip ai-panel__image-chip--loading">
+              上传中…
+            </span>
+          </div>
+
+          <div class="ai-panel__input-shell" @dragover.prevent @drop="onComposerDrop">
             <button
               type="button"
               class="ai-panel__attach"
               :class="{ 'ai-panel__attach--on': pickerOpen }"
               :aria-expanded="pickerOpen"
-              title="挂载文档 / 本地文件"
-              aria-label="挂载文档或本地文件"
+              title="挂载文档 / 本地文件 / 图片"
+              aria-label="挂载文档、本地文件或图片"
               @click="toggleAttachPanel"
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
@@ -2277,6 +2482,7 @@ onUnmounted(() => {
               aria-label="向 AI 提问"
               @focus="ui.focusAiInline()"
               @keydown="onComposerKeydown"
+              @paste="onComposerPaste"
             />
             <button
               v-if="streaming"
@@ -2304,6 +2510,9 @@ onUnmounted(() => {
           <p v-if="!isHero || heroChatting" class="ai-panel__composer-tip">
             Enter 发送 · Shift+Enter 换行 · 挂载范围决定检索文档
           </p>
+
+          <!-- 用量/速度状态栏（浮窗与整页共用；没有用量数据时不渲染） -->
+          <AiUsageBar :messages="messages" />
 
           <div v-if="isHero && !heroChatting" class="ai-panel__prompts">
             <span class="ai-panel__prompts-label">试试问</span>
@@ -2778,6 +2987,24 @@ onUnmounted(() => {
 .ai-panel__session-item--disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+/* 正在生成的会话：脉冲圆点 + 「生成中」，别的标签页跑的会话在这里同样可见 */
+.ai-panel__session-live {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.25rem;
+  color: var(--iwiki-primary);
+  font-size: 0.6875rem;
+  font-weight: 500;
+}
+.ai-panel__session-live-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: currentColor;
+  animation: iwiki-pulse 1.4s ease-in-out infinite;
 }
 .ai-panel__session-title {
   flex: 1;
@@ -3406,6 +3633,78 @@ onUnmounted(() => {
   border: 1px solid color-mix(in srgb, var(--iwiki-primary) 12%, transparent);
   border-bottom-right-radius: 0.3125rem;
 }
+/* 用户消息里的图片：一排缩略图（多了自动换行） */
+.ai-msg__images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-bottom: 0.375rem;
+}
+.ai-msg__image {
+  display: block;
+  padding: 0;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 8px;
+  background: var(--iwiki-muted);
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.ai-msg__image img {
+  display: block;
+  width: 7rem;
+  height: 5.25rem;
+  object-fit: cover;
+}
+.ai-msg__image:hover { border-color: var(--iwiki-primary); }
+
+/* 待发图片条：输入框上方，上传完立即可见、可单张移除 */
+.ai-panel__image-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  padding: 0.375rem 0.25rem 0;
+}
+.ai-panel__image-chip {
+  position: relative;
+  display: inline-flex;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 8px;
+  background: var(--iwiki-muted);
+  overflow: hidden;
+}
+.ai-panel__image-chip img {
+  display: block;
+  width: 3.5rem;
+  height: 3.5rem;
+  object-fit: cover;
+}
+.ai-panel__image-chip--loading {
+  align-items: center;
+  padding: 0 0.625rem;
+  height: 3.5rem;
+  color: var(--iwiki-muted-fg);
+  font-size: 0.6875rem;
+}
+.ai-panel__image-x {
+  position: absolute;
+  top: 0.125rem;
+  right: 0.125rem;
+  width: 1rem;
+  height: 1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.55);
+  color: #fff;
+  font-size: 0.75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.ai-panel__image-x:hover { background: rgba(198, 40, 40, 0.9); }
+
 .ai-msg__text {
   white-space: pre-wrap;
 }

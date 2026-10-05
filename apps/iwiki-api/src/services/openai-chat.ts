@@ -15,13 +15,59 @@ export type ChatToolCall = {
   function: { name: string; arguments: string };
 };
 
+/** 多模态内容段（OpenAI 兼容协议） */
+export type ChatContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string; detail?: 'auto' | 'low' | 'high' } };
+
 export type ChatMessage = {
   role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string | null;
+  content: string | ChatContentPart[] | null;
   tool_calls?: ChatToolCall[];
   tool_call_id?: string;
   name?: string;
 };
+
+/**
+ * 多模态内容的唯一文本读取入口。
+ * content 现在可能是字符串或内容段数组；任何需要「看文字」的地方都必须走这里，
+ * 不允许再直接 `message.content?.length` / `slice`（数组会退化成段数或 [object Object]）。
+ */
+export function textOfContent(content: ChatMessage['content']): string {
+  if (typeof content === 'string') return content;
+  if (!content) return '';
+  return content
+    .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+    .map((part) => part.text ?? '')
+    .join('');
+}
+
+export function hasImageParts(content: ChatMessage['content']): boolean {
+  return Array.isArray(content) && content.some((part) => part.type === 'image_url');
+}
+
+export function imageUrlsOfContent(content: ChatMessage['content']): string[] {
+  if (!Array.isArray(content)) return [];
+  return content
+    .filter((part): part is { type: 'image_url'; image_url: { url: string } } => part.type === 'image_url')
+    .map((part) => part.image_url?.url ?? '')
+    .filter(Boolean);
+}
+
+/**
+ * 去掉消息里的图片段（模型不支持图片输入时降级用）。
+ * 返回新数组：只含图片的消息降级为文字占位「（图片已省略）」，其余保留文字段。
+ */
+export function stripImageParts(messages: ChatMessage[]): { messages: ChatMessage[]; droppedImages: number } {
+  let droppedImages = 0;
+  const next = messages.map((message) => {
+    if (!hasImageParts(message.content)) return message;
+    droppedImages += imageUrlsOfContent(message.content).length;
+    const text = textOfContent(message.content);
+    return { ...message, content: text || '（图片已省略）' };
+  });
+  return { messages: next, droppedImages };
+}
 
 export type ChatToolDefinition = {
   type: 'function';
@@ -30,6 +76,99 @@ export type ChatToolDefinition = {
     description?: string;
     parameters?: Record<string, unknown>;
   };
+};
+
+/**
+ * 归一化后的 token 用量（状态栏展示用）。
+ * 三种上游形态：
+ * - OpenAI：usage.prompt_tokens_details.cached_tokens（缓存命中读取量）
+ * - DeepSeek：usage.prompt_cache_hit_tokens / prompt_cache_miss_tokens
+ * - 其它兼容端点：只有 prompt/completion/total（cached=0，全部算未缓存输入）
+ */
+export type UsageInfo = {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  /** 命中缓存的输入 token（按缓存价计费的那部分） */
+  cachedTokens: number;
+  /** 未命中缓存的输入 token */
+  cacheMissTokens: number;
+  source: 'openai' | 'deepseek' | 'generic';
+};
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/** 解析上游 usage 分片；字段残缺或非法一律返回 null（宁缺勿错，由调用方按估算兜底） */
+export function normalizeUsage(raw: unknown): UsageInfo | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const u = raw as Record<string, unknown>;
+  const prompt = finiteNumber(u.prompt_tokens);
+  const completion = finiteNumber(u.completion_tokens);
+  if (prompt === undefined && completion === undefined) return null;
+  const p = Math.max(0, Math.floor(prompt ?? 0));
+  const c = Math.max(0, Math.floor(completion ?? 0));
+  const total = finiteNumber(u.total_tokens);
+
+  const details = u.prompt_tokens_details;
+  const openaiCached = details && typeof details === 'object'
+    ? finiteNumber((details as Record<string, unknown>).cached_tokens)
+    : undefined;
+  const dsHit = finiteNumber(u.prompt_cache_hit_tokens);
+  const dsMiss = finiteNumber(u.prompt_cache_miss_tokens);
+
+  let cached = 0;
+  let miss = p;
+  let source: UsageInfo['source'] = 'generic';
+  if (openaiCached !== undefined) {
+    cached = Math.min(p, Math.max(0, Math.floor(openaiCached)));
+    miss = Math.max(0, p - cached);
+    source = 'openai';
+  } else if (dsHit !== undefined) {
+    cached = Math.min(p, Math.max(0, Math.floor(dsHit)));
+    miss = dsMiss !== undefined ? Math.max(0, Math.floor(dsMiss)) : Math.max(0, p - cached);
+    source = 'deepseek';
+  }
+  return {
+    promptTokens: p,
+    completionTokens: c,
+    totalTokens: Math.max(p + c, Math.floor(total ?? 0)),
+    cachedTokens: cached,
+    cacheMissTokens: miss,
+    source,
+  };
+}
+
+/** 多次上游请求（重试/续写）的用量累加 */
+function mergeUsage(base: UsageInfo | undefined, add: UsageInfo): UsageInfo {
+  if (!base) return { ...add };
+  return {
+    promptTokens: base.promptTokens + add.promptTokens,
+    completionTokens: base.completionTokens + add.completionTokens,
+    totalTokens: base.totalTokens + add.totalTokens,
+    cachedTokens: base.cachedTokens + add.cachedTokens,
+    cacheMissTokens: base.cacheMissTokens + add.cacheMissTokens,
+    source: base.source === add.source ? base.source : 'generic',
+  };
+}
+
+/** 一次模型调用（含内部重试/续写）的观测结果 */
+export type StreamCallResult = {
+  /** 上游未返回 usage 时为 undefined，调用方自行按估算展示 */
+  usage?: UsageInfo;
+  timing: {
+    /** 首 token 延迟（首个正文/思考/工具调用分片），毫秒；一个分片都没收到则为 null */
+    ttftMs: number | null;
+    /** 本次调用（含重试与续写）累计耗时毫秒 */
+    durationMs: number;
+    /** 实际发出的上游请求次数 */
+    attempts: number;
+  };
+  /** 模型拒绝图片输入、已去图重发时，被忽略的图片数量 */
+  imagesDropped: number;
+  /** 去图原因（上游的原始报错，截断；用于把「为什么忽略图片」如实告诉用户） */
+  imagesDroppedReason?: string;
 };
 
 /** 首字节都没等到就失败时的默认自动重试次数（用户最多看到 1+3 次尝试） */
@@ -303,7 +442,7 @@ export async function streamChatCompletion(
   handlers: StreamChunkHandlers,
   modelId: string,
   opts?: StreamChatOptions
-): Promise<void> {
+): Promise<StreamCallResult> {
   const maxRetries = Math.max(0, opts?.retries ?? DEFAULT_STREAM_RETRIES);
   /** 已经吐给调用方的正文（续写要带着它接着写） */
   let emittedText = '';
@@ -327,20 +466,53 @@ export async function streamChatCompletion(
     },
   };
 
-  let workingMessages = messages;
+  /*
+   * 续写 / 重试的消息基线。
+   * 若上游以「不支持图片输入」拒绝了本次请求，attemptStreamOnce 会去图重发，
+   * 此时必须把去图后的版本作为基线——否则续写会把 base64 图片再发一遍，再次 400、死循环。
+   */
+  let baseMessages = messages;
+  let workingMessages = baseMessages;
   let workingHandlers: StreamChunkHandlers = forward;
   let workingOpts: StreamChatOptions | undefined = opts;
   /** 续写流的收尾冲洗（把最后一段缓冲按接缝去重后交付） */
   let flushSeam: (() => void) | null = null;
 
+  /** 跨 attempt / 续写累计的用量与耗时（状态栏展示用） */
+  const totals: { usage?: UsageInfo; ttftMs: number | null; durationMs: number; attempts: number; imagesDropped: number; imagesDroppedReason?: string } = {
+    ttftMs: null,
+    durationMs: 0,
+    attempts: 0,
+    imagesDropped: 0,
+  };
+  const finish = (): StreamCallResult => ({
+    usage: totals.usage,
+    timing: { ttftMs: totals.ttftMs, durationMs: totals.durationMs, attempts: totals.attempts },
+    imagesDropped: totals.imagesDropped,
+    imagesDroppedReason: totals.imagesDroppedReason,
+  });
+
   for (let attempt = 0, continuations = 0; ; attempt += 1) {
     const startedAt = Date.now();
     const progress: AttemptProgress = { receivedFirstByte: false };
     try {
-      await attemptStreamOnce(workingMessages, workingHandlers, modelId, workingOpts, progress);
+      const result = await attemptStreamOnce(workingMessages, workingHandlers, modelId, workingOpts, progress);
       flushSeam?.();
-      return;
+      totals.durationMs += result.durationMs;
+      totals.attempts += result.requests;
+      if (result.usage) totals.usage = mergeUsage(totals.usage, result.usage);
+      if (totals.ttftMs === null && result.ttftMs !== null) totals.ttftMs = result.ttftMs;
+      if (result.imagesDropped > 0) {
+        totals.imagesDropped += result.imagesDropped;
+        totals.imagesDroppedReason = result.imagesDroppedReason ?? totals.imagesDroppedReason;
+        baseMessages = result.messages;
+        workingMessages = baseMessages;
+      }
+      return finish();
     } catch (error) {
+      // 失败也计入耗时：这部分时间真实花在了模型请求上
+      totals.durationMs += Date.now() - startedAt;
+      totals.attempts += 1;
       // 失败也要冲洗：已经拿到的续写内容不能丢
       try { flushSeam?.(); } catch { /* 冲洗失败不影响报错 */ }
       flushSeam = null;
@@ -369,7 +541,7 @@ export async function streamChatCompletion(
         });
         // 退避一下再重试：瞬时抖动往往几百毫秒就恢复了，别把三次重试挤在同一瞬间打出去
         await new Promise((resolve) => setTimeout(resolve, 600 * attempt + 400));
-        workingMessages = messages;
+        workingMessages = baseMessages;
         workingHandlers = forward;
         workingOpts = opts;
         continue;
@@ -398,7 +570,7 @@ export async function streamChatCompletion(
       flushSeam = seam.finish;
       workingHandlers = seam.handlers;
       workingMessages = [
-        ...messages,
+        ...baseMessages,
         { role: 'assistant', content: emittedText },
         { role: 'user', content: CONTINUE_PROMPT },
       ];
@@ -408,6 +580,26 @@ export async function streamChatCompletion(
   }
 }
 
+/**
+ * 拒绝 stream_options 的端点（如部分老版本 vLLM 网关）：探测一次后就别再发了。
+ * key = `${apiUrl}|${apiModel}`。
+ */
+const ENDPOINTS_WITHOUT_STREAM_OPTIONS = new Set<string>();
+
+/** 单次尝试的结果（usage/耗时/去图情况 + 实际发给上游的消息基线） */
+type AttemptResult = {
+  usage: UsageInfo | null;
+  ttftMs: number | null;
+  durationMs: number;
+  imagesDropped: number;
+  /** 本次尝试真实发出的上游请求次数（含 stream_options / 去图的探测重发） */
+  requests: number;
+  /** 去图时上游的原始报错（截断；供上层如实转述） */
+  imagesDroppedReason?: string;
+  /** 实际使用的消息数组：图片被拒时是去图后的版本，必须作为续写基线 */
+  messages: ChatMessage[];
+};
+
 /** 单次请求：建立流、解析 SSE、回调 handlers。失败原样抛出，由上层决定要不要重试 */
 async function attemptStreamOnce(
   messages: ChatMessage[],
@@ -415,7 +607,7 @@ async function attemptStreamOnce(
   modelId: string,
   opts: StreamChatOptions | undefined,
   progress: AttemptProgress
-): Promise<void> {
+): Promise<AttemptResult> {
   const { apiUrl, apiKey, label, apiModel, requireAuth } = resolveEndpoint(modelId);
   const firstByteTimeoutMs = opts?.firstByteTimeoutMs ?? 30_000;
   /*
@@ -431,22 +623,78 @@ async function attemptStreamOnce(
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let graceTimer: ReturnType<typeof setTimeout> | undefined;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  const startedAt = Date.now();
+  /** 首 token 延迟：首个正文/思考/工具调用分片到达的时间 */
+  let ttftMs: number | null = null;
+  let usage: UsageInfo | null = null;
+  let imagesDropped = 0;
+  let imagesDroppedReason: string | undefined;
+  let requests = 0;
+  let effectiveMessages = messages;
 
   const armTimer = (ms: number) => {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => linked.abort(), ms);
   };
+  const armFirstByte = () => {
+    if (firstByteTimer) clearTimeout(firstByteTimer);
+    firstByteTimer = setTimeout(() => linked.abort(), firstByteTimeoutMs);
+  };
+  const markFirstToken = () => {
+    if (ttftMs === null) ttftMs = Date.now() - startedAt;
+  };
 
   try {
-    const body: Record<string, unknown> = { model: apiModel, messages, stream: true };
+    const body: Record<string, unknown> = { model: apiModel, messages: effectiveMessages, stream: true };
     if (opts?.tools?.length) {
       body.tools = opts.tools;
       body.tool_choice = opts.tool_choice ?? 'auto';
     }
     if (opts?.temperature != null) body.temperature = opts.temperature;
+    /*
+     * include_usage：让上游在流尾附一条 usage 分片（token 用量/缓存命中的唯一真实来源）。
+     * 状态栏展示需要它，但老网关可能不认这个字段——下面按 400/422 探测降级。
+     */
+    const endpointKey = `${apiUrl}|${apiModel}`;
+    if (!ENDPOINTS_WITHOUT_STREAM_OPTIONS.has(endpointKey)) {
+      body.stream_options = { include_usage: true };
+    }
 
-    firstByteTimer = setTimeout(() => linked.abort(), firstByteTimeoutMs);
-    const res = await fetchChatCompletions(apiUrl, apiKey, body, label, requireAuth, linked.signal);
+    armFirstByte();
+    requests += 1;
+    let res = await fetchChatCompletions(apiUrl, apiKey, body, label, requireAuth, linked.signal);
+
+    /** 端点不认 stream_options：去掉字段重发一次并记住，此后不再发（仅失去 usage 数据） */
+    if (!res.ok && (res.status === 400 || res.status === 422) && body.stream_options) {
+      ENDPOINTS_WITHOUT_STREAM_OPTIONS.add(endpointKey);
+      delete body.stream_options;
+      armFirstByte();
+      requests += 1;
+      res = await fetchChatCompletions(apiUrl, apiKey, body, label, requireAuth, linked.signal);
+    }
+
+    /*
+     * 模型不支持图片输入（400/422 且消息里带图）：去掉图片重发一次，
+     * 并把去图后的消息作为后续续写基线（见 streamChatCompletion 的 baseMessages）。
+     */
+    if (!res.ok && (res.status === 400 || res.status === 422) && effectiveMessages.some((m) => hasImageParts(m.content))) {
+      const stripped = stripImageParts(effectiveMessages);
+      if (stripped.droppedImages > 0) {
+        // 留证据：到底是不是「不支持图片」，还是图片格式/体积被拒（否则用户只看到一句「已忽略」）
+        const rejectMessage = await readErrorMessage(res, label);
+        console.warn(
+          `[ai] 上游拒绝带图请求（HTTP ${res.status}）→ 去图重试 model=${modelId} 图片=${stripped.droppedImages} 张：${rejectMessage}`
+        );
+        imagesDropped = stripped.droppedImages;
+        imagesDroppedReason = rejectMessage.slice(0, 160);
+        effectiveMessages = stripped.messages;
+        body.messages = effectiveMessages;
+        armFirstByte();
+        requests += 1;
+        res = await fetchChatCompletions(apiUrl, apiKey, body, label, requireAuth, linked.signal);
+      }
+    }
+
     if (!res.ok) throw new Error(await readErrorMessage(res, label));
     if (!res.body) throw new Error(`${label} 未返回流式响应`);
 
@@ -462,9 +710,13 @@ async function attemptStreamOnce(
       try {
         const json = JSON.parse(payload) as {
           choices?: { delta?: StreamDelta; finish_reason?: string | null }[];
+          usage?: unknown;
           error?: { message?: string };
         };
         if (json.error?.message) throw new Error(json.error.message);
+        // usage 分片通常在流尾（choices 为空数组）：拿到就记下，取最后一条
+        const parsedUsage = normalizeUsage(json.usage);
+        if (parsedUsage) usage = parsedUsage;
         const choice = json.choices?.[0];
         const delta = choice?.delta;
         if (choice?.finish_reason) {
@@ -475,9 +727,10 @@ async function attemptStreamOnce(
         }
         const content = typeof delta?.content === 'string' ? delta.content : '';
         const thinking = typeof delta?.reasoning_content === 'string' ? delta.reasoning_content : '';
-        if (thinking) { gotThinking = true; handlers.onThinking(thinking); }
-        if (content) { gotContent = true; handlers.onContent(content); }
+        if (thinking) { gotThinking = true; markFirstToken(); handlers.onThinking(thinking); }
+        if (content) { gotContent = true; markFirstToken(); handlers.onContent(content); }
         for (const tc of delta?.tool_calls ?? []) {
+          markFirstToken();
           const idx = typeof tc.index === 'number' ? tc.index : toolAcc.size;
           const acc = toolAcc.get(idx) ?? { id: '', name: '', arguments: '' };
           if (tc.id) acc.id = tc.id;
@@ -543,6 +796,15 @@ async function attemptStreamOnce(
       }));
     if (toolCalls.length) handlers.onToolCalls?.(toolCalls, finishReason);
     if (!gotContent && !gotThinking && !toolCalls.length) throw new Error(`${label} 返回内容为空`);
+    return {
+      usage,
+      ttftMs,
+      durationMs: Date.now() - startedAt,
+      imagesDropped,
+      imagesDroppedReason,
+      requests,
+      messages: effectiveMessages,
+    };
   } catch (e) {
     if (opts?.signal?.aborted) throw new Error('已停止');
     if (linked.signal.aborted) throw new Error(`${label} 响应超时，可重试`);

@@ -24,7 +24,7 @@ export function applyAgentEvent(message: RagMessage, event: AgentStreamEvent): R
     case 'tool_result': {
       const index = next.agentSteps!.findIndex((step) => step.id === event.id);
       const previous = next.agentSteps![index];
-      const step = { ...previous, id: event.id, name: event.name, argsSummary: previous?.argsSummary ?? '', turn: previous?.turn ?? 0, status: event.ok ? 'ok' as const : 'error' as const, ms: event.ms, summary: event.summary, error: event.error, degraded: event.degraded, kbHits: event.kbHits, webHits: event.webHits, noteRef: event.noteRef, detail: event.detail };
+      const step = { ...previous, id: event.id, name: event.name, argsSummary: previous?.argsSummary ?? '', turn: previous?.turn ?? 0, status: event.ok ? 'ok' as const : 'error' as const, ms: event.ms, summary: event.summary, error: event.error, degraded: event.degraded, kbHits: event.kbHits, webHits: event.webHits, noteRef: event.noteRef, detail: event.detail, imageUrl: event.imageUrl };
       if (index >= 0) next.agentSteps![index] = step;
       else next.agentSteps!.push(step);
       break;
@@ -33,6 +33,12 @@ export function applyAgentEvent(message: RagMessage, event: AgentStreamEvent): R
       next.agentRun!.progress = event.stage;
       next.agentRun!.linkIndex = event.linkIndex;
       next.agentSteps = next.agentSteps!.map((step) => step.id === event.toolCallId ? { ...step, progress: event.stage, linkIndex: event.linkIndex } : step);
+      break;
+    case 'usage':
+      // 服务端每次下发的是「截至当前的累计快照」：整体覆盖而不是累加，
+      // 这样断线重放/续传重复收到同一事件也不会把数字算多。
+      next.agentRun!.usage = event.totals;
+      next.agentRun!.context = event.context;
       break;
     case 'done':
       next.kbCitations = event.kbCitations;

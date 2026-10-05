@@ -2,7 +2,10 @@ import {
   streamChatCompletion,
   type ChatMessage,
   type ChatToolCall,
+  type ChatToolDefinition,
+  type StreamCallResult,
   type StreamChunkHandlers,
+  type UsageInfo,
 } from '../openai-chat.js';
 import {
   AGENT_TOOLS,
@@ -12,7 +15,10 @@ import {
   type KbHit,
 } from './tools.js';
 import { loadUserMemoriesForPrompt } from './user-memory.js';
-import { compactAgentContext } from './context-compactor.js';
+import { compactAgentContext, estimateMessagesTokens, estimateTokens } from './context-compactor.js';
+import { getModelContextWindow } from '../platform-settings.js';
+import { createImageCache, MAX_IMAGES_PER_RUN, MAX_USER_IMAGES, resolveImageToDataUrl } from './image-resolver.js';
+import type { ChatContentPart } from '../openai-chat.js';
 import type { WebSearchHit } from '../web-search.js';
 
 /**
@@ -53,8 +59,45 @@ const SILENCE_NOTICE_MS = 30_000;
 /** 联网类工具名（allowWeb=false 时从工具表中剔除） */
 const WEB_TOOL_NAMES = new Set(['search_web', 'fetch_url']);
 
+/** 状态栏用的 run 级累计用量与耗时 */
+export type AgentUsageTotals = {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  /** 命中缓存的输入 token */
+  cachedTokens: number;
+  /** 未命中缓存的输入 token */
+  cacheMissTokens: number;
+  /** 模型调用次数 */
+  calls: number;
+  /** 已完成的工具调用步数 */
+  steps: number;
+  /** 当前进行到第几轮 */
+  turns: number;
+  /** 模型用时（含重试与续写） */
+  modelMs: number;
+  /** 工具调用累计用时 */
+  toolMs: number;
+  /** 首 token 延迟累计（ttftMsSum / ttftCount 得平均） */
+  ttftMsSum: number;
+  ttftCount: number;
+  /** 上游未返回 usage、数字按字符估算 */
+  estimated: boolean;
+};
+
+/** 上下文占用构成（估算后按真实 prompt_tokens 等比缩放） */
+export type AgentContextUsage = {
+  windowTokens: number;
+  promptTokens: number;
+  system: number;
+  tools: number;
+  dialogue: number;
+  estimated: boolean;
+};
+
 export type AgentSseEvent =
   | { type: 'meta'; model: string; agent: true; maxTurns: number }
+  | { type: 'usage'; turn: number; totals: AgentUsageTotals; context: AgentContextUsage }
   | { type: 'ping'; ts: number }
   | { type: 'cancelled' }
   | { type: 'progress'; stage: string; toolCallId?: string; linkIndex?: number }
@@ -84,6 +127,8 @@ export type AgentSseEvent =
       noteRef?: AgentNoteRef;
       /** 人类可读的结果详情（读取/检索类工具的正文或条目文本），前端卡片展开展示 */
       detail?: string;
+      /** read_image 的原始图片地址（卡片缩略图用；绝不能是 data URL，事件要能进 journal） */
+      imageUrl?: string;
     }
   | { type: 'clarify'; question: string }
   | {
@@ -107,6 +152,8 @@ type RunOptions = {
   webSearchFirst?: boolean;
   /** 显式停止/运行期限触发取消；断开 SSE 连接本身不取消。 */
   signal?: AbortSignal;
+  /** 用户随消息上传的图片地址（http(s) 或平台 upload 路径；服务端解析成多模态内容） */
+  images?: string[];
   write: (event: AgentSseEvent) => void;
   isAborted: () => boolean;
 };
@@ -122,7 +169,8 @@ const SYSTEM_PROMPT = `你是 sse-iwiki（企业知识库平台）的 Wiki Agent
 6. 用户请求的信息确实不足时用 ask_clarify 反问，不要瞎猜。
 7. 回答使用简体中文，条理清晰，可用 Markdown；引用文档内容时在句末标注来源文档标题，如（《三级权限配置指南》）。
 8. 无权限或检索不到时如实说明，不要假设内容存在。
-9. 长期记忆（让 Agent 越用越顺手）：当用户透露出**稳定的偏好、称呼、长期事实或工作习惯**——例如「以后都先给结论」「我们组用词偏好叫 XX」「我是这次评审的负责人」——就静默调用 remember_user 记下：不要停下来专门询问、不要向用户宣布「我记住了」、不要改变当前任务节奏；一次性任务、当前会话细节、密码等敏感信息不要存。相关的记忆已自动注入上下文，recall_user 仅在需要确认某条细节时才调用。`;
+9. 长期记忆（让 Agent 越用越顺手）：当用户透露出**稳定的偏好、称呼、长期事实或工作习惯**——例如「以后都先给结论」「我们组用词偏好叫 XX」「我是这次评审的负责人」——就静默调用 remember_user 记下：不要停下来专门询问、不要向用户宣布「我记住了」、不要改变当前任务节奏；一次性任务、当前会话细节、密码等敏感信息不要存。相关的记忆已自动注入上下文，recall_user 仅在需要确认某条细节时才调用。
+10. 图片（多模态）：用户随消息上传的图片会直接出现在上下文里，看图回答即可；文档正文里的图片（read_doc 结果会给出图片清单）或公网图片，需要其内容时调 read_image 读取（单次会话最多 3 张，别重复读同一张）。图片内容与文字冲突时以图片为准并说明。`;
 
 function truncate(s: string, max = MAX_TOOL_RESULT_CHARS): string {
   if (s.length <= max) return s;
@@ -343,6 +391,82 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     { role: 'user', content: opts.question },
   ];
 
+  /* ---------- 状态栏数据：run 级用量/耗时累计 ---------- */
+  const usageTotals: AgentUsageTotals = {
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    cachedTokens: 0,
+    cacheMissTokens: 0,
+    calls: 0,
+    steps: 0,
+    turns: 0,
+    modelMs: 0,
+    toolMs: 0,
+    ttftMsSum: 0,
+    ttftCount: 0,
+    estimated: false,
+  };
+
+  /**
+   * 上下文构成：系统提示词 / 工具定义 / 对话消息三段字符估算，
+   * 再用本轮真实 prompt_tokens 等比缩放（拿不到 usage 时直接用估算值并标 estimated）。
+   */
+  function buildContextUsage(callUsage: UsageInfo | undefined): AgentContextUsage {
+    const windowTokens = getModelContextWindow(model);
+    const estSystem = estimateTokens(fullSystemPrompt);
+    const estTools = availableTools.length ? estimateTokens(JSON.stringify(availableTools)) : 0;
+    // messages[0] 是 system，已在上面单算，避免重复计入
+    const estDialogue = estimateMessagesTokens(messages.slice(1));
+    const estTotal = Math.max(1, estSystem + estTools + estDialogue);
+    const real = callUsage?.promptTokens;
+    const scale = real && real > 0 ? real / estTotal : 1;
+    return {
+      windowTokens,
+      promptTokens: real ?? Math.round(estTotal),
+      system: Math.round(estSystem * scale),
+      tools: Math.round(estTools * scale),
+      dialogue: Math.round(estDialogue * scale),
+      estimated: !callUsage,
+    };
+  }
+
+  /** 每轮模型调用后把累计值作为一条小事件发出（非终态，journal/重放天然支持） */
+  function emitUsage(turn: number, callResult: StreamCallResult): void {
+    usageTotals.calls += 1;
+    usageTotals.turns = turn;
+    usageTotals.modelMs += callResult.timing.durationMs;
+    if (callResult.timing.ttftMs !== null) {
+      usageTotals.ttftMsSum += callResult.timing.ttftMs;
+      usageTotals.ttftCount += 1;
+    }
+    if (callResult.usage) {
+      usageTotals.promptTokens += callResult.usage.promptTokens;
+      usageTotals.completionTokens += callResult.usage.completionTokens;
+      usageTotals.totalTokens += callResult.usage.totalTokens;
+      usageTotals.cachedTokens += callResult.usage.cachedTokens;
+      usageTotals.cacheMissTokens += callResult.usage.cacheMissTokens;
+    } else {
+      // 上游没给 usage：标记为估算，前端加「≈」提示，别把估算当精确值展示
+      usageTotals.estimated = true;
+    }
+    writeTouched({
+      type: 'usage',
+      turn,
+      totals: { ...usageTotals },
+      context: buildContextUsage(callResult.usage),
+    });
+    if (callResult.imagesDropped > 0) {
+      // 如实转述上游原因（可能是「不支持图片」，也可能是「图片把上下文顶爆了」）
+      writeTouched({
+        type: 'interlude',
+        content: callResult.imagesDroppedReason
+          ? `图片未能交给模型（${callResult.imagesDroppedReason}），本次已忽略 ${callResult.imagesDropped} 张图片继续；可尝试换一张更小的图。`
+          : `当前模型不支持图片输入，本次已忽略 ${callResult.imagesDropped} 张图片并按纯文本继续。`,
+      });
+    }
+  }
+
   const kbByPage = new Map<string, KbHit>();
   const webByUrl = new Map<string, WebSearchHit>();
   const notes: AgentNoteRef[] = [];
@@ -381,6 +505,39 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     write(event);
   };
 
+  /*
+   * 用户随消息上传的图片：解析成 data URL 并替换掉最后一条 user 消息
+   * （在这里做是因为它要用到 writeTouched 发提示；messages 此时还只有
+   *  system + 历史 + 本轮问题，替换尾部不会打乱顺序）。
+   */
+  const imageCache = createImageCache();
+  const userImages = (opts.images ?? []).slice(0, MAX_USER_IMAGES);
+  if (userImages.length) {
+    const parts: ChatContentPart[] = [{ type: 'text', text: opts.question }];
+    const failed: string[] = [];
+    for (const url of userImages) {
+      try {
+        const resolved = await resolveImageToDataUrl(url, { cache: imageCache, signal });
+        parts.push({ type: 'image_url', image_url: { url: resolved.dataUrl } });
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : '读取失败';
+        console.warn(`[agent] 用户附图解析失败 user=${userId} url=${url.slice(0, 120)}: ${reason}`);
+        failed.push(reason);
+      }
+    }
+    if (parts.length > 1) {
+      messages[messages.length - 1] = { role: 'user', content: parts };
+    }
+    if (failed.length) {
+      writeTouched({
+        type: 'interlude',
+        content: `有 ${failed.length} 张图片无法读取，本次已忽略（${failed.join('；').slice(0, 200)}）。`,
+      });
+    }
+  }
+  /** read_image 单 run 读图计数（限流，避免一次任务把大量图片塞进上下文） */
+  let imagesReadInRun = 0;
+
   /**
    * 调模型：超时放宽（Agent 每轮上下文长、工具定义多），瞬时抖动自动重试。
    * 重试逻辑在 openai-chat 里（只在首字节都没等到时重试），这里负责两件事：
@@ -391,10 +548,10 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     callMessages: ChatMessage[],
     handlers: StreamChunkHandlers,
     callOpts: { tool_choice?: 'auto' | 'none' | 'required'; turn?: number } = {}
-  ): Promise<void> {
+  ): Promise<StreamCallResult> {
     let retries = 0;
     try {
-      await streamChatCompletion(callMessages, handlers, model, {
+      return await streamChatCompletion(callMessages, handlers, model, {
         tools: availableTools,
         tool_choice: callOpts.tool_choice,
         signal,
@@ -446,7 +603,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       writeTouched({ type: 'progress', stage: 'searching_web', toolCallId: id });
       writeTouched({ type: 'tool_call', id, name: 'search_web', args, argsSummary: summarizeArgs('search_web', args), turn: 0 });
       const started = Date.now();
-      const result = await withTimeout(executeTool(userId, ctx, 'search_web', args, { allowWeb, signal }), TOOL_TIMEOUT_MS);
+      const result = await withTimeout(executeTool(userId, ctx, 'search_web', args, { allowWeb, signal, imageCache }), TOOL_TIMEOUT_MS);
       if (isAborted()) return;
       writeTouched({ type: 'tool_result', id, name: 'search_web', ok: result.ok, ms: Date.now() - started,
         summary: result.summary, degraded: result.degraded, error: result.ok ? undefined : result.summary, webHits: result.webHits });
@@ -475,8 +632,9 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       let streamedAnswer = '';
 
       const stopPing = startPing();
+      let callResult: StreamCallResult;
       try {
-        await callModel(
+        callResult = await callModel(
           messages,
           {
             onThinking: (text) => {
@@ -500,6 +658,8 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       }
 
       if (isAborted()) return;
+      // 每轮模型调用后更新状态栏数据（先于工具执行，保证 done 之前一定已发）
+      emitUsage(turn, callResult);
 
       // 无工具调用 → streamedAnswer 即终稿，结束
       if (!toolCalls.length) {
@@ -542,7 +702,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           ? { ok: false, data: { error: 'invalid_arguments', reason: parseError }, summary: '参数 JSON 无法解析' }
           : opts.webSearchFirst && ['write_note', 'append_to_doc'].includes(name)
             ? { ok: false, data: { error: 'read_only_continuation' }, summary: '联网补充不会重复写入文档' }
-            : await withTimeout(executeTool(userId, ctx, name, args, { allowWeb, signal }), TOOL_TIMEOUT_MS);
+            : await withTimeout(executeTool(userId, ctx, name, args, { allowWeb, signal, imageCache }), TOOL_TIMEOUT_MS);
         if (isAborted()) return;
         let ms = Date.now() - started;
 
@@ -582,6 +742,24 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           ms = Date.now() - started;
         }
 
+        /*
+         * read_image 单 run 读图上限：超限就不再把图喂给模型，降级为可读的错误提示，
+         * 否则一次任务可以把几十张图塞进上下文（成本和窗口都吃不消）。
+         */
+        if (result.imageForModel && imagesReadInRun >= MAX_IMAGES_PER_RUN) {
+          result = {
+            ...result,
+            ok: false,
+            imageForModel: undefined,
+            data: { error: 'image_budget_exceeded', hint: `单次会话最多读取 ${MAX_IMAGES_PER_RUN} 张图片，请基于已读到的图片与文字信息继续。` },
+            summary: `已达单次会话读图上限（${MAX_IMAGES_PER_RUN} 张）`,
+          };
+        }
+
+        // 状态栏：工具耗时与步数
+        usageTotals.steps += 1;
+        usageTotals.toolMs += ms;
+
         writeTouched({
           type: 'tool_result',
           id: call.id,
@@ -602,6 +780,8 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           webHits: result.webHits,
           noteRef: result.noteRef,
           detail: result.ok ? summarizeResultData(name, result.data) : undefined,
+          // 只带原始 URL（绝不带 data URL：事件会进 journal，且有 8MB/run 预算）
+          imageUrl: result.imageForModel?.url,
         });
 
         if (result.kbHits) {
@@ -624,6 +804,20 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
           name,
           content: truncate(JSON.stringify({ ok: result.ok, data: result.data })),
         });
+        /*
+         * read_image：工具结果本身只有文字（协议要求 role:'tool' 的 content 是字符串），
+         * 图片以紧跟其后的一条 user 多模态消息喂给模型。
+         */
+        if (result.imageForModel) {
+          imagesReadInRun += 1;
+          messages.push({
+            role: 'user',
+            content: [
+              { type: 'text', text: `（以下是 read_image 读取的图片：${result.imageForModel.url}）` },
+              { type: 'image_url', image_url: { url: result.imageForModel.dataUrl } },
+            ],
+          });
+        }
         if (name === 'fetch_url' || result.webHits || result.kbHits) {
           writeTouched({ type: 'progress', stage: 'organizing_sources', toolCallId: call.id });
         }
@@ -636,7 +830,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       content: `已经执行了 ${MAX_TURNS} 轮工具调用，请基于以上已获取的信息直接给出最终回答，不要再调用工具。`,
     });
     let finalAnswer = '';
-    await callModel(
+    const finalResult = await callModel(
       messages,
       {
         onThinking: (text) => {
@@ -650,6 +844,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       },
       { tool_choice: 'none', turn: MAX_TURNS }
     );
+    emitUsage(MAX_TURNS, finalResult);
     writeTouched({
       type: 'done',
       kbCitations: [...kbByPage.values()],

@@ -120,6 +120,12 @@ export function buildMcpServer(userId: string, ctx: AgentToolContext = {}): McpS
   // ---- Tools：与 Agent 同名工具 ----
   for (const def of AGENT_TOOLS) {
     const name = def.function.name as AgentToolName;
+    /*
+     * read_image 是「把图片喂给模型」的多模态工具，结果必须走 image content block。
+     * 本 server 的工具结果目前统一序列化成文本，注册了也只会返回一句「已读取」而看不到图，
+     * 因此不暴露给 MCP 客户端（MCP 侧想看图片属于后续增强）。
+     */
+    if (name === 'read_image') continue;
     server.registerTool(
       name,
       { description: def.function.description, inputSchema: jsonSchemaToZodShape(def.function.parameters) },
