@@ -14,12 +14,12 @@
 | C07 | UniversalDocumentAdapter/binding/ACL | Gate B | yes | codex/research-c07-document-adapter | MERGED | 2026-10-05 00:20 +08:00 | - | b06a384 / a823e93 / fix f1fa2d0 / merge 2b262aa |
 | C08 | KnowledgeRef backend | Gate B | yes | codex/research-c08-knowledge-ref | MERGED | 2026-10-04 23:49 +08:00 | - | 9180450 / merge 502069f |
 | C09 | Research-space frontend shell/API client | Gate B + frontend design spec | yes | codex/research-c09-frontend-shell | MERGED | 2026-10-04 19:40 +08:00 | browser/manual responsive verification deferred to integration | 04d278d / merge b649d29 |
-| C10 | Professors frontend | Gate C + frontend design spec | yes | codex/research-c10-professors-ui | IN_PROGRESS | 2026-10-05 00:28 +08:00 | requested GPT-6 Luna Medium; actual runtime metadata UNKNOWN | - |
-| C11 | Directions frontend | Gate C + frontend design spec | yes | codex/research-c11-directions-ui | IN_PROGRESS | 2026-10-05 00:28 +08:00 | requested GPT-6 Luna Medium; actual runtime metadata UNKNOWN | - |
-| C12 | Meetings frontend | Gate C + frontend design spec | yes | codex/research-c12-meetings-ui | IN_PROGRESS | 2026-10-05 00:30 +08:00 | requested GPT-6 Luna Medium; actual runtime metadata UNKNOWN | - |
-| C13 | Projects/competitions frontend | Gate C + frontend design spec | yes | codex/research-c13-projects-ui | READY | 2026-10-05 00:28 +08:00 | waiting for worker slot; request GPT-6 Luna Medium | - |
+| C10 | Professors frontend | Gate C + frontend design spec | yes | codex/research-c10-professors-ui | MERGED | 2026-10-05 00:42 +08:00 | reviewed; Node 18 UI tests 4/4 and web build passed | 59394f9 / merge c4cbfc3 |
+| C11 | Directions frontend | Gate C + frontend design spec | yes | codex/research-c11-directions-ui | MERGED | 2026-10-05 00:48 +08:00 | reviewed; Node 18 KnowledgeLink tests 4/4 and web build passed | 5dfd469 / badb21f / merge d2827e9 |
+| C12 | Meetings frontend | Gate C + frontend design spec | yes | codex/research-c12-meetings-ui | IN_PROGRESS | 2026-10-05 00:55 +08:00 | Luna worker exhausted usage before code landed; resumed in the existing worktree with requested GPT-5.6 Sol Medium; actual runtime metadata UNKNOWN | - |
+| C13 | Projects/competitions frontend | Gate C + frontend design spec | yes | codex/research-c13-projects-ui | IN_PROGRESS | 2026-10-05 00:55 +08:00 | requested GPT-6 Luna Medium; actual runtime metadata UNKNOWN | - |
 | C14 | Professor document managed-section sync/template structure | C06 + C07; preferably Gate C; frontend design spec | no | codex/research-c14-document-sync | BLOCKED | 2026-10-05 00:30 +08:00 | BLOCKED_WAITING_SOL_HIGH: worker could not confirm actual Sol High and made no changes | - |
-| C15 | Seed/import/admin completion | C03-C08 stable | limited | codex/research-c15-seed-import | READY | 2026-10-05 00:28 +08:00 | waiting for worker slot; request GPT-6 Luna Medium | - |
+| C15 | Seed/import/admin completion | C03-C08 stable | limited | codex/research-c15-seed-import | IN_PROGRESS | 2026-10-05 00:55 +08:00 | requested GPT-6 Luna Medium; actual runtime metadata UNKNOWN | - |
 | C16 | Integration/E2E/regression fixes | Gate D | no | codex/research-c16-integration | WAITING | 2026-10-04 01:01 +08:00 | Gate D | - |
 | C17 | Release preparation/acceptance docs | Gate E | no | codex/research-c17-release | WAITING | 2026-10-04 01:01 +08:00 | Gate E | - |
 
@@ -71,9 +71,9 @@
 
 | Task | Status | Requested model | Actual model / effort | Branch | Worktree | Review result |
 |---|---|---|---|---|---|---|
-| C10 | IN_PROGRESS | GPT-6 Luna Medium | UNKNOWN / UNKNOWN | codex/research-c10-professors-ui | `C:\Users\huang\iwiki-worktrees\c10-professors-ui` | pending |
-| C11 | IN_PROGRESS | GPT-6 Luna Medium | UNKNOWN / UNKNOWN | codex/research-c11-directions-ui | `C:\Users\huang\iwiki-worktrees\c11-directions-ui` | pending |
-| C12 | IN_PROGRESS | GPT-6 Luna Medium | UNKNOWN / UNKNOWN | codex/research-c12-meetings-ui | `C:\Users\huang\iwiki-worktrees\c12-meetings-ui` | pending |
+| C12 | IN_PROGRESS | GPT-5.6 Sol Medium (Luna fallback after quota exhaustion) | UNKNOWN / UNKNOWN | codex/research-c12-meetings-ui | `C:\Users\huang\iwiki-worktrees\c12-meetings-ui` | pending |
+| C13 | IN_PROGRESS | GPT-6 Luna Medium | UNKNOWN / UNKNOWN | codex/research-c13-projects-ui | `C:\Users\huang\iwiki-worktrees\c13-projects-ui` | pending |
+| C15 | IN_PROGRESS | GPT-6 Luna Medium | UNKNOWN / UNKNOWN | codex/research-c15-seed-import | `C:\Users\huang\iwiki-worktrees\c15-seed-import` | pending |
 | C14 | BLOCKED_WAITING_SOL_HIGH | GPT-5.6 Sol High | UNKNOWN / UNKNOWN | codex/research-c14-document-sync | `C:\Users\huang\iwiki-worktrees\c14-document-sync` | no changes; not reviewed |
 - C02 passed M0 review and was merged locally at `5eef45c`; its V1 contract is frozen for downstream workers. Frontend design compatibility is confirmed.
 - Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
