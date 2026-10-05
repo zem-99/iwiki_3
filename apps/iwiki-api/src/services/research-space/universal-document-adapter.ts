@@ -128,6 +128,13 @@ function assertResearchAdmin(actorUserId: string): void {
   throw new ResearchSpaceError('FORBIDDEN', '需要科研空间管理员权限');
 }
 
+function assertDocumentProvisioner(actorUserId: string): void {
+  const syncActorUserId = getResearchDocumentConfig().syncActorUserId;
+  if (!isResearchSpaceAdmin(actorUserId) && actorUserId !== syncActorUserId) {
+    throw new ResearchSpaceError('FORBIDDEN', '需要科研空间管理员或配置的 sync actor 权限');
+  }
+}
+
 export function isResearchSpaceAdmin(userId: string): boolean {
   return isPlatformAdmin(userId) || Boolean(
     db.prepare('SELECT 1 FROM research_space_admins WHERE user_id = ?').get(userId),
@@ -471,7 +478,10 @@ export function getOrCreateProfessorDocument(
   professorId: string,
   actorUserId: string,
 ): { documentId: string } {
-  assertResearchAdmin(actorUserId);
+  // The public HTTP route still requires a research administrator. The
+  // internal outbox consumer is also allowed to provision the first document,
+  // but only as the explicitly configured, ACL-checked sync actor.
+  assertDocumentProvisioner(actorUserId);
   const professor = getProfessor(professorId);
   const existing = getBinding(professorId);
   if (existing) {
@@ -962,9 +972,10 @@ function patchMarkdownSection(markdown: string, heading: string, replacement: st
     }
   }
   const replacementLines = replacement ? ['', ...replacement.split('\n'), ''] : ['', '暂无公开信息', ''];
+  // Blank-line runs outside the reserved range are manual content. Avoid a
+  // whole-document whitespace normalization while patching one managed range.
   const next = [...lines.slice(0, start), ...replacementLines, ...lines.slice(end)]
-    .join('\n')
-    .replace(/\n{4,}/g, '\n\n\n');
+    .join('\n');
   return hadTrailingNewline && !next.endsWith('\n') ? `${next}\n` : next;
 }
 

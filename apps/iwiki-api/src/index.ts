@@ -46,6 +46,7 @@ import { getRagIndexQueueStatus } from './services/rag-index.js';
 import { auditMiddleware } from './middleware/audit.js';
 import { WebSocketServerManager } from './websocket-server-new.js';
 import { setupCollabServer } from './collab/yjs-server.js';
+import { startResearchDocumentSyncWorker } from './services/research-space/managed-section-sync.js';
 
 // 确保 .env 已加载（oauth 也会加载；此处再调一次保证 PORT 等生效）
 loadEnvFile();
@@ -74,6 +75,7 @@ backfillCollectionSpaces();
 // 把 .env / 明文密钥一次性迁移为数据库 SM4 密文（幂等）
 migrateLegacySecrets();
 startCodeWikiWorker();
+startResearchDocumentSyncWorker();
 /*
  * 后台清理历史遗留的孤儿向量（删页面时漏清的 RAG 行）。
  * 延迟到服务起来之后再跑，别拖慢启动；失败也只是少清点垃圾，不影响功能。
