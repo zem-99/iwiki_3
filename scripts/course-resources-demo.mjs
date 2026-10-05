@@ -136,19 +136,25 @@ try {
     { name: '数据结构-第一章.pdf', title: '第一章 PDF 课件', kind: '课件', sequence: 1, mime:'application/pdf', bytes:Buffer.from(await pdf.save()) },
     { name: '数据结构-示意图.png', title: '课程 PNG 示意图', kind: '其他', sequence: null, mime:'image/png', bytes:readFileSync(join(repository,'apps/iwiki-web/src/assets/course-resources/course-calculus-icon.png')) },
     { name: '数据结构-练习题.txt', title: '第一章 练习题', kind: '真题', sequence: null, mime:'text/plain', bytes:Buffer.from('【隔离验收文本】\n比较顺序表和链表的插入复杂度。此文件不含真实用户资料。\n') },
+    { name: '数据结构-第二章-2026.txt', title: '第二章 线性表', kind: '课件', sequence: 2, year: 2026, mime:'text/plain', bytes:Buffer.from('【隔离验收课件】2026秋 第二章 线性表\n真实私有上传，用于顺序号、学期列表和ZIP验证。\n') },
+    { name: '数据结构-绪论-2025.txt', title: '第一章 绪论（2025）', kind: '课件', sequence: 1, year: 2025, mime:'text/plain', bytes:Buffer.from('【隔离验收课件】2025秋 第一章 绪论\n独立生成的演示文件，不是生产历史资料。\n') },
+    { name: '数据结构-绪论-2024.txt', title: '第一章 绪论（2024）', kind: '课件', sequence: 1, year: 2024, mime:'text/plain', bytes:Buffer.from('【隔离验收课件】2024秋 第一章 绪论\n独立生成的演示文件，不是生产历史资料。\n') },
   ];
   for (const [index, file] of sourceFiles.entries()) {
+    // Existing isolated accounts each upload 3 files, below the real 5/minute limit.
+    const actor = index < 3 ? 'course-demo-author' : 'course-demo-admin';
     const bytes = file.bytes; const filePath = join(filesDir, file.name); writeFileSync(filePath, bytes);
-    const upload = await fetch(apiBase + `/course-resources/courses/${course.id}/uploads`, { method: 'POST', headers: { Authorization: 'Bearer course-demo-author', 'Content-Type': file.mime, 'X-Filename': encodeURIComponent(file.name) }, body: bytes });
+    const upload = await fetch(apiBase + `/course-resources/courses/${course.id}/uploads`, { method: 'POST', headers: { Authorization: 'Bearer ' + actor, 'Content-Type': file.mime, 'X-Filename': encodeURIComponent(file.name) }, body: bytes });
     assert.equal(upload.status, 201, await upload.clone().text());
     const receipt = await upload.json(); assert.equal('url' in receipt, false);
-    const registration = await json('/course-resources/resources', { method: 'POST', body: { courseId: course.id, teacherId: teacher.id, year: 2026, semester: '秋', kind: file.kind, title: file.title, sequence: file.sequence, note: '隔离验收文件，经课程专用私有上传接口登记。', upload: { filename: receipt.filename, originalName: receipt.name, mime: receipt.type }, idempotencyKey: `demo-upload-${index}`, overrideDuplicate: false, duplicateNote: '' } });
+    const registration = await json('/course-resources/resources', { actor, method: 'POST', body: { courseId: course.id, teacherId: teacher.id, year: file.year ?? 2026, semester: '秋', kind: file.kind, title: file.title, sequence: file.sequence, note: '隔离验收文件，经课程专用私有上传接口登记。', upload: { filename: receipt.filename, originalName: receipt.name, mime: receipt.type }, idempotencyKey: `demo-upload-${index}`, overrideDuplicate: false, duplicateNote: '' } });
+    assert.equal(registration.resource.contributorId, actor);
     resources.push({ ...registration.resource, sourcePath: filePath, sha256: sha256(bytes) });
     const downloaded = await request(`/course-resources/resources/${registration.resource.id}/file`, { actor: 'course-demo-reader' });
     assert.equal(sha256(Buffer.from(await downloaded.arrayBuffer())), sha256(bytes));
   }
   const detail = await json('/course-resources/courses/' + course.id);
-  assert.equal(detail.resources.length, 3); assert.equal(detail.indexSync, 'synced');
+  assert.equal(detail.resources.length, 6); assert.equal(detail.indexSync, 'synced');
   const pageResponse = await json('/pages/' + course.indexPageId);
   const page = pageResponse.page ?? pageResponse;
   for (const resource of resources) {
@@ -159,8 +165,11 @@ try {
   assert.equal(listed.filter(item => item.id === course.id && item.indexPageId === course.indexPageId).length, 1);
   const zip = await request('/course-resources/downloads/zip', { actor: 'course-demo-reader', method: 'POST', body: { resourceIds: resources.map(resource => resource.id) } });
   const archive = new AdmZip(Buffer.from(await zip.arrayBuffer()));
-  assert.equal(archive.getEntries().length, 3);
+  assert.equal(archive.getEntries().length, resources.length);
   for (const resource of resources) assert.equal(sha256(archive.readFile(resource.downloadName)), resource.sha256);
+  const semesters = [...new Set(detail.resources.filter(resource => resource.kind === '课件').map(resource => `${resource.year} ${resource.semester}`))];
+  const latestCourseworkSequences = detail.resources.filter(resource => resource.kind === '课件' && resource.year === 2026 && resource.semester === '秋').map(resource => resource.sequence);
+  assert.deepEqual(semesters, ['2026 秋','2025 秋','2024 秋']); assert.deepEqual(latestCourseworkSequences,[1,2]);
   const replacementPath = join(filesDir, '用于前端替换验收.txt');
   writeFileSync(replacementPath, '【隔离验收替换文件】通过维护资料信息对话框选择本文件，确认私有替换流程。\n');
   if (withWeb) {
@@ -173,15 +182,15 @@ try {
   }
   const fixture = { synthetic: true, description: '仅隔离验收资料，不使用真实数据库、OAuth 或用户文件', tempRoot: temp, apiBase, webBase, libraryId: 'course-demo-library', rootSpaceId: 'course-demo-root', course, shortCourse, resources, replacementPath,
     accounts: { contributor: 'course-demo-author', reader: 'course-demo-reader', admin: 'course-demo-admin' },
-    homePath: '/space/course-demo-root', coursePath: `/space/course-demo-g1/page/${course.indexPageId}`, shortCoursePath: `/space/course-demo-g2/page/${shortCourse.indexPageId}`,
+    homePath: '/space/course-demo-root', coursePath: `/space/course-demo-g1/page/${course.indexPageId}`, courseworkPath: `/space/course-demo-g1/page/${course.indexPageId}?courseType=${encodeURIComponent('课件')}`, shortCoursePath: `/space/course-demo-g2/page/${shortCourse.indexPageId}`,
     browserSetup: "localStorage.setItem('iwiki-token', 'course-demo-author')",
   };
   writeFileSync(join(temp, 'fixture.json'), JSON.stringify(fixture, null, 2));
   console.log('COURSE_DEMO_FIXTURE=' + join(temp, 'fixture.json'));
-  console.log('COURSE_DEMO_RESULT=' + JSON.stringify({ productionComposition: true, uploadedFiles: 3, managedIndexes: 1, documentLinks: 3, zipEntries: 3, zipHashesMatch: true, sharedUploadFallback: false, previewFormats: ['pdf','png','txt'] }));
+  console.log('COURSE_DEMO_RESULT=' + JSON.stringify({ productionComposition: true, uploadedFiles: resources.length, managedIndexes: 1, documentLinks: resources.length, zipEntries: archive.getEntries().length, zipHashesMatch: true, semesters, latestCourseworkSequences, sharedUploadFallback: false, previewFormats: ['pdf','png','txt'] }));
   if (!checkOnly) {
     console.log(`Isolated API: ${apiBase}`);
-    if (webBase) console.log(`Preview: ${webBase}${fixture.coursePath}`);
+    if (webBase) { console.log(`Preview: ${webBase}${fixture.coursePath}`); console.log(`Semester view: ${webBase}${fixture.courseworkPath}`); }
     console.log('Local test login only: ' + fixture.browserSetup);
     console.log('Press Ctrl+C to stop. Fixture data stays at ' + temp);
     await new Promise(done => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCourseResourceRoute } from '@/composables/course-resources/useCourseResourceRoute';
 import { useCourseReadingPanels } from '@/composables/course-resources/useCourseReadingPanels';
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -90,6 +91,11 @@ const maintenanceCourse = shallowRef<Course | null>(null), maintenanceResource =
 const maintenanceTeachers = ref<Teacher[]>([]);
 const downloadController = createCourseDownloadController(api);
 let downloadSignal = new AbortController(), courseContextGeneration = 0, teacherGeneration = 0, contributionGeneration = 0;
+const courseResourceRoute = useCourseResourceRoute(route, router, () => {
+  courseState.clearSelection(); reportOpen.value = false; reportResource.value = null;
+  downloadSignal.abort(); downloadController.cancel(); downloadSignal = new AbortController();
+  scheduleToc();
+});
 async function loadCourseContext() {
   const generation = ++courseContextGeneration, spaceId = String(route.params.spaceId), pageId = String(route.params.pageId);
   courseContext.value = null; courseContextLoading.value = true; courseContextError.value = false;
@@ -2014,7 +2020,7 @@ function formatReadTime(readAt: string): string {
           >
           <p v-if="courseContextLoading" class="doc-article__loading" role="status">正在确认文档内容…</p>
           <p v-else-if="courseContextError" class="doc-article__loading" role="alert">文档内容加载失败，请刷新重试。</p>
-          <CourseDocumentContent v-else-if="isRegisteredCourse && courseState.currentCourse.value" :course="courseState.currentCourse.value" :teachers="courseState.teachers.value" :resources="courseState.resources.value" :space-id="courseSpaceId" :teacher-space-ids="teacherSpaceIds" :selected-ids="courseState.selection.value.selectedIds" :downloadable-ids="courseState.downloadableIds.value" :year-options="courseState.yearOptions.value" :filters="courseState.filters.value" :notice="courseState.selection.value.notice || courseState.downloadNotice.value || undefined" :index-sync="courseState.indexSync.value ?? undefined" @filters-changed="courseState.setFilters" @toggle-resource="courseState.toggleResource" @clear-selection="courseState.clearSelection" @download="downloadCourseResources" @report="beginReport" @open-document="openCourseResource" />
+          <CourseDocumentContent v-else-if="isRegisteredCourse && courseState.currentCourse.value" :course="courseState.currentCourse.value" :focused-kind="courseResourceRoute.focusedKind.value" :root-space-id="courseContext?.library?.rootSpaceId" @focus-kind-changed="courseResourceRoute.setFocusedKind" @view-changed="scheduleToc" :teachers="courseState.teachers.value" :resources="courseState.resources.value" :space-id="courseSpaceId" :teacher-space-ids="teacherSpaceIds" :selected-ids="courseState.selection.value.selectedIds" :downloadable-ids="courseState.downloadableIds.value" :year-options="courseState.yearOptions.value" :filters="courseState.filters.value" :notice="courseState.selection.value.notice || courseState.downloadNotice.value || undefined" :index-sync="courseState.indexSync.value ?? undefined" @filters-changed="courseState.setFilters" @toggle-resource="courseState.toggleResource" @clear-selection="courseState.clearSelection" @download="downloadCourseResources" @report="beginReport" @open-document="openCourseResource" />
           <p v-else-if="isRegisteredCourse" class="doc-article__loading" :role="!courseContext?.library || courseState.error.value ? 'alert' : 'status'">{{ !courseContext?.library ? '课程资源库不可用，课程索引保持只读。' : courseState.error.value || '正在加载课程资料…' }}</p>
           <p v-else-if="resolving && !page.content" class="doc-article__loading">正在加载文档…</p>
           <CanvasViewer v-else-if="page.pageType === 'canvas'" :config="page.pageConfig" />

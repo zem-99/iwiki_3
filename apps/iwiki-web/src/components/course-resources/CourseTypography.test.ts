@@ -39,7 +39,7 @@ test('course filters fit the content column and keep readable mobile controls', 
   assert.match(filter['grid-template-columns'], /auto-fit.*min\(100%,\s*180px\)/);
   assert.equal(filter.gap, '12px');
   assert.equal(declarations('CourseDocumentContent', '.course-document__filters select').width, '100%');
-  const mobile = styles('CourseDocumentContent').toString().split('@media(max-width:600px)')[1];
+  const mobile = styles('CourseDocumentContent').toString().split('@media(max-width:600px)').slice(1).join('\n');
   assert.match(mobile, /\.course-document__filters select\s*\{[^}]*min-height:\s*44px/);
   assert.doesNotMatch(mobile, /max-width:\s*70%|width:\s*205px/);
 });

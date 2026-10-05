@@ -15,7 +15,7 @@
 
 ## 可运行的真实附件演示
 
-这份演示没有伪造附件适配器：它启动生产 `index.ts`，使用原生鉴权、真实 SQLite 和私有文件系统，通过 HTTP 上传并登记PDF、PNG、TXT 三份文件到同一课程。账号和资料全部是明确标注的隔离验收数据；不读取真实 `.env`、OAuth 凭据或数据库。
+这份演示没有伪造附件适配器：它启动生产 `index.ts`，使用原生鉴权、真实 SQLite 和私有文件系统，通过 HTTP 上传并登记PDF、PNG、TXT三种格式共六份文件到同一课程（2026秋课件2份、2025秋课件1份、2024秋课件1份，另有真题/其他各1份）。账号和资料全部是明确标注的隔离验收数据；不读取真实 `.env`、OAuth 凭据或数据库。
 
 在最终合并后的仓库根目录：
 
@@ -27,10 +27,10 @@ node --import tsx scripts/course-resources-demo.mjs --check
 node --import tsx scripts/course-resources-demo.mjs --web
 
 # 如需指定端口，必须空闲；脚本不会复用或覆盖已运行的服务
-node --import tsx scripts/course-resources-demo.mjs --web --api-port=3101 --web-port=5179
+node --import tsx scripts/course-resources-demo.mjs --web --web-port=0
 ```
 
-输出 `COURSE_DEMO_FIXTURE=<临时目录>/fixture.json` 和机器可读验收结果。fixture 包括首页、长简介课程、短简介课程、三份资源、测试账号、用于前端贡献的源文件和替换文件的本机路径。Ctrl+C 只停止本次启动的子进程；交互演示目录保留，便于复核。
+输出 `COURSE_DEMO_FIXTURE=<临时目录>/fixture.json` 和机器可读验收结果。fixture 包括首页、长简介课程、短简介课程、六份资源及类型聚焦courseworkPath、测试账号、用于前端贡献的源文件和替换文件的本机路径。两个既有隔离账号各真实上传3份，不绕过5次/分钟限制。Ctrl+C 只停止本次启动的子进程；交互演示目录保留，便于复核。旧实例如已有用户测试数据，应保留旧服务，只开新端口/新临时fixture，不能重seed覆盖。
 
 浏览器打开输出的 `webBase`。此隔离演示没有配置外部 OAuth：只在这个本地预览站点设置 `localStorage.setItem('iwiki-token', 'course-demo-author')`，再打开 `webBase + coursePath`。自动化浏览器可把同一语句作为这个本地 origin 的初始化操作。这个固定 ID 只对应临时测试库，不是新的正式登录方式。
 
@@ -38,13 +38,17 @@ node --import tsx scripts/course-resources-demo.mjs --web --api-port=3101 --web-
 
 1. 首页：只见大一、大二、大三入口；课程卡片仅显示课程名称
 2. 数据结构课程：长简介可展开/收起；数据库系统课程使用短简介，核对不存在多余展开操作
-3. 数据结构只有一个受管理索引文档；已经通过真实 HTTP 登记三份资料，索引正文含三条原生文档链接及对应原文件链接
-4. 勾选三份资料，点击批量下载；生成 ZIP，三个条目内容分别与 fixture `resources[].sourcePath` 一致。自动脚本已逐条比较 SHA-256
+3. 数据结构只有一个受管理索引文档；已经通过真实 HTTP 登记六份资料，索引正文含六条原生文档链接及对应原文件链接
+4. 勾选六份资料，点击批量下载；生成 ZIP，六个条目内容分别与 fixture `resources[].sourcePath` 一致。自动脚本已逐条比较 SHA-256
 5. “贡献资料”使用 fixture 提供的小文件，填不同标题/顺序号后提交。浏览器网络请求应是 `/api/course-resources/courses/:courseId/uploads`，随后是 `/resources`，不得退回 `/api/uploads/file`
 6. “维护资料信息”选择 `replacementPath`；同样走课程私有上传，再 PATCH 资源。重试保存不重复上传
 7. 用 `course-demo-reader` 检查允许阅读的原件/ZIP。用无 token、错误用户或服务端撤权场景检查拒绝；不要把本地演示身份用于任何正式站点
 
 脚本生成的未登记完整文件仍在私有目录内，不会生成公开 URL。课程上传限频为每用户每分钟五次，重复操作时出现 429 是预期行为；稍后重试，不要切换到共享上传绕过。
+
+## 五张参考视图的真实点击入口
+
+详见 [五视图点击路径](./view-paths.md)。课程总览与类型学期列表是同一受管理文档的两种查询视图，不额外登记课程页或文件夹；URL `courseType` 仅接受课件/真题/其他。浏览器返回/刷新保留类型上下文，切类型或筛选清理原选择，避免下载隐藏资料。
 
 ## 预览兼容范围
 

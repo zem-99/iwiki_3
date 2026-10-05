@@ -13,6 +13,18 @@ const createdCourses = ref<Course[]>([]), createdTeachers = ref<Teacher[]>([]);
 const courses = computed(() => [...props.courses, ...createdCourses.value].filter((c, i, all) => c.libraryId === props.library?.id && all.findIndex(item => item.id === c.id) === i));
 const teachers = computed(() => [...props.teachers, ...createdTeachers.value].filter((t, i, all) => t.libraryId === props.library?.id && all.findIndex(item => item.id === t.id) === i));
 const selectedCourse = computed(() => courses.value.find(c => c.id === draft.courseId));
+const grades: Grade[] = ['大一','大二','大三','大四','其他'];
+const selectedGrade = ref<Grade | ''>('');
+const gradeCourses = computed(() => courses.value.filter(course => course.grade === selectedGrade.value));
+watch(() => selectedCourse.value?.grade, grade => { if (grade) { selectedGrade.value = grade; newGrade.value = grade; } }, {immediate:true,flush:'sync'});
+function changeGrade(event: Event) {
+  if (locked.value) return;
+  const grade = (event.target as HTMLSelectElement).value;
+  selectedGrade.value = grades.includes(grade as Grade) ? grade as Grade : '';
+  if (selectedGrade.value) newGrade.value = selectedGrade.value;
+  if (selectedCourse.value?.grade !== selectedGrade.value) flow.selectCourse('');
+}
+
 const selectedTeacher = computed(() => teachers.value.find(t => t.id === draft.teacherId));
 const locked = computed(() => busy.value || frozen.value);
 const duplicateLocked = computed(() => busy.value || (frozen.value && !duplicateReviewRequired.value));
@@ -59,7 +71,15 @@ function containFocus(event: KeyboardEvent) {
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
 }
 function selectFile(event: Event) { const input = event.target as HTMLInputElement; const file = input.files?.[0]; if (file) draft.file = file; input.value = ''; }
-async function addCourse() { const course = await flow.createCourse(newGrade.value, newCourseName.value); if (course) { createdCourses.value.push(course); emit('courseCreated', course); newCourse.value = false; } }
+async function addCourse() {
+  const existingIds = new Set(courses.value.map(course => course.id));
+  const course = await flow.createCourse(newGrade.value, newCourseName.value);
+  if (course) {
+    createdCourses.value.push(course); selectedGrade.value = course.grade;
+    message.value = existingIds.has(course.id) ? '同名课程已存在，已选择原课程；其年级和资料保持不变。' : '已选择课程，可继续填写资料。';
+    emit('courseCreated', course); newCourse.value = false;
+  }
+}
 async function addTeacher() { const teacher = await flow.createTeacher(newTeacherName.value); if (teacher) { createdTeachers.value.push(teacher); emit('teacherCreated', teacher); newTeacher.value = false; } }
 function another() { if (flow.resetAfterSuccess() && props.initialCourseId) flow.selectCourse(props.initialCourseId); }
 onBeforeUnmount(() => { flow.cancelOperation(); dialog.value?.close(); });
@@ -73,7 +93,8 @@ defineExpose({ flow });
       <div class="columns">
         <section class="information" aria-labelledby="contribution-information"><h3 id="contribution-information">资料信息填写</h3>
           <fieldset :disabled="locked">
-            <div class="row"><label for="contribution-course">课程 <span>*</span></label><div class="control"><select id="contribution-course" v-model="draft.courseId" @change="flow.selectCourse(draft.courseId)" :aria-invalid="!!errors.courseId"><option value="">请选择课程</option><option v-for="course in courses" :key="course.id" :value="course.id">{{ course.grade }} · {{ course.name }}</option></select><button type="button" @click="newCourse = !newCourse">＋ 新建课程</button><small v-if="errors.courseId" class="error">{{ errors.courseId }}</small></div></div>
+            <div class="row"><label for="contribution-grade">年级 <span>*</span></label><div class="control"><select id="contribution-grade" :value="selectedGrade" @change="changeGrade"><option value="">请先选择年级</option><option v-for="grade in grades" :key="grade" :value="grade">{{ grade }}</option></select></div></div>
+            <div class="row"><label for="contribution-course">课程 <span>*</span></label><div class="control"><select id="contribution-course" :disabled="!selectedGrade" v-model="draft.courseId" @change="flow.selectCourse(draft.courseId)" :aria-invalid="!!errors.courseId"><option value="">请选择课程</option><option v-for="course in gradeCourses" :key="course.id" :value="course.id">{{ course.grade }} · {{ course.name }}</option></select><button type="button" :disabled="!selectedGrade" @click="newCourse = !newCourse">＋ 新建课程</button><small v-if="errors.courseId" class="error">{{ errors.courseId }}</small></div></div>
             <div v-if="newCourse" class="inline-create"><label for="new-course-grade">年级</label><select id="new-course-grade" v-model="newGrade"><option v-for="grade in ['大一','大二','大三','大四','其他']" :key="grade" :value="grade">{{ grade }}</option></select><label for="new-course-name">课程名</label><input id="new-course-name" v-model="newCourseName"><small v-if="errors.newCourseName" class="error">{{ errors.newCourseName }}</small><button type="button" @click="addCourse">创建并选择</button></div>
             <div class="row"><label for="contribution-teacher">教师 <span v-if="draft.kind === '课件'">*</span></label><div class="control"><select id="contribution-teacher" v-model="draft.teacherId" :aria-invalid="!!errors.teacherId"><option value="">不指定教师</option><option v-for="teacher in teachers" :key="teacher.id" :value="teacher.id">{{ teacher.name }}</option></select><button type="button" @click="newTeacher = !newTeacher">＋ 新增教师</button><small v-if="errors.teacherId" class="error">{{ errors.teacherId }}</small></div></div>
             <div v-if="newTeacher" class="inline-create"><label for="new-teacher-name">教师姓名</label><input id="new-teacher-name" v-model="newTeacherName"><small v-if="errors.newTeacherName" class="error">{{ errors.newTeacherName }}</small><button type="button" @click="addTeacher">创建并选择</button></div>
