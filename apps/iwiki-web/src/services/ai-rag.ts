@@ -7,10 +7,19 @@ export interface RagCitation {
 
 import type { AgentNoteRef, AgentStep, AgentWebHit } from './ai-agent-client';
 
+/** 用户随消息上传的图片（只存 URL；服务端负责解析成多模态内容） */
+export interface RagMessageImage {
+  url: string;
+  name?: string;
+  alt?: string;
+}
+
 export interface RagMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  /** 用户消息附带的图片（在气泡里渲染缩略图） */
+  images?: RagMessageImage[];
   thinking?: string;
   citations?: RagCitation[];
   /** 检索阶段说明：让用户看到搜了什么、读了哪些文档 */
@@ -40,6 +49,10 @@ export interface RagMessage {
     linkIndex?: number;
     reconnecting?: boolean;
     webFollowupUsed?: boolean;
+    /** 状态栏：本次 run 的累计用量/耗时（服务端逐个快照下发，重放幂等） */
+    usage?: import('./ai-agent-client').AgentUsageTotals;
+    /** 状态栏：最近一次模型调用的上下文占用构成 */
+    context?: import('./ai-agent-client').AgentContextUsage;
   };
 }
 
@@ -53,6 +66,8 @@ export interface AskRagOptions {
   searchQuery?: string;
   model?: string;
   history?: { role: 'user' | 'assistant'; content: string }[];
+  /** 用户随消息上传的图片地址（服务端解析成多模态内容） */
+  images?: string[];
   /** 用户附加的本地文件正文（服务端会再校验长度上限） */
   localDocs?: { name: string; text: string }[];
 }

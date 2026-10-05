@@ -128,11 +128,21 @@ export async function compressImageForUpload(
 }
 
 /** 确保最终不超过服务端上限；失败则抛错 */
-export async function prepareImageUpload(file: File): Promise<File> {
-  const compressed = await compressImageForUpload(file);
-  if (compressed.size > TARGET_UPLOAD_BYTES) {
+export async function prepareImageUpload(
+  file: File,
+  opts?: { maxEdge?: number; maxBytes?: number }
+): Promise<File> {
+  const compressed = await compressImageForUpload(file, opts);
+  const hardLimit = opts?.maxBytes ? Math.max(TARGET_UPLOAD_BYTES, opts.maxBytes * 3) : TARGET_UPLOAD_BYTES;
+  if (compressed.size > hardLimit) {
     const mb = (compressed.size / 1024 / 1024).toFixed(1);
     throw new Error(`图片压缩后仍过大（${mb}MB），请换一张更小的图`);
   }
   return compressed;
 }
+
+/**
+ * AI 面板专用：模型侧对图片体积很敏感（实测超过约 150KB 的上游会按字节计 token 顶爆上下文），
+ * 因此上传前压得更狠：最大边 1024、目标 120KB。
+ */
+export const AI_IMAGE_UPLOAD_OPTS = { maxEdge: 1024, maxBytes: 120 * 1024 } as const;

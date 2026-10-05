@@ -115,3 +115,27 @@ test('late events cannot modify a stopped run or another run', () => {
   const active = message();
   assert.equal(applyAgentEvent(active, { type: 'delta', content: 'other', run_id: 'other', event_id: 1 }), active);
 });
+
+test('usage 事件是累计快照：覆盖写入、重放幂等、不回退已完成状态', () => {
+  const event = (id: number, totals: object, context: object) =>
+    ({ type: 'usage', turn: 1, totals, context, run_id: runId, event_id: id }) as any;
+  const ctx = { windowTokens: 32768, promptTokens: 1000, system: 500, tools: 400, dialogue: 100, estimated: false };
+  const t1 = {
+    promptTokens: 1000, completionTokens: 50, totalTokens: 1050, cachedTokens: 400, cacheMissTokens: 600,
+    calls: 1, steps: 0, turns: 1, modelMs: 1200, toolMs: 0, ttftMsSum: 300, ttftCount: 1, estimated: false,
+  };
+
+  let state = applyAgentEvent(message(), event(1, t1, ctx));
+  assert.equal(state.agentRun!.usage!.totalTokens, 1050);
+  assert.equal(state.agentRun!.context!.windowTokens, 32768);
+
+  // 同一事件重放（event_id 不前进）→ 原引用返回，不重复计算
+  assert.equal(applyAgentEvent(state, event(1, t1, ctx)), state);
+
+  // 新快照是「累计值」：直接覆盖，不做本地加法
+  const t2 = { ...t1, promptTokens: 3000, completionTokens: 120, totalTokens: 3120, calls: 2, turns: 2, steps: 1 };
+  state = applyAgentEvent(state, event(2, t2, { ...ctx, promptTokens: 3000 }));
+  assert.equal(state.agentRun!.usage!.totalTokens, 3120);
+  assert.equal(state.agentRun!.usage!.calls, 2);
+  assert.equal(state.streaming, true);
+});

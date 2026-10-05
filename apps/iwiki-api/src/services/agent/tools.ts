@@ -24,6 +24,13 @@ import { normalizePageConfig, pageTypeLabel } from '../page-types.js';
 import { rememberUserMemory, recallUserMemories, normalizeKind, MEMORY_MAX_CHARS } from './user-memory.js';
 import { webSearch, isWebSearchConfigured, isFreeSearchFallbackAllowed, type WebSearchHit } from '../web-search.js';
 import { fetchUrlText, FetchUrlError, FETCH_URL_MAX_CHARS } from '../url-fetch.js';
+import {
+  IMAGE_MAX_BYTES,
+  ImageResolveError,
+  isPlatformUploadUrl,
+  resolveImageToDataUrl,
+  type ImageCache,
+} from './image-resolver.js';
 import type { Page, Space } from '../../types.js';
 import { nanoid } from 'nanoid';
 
@@ -76,6 +83,11 @@ export type AgentToolResult = {
   data: unknown;
   /** 给前端工具卡片的摘要（一行） */
   summary: string;
+  /**
+   * 仅供模型消费的图片（data URL）。硬约束：绝不进 SSE / journal / 日志 / MCP 文本结果 /
+   * 前端事件——图片由 loop 以一条 user 消息的形式喂给模型；事件里只带原始 URL。
+   */
+  imageForModel?: { dataUrl: string; url: string; mimeType: string };
   /** 降级成功（如 search_web 未配置）：卡片灰显，不算失败 */
   degraded?: boolean;
   /** search_kb 命中（卡片展开 + 来源区「知识库来源」） */
@@ -97,6 +109,7 @@ export type AgentToolName =
   | 'list_docs'
   | 'read_current_doc'
   | 'read_doc'
+  | 'read_image'
   | 'search_kb'
   | 'search_web'
   | 'fetch_url'
@@ -163,6 +176,21 @@ export const AGENT_TOOLS: ChatToolDefinition[] = [
           doc_id: { type: 'string', description: '文档 id（与 doc_path 二选一）' },
           doc_path: { type: 'string', description: '路径「空间名/父标题/文档标题」（与 doc_id 二选一）' },
         },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'read_image',
+      description:
+        '读取一张图片并直接查看其内容（多模态，支持截图 / 图表 / 扫描件 / 照片）。url 可以是文档正文里的图片地址（read_doc 会返回图片清单），也可以是公网图片地址。读取成功后图片会进入你的上下文，请直接看图回答，不要靠文件名猜测。单次会话最多读 3 张；未开启「含全网」时只能读本平台上传的图片。',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: '图片地址（平台图片 /api/uploads/files/xx.png 或公网 http(s) 地址）' },
+        },
+        required: ['url'],
       },
     },
   },
@@ -501,6 +529,8 @@ export type ExecuteToolOptions = {
   allowWeb?: boolean;
   /** 取消信号：传入的工具内部支持时提前终止 */
   signal?: AbortSignal;
+  /** run 级图片缓存（read_image 同名图片多轮引用只取一次） */
+  imageCache?: ImageCache;
 };
 
 /**
@@ -521,6 +551,15 @@ export function validateToolArgs(name: string, args: Record<string, unknown>): s
       const hasId = Boolean(s(args.doc_id)?.trim());
       const hasPath = Boolean(s(args.doc_path)?.trim());
       if (!hasId && !hasPath) return '需要 doc_id 或 doc_path（二选一）';
+      return null;
+    }
+    case 'read_image': {
+      const url = s(args.url)?.trim();
+      if (!url) return '缺少必填参数 url';
+      if (url.length > 2048) return 'url 过长（上限 2048 字符）';
+      if (!/^https?:\/\//i.test(url) && !isPlatformUploadUrl(url)) {
+        return 'url 必须是以 http:// 或 https:// 开头的图片地址，或本平台的 /api/uploads/files/xx 图片地址';
+      }
       return null;
     }
     case 'search_kb':
@@ -620,6 +659,8 @@ export async function executeTool(
         return readCurrentDoc(userId, ctx);
       case 'read_doc':
         return readDoc(userId, args.doc_id ? String(args.doc_id) : undefined, args.doc_path ? String(args.doc_path) : undefined);
+      case 'read_image':
+        return await readImage(String(args.url ?? ''), toolOpts);
       case 'search_kb':
         return await searchKb(userId, ctx, {
           query: String(args.query ?? ''),
@@ -732,6 +773,62 @@ function readCurrentDoc(userId: string, ctx: AgentToolContext): AgentToolResult 
   return readDoc(userId, ctx.currentDocId, undefined);
 }
 
+/**
+ * read_image：把图片读成 data URL，交给 loop 以多模态消息喂给模型。
+ * 权限口径与 fetch_url 一致（公网图片需要「含全网」开启，平台图片不受限）。
+ */
+async function readImage(rawUrl: string, toolOpts: ExecuteToolOptions): Promise<AgentToolResult> {
+  try {
+    const image = await resolveImageToDataUrl(rawUrl, {
+      signal: toolOpts.signal,
+      cache: toolOpts.imageCache,
+      allowRemote: toolOpts.allowWeb !== false,
+    });
+    const kb = Math.max(1, Math.round(image.bytes / 1024));
+    return {
+      ok: true,
+      data: {
+        url: image.url,
+        mime_type: image.mimeType,
+        size_kb: kb,
+        note: '图片已附在随后一条消息中，请直接依据画面内容回答，不要仅凭文件名或地址猜测。',
+      },
+      summary: `已读取图片（${kb}KB）`,
+      imageForModel: { dataUrl: image.dataUrl, url: image.url, mimeType: image.mimeType },
+    };
+  } catch (error) {
+    if (error instanceof ImageResolveError) {
+      const hint =
+        error.reason === 'remote_disabled'
+          ? '未开启「含全网」时只能读取本平台上传的图片；可请用户重新开启，或改用本平台内的图片。'
+          : error.reason === 'unsupported_type'
+            ? '该地址不是可读取的图片（或为 SVG）；请改用 fetch_url 看网页，或用 read_doc 看文档正文。'
+            : error.reason === 'too_large'
+              ? `${error.message}；请如实说明该图暂时读不了，并基于文档文字继续。`
+              : '请检查地址是否有效、是否为公开可访问的图片。';
+      return {
+        ok: false,
+        data: { error: error.reason, hint },
+        summary: `读取图片失败：${error.message}`,
+      };
+    }
+    return err(error instanceof Error ? error.message : '读取图片失败');
+  }
+}
+
+/** 从 Markdown 正文提取图片清单（read_doc 结果里告知模型「有哪些图可读」） */
+function extractMarkdownImages(content: string, limit = 10): { alt: string; url: string }[] {
+  const out: { alt: string; url: string }[] = [];
+  const re = /!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?[^)]*\)/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(content)) && out.length < limit) {
+    const url = (match[2] ?? '').trim();
+    if (!url || url.startsWith('data:')) continue;
+    out.push({ alt: (match[1] ?? '').trim().slice(0, 80), url: url.slice(0, 500) });
+  }
+  return out;
+}
+
 function loadVisiblePage(userId: string, pageId: string): { page?: Page; error?: string } {
   const pages = accessiblePages(userId);
   const hit = pages.find((p) => p.id === pageId);
@@ -757,6 +854,8 @@ function readDoc(userId: string, docId?: string, docPath?: string): AgentToolRes
   const content = page.content ?? '';
   const truncated = content.length > READ_DOC_MAX_CHARS;
   const body = truncated ? `${content.slice(0, READ_DOC_MAX_CHARS)}\n…(已截断)` : content;
+  // 文档里的图片：告诉模型有哪些图可读，需要看图内容时调 read_image
+  const images = extractMarkdownImages(content);
   return {
     ok: true,
     data: {
@@ -767,8 +866,12 @@ function readDoc(userId: string, docId?: string, docPath?: string): AgentToolRes
       truncated,
       hint: truncated ? '内容已截断：可调 get_doc_outline 查看结构后按章节 read_doc 关键部分' : undefined,
       content: body,
+      images: images.length ? images : undefined,
+      images_hint: images.length
+        ? `文档含 ${images.length} 张图片：如需了解图片内容（图表 / 截图 / 流程图），调 read_image 传入对应地址。`
+        : undefined,
     },
-    summary: `已读取：${page.title}（${content.length} 字${truncated ? '，已截断' : ''}）`,
+    summary: `已读取：${page.title}（${content.length} 字${truncated ? '，已截断' : ''}${images.length ? `，含 ${images.length} 张图` : ''}）`,
   };
 }
 

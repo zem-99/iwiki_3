@@ -18,6 +18,7 @@ initSchema();
 const { estimateTokens, estimateMessagesTokens, compactAgentContext, AGENT_DIGEST_TITLE } = await import(
   './context-compactor.js'
 );
+const { textOfContent } = await import('../openai-chat.js');
 
 const U = 'compact_user';
 db.prepare('INSERT INTO users (id, name, role) VALUES (?, ?, ?)').run(U, '压缩测试用户', '编辑者');
@@ -76,9 +77,9 @@ test('超阈值触发压缩：中段替换为摘要、保护段保留、沉淀�
   assert.equal(messages[0]!.role, 'assistant');
   assert.equal(messages[1]!.content, '帮我调研一下 XX 主题');
   // 压缩点是一条带说明的 user 摘要消息
-  const compacted = messages.find((m) => m.role === 'user' && m.content?.includes('此前对话已被压缩'));
+  const compacted = messages.find((m) => m.role === 'user' && textOfContent(m.content).includes('此前对话已被压缩'));
   assert.ok(compacted);
-  assert.ok(compacted!.content!.includes('search_kb'));
+  assert.ok(textOfContent(compacted!.content).includes('search_kb'));
 
   // 沉淀文档已创建，标题与来源标注正确
   const page = db
@@ -122,4 +123,44 @@ test('极小窗口：压缩后仍超限则继续丢弃最老中间消息', () =>
   // system 与原始问题永远保留
   assert.equal(messages[0]!.role, 'assistant');
   assert.equal(messages[1]!.content, '问题');
+});
+
+test('多模态消息：图片按固定成本估算，绝不按 base64 字符数', () => {
+  const bigDataUrl = `data:image/png;base64,${'A'.repeat(2_000_000)}`;
+  const messages = [
+    msg('system' as never, 's'),
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: '看看这几张图' },
+        { type: 'image_url', image_url: { url: bigDataUrl } },
+        { type: 'image_url', image_url: { url: bigDataUrl } },
+      ],
+    } as import('../openai-chat.js').ChatMessage,
+  ];
+  const est = estimateMessagesTokens(messages);
+  // 若按字符数估算：2 张 × 200 万字符 × 0.75 ≈ 300 万 token，会瞬间误触发压缩
+  assert.ok(est < 10_000, `图片应按固定成本估算，实际=${est}`);
+  assert.ok(est >= 3000, `两张图的固定成本不应被忽略，实际=${est}`);
+});
+
+test('含图对话被压缩时：摘要保留图片地址提示，不出现 [object Object]', () => {
+  const messages = buildLongHistory(30, LONG.repeat(3));
+  messages.splice(2, 0, {
+    role: 'user',
+    content: [
+      { type: 'text', text: '这张架构图里画了什么？' },
+      { type: 'image_url', image_url: { url: 'https://image.ssemarket.cn/arch-1.png' } },
+    ],
+  } as import('../openai-chat.js').ChatMessage);
+
+  const result = compactAgentContext({ userId: U, model: 'test-model', messages });
+  assert.equal(result.compacted, true);
+
+  const page = db
+    .prepare('SELECT content FROM pages WHERE title = ? ORDER BY updated_at DESC LIMIT 1')
+    .get(AGENT_DIGEST_TITLE) as { content: string } | undefined;
+  assert.ok(page?.content, '沉淀文档应存在');
+  assert.ok(!page!.content.includes('[object Object]'), '摘要不能把内容段数组序列化成 [object Object]');
+  assert.ok(page!.content.includes('张图片'), '摘要应保留「含 N 张图片」提示');
 });

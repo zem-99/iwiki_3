@@ -1302,10 +1302,11 @@ export const api = {
   /** 经后端上传图片，返回可写入 Markdown 的本地或图床 URL */
   async uploadImage(
     file: File,
-    onProgress?: (percent: number) => void
+    onProgress?: (percent: number) => void,
+    compress?: { maxEdge?: number; maxBytes?: number }
   ): Promise<{ url: string; filename: string; alt: string }> {
     const { prepareImageUpload } = await import('@/utils/compress-image');
-    const payload = await prepareImageUpload(file);
+    const payload = await prepareImageUpload(file, compress);
     const token = getToken();
     const headers: Record<string, string> = {
       'Content-Type': payload.type || 'application/octet-stream',
