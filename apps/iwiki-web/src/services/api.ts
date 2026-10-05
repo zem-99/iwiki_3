@@ -187,6 +187,18 @@ export type AssignmentCollection = {
   canManage?: boolean;
 };
 
+/** 收集催交提醒记录（定时提醒到点后 status 变 sent） */
+export type AssignmentReminder = {
+  id: string;
+  /** 提醒时间（epoch ms） */
+  remindAt: number;
+  channels: { inApp: boolean; email: boolean };
+  status: 'pending' | 'sent' | 'canceled';
+  sentAt: number | null;
+  sentCount: number;
+  lastError: string | null;
+};
+
 async function wikiCollabFetch<T>(path: string, options: RequestInit = {}): Promise<{
   ok: boolean;
   status: number;
@@ -965,7 +977,47 @@ export const api = {
         submittedAt: string;
         updatedAt: string;
       }>;
+      /** 还没交的人数（进度条补集） */
+      pendingCount?: number;
+      /** 上次提醒时间（epoch ms） */
+      lastReminderAt?: number | null;
+      /** 催交提醒记录（老师/管理可见） */
+      reminders?: AssignmentReminder[];
     }>(`/assignments/collections/${encodeURIComponent(collectionId)}`);
+  },
+
+  /** 催交提醒：立刻给「还没交的人」发提醒（站内信 / 邮件） */
+  remindAssignmentCollection(collectionId: string, channels: { inApp: boolean; email: boolean }) {
+    return request<{
+      audience: number;
+      pending: number;
+      inApp: number;
+      email: number;
+      noEmail: number;
+      note?: string;
+    }>(`/assignments/collections/${encodeURIComponent(collectionId)}/remind`, {
+      method: 'POST',
+      body: JSON.stringify({ channels }),
+    });
+  },
+
+  /** 定时提醒：到点自动催「还没交的人」；同一收集只保留一条待发 */
+  scheduleAssignmentReminder(
+    collectionId: string,
+    body: { remindAt: string; channels: { inApp: boolean; email: boolean } }
+  ) {
+    return request<{ reminder: AssignmentReminder }>(
+      `/assignments/collections/${encodeURIComponent(collectionId)}/reminders`,
+      { method: 'POST', body: JSON.stringify(body) }
+    );
+  },
+
+  /** 取消待发的定时提醒 */
+  cancelAssignmentReminder(collectionId: string, reminderId: string) {
+    return request<{ ok: boolean }>(
+      `/assignments/collections/${encodeURIComponent(collectionId)}/reminders/${encodeURIComponent(reminderId)}`,
+      { method: 'DELETE' }
+    );
   },
 
   createAssignmentCollection(

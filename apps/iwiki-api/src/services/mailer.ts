@@ -231,7 +231,7 @@ export function sendMail(to: string | string[], subject: string, html: string): 
   });
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -239,7 +239,7 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
-function mailShell(title: string, bodyHtml: string): string {
+export function mailShell(title: string, bodyHtml: string): string {
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
@@ -260,7 +260,7 @@ function mailShell(title: string, bodyHtml: string): string {
 </html>`;
 }
 
-function infoTable(rows: [string, string][]): string {
+export function infoTable(rows: [string, string][]): string {
   const tr = rows
     .map(
       ([k, v]) => `<tr>

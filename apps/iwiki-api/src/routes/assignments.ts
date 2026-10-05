@@ -25,6 +25,15 @@ import {
   type CollectionRow,
 } from '../services/assignments.js';
 import { createCollectionSpace, deleteCollectionSpace } from '../services/collection-space.js';
+import {
+  cancelCollectionReminder,
+  listCollectionReminders,
+  listNonSubmitters,
+  parseChannels,
+  runDueAssignmentReminders,
+  scheduleCollectionReminder,
+  sendCollectionReminder,
+} from '../services/assignment-reminder.js';
 import { ensureSpaceQuota } from '../services/space-quota.js';
 import { normalizeMarkdownContent } from '../services/markdown-normalize.js';
 import { indexPageAsync } from '../services/rag-index.js';
@@ -467,6 +476,72 @@ router.put('/collections/:collectionId', authMiddleware, (req, res) => {
  * 以及这些文档的 RAG 分块与向量（删空间前先清，否则向量表会留孤儿）。
  * 收集记录本身随 assignment_submissions 的外键级联清除。
  */
+/* ---------------- 催交提醒 ---------------- */
+
+/** 读请求里的渠道选择：默认站内信，邮件需显式勾选 */
+function parseChannelInput(raw: unknown): { inApp: boolean; email: boolean } {
+  const input = (raw ?? {}) as { inApp?: unknown; email?: unknown };
+  return { inApp: input.inApp !== false, email: input.email === true };
+}
+
+/** 手动提醒未提交成员（立刻发） */
+router.post('/collections/:collectionId/remind', authMiddleware, async (req, res) => {
+  const managed = requireManagedCollection(req, res);
+  if (!managed) return;
+  const channels = parseChannelInput((req.body as { channels?: unknown })?.channels);
+  try {
+    const result = await sendCollectionReminder(managed.row, channels, req.user!.id);
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : '提醒发送失败' });
+  }
+});
+
+/** 设置定时提醒（到点自动催未交成员；同一收集只保留一条待发） */
+router.post('/collections/:collectionId/reminders', authMiddleware, (req, res) => {
+  const managed = requireManagedCollection(req, res);
+  if (!managed) return;
+  const body = (req.body ?? {}) as { remindAt?: string; channels?: unknown };
+  const remindAt = new Date(String(body.remindAt ?? '')).getTime();
+  if (!Number.isFinite(remindAt)) {
+    res.status(400).json({ error: '提醒时间无效' });
+    return;
+  }
+  if (remindAt <= Date.now()) {
+    res.status(400).json({ error: '提醒时间需要晚于当前时间' });
+    return;
+  }
+  const channels = parseChannelInput(body.channels);
+  if (!channels.inApp && !channels.email) {
+    res.status(400).json({ error: '请至少选择一种提醒方式' });
+    return;
+  }
+  const row = scheduleCollectionReminder(managed.row.id, remindAt, channels, req.user!.id);
+  res.status(201).json({
+    reminder: {
+      id: row.id,
+      remindAt: row.remind_at,
+      channels,
+      status: row.status,
+      sentAt: null,
+      sentCount: 0,
+      lastError: null,
+    },
+  });
+});
+
+/** 取消待发的定时提醒 */
+router.delete('/collections/:collectionId/reminders/:reminderId', authMiddleware, (req, res) => {
+  const managed = requireManagedCollection(req, res);
+  if (!managed) return;
+  const ok = cancelCollectionReminder(managed.row.id, req.params.reminderId);
+  if (!ok) {
+    res.status(404).json({ error: '提醒不存在或已发出' });
+    return;
+  }
+  res.json({ ok: true });
+});
+
 router.delete('/collections/:collectionId', authMiddleware, (req, res) => {
   const managed = requireManagedCollection(req, res);
   if (!managed) return;
@@ -554,6 +629,13 @@ router.get('/collections/:collectionId', authMiddleware, (req, res) => {
     }
   ).c;
 
+  // 提醒状态（老师/管理才看得到未交名单与待发提醒）
+  const pendingReminders = isTeacher || isManager ? listCollectionReminders(row.id) : [];
+  const pendingCount =
+    isTeacher || isManager
+      ? listNonSubmitters(row, space).length
+      : Math.max(0, countSpaceAudience(space) - total);
+
   res.json({
     collection: serializeCollection(row, userNames, {
       submissionCount: total,
@@ -563,6 +645,22 @@ router.get('/collections/:collectionId', authMiddleware, (req, res) => {
     /** 截止后不能再提交/修改（老师不受限） */
     locked: isPastDue(row.due_at) && !isTeacher,
     submissions,
+    /** 还没交的人数（进度条的补集） */
+    pendingCount,
+    /** 上次提醒时间（手动/定时共用） */
+    lastReminderAt: (row as { last_reminder_at?: number | null }).last_reminder_at ?? null,
+    /** 待发的定时提醒（同一收集最多一条）+ 最近的历史 */
+    reminders: (isTeacher || isManager)
+      ? pendingReminders.map((r) => ({
+          id: r.id,
+          remindAt: r.remind_at,
+          channels: parseChannels(r.channels),
+          status: r.status,
+          sentAt: r.sent_at,
+          sentCount: r.sent_count,
+          lastError: r.last_error,
+        }))
+      : undefined,
   });
 });
 

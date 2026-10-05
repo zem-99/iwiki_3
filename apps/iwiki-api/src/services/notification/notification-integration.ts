@@ -25,7 +25,9 @@ export const NOTIFICATION_TYPES = {
   ACCESS_REJECTED: 'access_rejected',
   TEAM_ROLE_CHANGE: 'team_role_change',
   TEAM_JOIN_REQUEST: 'team_join_request',
-  TEAM_JOIN_RESULT: 'team_join_result'
+  TEAM_JOIN_RESULT: 'team_join_result',
+  /** 文档收集催交（老师提醒还没提交的成员） */
+  ASSIGNMENT_REMINDER: 'assignment_reminder'
 } as const;
 
 /**
