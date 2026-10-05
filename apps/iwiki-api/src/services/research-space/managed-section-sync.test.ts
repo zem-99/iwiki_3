@@ -1,0 +1,334 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const dataDir = mkdtempSync(join(tmpdir(), 'iwiki-c14-sync-'));
+process.env.IWIKI_DATA_DIR = dataDir;
+process.env.RESEARCH_PROFESSOR_SPACE_ID = 'space-c14';
+process.env.RESEARCH_SYNC_ACTOR_USER_ID = 'sync-c14';
+
+const { db, initSchema } = await import('../../db/init.js');
+const { getPageEditInfo, savePageWithMerge } = await import('../collab/collab-service.js');
+const { canEditPage, canViewPage, getGrantedPageIds, getSpaceRow, mapPage, mapSpace } =
+  await import('../permission.js');
+const {
+  createProject,
+  createRecruitment,
+  endRecruitment,
+  publishRecruitment,
+  updateProject,
+  updateRecruitment,
+  withdrawRecruitment,
+} = await import('./projects-recruitments-team-posts.js');
+const {
+  getOrCreateProfessorDocument,
+  getProfessorDocument,
+} = await import('./universal-document-adapter.js');
+const {
+  listResearchSyncLogs,
+  retryResearchSyncEvent,
+  runResearchDocumentSyncCycle,
+} = await import('./managed-section-sync.js');
+
+const fixedNow = '2026-10-05T00:00:00.000Z';
+
+function insertProfessor(id: string, userId: string, name: string): void {
+  db.prepare(`
+    INSERT INTO research_professors
+      (id, user_id, name, created_at, updated_at, created_by, updated_by)
+    VALUES (?, ?, ?, ?, ?, 'admin-c14', 'admin-c14')
+  `).run(id, userId, name, fixedNow, fixedNow);
+}
+
+function loadPage(pageId: string) {
+  return mapPage(db.prepare('SELECT * FROM pages WHERE id = ?').get(pageId) as Parameters<typeof mapPage>[0]);
+}
+
+function textContent(value: unknown): string {
+  if (!value || typeof value !== 'object') return '';
+  const node = value as { text?: unknown; content?: unknown };
+  return (typeof node.text === 'string' ? node.text : '') +
+    (Array.isArray(node.content) ? node.content.map(textContent).join('') : '');
+}
+
+function sourceBlocks(pageId: string, section: 'recruitments' | 'projects') {
+  const config = loadPage(pageId).pageConfig as {
+    researchManagedSections?: {
+      sections?: Record<string, { blocks: Array<{ sourceType: string; sourceId: string; sourceVersion: number }> }>;
+    };
+  };
+  return config.researchManagedSections?.sections?.[section]?.blocks ?? [];
+}
+
+function outsideRecruitmentMarkdown(content: string): string {
+  const managedHeading = '## 在研课题与本科生招募';
+  const nextHeading = '## 项目与竞赛动态';
+  const start = content.indexOf(managedHeading);
+  const end = content.indexOf(nextHeading);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  return `${content.slice(0, start + managedHeading.length)}\u0000${content.slice(end)}`;
+}
+
+function outsideRecruitmentDoc(pageId: string): string {
+  const doc = loadPage(pageId).pageConfig?.doc as { content: Array<Record<string, unknown>> };
+  const start = doc.content.findIndex((node) => node.type === 'heading' && textContent(node) === '在研课题与本科生招募');
+  const end = doc.content.findIndex((node) => node.type === 'heading' && textContent(node) === '项目与竞赛动态');
+  assert.ok(start >= 0 && end > start);
+  return JSON.stringify([...doc.content.slice(0, start + 1), { boundary: true }, ...doc.content.slice(end)]);
+}
+
+before(() => {
+  initSchema();
+  const insertUser = db.prepare('INSERT INTO users (id, name) VALUES (?, ?)');
+  for (const [id, name] of [
+    ['admin-c14', 'Admin'],
+    ['sync-c14', 'Sync Actor'],
+    ['student-c14', 'Student'],
+    ['prof-user-c14', 'Professor'],
+    ['project-prof-user-c14', 'Project Professor'],
+    ['failure-prof-user-c14', 'Failure Professor'],
+  ]) insertUser.run(id, name);
+  db.prepare('INSERT INTO teams (id, name) VALUES (?, ?)').run('team-c14', 'Research Team');
+  db.prepare(`
+    INSERT INTO spaces (id, team_id, name, visibility, updated_at, is_personal, member_access)
+    VALUES ('space-c14', 'team-c14', 'Research Space', 'public', ?, 0, 'viewer')
+  `).run(fixedNow);
+  db.prepare(`
+    INSERT INTO research_space_admins (user_id, added_by, created_at)
+    VALUES ('admin-c14', 'admin-c14', ?)
+  `).run(fixedNow);
+  insertProfessor('prof-c14', 'prof-user-c14', '张教授');
+  insertProfessor('project-prof-c14', 'project-prof-user-c14', '李教授');
+  insertProfessor('failure-prof-c14', 'failure-prof-user-c14', '王教授');
+});
+
+after(() => {
+  db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+test('recruitment create/update/replay/end/withdraw maintains one entry and preserves all manual content', async () => {
+  const { documentId } = getOrCreateProfessorDocument('prof-c14', 'admin-c14');
+  const edit = getPageEditInfo(documentId, 'prof-user-c14');
+  const config = structuredClone(edit.pageConfig) as { doc: { content: Array<Record<string, unknown>> } };
+  const recruitmentHeading = config.doc.content.findIndex((node) =>
+    node.type === 'heading' && textContent(node) === '在研课题与本科生招募');
+  const manualParagraphs = Array.from({ length: 40 }, (_, index) => ({
+    type: 'paragraph',
+    content: [{ type: 'text', text: `人工成果-${index}-不得改动` }],
+  }));
+  config.doc.content.splice(recruitmentHeading, 0, ...manualParagraphs);
+  const manualMarkdown = Array.from({ length: 40 }, (_, index) => `人工成果-${index}-不得改动`)
+    .join('\n\n\n\n');
+  const content = edit.content
+    .replace('## 在研课题与本科生招募', `${manualMarkdown}\n\n\n\n## 在研课题与本科生招募`)
+    .replace('## 联系方式\n', '## 联系方式\n\n人工联系备注\n');
+  const saved = await savePageWithMerge({
+    pageId: documentId,
+    userId: 'prof-user-c14',
+    baseRevNo: edit.baseRevNo,
+    draftContent: content,
+    pageType: 'universal',
+    pageConfig: config,
+  });
+  assert.equal(saved.code, 0);
+  const manualMarkdownSnapshot = outsideRecruitmentMarkdown(loadPage(documentId).content);
+  const manualDocSnapshot = outsideRecruitmentDoc(documentId);
+
+  const draft = createRecruitment({
+    professorId: 'prof-c14',
+    title: '原始招募标题',
+    summary: '原始简介',
+    requirements: '会 TypeScript',
+    neededRoles: ['frontend'],
+    deadlineAt: '2026-12-01',
+  }, 'prof-user-c14');
+  assert.equal(db.prepare('SELECT COUNT(*) AS count FROM research_domain_events WHERE aggregate_id = ?')
+    .get(draft.id) && (db.prepare('SELECT COUNT(*) AS count FROM research_domain_events WHERE aggregate_id = ?')
+    .get(draft.id) as { count: number }).count, 0);
+  const published = publishRecruitment(draft.id, 'prof-user-c14');
+  assert.deepEqual(await runResearchDocumentSyncCycle(), { processed: 1, failed: 0, rescheduled: 0 });
+
+  let page = loadPage(documentId);
+  assert.match(page.content, /原始招募标题/);
+  assert.match(page.content, new RegExp(`/research/recruitments/${draft.id}`));
+  assert.equal(page.content.match(/原始招募标题/g)?.length, 1);
+  assert.equal(outsideRecruitmentMarkdown(page.content), manualMarkdownSnapshot);
+  assert.equal(outsideRecruitmentDoc(documentId), manualDocSnapshot);
+  assert.deepEqual(sourceBlocks(documentId, 'recruitments').map((block) => [block.sourceType, block.sourceId]), [
+    ['recruitment', draft.id],
+  ]);
+
+  const event = db.prepare('SELECT id FROM research_domain_events WHERE aggregate_id = ? AND event_type = ?')
+    .get(draft.id, 'recruitment.published') as { id: string };
+  const revBeforeReplay = page.latestRevNo;
+  db.prepare("UPDATE research_domain_events SET status = 'pending', processed_at = NULL, available_at = ? WHERE id = ?")
+    .run(new Date(0).toISOString(), event.id);
+  assert.deepEqual(await runResearchDocumentSyncCycle(), { processed: 1, failed: 0, rescheduled: 0 });
+  page = loadPage(documentId);
+  assert.equal(page.latestRevNo, revBeforeReplay);
+  assert.equal((db.prepare('SELECT COUNT(*) AS count FROM research_sync_logs WHERE event_id = ?')
+    .get(event.id) as { count: number }).count, 1);
+  assert.equal((db.prepare('SELECT result FROM research_sync_logs WHERE event_id = ?')
+    .get(event.id) as { result: string }).result, 'skipped');
+
+  const updated = updateRecruitment(draft.id, {
+    expectedVersion: published.version,
+    title: '修改后的招募标题',
+    summary: '修改后的简介',
+  }, 'prof-user-c14');
+  await runResearchDocumentSyncCycle();
+  page = loadPage(documentId);
+  assert.doesNotMatch(page.content, /原始招募标题/);
+  assert.equal(page.content.match(/修改后的招募标题/g)?.length, 1);
+  assert.equal(sourceBlocks(documentId, 'recruitments').length, 1);
+  assert.equal(sourceBlocks(documentId, 'recruitments')[0].sourceVersion, updated.version);
+  assert.equal(outsideRecruitmentMarkdown(page.content), manualMarkdownSnapshot);
+  assert.equal(outsideRecruitmentDoc(documentId), manualDocSnapshot);
+
+  endRecruitment(draft.id, 'prof-user-c14');
+  await runResearchDocumentSyncCycle();
+  assert.match(loadPage(documentId).content, /已结束/);
+
+  const withdrawnDraft = createRecruitment({
+    professorId: 'prof-c14', title: '即将撤回的招募',
+  }, 'prof-user-c14');
+  publishRecruitment(withdrawnDraft.id, 'prof-user-c14');
+  await runResearchDocumentSyncCycle();
+  assert.match(loadPage(documentId).content, /即将撤回的招募/);
+  withdrawRecruitment(withdrawnDraft.id, 'prof-user-c14');
+  await runResearchDocumentSyncCycle();
+  page = loadPage(documentId);
+  assert.doesNotMatch(page.content, /即将撤回的招募/);
+  assert.equal(sourceBlocks(documentId, 'recruitments').length, 1);
+  assert.equal(outsideRecruitmentMarkdown(page.content), manualMarkdownSnapshot);
+  assert.equal(outsideRecruitmentDoc(documentId), manualDocSnapshot);
+});
+
+test('active project event safely creates the missing document/managed section and keeps public ACL read-only', async () => {
+  const project = createProject({
+    title: '初始项目',
+    summary: '项目简介',
+    status: 'active',
+    professors: [{ professorId: 'project-prof-c14', role: 'lead' }],
+  }, 'admin-c14');
+  assert.equal(getProfessorDocument('project-prof-c14', 'student-c14').state, 'missing');
+  await runResearchDocumentSyncCycle();
+  const target = getProfessorDocument('project-prof-c14', 'student-c14');
+  assert.equal(target.state, 'ready');
+  assert.equal(target.clickable, true);
+  assert.equal(target.canEdit, false);
+  const page = loadPage(target.pageId!);
+  assert.match(page.content, /初始项目/);
+  assert.equal(sourceBlocks(page.id, 'projects')[0].sourceId, project.id);
+  assert.equal((db.prepare(`
+    SELECT COUNT(*) AS count FROM research_managed_sections
+     WHERE professor_id = ? AND section_key IN ('recruitments', 'projects')
+  `).get('project-prof-c14') as { count: number }).count, 2);
+  const space = mapSpace(getSpaceRow(page.spaceId)!);
+  assert.equal(canViewPage(page, space, 'student-c14', getGrantedPageIds('student-c14')), true);
+  assert.equal(canEditPage(page, space, 'student-c14'), false);
+
+  db.prepare("DELETE FROM research_managed_sections WHERE professor_id = ? AND section_key = 'projects'")
+    .run('project-prof-c14');
+  const renamed = updateProject(project.id, {
+    expectedVersion: project.version,
+    title: '修改后的项目',
+  }, 'admin-c14');
+  await runResearchDocumentSyncCycle();
+  assert.match(loadPage(page.id).content, /修改后的项目/);
+  assert.doesNotMatch(loadPage(page.id).content, /初始项目/);
+  assert.equal((db.prepare(`
+    SELECT COUNT(*) AS count FROM research_managed_sections
+     WHERE professor_id = ? AND section_key = 'projects'
+  `).get('project-prof-c14') as { count: number }).count, 1);
+
+  const completed = updateProject(project.id, {
+    expectedVersion: renamed.version,
+    status: 'completed',
+  }, 'admin-c14');
+  await runResearchDocumentSyncCycle();
+  assert.match(loadPage(page.id).content, /已完成/);
+  assert.equal(sourceBlocks(page.id, 'projects')[0].sourceVersion, completed.version);
+
+  const cancelledProject = createProject({
+    title: '即将取消的项目',
+    status: 'active',
+    professors: [{ professorId: 'project-prof-c14', role: 'lead' }],
+  }, 'admin-c14');
+  await runResearchDocumentSyncCycle();
+  assert.match(loadPage(page.id).content, /即将取消的项目/);
+  updateProject(cancelledProject.id, {
+    expectedVersion: cancelledProject.version,
+    status: 'cancelled',
+  }, 'admin-c14');
+  await runResearchDocumentSyncCycle();
+  assert.doesNotMatch(loadPage(page.id).content, /即将取消的项目/);
+  assert.deepEqual(sourceBlocks(page.id, 'projects').map((block) => block.sourceId), [project.id]);
+});
+
+test('invalid managed boundary fails closed, preserves the document, and succeeds after explicit repair/retry', async () => {
+  const { documentId } = getOrCreateProfessorDocument('failure-prof-c14', 'admin-c14');
+  const edit = getPageEditInfo(documentId, 'failure-prof-user-c14');
+  const config = structuredClone(edit.pageConfig) as { doc: { content: Array<Record<string, unknown>> } };
+  const duplicateNode = {
+    type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '在研课题与本科生招募' }],
+  };
+  config.doc.content.push(duplicateNode, {
+    type: 'paragraph', content: [{ type: 'text', text: '人工故障现场不得丢失' }],
+  });
+  const duplicateMarkdown = '\n## 在研课题与本科生招募\n\n人工故障现场不得丢失\n';
+  const corruptSave = await savePageWithMerge({
+    pageId: documentId,
+    userId: 'failure-prof-user-c14',
+    baseRevNo: edit.baseRevNo,
+    draftContent: `${edit.content}${duplicateMarkdown}`,
+    pageType: 'universal',
+    pageConfig: config,
+  });
+  assert.equal(corruptSave.code, 0);
+  const beforeFailure = loadPage(documentId);
+  const beforeContent = beforeFailure.content;
+  const beforeConfig = JSON.stringify(beforeFailure.pageConfig);
+  const beforeRev = beforeFailure.latestRevNo;
+
+  const draft = createRecruitment({ professorId: 'failure-prof-c14', title: '失败测试招募' }, 'failure-prof-user-c14');
+  publishRecruitment(draft.id, 'failure-prof-user-c14');
+  const cycle = await runResearchDocumentSyncCycle();
+  assert.deepEqual(cycle, { processed: 0, failed: 1, rescheduled: 0 });
+  const afterFailure = loadPage(documentId);
+  assert.equal(afterFailure.content, beforeContent);
+  assert.equal(JSON.stringify(afterFailure.pageConfig), beforeConfig);
+  assert.equal(afterFailure.latestRevNo, beforeRev);
+  const event = db.prepare('SELECT id, status FROM research_domain_events WHERE aggregate_id = ?')
+    .get(draft.id) as { id: string; status: string };
+  assert.equal(event.status, 'failed');
+  const failedLog = listResearchSyncLogs({ page: 1, pageSize: 20, professorId: 'failure-prof-c14' }).items[0];
+  assert.equal(failedLog.result, 'failed');
+  assert.equal(failedLog.errorCode, 'SYNC_FAILED');
+  assert.equal(failedLog.idempotencyKey, `${event.id}:failure-prof-c14:recruitments`);
+
+  const repair = getPageEditInfo(documentId, 'failure-prof-user-c14');
+  const repairedConfig = structuredClone(repair.pageConfig) as { doc: { content: Array<Record<string, unknown>> } };
+  const duplicateIndex = repairedConfig.doc.content.map(textContent).lastIndexOf('在研课题与本科生招募');
+  repairedConfig.doc.content.splice(duplicateIndex, 2);
+  const repaired = await savePageWithMerge({
+    pageId: documentId,
+    userId: 'failure-prof-user-c14',
+    baseRevNo: repair.baseRevNo,
+    draftContent: repair.content.replace(duplicateMarkdown, ''),
+    pageType: 'universal',
+    pageConfig: repairedConfig,
+  });
+  assert.equal(repaired.code, 0);
+  retryResearchSyncEvent(event.id);
+  assert.deepEqual(await runResearchDocumentSyncCycle(), { processed: 1, failed: 0, rescheduled: 0 });
+  assert.match(loadPage(documentId).content, /失败测试招募/);
+  assert.equal((db.prepare('SELECT COUNT(*) AS count FROM research_sync_logs WHERE event_id = ?')
+    .get(event.id) as { count: number }).count, 1);
+  assert.equal((db.prepare('SELECT result FROM research_sync_logs WHERE event_id = ?')
+    .get(event.id) as { result: string }).result, 'succeeded');
+});

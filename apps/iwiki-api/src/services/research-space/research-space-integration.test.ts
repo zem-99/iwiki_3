@@ -60,6 +60,7 @@ test('central research router exposes every Gate C backend module', async () => 
       assert.equal(response.status, 200, path);
     }
     assert.equal((await request('/admin/meetings')).status, 200);
+    assert.equal((await request('/admin/sync-logs')).status, 200);
   } finally {
     server.close();
     await once(server, 'close');

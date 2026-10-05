@@ -19,6 +19,7 @@ import { professorsRouter } from './research-space/professors.js';
 import { directionsRouter } from './research-space/directions.js';
 import { adminMeetingsRouter, groupsRouter, meetingsRouter } from './research-space/meetings.js';
 import { knowledgeRefsRouter } from './research-space/knowledge-refs.js';
+import { researchSyncAdminRouter } from './research-space/sync.js';
 import researchSpaceProjectsRouter from './research-space-projects.js';
 
 const router = Router();
@@ -117,6 +118,7 @@ router.use('/directions', directionsRouter);
 router.use('/groups', groupsRouter);
 router.use('/meetings', meetingsRouter);
 router.use('/admin/meetings', adminMeetingsRouter);
+router.use('/admin', researchSyncAdminRouter);
 router.use('/knowledge-refs', knowledgeRefsRouter);
 router.use('/', researchSpaceProjectsRouter);
 
