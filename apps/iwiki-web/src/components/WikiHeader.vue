@@ -103,6 +103,7 @@ const visibleCrumbs = computed((): Crumb[] => {
 });
 
 const ROUTE_TITLES: Record<string, string> = {
+  home: '首页',
   spaces: '知识库',
   'my-documents': '我的文档',
   teams: '用户组',

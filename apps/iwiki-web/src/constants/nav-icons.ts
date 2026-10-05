@@ -14,6 +14,16 @@ export interface NavIcon {
 /** 侧栏与底部标签栏共用的描边宽度 */
 export const NAV_ICON_STROKE_WIDTH = 1.8;
 
+/** 首页：四个板块入口，与原有知识库入口区分。 */
+export const NAV_ICON_HOME: NavIcon = {
+  paths: [
+    'M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z',
+    'M15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z',
+    'M4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z',
+    'M15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z',
+  ],
+};
+
 /** 知识库：屋顶两侧外挑（比墙体宽），墙体底部圆角收口，门洞居中且顶部圆角 */
 export const NAV_ICON_SPACES: NavIcon = {
   paths: [

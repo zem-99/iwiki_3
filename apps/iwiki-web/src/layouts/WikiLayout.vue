@@ -70,6 +70,7 @@ const showMobileTabBar = computed(
         <main
           class="iwiki-main"
           :class="{
+            'iwiki-main--home': route.name === 'home',
             'iwiki-main--doc': isDocPage,
             'iwiki-main--with-sidebar': showSidebar,
             'iwiki-main--search': ui.searchOpen,
@@ -147,6 +148,10 @@ const showMobileTabBar = computed(
   padding: 1.5rem 0 2.5rem;
 }
 .iwiki-main--with-sidebar {
+  padding: 0;
+  background: var(--iwiki-card);
+}
+.iwiki-main--home {
   padding: 0;
   background: var(--iwiki-card);
 }

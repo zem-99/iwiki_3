@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { getAppBasePath } from '@/config/app-base';
 import { getToken } from '@/services/api';
+import { HOME_PATH } from '@/constants/home-sections';
 import {
   isOAuthPending,
   isPublicPath,
@@ -37,13 +38,14 @@ const router = createRouter({
             query: { code: to.query.code, state: to.query.state },
           };
         }
-        return '/spaces';
+        return HOME_PATH;
       },
     },
     {
       path: '/',
       component: () => import('@/layouts/WikiLayout.vue'),
       children: [
+        { path: 'home', name: 'home', component: () => import('@/views/HomeView.vue') },
         { path: 'spaces', name: 'spaces', component: () => import('@/views/SpacesView.vue') },
         { path: 'my-docs', name: 'my-documents', component: () => import('@/views/MyDocumentsView.vue') },
         { path: 'search', name: 'search', component: () => import('@/views/SearchView.vue') },

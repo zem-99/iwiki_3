@@ -6,6 +6,7 @@ import { IWIKI_LOGO_URL } from '@/config/brand';
 import {
   NAV_ICON_ASSIGNMENTS,
   NAV_ICON_DOCUMENTS,
+  NAV_ICON_HOME,
   NAV_ICON_SETTINGS,
   NAV_ICON_SPACES,
   NAV_ICON_STROKE_WIDTH,
@@ -29,6 +30,7 @@ interface RailItem {
 /** 一级导航：只放「去哪」，搜索/通知/账号都收敛到顶栏，避免重复入口 */
 const items = computed<RailItem[]>(() => {
   const list: RailItem[] = [
+    { key: 'home', label: '首页', to: 'home', icon: NAV_ICON_HOME },
     { key: 'spaces', label: '知识库', to: 'spaces', icon: NAV_ICON_SPACES },
     { key: 'my-documents', label: '我的文档', to: 'my-documents', icon: NAV_ICON_DOCUMENTS },
     { key: 'assignments', label: '收集', to: 'my-assignments', icon: NAV_ICON_ASSIGNMENTS },
@@ -64,7 +66,7 @@ function go(item: RailItem) {
 
 <template>
   <nav class="app-rail" aria-label="主导航" data-onboarding-target="rail">
-    <RouterLink to="/spaces" class="app-rail__brand" aria-label="iWiki 首页">
+    <RouterLink to="/home" class="app-rail__brand" aria-label="iWiki 首页">
       <img :src="IWIKI_LOGO_URL" alt="iWiki" class="app-rail__logo" />
     </RouterLink>
 
@@ -207,10 +209,13 @@ function go(item: RailItem) {
   z-index: 60;
 }
 
-.app-rail__item:hover .app-rail__tip {
+.app-rail__item:hover .app-rail__tip,
+.app-rail__item:focus-visible .app-rail__tip {
   opacity: 1;
   transform: translateY(-50%) scale(1);
 }
+
+.app-rail__item:focus-visible { outline: 2px solid var(--iwiki-primary); outline-offset: 2px; }
 
 @media (max-width: 900px) {
   .app-rail { display: none; }

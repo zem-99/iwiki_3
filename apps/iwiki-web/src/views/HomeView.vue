@@ -1,129 +1,176 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
+import { HOME_SECTIONS, resolveHomeDestination, type HomeSection } from '@/constants/home-sections';
 
 const router = useRouter();
 const wiki = useWikiStore();
+const notice = ref<HTMLDialogElement>();
+const pendingSection = ref<HomeSection>();
+
+function openSection(section: HomeSection) {
+  const destination = resolveHomeDestination(section.key, wiki.getRootSharedSpaces());
+  if (destination) {
+    void router.push(destination);
+    return;
+  }
+  pendingSection.value = section;
+  notice.value?.showModal();
+}
 </script>
 
 <template>
-  <section class="hero">
-    <div class="hero__blobs" aria-hidden="true">
-      <div class="hero__blob hero__blob--1" />
-      <div class="hero__blob hero__blob--2" />
-      <div class="hero__blob hero__blob--3" />
+  <section class="home" aria-label="iWiki 四大知识板块">
+    <h1 class="home__sr-only">iWiki 首页</h1>
+    <div class="home__grid">
+      <button
+        v-for="section in HOME_SECTIONS"
+        :key="section.key"
+        type="button"
+        class="home-card"
+        :class="`home-card--${section.key}`"
+        :aria-label="section.title"
+        @click="openSection(section)"
+      >
+        <span class="home-card__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+            <path v-for="(path, index) in section.icon.paths" :key="index" :d="path" />
+            <circle v-for="(circle, index) in section.icon.circles" :key="`circle-${index}`" :cx="circle.cx" :cy="circle.cy" :r="circle.r" />
+          </svg>
+        </span>
+        <span class="home-card__title">{{ section.title }}</span>
+        <span class="home-card__description">{{ section.description }}</span>
+        <span class="home-card__arrow" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12h14M13 6l6 6-6 6" />
+          </svg>
+        </span>
+      </button>
     </div>
-
-    <div class="hero__content">
-      <h1 class="hero__title iwiki-animate-in">
-        集知识库与文档于一体的
-        <span class="hero__highlight">协作平台</span>
-      </h1>
-      <p class="hero__desc iwiki-animate-in iwiki-animate-in-delay-1">
-        沉淀实训方案、架构设计与 API 文档。与 TQPD、Deploy 解耦，专注写作与阅读体验。
-      </p>
-      <div class="hero__actions iwiki-animate-in iwiki-animate-in-delay-2">
-        <SlButton size="lg" @click="router.push({ name: 'spaces' })">浏览文档</SlButton>
-        <SlButton size="lg" variant="secondary" @click="router.push({ name: 'spaces' })">开始写作</SlButton>
-      </div>
-    </div>
-  </section>
-
-  <section class="iwiki-container home-recent">
-    <h2 class="home-recent__title">最近更新</h2>
-    <div class="home-recent__grid">
-      <DocCard
-        v-for="page in wiki.hotPages.slice(0, 4)"
-        :key="page.id"
-        :page="page"
-        :space="wiki.getSpace(page.spaceId)"
-        @click="router.push({ name: 'page', params: { spaceId: page.spaceId, pageId: page.id } })"
-      />
-    </div>
+    <dialog ref="notice" class="home-notice" aria-labelledby="home-notice-title" aria-describedby="home-notice-description">
+      <h2 id="home-notice-title">{{ pendingSection?.title }}</h2>
+      <p id="home-notice-description">这个板块的内容正在筹备，开放后可以从这里进入。</p>
+      <form method="dialog"><button class="home-notice__close" type="submit" autofocus>知道了</button></form>
+    </dialog>
   </section>
 </template>
 
-<script lang="ts">
-import DocCard from '@/components/DocCard.vue';
-export default { components: { DocCard } };
-</script>
-
 <style scoped>
-.hero {
+.home {
+  flex: 1;
+  display: grid;
+  align-content: center;
+  padding: clamp(28px, 5vw, 72px);
+  background: var(--iwiki-card);
+}
+.home__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.home__grid {
+  width: min(100%, 1040px);
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.home-card {
+  --section-color: #335fc2;
+  --section-tint: #f0f4ff;
+  --section-border: #dce6fa;
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: calc(100vh - var(--iwiki-header-h));
-  padding: 3rem 1.5rem;
-  text-align: center;
-  overflow: hidden;
+  align-items: flex-start;
+  min-height: 254px;
+  padding: 32px;
+  border: 1px solid var(--section-border);
+  border-radius: 22px;
+  background: var(--section-tint);
+  color: var(--iwiki-fg);
+  text-align: left;
+  font-family: var(--iwiki-font);
+  cursor: pointer;
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
 }
-.hero__blobs { position: absolute; inset: 0; pointer-events: none; }
-.hero__blob {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(60px);
-  opacity: 0.5;
-  animation: iwiki-float 12s ease-in-out infinite;
-}
-.hero__blob--1 {
-  width: 320px; height: 320px;
-  background: #c7d2fe;
-  top: 10%; left: 15%;
-}
-.hero__blob--2 {
-  width: 280px; height: 280px;
-  background: #ddd6fe;
-  bottom: 15%; right: 10%;
-  animation-delay: -4s;
-}
-.hero__blob--3 {
-  width: 200px; height: 200px;
-  background: #bfdbfe;
-  top: 50%; left: 50%;
-  transform: translate(-50%, -50%);
-  animation-delay: -8s;
-}
-.hero__content { position: relative; z-index: 1; max-width: 42rem; }
-.hero__title {
-  font-size: clamp(1.75rem, 4vw, 2.5rem);
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.2;
-  margin: 0 0 1rem;
-}
-.hero__highlight {
-  background: linear-gradient(135deg, #60a5fa, var(--iwiki-primary));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-.hero__desc {
-  font-size: 1.125rem;
-  color: var(--iwiki-muted-fg);
-  margin: 0 0 2rem;
-  line-height: 1.6;
-}
-.hero__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  justify-content: center;
-}
-.home-recent {
-  padding-bottom: 4rem;
-}
-.home-recent__title {
-  font-size: 1.125rem;
-  font-weight: 600;
-  margin: 0 0 1.25rem;
-  letter-spacing: -0.01em;
-}
-.home-recent__grid {
+.home-card--courses { --section-color: #167a80; --section-tint: #eef8f7; --section-border: #d5ebe8; }
+.home-card--growth { --section-color: #577c3d; --section-tint: #f3f7ee; --section-border: #e0ead5; }
+.home-card--student-work { --section-color: #ad683a; --section-tint: #fcf4ed; --section-border: #f0e0d3; }
+.home-card__icon {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 1.25rem;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 26px;
+  border-radius: 17px;
+  background: #fff;
+  color: var(--section-color);
+}
+.home-card__icon svg { width: 34px; height: 34px; }
+.home-card__title {
+  padding-right: 30px;
+  font-family: var(--iwiki-font-display);
+  font-size: clamp(22px, 2vw, 28px);
+  font-weight: 650;
+  letter-spacing: -.04em;
+  line-height: 1.45;
+}
+.home-card__description {
+  margin-top: 8px;
+  padding-right: 20px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--iwiki-fg-secondary);
+}
+.home-card__arrow {
+  position: absolute;
+  right: 28px;
+  top: 36px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--section-color);
+  transition: transform 180ms ease;
+}
+.home-card__arrow svg { width: 24px; height: 24px; }
+@media (hover: hover) {
+  .home-card:hover { transform: translateY(-4px); border-color: var(--section-color); box-shadow: 0 12px 28px rgb(31 35 41 / 6%); }
+  .home-card:hover .home-card__arrow { transform: translateX(4px); }
+}
+.home-card:focus-visible, .home-notice__close:focus-visible { outline: 3px solid var(--iwiki-primary); outline-offset: 4px; }
+.home-notice {
+  width: min(420px, calc(100% - 40px));
+  padding: 28px;
+  border: 1px solid var(--iwiki-border);
+  border-radius: 18px;
+  color: var(--iwiki-fg);
+  box-shadow: 0 20px 60px rgb(31 35 41 / 18%);
+}
+.home-notice::backdrop { background: rgb(31 35 41 / 30%); }
+.home-notice h2 { margin: 0 0 12px; font-size: 20px; }
+.home-notice p { margin: 0 0 24px; color: var(--iwiki-fg-secondary); font-size: 14px; line-height: 1.7; }
+.home-notice form { display: flex; justify-content: flex-end; }
+.home-notice__close { padding: 8px 16px; border: 0; border-radius: 7px; background: var(--iwiki-primary); color: #fff; font: inherit; cursor: pointer; }
+@media (max-width: 600px) {
+  .home { padding: 20px 18px; align-content: start; }
+  .home__grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .home-card { min-height: 192px; padding: 24px; border-radius: 18px; }
+  .home-card__icon { width: 48px; height: 48px; margin-bottom: 16px; border-radius: 13px; }
+  .home-card__icon svg { width: 28px; height: 28px; }
+  .home-card__title { font-size: 22px; }
+  .home-card__description { font-size: 13px; margin-top: 6px; }
+  .home-card__arrow { top: 28px; right: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-card, .home-card__arrow { transition: none; }
+  .home-card:hover, .home-card:hover .home-card__arrow { transform: none; }
 }
 </style>
