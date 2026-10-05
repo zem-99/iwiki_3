@@ -30,6 +30,11 @@ const RESEARCH_TABLES = [
   'research_domain_events',
   'research_sync_logs',
   'research_import_runs',
+  // C13R additive permission/catalog extension (see domain-contract.md).
+  'research_space_role_memberships',
+  'research_space_publishers',
+  'research_competition_catalog',
+  'research_catalog_import_state',
 ] as const;
 
 after(() => {
@@ -37,7 +42,7 @@ after(() => {
   rmSync(testDataDir, { recursive: true, force: true });
 });
 
-test('empty database initialization creates all 20 research tables and preserves legacy tables', () => {
+test('empty database initialization creates all 24 research tables and preserves legacy tables', () => {
   initSchema();
   const tables = db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'research_%'")
