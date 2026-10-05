@@ -21,8 +21,9 @@ import { getPageEditInfo, savePageWithMerge } from '../collab/collab-service.js'
 import type { ProfessorDocumentTargetDto } from './types.js';
 import { ResearchSpaceError, validationError } from './errors.js';
 import { getResearchDocumentConfig } from './config.js';
+import { hasResearchRole } from './projects-competitions-common.js';
 
-const SECTION_HEADINGS = {
+export const SECTION_HEADINGS = {
   recruitments: '在研课题与本科生招募',
   projects: '项目与竞赛动态',
 } as const;
@@ -126,10 +127,19 @@ function assertResearchAdmin(actorUserId: string): void {
   throw new ResearchSpaceError('FORBIDDEN', '需要科研空间管理员权限');
 }
 
+function assertProfessorManager(actorUserId: string): void {
+  if (isResearchSpaceAdmin(actorUserId) || hasResearchRole(actorUserId, 'professor_manager')) return;
+  throw new ResearchSpaceError('FORBIDDEN', '需要导师资料管理权限');
+}
+
 function assertDocumentProvisioner(actorUserId: string): void {
   const syncActorUserId = getResearchDocumentConfig().syncActorUserId;
-  if (!isResearchSpaceAdmin(actorUserId) && actorUserId !== syncActorUserId) {
-    throw new ResearchSpaceError('FORBIDDEN', '需要科研空间管理员或配置的 sync actor 权限');
+  if (
+    !isResearchSpaceAdmin(actorUserId) &&
+    !hasResearchRole(actorUserId, 'professor_manager') &&
+    actorUserId !== syncActorUserId
+  ) {
+    throw new ResearchSpaceError('FORBIDDEN', '需要导师资料管理权限或配置的 sync actor 权限');
   }
 }
 
@@ -299,7 +309,7 @@ function professorTemplate(name: string): { content: string; pageConfig: Record<
   };
 }
 
-function currentBoundPage(professorId: string): {
+export function currentBoundPage(professorId: string): {
   professor: ProfessorRow;
   binding: BindingRow;
   page: Page;
@@ -397,7 +407,7 @@ export function bindProfessorDocument(
   documentId: string,
   actorUserId: string,
 ): { documentId: string } {
-  assertResearchAdmin(actorUserId);
+  assertProfessorManager(actorUserId);
   const professor = getProfessor(professorId);
   const row = getPageRow(documentId);
   if (!row) throw new ResearchSpaceError('NOT_FOUND', '万能文档不存在');
@@ -475,9 +485,10 @@ export function getOrCreateProfessorDocument(
   professorId: string,
   actorUserId: string,
 ): { documentId: string } {
-  // The public HTTP route still requires a research administrator. The
-  // internal outbox consumer is also allowed to provision the first document,
-  // but only as the explicitly configured, ACL-checked sync actor.
+  // Professor managers may provision the binding, while the resulting Page
+  // ACL still grants document editing only to the bound professor, research
+  // admins and the configured sync actor. The outbox consumer is also allowed
+  // as that explicitly configured, ACL-checked sync actor.
   assertDocumentProvisioner(actorUserId);
   const professor = getProfessor(professorId);
   const existing = getBinding(professorId);

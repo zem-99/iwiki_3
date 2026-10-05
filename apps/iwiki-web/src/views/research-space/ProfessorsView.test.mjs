@@ -37,3 +37,28 @@ test('layout keeps desktop three-column and mobile single-column cards with hori
   assert.match(source, /overflow-x: auto/);
   assert.match(source, /@media \(max-width: 720px\)[\s\S]*?grid-template-columns: minmax\(0, 1fr\)/);
 });
+
+test('professor management panel is capability-gated and uses real admin APIs without hardcoded identity', () => {
+  assert.match(source, /capabilities\.canManageProfessors/);
+  assert.match(source, /v-if="adminReady && canManageProfessors"/);
+  assert.match(source, /researchSpaceApi\.createProfessor\(/);
+  assert.match(source, /researchSpaceApi\.updateProfessor\(/);
+  assert.match(source, /researchSpaceApi\.replaceProfessorDirections\(/);
+  assert.match(source, /researchSpaceApi\.setProfessorUserBinding\(/);
+  assert.match(source, /researchSpaceApi\.searchProfessorBindingUsers\(/);
+  assert.match(source, /researchSpaceApi\.bindProfessorDocument\(/);
+  assert.match(source, /researchSpaceApi\.initializeProfessorManualBody\(/);
+  // No hardcoded real user identity may appear in the view source.
+  assert.doesNotMatch(source, /userId:\s*['"][^'"]+['"]/);
+});
+
+test('admin form covers structured professor fields, bindings and status lifecycle', () => {
+  for (const field of ['adminForm.name', 'adminForm.title', 'adminForm.organization', 'adminForm.avatarUrl', 'adminForm.profileSummary', 'adminForm.homepageUrl', 'adminForm.contactSummary', 'adminForm.sortOrder', 'adminForm.userId', 'adminForm.documentId']) {
+    assert.ok(source.includes(field), field);
+  }
+  assert.match(source, /<option value="active">/);
+  assert.match(source, /<option value="inactive">/);
+  assert.match(source, /isPrimary: directionId === form\.primaryDirectionId/);
+  assert.match(source, /userId: form\.userId\.trim\(\) \|\| null/);
+  assert.match(source, /<details v-if="isAdmin" class="professor-admin__manual">/);
+});

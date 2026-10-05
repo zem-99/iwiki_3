@@ -143,6 +143,9 @@ test('capabilities and research-admin role management are server-backed',async()
   assert.deepEqual(student.json,{isResearchAdmin:false,canManageProfessors:false,canPublishMeeting:false,canPublishActivity:false,canPublishMentorProject:false,canPublishTeamPost:true});
   const admin=await request('/capabilities','admin-route-c06');assert.equal((admin.json as {isResearchAdmin:boolean}).isResearchAdmin,true);
   const denied=await request('/permissions/users','student-route-c06');assert.equal(denied.status,403);
+  assert.equal((await request('/permissions/student-b-route-c13r/content_publisher','student-route-c06','PUT',{})).status,403);
+  assert.equal((await request('/permissions/student-b-route-c13r/content_publisher','student-route-c06','DELETE',{})).status,403);
+  assert.equal((await request('/permissions/student-b-route-c13r/professor_editor','admin-route-c06','PUT',{})).status,400);
   const users=await request('/permissions/users?q=Student','admin-route-c06');assert.equal(users.status,200);assert.ok(Array.isArray(users.json));
   const grant=await request('/permissions/student-b-route-c13r/content_publisher','admin-route-c06','PUT',{});assert.equal(grant.status,200);
   const publisherCapability=await request('/capabilities','student-b-route-c13r');assert.equal((publisherCapability.json as {canPublishActivity:boolean}).canPublishActivity,true);

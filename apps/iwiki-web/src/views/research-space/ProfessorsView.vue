@@ -3,13 +3,9 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import ResearchState from '@/components/research-space/ResearchState.vue';
 import { ResearchApiError, researchSpaceApi } from '@/services/research-space-api';
-import { useAuthStore } from '@/stores/auth';
-import { useWikiStore } from '@/stores/wiki';
-import type { ProfessorCardDto, ResearchDirectionDto } from '@/types/research-space';
+import type { ProfessorBindingUserDto, ProfessorCardDto, ProfessorDto, ResearchDirectionDto } from '@/types/research-space';
 
 const router = useRouter();
-const auth = useAuthStore();
-const wiki = useWikiStore();
 const searchInput = ref('');
 const query = ref('');
 const selectedDirection = ref('');
@@ -21,12 +17,49 @@ const directionsLoading = ref(true);
 const loadError = ref<unknown>(null);
 const isForbidden = computed(() => loadError.value instanceof ResearchApiError && loadError.value.status === 403);
 const isAdmin = ref(false);
+const canManageProfessors = ref(false);
 const adminReady = ref(false);
 const creatingId = ref('');
 const createError = ref('');
 const copiedId = ref('');
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+// ---- Professor management panel (research_admin / professor_manager) ----
+type AdminForm = {
+  name: string;
+  title: string;
+  organization: string;
+  avatarUrl: string;
+  profileSummary: string;
+  homepageUrl: string;
+  contactSummary: string;
+  status: 'active' | 'inactive';
+  sortOrder: number;
+  userId: string;
+  documentId: string;
+  primaryDirectionId: string;
+  selectedDirectionIds: string[];
+};
+const showAdmin = ref(false);
+const adminLoading = ref(false);
+const adminError = ref('');
+const adminNotice = ref('');
+const adminProfessors = ref<ProfessorDto[]>([]);
+const adminDirections = ref<ResearchDirectionDto[]>([]);
+const bindingUsers = ref<ProfessorBindingUserDto[]>([]);
+const editingId = ref('');
+const editingVersion = ref(0);
+const savingProfessor = ref(false);
+const docBusyId = ref('');
+const initBusyId = ref('');
+const manualMarkdown = ref('');
+const emptyAdminForm: AdminForm = {
+  name: '', title: '', organization: '', avatarUrl: '', profileSummary: '', homepageUrl: '',
+  contactSummary: '', status: 'active', sortOrder: 0, userId: '', documentId: '', primaryDirectionId: '', selectedDirectionIds: [],
+};
+const adminForm = ref<AdminForm>({ ...emptyAdminForm });
+let userSearchTimer: ReturnType<typeof setTimeout> | undefined;
 
 watch(searchInput, (value) => {
   if (searchTimer) clearTimeout(searchTimer);
@@ -68,10 +101,12 @@ async function loadDirections() {
 
 async function discoverAdmin() {
   try {
-    const { admins } = await researchSpaceApi.getResearchAdmins();
-    isAdmin.value = Boolean(wiki.isPlatformAdmin || admins.some((item) => item.userId === auth.user?.id));
+    const capabilities = await researchSpaceApi.getCapabilities();
+    isAdmin.value = capabilities.isResearchAdmin;
+    canManageProfessors.value = capabilities.canManageProfessors;
   } catch {
     isAdmin.value = false;
+    canManageProfessors.value = false;
   } finally {
     adminReady.value = true;
   }
@@ -87,6 +122,7 @@ onMounted(() => {
 onUnmounted(() => {
   if (searchTimer) clearTimeout(searchTimer);
   if (copyTimer) clearTimeout(copyTimer);
+  if (userSearchTimer) clearTimeout(userSearchTimer);
 });
 
 function openDocument(professor: ProfessorCardDto) {
@@ -139,6 +175,172 @@ async function copyContact(event: Event, professor: ProfessorCardDto) {
     copiedId.value = '';
   }
 }
+
+// ---- Admin panel actions ----
+async function loadAdminList() {
+  adminLoading.value = true;
+  adminError.value = '';
+  try {
+    const [professorResult, directionResult, userResult] = await Promise.all([
+      researchSpaceApi.getProfessors({ page: 1, pageSize: 200, sort: 'name' }),
+      researchSpaceApi.getDirections({ enabled: true, page: 1, pageSize: 200 }),
+      researchSpaceApi.searchProfessorBindingUsers(''),
+    ]);
+    adminProfessors.value = professorResult.items;
+    adminDirections.value = directionResult.items;
+    bindingUsers.value = userResult;
+  } catch (error) {
+    adminError.value = error instanceof Error ? error.message : '导师管理数据加载失败。';
+  } finally {
+    adminLoading.value = false;
+  }
+}
+
+async function toggleAdminPanel() {
+  showAdmin.value = !showAdmin.value;
+  adminNotice.value = '';
+  adminError.value = '';
+  if (showAdmin.value) await loadAdminList();
+}
+
+function openCreateForm() {
+  editingId.value = '';
+  editingVersion.value = 0;
+  manualMarkdown.value = '';
+  adminForm.value = { ...emptyAdminForm };
+}
+
+async function openEditForm(professor: ProfessorDto) {
+  adminError.value = '';
+  adminNotice.value = '';
+  manualMarkdown.value = '';
+  try {
+    const detail = await researchSpaceApi.getProfessor(professor.id);
+    editingId.value = detail.id;
+    editingVersion.value = detail.version;
+    adminForm.value = {
+      name: detail.name,
+      title: detail.title,
+      organization: detail.organization,
+      avatarUrl: detail.avatarUrl ?? '',
+      profileSummary: detail.profileSummary,
+      homepageUrl: detail.homepageUrl ?? '',
+      contactSummary: detail.contactSummary,
+      status: detail.status,
+      sortOrder: detail.sortOrder,
+      userId: detail.userId ?? '',
+      documentId: detail.document.pageId ?? '',
+      primaryDirectionId: detail.directions.find((item) => item.isPrimary)?.id ?? '',
+      selectedDirectionIds: detail.directions.map((item) => item.id),
+    };
+  } catch (error) {
+    adminError.value = error instanceof Error ? error.message : '导师详情加载失败。';
+  }
+}
+
+function searchBindingUsers(value: string) {
+  adminForm.value.userId = value;
+  if (userSearchTimer) clearTimeout(userSearchTimer);
+  userSearchTimer = setTimeout(() => {
+    void researchSpaceApi.searchProfessorBindingUsers(value.trim())
+      .then((users) => { bindingUsers.value = users; })
+      .catch((error) => {
+        adminError.value = error instanceof Error ? error.message : '用户搜索失败。';
+      });
+  }, 250);
+}
+
+async function saveProfessor() {
+  if (savingProfessor.value || !adminForm.value.name.trim()) return;
+  savingProfessor.value = true;
+  adminError.value = '';
+  adminNotice.value = '';
+  const form = adminForm.value;
+  try {
+    let professorId = editingId.value;
+    if (professorId) {
+      await researchSpaceApi.updateProfessor(professorId, {
+        name: form.name,
+        title: form.title,
+        organization: form.organization,
+        avatarUrl: form.avatarUrl || null,
+        profileSummary: form.profileSummary,
+        homepageUrl: form.homepageUrl || null,
+        contactSummary: form.contactSummary,
+        status: form.status,
+        sortOrder: form.sortOrder,
+        expectedVersion: editingVersion.value || undefined,
+      });
+      await researchSpaceApi.setProfessorUserBinding(professorId, { userId: form.userId.trim() || null });
+    } else {
+      const created = await researchSpaceApi.createProfessor({
+        name: form.name,
+        title: form.title,
+        organization: form.organization,
+        avatarUrl: form.avatarUrl || null,
+        profileSummary: form.profileSummary,
+        homepageUrl: form.homepageUrl || null,
+        contactSummary: form.contactSummary,
+        status: form.status,
+        sortOrder: form.sortOrder,
+        ...(form.userId.trim() ? { userId: form.userId.trim() } : {}),
+      });
+      professorId = created.id;
+    }
+    if (form.documentId.trim()) {
+      await researchSpaceApi.bindProfessorDocument(professorId, form.documentId.trim());
+    }
+    // Direction associations and the user binding use the current authoritative
+    // version server-side; sending expectedVersion here would race with the
+    // version bumps from the updates above.
+    await researchSpaceApi.replaceProfessorDirections(professorId, {
+      directions: form.selectedDirectionIds.map((directionId, index) => ({
+        directionId,
+        isPrimary: directionId === form.primaryDirectionId,
+        sortOrder: index,
+      })),
+    });
+    adminNotice.value = `导师“${form.name}”已保存。`;
+    await loadAdminList();
+    await loadProfessors();
+  } catch (error) {
+    adminError.value = error instanceof Error ? error.message : '导师保存失败，请稍后重试。';
+  } finally {
+    savingProfessor.value = false;
+  }
+}
+
+async function ensureProfessorDocument(professor: ProfessorDto) {
+  if (docBusyId.value) return;
+  docBusyId.value = professor.id;
+  adminError.value = '';
+  adminNotice.value = '';
+  try {
+    await researchSpaceApi.createProfessorDocument(professor.id);
+    adminNotice.value = `已为“${professor.name}”创建 / 绑定万能文档。`;
+    await loadAdminList();
+    await loadProfessors();
+  } catch (error) {
+    adminError.value = error instanceof Error ? error.message : '创建导师文档失败。';
+  } finally {
+    docBusyId.value = '';
+  }
+}
+
+async function initializeManualBody(professor: ProfessorDto) {
+  if (initBusyId.value || !manualMarkdown.value.trim()) return;
+  initBusyId.value = professor.id;
+  adminError.value = '';
+  adminNotice.value = '';
+  try {
+    const result = await researchSpaceApi.initializeProfessorManualBody(professor.id, manualMarkdown.value);
+    adminNotice.value = `“${professor.name}”人工正文已初始化（版本 ${result.newRevNo}）。`;
+  } catch (error) {
+    adminError.value = error instanceof Error ? error.message : '人工正文初始化失败。';
+  } finally {
+    initBusyId.value = '';
+  }
+}
 </script>
 
 <template>
@@ -172,6 +374,125 @@ async function copyContact(event: Event, professor: ProfessorCardDto) {
       >{{ direction.name }}</button>
       <span v-if="directionsLoading" class="direction-filters__hint">正在加载方向…</span>
     </nav>
+
+    <div v-if="adminReady && canManageProfessors" class="professor-admin">
+      <button type="button" class="professor-admin__toggle" :aria-expanded="showAdmin" @click="toggleAdminPanel">
+        {{ showAdmin ? '收起导师管理' : '导师管理' }}
+      </button>
+
+      <section v-if="showAdmin" class="professor-admin__panel" aria-label="导师管理">
+        <p v-if="adminNotice" class="professor-admin__note professor-admin__note--ok" role="status">{{ adminNotice }}</p>
+        <p v-if="adminError" class="professor-admin__note professor-admin__note--error" role="alert">{{ adminError }}</p>
+
+        <form class="professor-admin__form" @submit.prevent="saveProfessor">
+          <h2>{{ editingId ? '编辑导师' : '新增导师' }}</h2>
+          <div class="professor-admin__grid">
+            <label><span>姓名 *</span><input v-model="adminForm.name" type="text" required maxlength="100" /></label>
+            <label><span>职称</span><input v-model="adminForm.title" type="text" maxlength="100" placeholder="教授 / 副教授" /></label>
+            <label><span>单位</span><input v-model="adminForm.organization" type="text" maxlength="200" /></label>
+            <label><span>头像 URL（http/https）</span><input v-model="adminForm.avatarUrl" type="url" maxlength="2000" placeholder="https://..." /></label>
+            <label><span>个人主页</span><input v-model="adminForm.homepageUrl" type="url" maxlength="2000" placeholder="https://..." /></label>
+            <label><span>联系方式摘要</span><input v-model="adminForm.contactSummary" type="text" maxlength="1000" placeholder="邮箱：name@example.edu" /></label>
+            <label><span>排序权重</span><input v-model.number="adminForm.sortOrder" type="number" step="1" /></label>
+            <label><span>状态</span>
+              <select v-model="adminForm.status">
+                <option value="active">active（在库展示）</option>
+                <option value="inactive">inactive（下架）</option>
+              </select>
+            </label>
+            <label class="professor-admin__wide"><span>简介摘要</span><textarea v-model="adminForm.profileSummary" rows="2" maxlength="2000"></textarea></label>
+            <label class="professor-admin__wide"><span>绑定 iWiki 用户（搜索姓名 / 邮箱 / ID；清空后保存可解绑）</span>
+              <input
+                :value="adminForm.userId"
+                type="text"
+                list="professor-binding-users"
+                maxlength="200"
+                placeholder="输入姓名、邮箱或用户 ID 搜索"
+                @input="searchBindingUsers(($event.target as HTMLInputElement).value)"
+              />
+              <datalist id="professor-binding-users">
+                <option
+                  v-for="user in bindingUsers"
+                  :key="user.id"
+                  :value="user.id"
+                  :label="`${user.name}${user.email ? ` · ${user.email}` : ''}${user.boundProfessor ? ` · 已绑定 ${user.boundProfessor.name}` : ''}`"
+                />
+              </datalist>
+            </label>
+            <label class="professor-admin__wide"><span>绑定现有万能文档 ID（可选；留空后可用下方按钮创建）</span><input v-model="adminForm.documentId" type="text" maxlength="200" placeholder="现有 universal page ID" /></label>
+          </div>
+          <fieldset v-if="adminDirections.length" class="professor-admin__directions">
+            <legend>研究方向关联（勾选关联；单选主要方向）</legend>
+            <div v-for="direction in adminDirections" :key="direction.id" class="professor-admin__direction-row">
+              <label class="professor-admin__direction-check">
+                <input
+                  type="checkbox"
+                  :value="direction.id"
+                  :checked="adminForm.selectedDirectionIds.includes(direction.id)"
+                  @change="adminForm.selectedDirectionIds = ($event.target as HTMLInputElement).checked
+                    ? [...adminForm.selectedDirectionIds, direction.id]
+                    : adminForm.selectedDirectionIds.filter((id) => id !== direction.id)"
+                />
+                {{ direction.name }}
+              </label>
+              <label class="professor-admin__direction-primary">
+                <input
+                  type="radio"
+                  name="primary-direction"
+                  :value="direction.id"
+                  :disabled="!adminForm.selectedDirectionIds.includes(direction.id)"
+                  :checked="adminForm.primaryDirectionId === direction.id"
+                  @change="adminForm.primaryDirectionId = direction.id"
+                />
+                主要
+              </label>
+            </div>
+          </fieldset>
+          <div class="professor-admin__actions">
+            <button class="primary-button" type="submit" :disabled="savingProfessor || !adminForm.name.trim()">
+              {{ savingProfessor ? '正在保存…' : (editingId ? '保存修改' : '新增导师') }}
+            </button>
+            <button v-if="editingId" class="quiet-button" type="button" @click="openCreateForm">取消编辑</button>
+          </div>
+        </form>
+
+        <ResearchState v-if="adminLoading" kind="loading" title="正在加载导师列表…" />
+        <ul v-else class="professor-admin__list">
+          <li v-for="professor in adminProfessors" :key="professor.id" class="professor-admin__row" :class="{ 'professor-admin__row--inactive': professor.status !== 'active' }">
+            <div class="professor-admin__row-info">
+              <strong>{{ professor.name }}</strong>
+              <span>{{ professor.title || '未填职称' }}<template v-if="professor.organization"> · {{ professor.organization }}</template></span>
+              <span class="professor-admin__row-meta">
+                {{ professor.status }} · 方向 {{ professor.directions.length }} 个<template v-if="professor.userId"> · 已绑定用户</template>
+                <template v-else> · 未绑定用户</template> · 文档：{{ professor.document.state }}
+              </span>
+            </div>
+            <div class="professor-admin__row-actions">
+              <button type="button" class="text-action" @click="openEditForm(professor)">编辑</button>
+              <button type="button" class="text-action" :disabled="docBusyId === professor.id" @click="ensureProfessorDocument(professor)">
+                {{ docBusyId === professor.id ? '处理中…' : (professor.document.state === 'missing' ? '创建万能文档' : '确认万能文档') }}
+              </button>
+            </div>
+          </li>
+        </ul>
+
+        <details v-if="isAdmin" class="professor-admin__manual">
+          <summary>人工正文初始化（仅限空白导师文档，initialize-only）</summary>
+          <p class="professor-admin__hint">选择上面某位导师后，粘贴其 Markdown 人工正文并初始化。已有人工正文的文档会被拒绝，C14 受管区域（在研课题与本科生招募 / 项目与竞赛动态）不会被写入。</p>
+          <textarea v-model="manualMarkdown" rows="8" placeholder="# 导师姓名&#10;&#10;## 基本信息&#10;..."></textarea>
+          <div class="professor-admin__row-actions">
+            <button
+              v-for="professor in adminProfessors"
+              :key="professor.id"
+              type="button"
+              class="text-action"
+              :disabled="initBusyId === professor.id || !manualMarkdown.trim()"
+              @click="initializeManualBody(professor)"
+            >初始化「{{ professor.name }}」</button>
+          </div>
+        </details>
+      </section>
+    </div>
 
     <ResearchState v-if="loading" kind="loading" title="正在加载导师信息…" />
     <ResearchState
@@ -313,6 +634,43 @@ async function copyContact(event: Event, professor: ProfessorCardDto) {
 .document-fallback__action { padding: 0; border: 0; background: transparent; color: var(--iwiki-primary); font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; }
 .document-fallback__action:disabled { opacity: 0.6; cursor: wait; }
 .admin-note { margin: 1rem 0 0; color: var(--iwiki-fg-secondary); font-size: 0.85rem; }
+.professor-admin { margin: 0.75rem 0 0.25rem; }
+.professor-admin__toggle { min-height: 2.6rem; padding: 0.4rem 0.95rem; border: 1px solid var(--iwiki-primary); border-radius: 999px; background: var(--iwiki-card); color: var(--iwiki-primary); font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+.professor-admin__toggle:hover { background: var(--iwiki-primary-soft); }
+.professor-admin__panel { display: grid; gap: 1rem; margin-top: 0.85rem; padding: 1.1rem; border: 1px solid var(--iwiki-border); border-radius: var(--iwiki-radius-lg, var(--iwiki-radius)); background: var(--iwiki-card); }
+.professor-admin__panel h2 { margin: 0; color: var(--iwiki-fg); font-size: 1.05rem; }
+.professor-admin__note { margin: 0; font-size: 0.85rem; }
+.professor-admin__note--ok { color: #237447; }
+.professor-admin__note--error { color: #b42318; }
+.professor-admin__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.7rem 1rem; margin-top: 0.75rem; }
+.professor-admin__grid label { display: grid; gap: 0.25rem; color: var(--iwiki-fg-secondary); font-size: 0.8rem; }
+.professor-admin__grid input, .professor-admin__grid select, .professor-admin__grid textarea, .professor-admin__manual textarea {
+  min-height: 2.4rem; padding: 0.4rem 0.6rem; border: 1px solid var(--iwiki-border); border-radius: var(--iwiki-radius); background: var(--iwiki-bg, var(--iwiki-card)); color: var(--iwiki-fg); font: inherit; font-size: 0.87rem;
+}
+.professor-admin__grid textarea, .professor-admin__manual textarea { min-height: 4.4rem; resize: vertical; }
+.professor-admin__wide { grid-column: 1 / -1; }
+.professor-admin__directions { margin: 0.85rem 0 0; padding: 0.75rem 0.9rem; border: 1px solid var(--iwiki-border); border-radius: var(--iwiki-radius); }
+.professor-admin__directions legend { padding: 0 0.35rem; color: var(--iwiki-fg-secondary); font-size: 0.8rem; }
+.professor-admin__direction-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.2rem 0; }
+.professor-admin__direction-check { display: flex; align-items: center; gap: 0.45rem; color: var(--iwiki-fg); font-size: 0.87rem; }
+.professor-admin__direction-primary { display: flex; align-items: center; gap: 0.3rem; color: var(--iwiki-fg-secondary); font-size: 0.8rem; }
+.professor-admin__actions { display: flex; gap: 0.6rem; margin-top: 0.9rem; }
+.professor-admin__actions button, .professor-admin__row-actions button { min-height: 2.4rem; padding: 0.35rem 0.9rem; border-radius: var(--iwiki-radius); font: inherit; font-size: 0.85rem; cursor: pointer; }
+.primary-button { border: 1px solid var(--iwiki-primary); background: var(--iwiki-primary); color: #fff; font-weight: 600; }
+.primary-button:disabled { opacity: 0.6; cursor: wait; }
+.quiet-button { border: 1px solid var(--iwiki-border); background: var(--iwiki-card); color: var(--iwiki-fg-secondary); }
+.professor-admin__list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.professor-admin__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.65rem 0.75rem; border: 1px solid var(--iwiki-border); border-radius: var(--iwiki-radius); }
+.professor-admin__row--inactive { opacity: 0.65; }
+.professor-admin__row-info { display: grid; min-width: 16rem; flex: 1; gap: 0.1rem; }
+.professor-admin__row-info strong { color: var(--iwiki-fg); }
+.professor-admin__row-info > span { color: var(--iwiki-fg-secondary); font-size: 0.83rem; }
+.professor-admin__row-meta { font-size: 0.76rem !important; }
+.professor-admin__row-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.professor-admin__manual { border: 1px dashed var(--iwiki-border); border-radius: var(--iwiki-radius); padding: 0.75rem 0.9rem; }
+.professor-admin__manual summary { color: var(--iwiki-primary); font-size: 0.87rem; cursor: pointer; }
+.professor-admin__manual textarea { width: 100%; margin-top: 0.6rem; font-family: var(--iwiki-font-mono, monospace); }
+.professor-admin__hint { margin: 0.5rem 0 0; color: var(--iwiki-fg-secondary); font-size: 0.8rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 @media (max-width: 1050px) { .professor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 720px) {

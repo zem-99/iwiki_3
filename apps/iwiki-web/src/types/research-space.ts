@@ -239,3 +239,25 @@ export type TeamPostDto = {
   version: number;
   updatedAt: string;
 };
+
+export type ResearchRole = 'research_admin' | 'content_publisher' | 'meeting_publisher' | 'professor_manager';
+export type ResearchPermissionUserDto = {
+  id: string;
+  name: string;
+  email: string | null;
+  roles: ResearchRole[];
+};
+export type ProfessorBindingUserDto = {
+  id: string;
+  name: string;
+  email: string | null;
+  boundProfessor: { id: string; name: string } | null;
+};
+export type ResearchCapabilitiesDto = {
+  isResearchAdmin: boolean;
+  canManageProfessors: boolean;
+  canPublishMeeting: boolean;
+  canPublishActivity: boolean;
+  canPublishMentorProject: boolean;
+  canPublishTeamPost: boolean;
+};

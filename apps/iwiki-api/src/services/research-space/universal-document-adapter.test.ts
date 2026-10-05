@@ -60,6 +60,7 @@ before(() => {
     ['user_other_professor', 'Professor Two'],
     ['user_student', 'Student'],
     ['user_sync', 'Sync Actor'],
+    ['user_manager', 'Professor Manager'],
   ]) insertUser.run(id, name);
   db.prepare('INSERT INTO teams (id, name) VALUES (?, ?)').run('team_research', 'Research');
   db.prepare(
@@ -77,8 +78,14 @@ before(() => {
     `INSERT INTO research_space_admins (user_id, added_by, created_at)
      VALUES ('user_admin', 'user_admin', ?)`,
   ).run(now);
+  db.prepare(`
+    INSERT INTO research_space_role_memberships (user_id, role, added_by, created_at)
+    VALUES ('user_manager', 'professor_manager', 'user_admin', ?)
+  `).run(now);
   insertProfessor('professor_one', 'user_professor', '张教授');
   insertProfessor('professor_two', 'user_other_professor', '李教授');
+  insertProfessor('professor_three', null, '王教授');
+  insertProfessor('professor_four', null, '赵教授');
 });
 
 after(() => {
@@ -150,6 +157,39 @@ test('getOrCreate is idempotent, stores pageId only, and enforces the professor 
     href: `/space/space_research/page/${page.id}`,
     canEdit: false,
   });
+});
+
+test('professor_manager can provision or bind documents without gaining document edit access', () => {
+  const provisioned = getOrCreateProfessorDocument('professor_three', 'user_manager');
+  assert.equal(getProfessorDocument('professor_three', 'user_manager').state, 'ready');
+  assert.equal(getProfessorDocument('professor_three', 'user_manager').canEdit, false);
+
+  const template = '# 赵教授\n\n## 在研课题与本科生招募\n\n暂无公开信息\n\n## 项目与竞赛动态\n\n暂无公开信息\n';
+  const existing = createPage({
+    actorUserId: 'user_manager',
+    spaceId: 'space_research',
+    title: '赵教授',
+    visibility: 'public',
+    editorMode: 'block',
+    collabMode: 'normal',
+    pageType: 'universal',
+    content: template,
+    pageConfig: {
+      doc: {
+        type: 'doc',
+        content: [
+          { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: '赵教授' }] },
+          { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '在研课题与本科生招募' }] },
+          { type: 'paragraph', content: [{ type: 'text', text: '暂无公开信息' }] },
+          { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: '项目与竞赛动态' }] },
+          { type: 'paragraph', content: [{ type: 'text', text: '暂无公开信息' }] },
+        ],
+      },
+    },
+  });
+  assert.deepEqual(bindProfessorDocument('professor_four', existing.id, 'user_manager'), { documentId: existing.id });
+  assert.equal(getProfessorDocument('professor_four', 'user_manager').canEdit, false);
+  assert.notEqual(provisioned.documentId, existing.id);
 });
 
 test('managed section replacement preserves manual content and updates by stable source identity', async () => {

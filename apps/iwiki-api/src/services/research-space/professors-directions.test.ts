@@ -10,7 +10,7 @@ const testDataDir = mkdtempSync(join(tmpdir(), 'iwiki-research-professors-'));
 process.env.IWIKI_DATA_DIR = testDataDir;
 
 const { db, initSchema } = await import('../../db/init.js');
-const { createProfessor, getProfessor, listProfessors, replaceProfessorDirections, setProfessorUserBinding, updateProfessor } = await import('./professors.js');
+const { createProfessor, getProfessor, listProfessors, replaceProfessorDirections, searchProfessorBindingUsers, setProfessorUserBinding, updateProfessor } = await import('./professors.js');
 const { createDirection, getDirection, listDirections, listDirectionProfessors, updateDirection } = await import('./directions.js');
 const { ResearchSpaceError } = await import('./errors.js');
 const { professorsRouter } = await import('../../routes/research-space/professors.js');
@@ -21,7 +21,9 @@ initSchema();
 db.prepare('INSERT INTO users (id, name, role) VALUES (?, ?, ?)').run('admin-c04', 'Admin', '编辑者');
 db.prepare('INSERT INTO users (id, name, role) VALUES (?, ?, ?)').run('prof-user-c04', 'Professor', '编辑者');
 db.prepare('INSERT INTO users (id, name, role) VALUES (?, ?, ?)').run('prof-user-c04b', 'Professor Two', '编辑者');
+db.prepare('INSERT INTO users (id, name, role) VALUES (?, ?, ?)').run('manager-c16', 'Professor Manager', '编辑者');
 db.prepare('INSERT INTO research_space_admins (user_id, added_by, created_at) VALUES (?, ?, ?)').run('admin-c04', 'admin-c04', now);
+db.prepare("INSERT INTO research_space_role_memberships (user_id, role, added_by, created_at) VALUES (?, 'professor_manager', ?, ?)").run('manager-c16', 'admin-c04', now);
 
 after(() => {
   db.close();
@@ -69,6 +71,9 @@ test('professor and direction services validate CRUD, relations, filtering, visi
   assert.equal(publicList.items[0].directions[0].id, direction.id);
   assert.equal(publicList.items[0].document.state, 'missing');
   assert.equal(getProfessor(secondProfessor.id, 'admin-c04', db).status, 'inactive');
+  assert.equal(getProfessor(secondProfessor.id, 'manager-c16', db).status, 'inactive');
+  assert.equal(listProfessors({ ...pagination }, 'manager-c16', db).items.some((item) => item.id === secondProfessor.id), true);
+  assert.equal(searchProfessorBindingUsers('Professor Two', db)[0]?.boundProfessor, null);
 
   const changed = updateDirection(direction.id, { name: 'Systems & Biology', expectedVersion: direction.version }, 'admin-c04', db);
   assert.equal(changed.version, direction.version + 1);
@@ -115,6 +120,15 @@ test('professor and direction routes enforce authentication/admin access and ret
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Unauthorized' }),
     });
     assert.equal(professorDenied.status, 403);
+    assert.equal((await request('/professors/users?q=Professor', 'prof-user-c04')).status, 403);
+    const bindingUsers = await request('/professors/users?q=Professor', 'manager-c16');
+    assert.equal(bindingUsers.status, 200);
+    assert.ok((await bindingUsers.json() as Array<{ id: string }>).some((user) => user.id === 'prof-user-c04'));
+    const managedInactive = await request('/professors', 'manager-c16', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Managed Inactive', status: 'inactive' }),
+    });
+    assert.equal(managedInactive.status, 201);
+    assert.equal((await managedInactive.json() as { status: string }).status, 'inactive');
     const professorCreated = await request('/professors', 'admin-c04', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Route Professor' }),
     });

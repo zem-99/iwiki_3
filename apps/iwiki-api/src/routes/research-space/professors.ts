@@ -7,6 +7,7 @@ import {
   getProfessorDocumentTarget,
   listProfessors,
   replaceProfessorDirections,
+  searchProfessorBindingUsers,
   setProfessorUserBinding,
   updateProfessor,
 } from '../../services/research-space/professors.js';
@@ -16,6 +17,11 @@ import { booleanQuery, oneQuery, sendResearchError } from './http.js';
 
 export const professorsRouter = Router();
 professorsRouter.use(authMiddleware);
+
+professorsRouter.get('/users', requireProfessorManager, (req, res) => {
+  try { res.json(searchProfessorBindingUsers(oneQuery(req.query.q, 'q') ?? '')); }
+  catch (error) { sendResearchError(error, req, res); }
+});
 
 professorsRouter.get('/', (req, res) => {
   try {

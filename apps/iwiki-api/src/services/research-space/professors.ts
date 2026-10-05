@@ -11,11 +11,11 @@ import {
 import { isResearchAdmin } from './access.js';
 import { ResearchSpaceError, validationError } from './errors.js';
 import { buildPageResult, type Pagination } from './pagination.js';
+import { hasResearchRole } from './projects-competitions-common.js';
 import { PROFESSOR_STATUSES, isEnumValue, type ProfessorStatus } from './status.js';
 import type {
   DirectionRefDto,
   PageResult,
-  ProfessorCardDto,
   ProfessorDocumentTargetDto,
   ProfessorDto,
   ProfessorOpportunityDto,
@@ -24,6 +24,10 @@ import {
   getProfessorDocument as resolveProfessorDocument,
   reconcileProfessorDocumentEditors,
 } from './universal-document-adapter.js';
+
+function canManageProfessors(userId: string, database: Database.Database): boolean {
+  return isResearchAdmin(userId, database) || hasResearchRole(userId, 'professor_manager', database);
+}
 
 type SqlValue = string | number | null;
 
@@ -76,6 +80,13 @@ export interface ProfessorDirectionInput {
   directionId: string;
   isPrimary?: boolean;
   sortOrder?: number;
+}
+
+export interface ProfessorBindingUserDto {
+  id: string;
+  name: string;
+  email: string | null;
+  boundProfessor: { id: string; name: string } | null;
 }
 
 const FIELD_LIMITS = {
@@ -370,7 +381,7 @@ export function getProfessor(
   database: Database.Database = db,
 ): ProfessorDto {
   const row = requireProfessorRow(professorId, database);
-  const canManage = isResearchAdmin(viewerUserId, database);
+  const canManage = canManageProfessors(viewerUserId, database);
   if (row.status !== 'active' && !canManage) throw new ResearchSpaceError('NOT_FOUND', '导师不存在');
   return mapProfessor(row, viewerUserId, canManage, database);
 }
@@ -383,8 +394,8 @@ export function listProfessors(
   query: ProfessorListQuery,
   viewerUserId: string,
   database: Database.Database = db,
-): PageResult<ProfessorCardDto> {
-  const canManage = isResearchAdmin(viewerUserId, database);
+): PageResult<ProfessorDto> {
+  const canManage = canManageProfessors(viewerUserId, database);
   const conditions: string[] = [];
   const params: SqlValue[] = [];
   if (!canManage) conditions.push("p.status = 'active'");
@@ -460,6 +471,42 @@ export function listProfessors(
     total,
     query,
   );
+}
+
+export function searchProfessorBindingUsers(
+  query: unknown,
+  database: Database.Database = db,
+): ProfessorBindingUserDto[] {
+  if (typeof query !== 'string') throw validationError('q 必须是字符串', { field: 'q' });
+  const q = query.trim();
+  if (q.length > 100) throw validationError('q 不能超过 100 个字符', { field: 'q', max: 100 });
+  const like = `%${escapeLike(q)}%`;
+  return database.prepare(`
+    SELECT u.id, u.name, u.email, p.id AS professor_id, p.name AS professor_name
+      FROM users u
+      LEFT JOIN research_professors p ON p.user_id = u.id
+     WHERE (? = '' OR u.name LIKE ? ESCAPE '\\' COLLATE NOCASE
+       OR u.email LIKE ? ESCAPE '\\' COLLATE NOCASE
+       OR u.id LIKE ? ESCAPE '\\' COLLATE NOCASE)
+     ORDER BY u.name COLLATE NOCASE, u.id
+     LIMIT 50
+  `).all(q, like, like, like).map((value) => {
+    const row = value as {
+      id: string;
+      name: string;
+      email: string | null;
+      professor_id: string | null;
+      professor_name: string | null;
+    };
+    return {
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      boundProfessor: row.professor_id && row.professor_name
+        ? { id: row.professor_id, name: row.professor_name }
+        : null,
+    };
+  });
 }
 
 function parseCreateInput(input: unknown): Required<Omit<ProfessorCreateInput, 'userId' | 'externalKey'>> & {

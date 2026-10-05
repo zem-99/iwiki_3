@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import { researchSpaceApi } from '@/services/research-space-api';
 
 const route = useRoute();
+const isResearchAdmin = ref(false);
 const title = computed(() => {
   const titles: Record<string, string> = {
     'research-professors': '导师库',
     'research-directions': '研究方向',
     'research-meetings': '组会橱窗',
     'research-projects': '项目与竞赛',
+    'research-admin-permissions': '科研空间权限管理',
   };
   return titles[String(route.name)] ?? '科研与项目空间';
 });
@@ -19,6 +22,14 @@ const items = [
   { name: 'research-meetings', label: '组会橱窗' },
   { name: 'research-projects', label: '项目与竞赛' },
 ];
+
+// Admin-only entries are capability-gated; the backend enforces the same rule
+// on every request, hiding the link is never the access control itself.
+onMounted(() => {
+  void researchSpaceApi.getCapabilities()
+    .then((capabilities) => { isResearchAdmin.value = capabilities.isResearchAdmin; })
+    .catch(() => { isResearchAdmin.value = false; });
+});
 </script>
 
 <template>
@@ -35,6 +46,15 @@ const items = [
           :aria-current="route.name === item.name ? 'page' : undefined"
         >
           {{ item.label }}
+        </RouterLink>
+        <RouterLink
+          v-if="isResearchAdmin"
+          :to="{ name: 'research-admin-permissions' }"
+          class="research-space__nav-link research-space__nav-link--admin"
+          :class="{ 'research-space__nav-link--active': route.name === 'research-admin-permissions' }"
+          :aria-current="route.name === 'research-admin-permissions' ? 'page' : undefined"
+        >
+          权限管理
         </RouterLink>
       </nav>
     </aside>
@@ -84,6 +104,7 @@ const items = [
   background: var(--iwiki-primary-soft);
   font-weight: 600;
 }
+.research-space__nav-link--admin { margin-top: 0.75rem; border-top: 1px solid var(--iwiki-border-subtle); border-radius: 0; padding-top: 0.75rem; }
 .research-space__content { flex: 1; min-width: 0; padding: 1.5rem; }
 @media (max-width: 900px) {
   .research-space__sidebar { display: none; }

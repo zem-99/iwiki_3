@@ -1,0 +1,54 @@
+[
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "documentTitle": "吴嘉婧",
+    "documentFile": "professor-docs/吴嘉婧.md",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/162",
+    "officialBodySha256": "1c87775c594b9c608776212f70de109cc465eb1fe175ea3a29fe6a762a9e5979",
+    "initializationPolicy": "initialize-only; fail closed if human body already exists",
+    "reservedManagedH2": [
+      "在研课题与本科生招募",
+      "项目与竞赛动态"
+    ]
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-127",
+    "professorName": "黄袁",
+    "documentTitle": "黄袁",
+    "documentFile": "professor-docs/黄袁.md",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/127",
+    "officialBodySha256": "48c8a8c3ab62ef9a51fabe8ae651e363e78ee6aa2e09562e3f4c23298583ef91",
+    "initializationPolicy": "initialize-only; fail closed if human body already exists",
+    "reservedManagedH2": [
+      "在研课题与本科生招募",
+      "项目与竞赛动态"
+    ]
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-209",
+    "professorName": "李丹",
+    "documentTitle": "李丹",
+    "documentFile": "professor-docs/李丹.md",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/209",
+    "officialBodySha256": "84704fd3438ec40e637f11fb9c217117fb2663fc0d17330d9009a915a3b976f7",
+    "initializationPolicy": "initialize-only; fail closed if human body already exists",
+    "reservedManagedH2": [
+      "在研课题与本科生招募",
+      "项目与竞赛动态"
+    ]
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-221",
+    "professorName": "苏玉鑫",
+    "documentTitle": "苏玉鑫",
+    "documentFile": "professor-docs/苏玉鑫.md",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/221",
+    "officialBodySha256": "4337f453a78be92714b6f99da0d2b5d861ac91ca53a69b069255104b28c87dfe",
+    "initializationPolicy": "initialize-only; fail closed if human body already exists",
+    "reservedManagedH2": [
+      "在研课题与本科生招募",
+      "项目与竞赛动态"
+    ]
+  }
+]

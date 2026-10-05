@@ -9,7 +9,9 @@ import type {
   MeetingListQuery,
   MeetingScheduleDto,
   PageResult,
+  ProfessorBindingUserDto,
   ProfessorCardDto,
+  ProfessorDto,
   ProfessorDocumentTargetDto,
   ProfessorListQuery,
   ProjectDto,
@@ -17,7 +19,10 @@ import type {
   RecruitmentDto,
   RecruitmentListQuery,
   ResearchApiErrorBody,
+  ResearchCapabilitiesDto,
   ResearchDirectionDto,
+  ResearchPermissionUserDto,
+  ResearchRole,
   TeamPostDto,
   TeamPostListQuery,
 } from '@/types/research-space';
@@ -87,12 +92,40 @@ function write<T>(path: string, method: 'POST' | 'PATCH', payload: Record<string
 
 export const researchSpaceApi = {
   getCompetitionCatalog() { return get<{ technology: import('@/types/research-space').CatalogCompetition[]; nonTechnology: import('@/types/research-space').CatalogCompetition[]; notices: import('@/types/research-space').CatalogNotice }>('/competition-catalog'); },
-  getCapabilities() { return get<{ isResearchAdmin: boolean; canManageProfessors: boolean; canPublishMeeting: boolean; canPublishActivity: boolean; canPublishMentorProject: boolean; canPublishTeamPost: boolean }>('/capabilities'); },
+  getCapabilities() { return get<ResearchCapabilitiesDto>('/capabilities'); },
+  searchPermissionUsers(q: string) {
+    return get<ResearchPermissionUserDto[]>('/permissions/users', { q });
+  },
+  grantResearchRole(userId: string, role: ResearchRole) {
+    return request<{ userId: string; role: ResearchRole; granted: true }>(`${BASE}/permissions/${encodeURIComponent(userId)}/${encodeURIComponent(role)}`, { method: 'PUT' });
+  },
+  revokeResearchRole(userId: string, role: ResearchRole) {
+    return request<{ userId: string; role: ResearchRole; granted: false }>(`${BASE}/permissions/${encodeURIComponent(userId)}/${encodeURIComponent(role)}`, { method: 'DELETE' });
+  },
   getProfessors(query: ProfessorListQuery = {}) {
-    return get<PageResult<ProfessorCardDto>>('/professors', query);
+    return get<PageResult<ProfessorDto>>('/professors', query);
+  },
+  searchProfessorBindingUsers(q: string) {
+    return get<ProfessorBindingUserDto[]>('/professors/users', { q });
   },
   getProfessor(professorId: string) {
-    return get<ProfessorCardDto>(`/professors/${encodeURIComponent(professorId)}`);
+    return get<ProfessorDto>(`/professors/${encodeURIComponent(professorId)}`);
+  },
+  createProfessor(payload: Record<string, unknown>) { return write<ProfessorDto>('/professors', 'POST', payload); },
+  updateProfessor(id: string, payload: Record<string, unknown>) { return write<ProfessorDto>(`/professors/${encodeURIComponent(id)}`, 'PATCH', payload); },
+  replaceProfessorDirections(id: string, payload: Record<string, unknown>) {
+    return request<ProfessorDto>(`${BASE}/professors/${encodeURIComponent(id)}/directions`, { method: 'PUT', body: JSON.stringify(payload) });
+  },
+  setProfessorUserBinding(id: string, payload: Record<string, unknown>) {
+    return request<ProfessorDto>(`${BASE}/professors/${encodeURIComponent(id)}/user-binding`, { method: 'PUT', body: JSON.stringify(payload) });
+  },
+  initializeProfessorManualBody(professorId: string, markdown: string) {
+    return request<{ professorId: string; documentId: string; initialized: true; newRevNo: number }>(`${BASE}/professors/${encodeURIComponent(professorId)}/document/initialize-manual-body`, { method: 'POST', body: JSON.stringify({ markdown }) });
+  },
+  bindProfessorDocument(professorId: string, documentId: string) {
+    return request<{ documentId: string }>(`${BASE}/professors/${encodeURIComponent(professorId)}/document`, {
+      method: 'PUT', body: JSON.stringify({ documentId }),
+    });
   },
   getProfessorDocument(professorId: string) {
     return get<ProfessorDocumentTargetDto>(`/professors/${encodeURIComponent(professorId)}/document`);

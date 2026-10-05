@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "sourceSystem": "sysu-sse-official",
+  "professors": [
+    {
+      "externalKey": "sysu-sse-teacher-162",
+      "name": "吴嘉婧",
+      "title": "教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/2769e108-9ff3-431a-8e04-8a53b7a55abe_1.jpg?itok=VIZdKWGq",
+      "profileSummary": "聚焦大模型、图学习与智能体在区块链和金融科技中的交叉应用。",
+      "homepageUrl": "https://sse.sysu.edu.cn/teacher/162",
+      "contactSummary": "邮箱：wujiajing@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 10
+    },
+    {
+      "externalKey": "sysu-sse-teacher-127",
+      "name": "黄袁",
+      "title": "副教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/DSC02566.jpg?itok=S-7eWZsa",
+      "profileSummary": "研究代码大模型如何生成更可靠的代码，以及怎样理解、检测和修复软件缺陷。",
+      "homepageUrl": "https://sse.sysu.edu.cn/teacher/127",
+      "contactSummary": "邮箱：huangyuan5@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 20
+    },
+    {
+      "externalKey": "sysu-sse-teacher-209",
+      "name": "李丹",
+      "title": "副教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/%E6%9D%8E%E4%B8%B92.jpg?itok=Q3rT9vZ7",
+      "profileSummary": "从传感器与工业数据出发，研究时序分析、缺失恢复、预测性维护和故障诊断。",
+      "homepageUrl": "https://sse.sysu.edu.cn/teacher/209",
+      "contactSummary": "邮箱：lidan263@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 30
+    },
+    {
+      "externalKey": "sysu-sse-teacher-221",
+      "name": "苏玉鑫",
+      "title": "副教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/DSC02668_%285%29.jpg?itok=J5DfVj1v",
+      "profileSummary": "研究系统软件的可靠性与性能，并探索 AI 编程在大型系统软件中的应用。",
+      "homepageUrl": "https://sse.sysu.edu.cn/teacher/221",
+      "contactSummary": "邮箱：suyx35@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 40
+    }
+  ],
+  "directions": [],
+  "professorDirections": [],
+  "groups": [],
+  "groupProfessors": [],
+  "meetings": [],
+  "competitions": [],
+  "activities": [],
+  "projects": [],
+  "projectProfessors": [],
+  "recruitments": [],
+  "teamPosts": [],
+  "knowledgeRefs": []
+}

@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import { authMiddleware } from '../middleware/auth.js';
+import { requireProfessorManager as requireProfessorManagerMiddleware } from '../middleware/research-space.js';
 import {
   addResearchSpaceAdmin,
   bindProfessorDocument,
@@ -22,6 +23,7 @@ import { knowledgeRefsRouter } from './research-space/knowledge-refs.js';
 import { researchSyncAdminRouter } from './research-space/sync.js';
 import researchSpaceProjectsRouter from './research-space-projects.js';
 import { csvToEnvelope, getImportRun, importEnvelope } from '../services/research-space/imports.js';
+import { initializeProfessorManualBody } from '../services/research-space/professor-manual-body.js';
 
 const router = Router();
 
@@ -50,9 +52,8 @@ router.get('/professors/:professorId/document', authMiddleware, (req, res) => {
 });
 
 /** Bind an existing universal Page; the binding persists pageId only, never a URL. */
-router.put('/professors/:professorId/document', authMiddleware, (req, res) => {
+router.put('/professors/:professorId/document', authMiddleware, requireProfessorManagerMiddleware, (req, res) => {
   try {
-    requireResearchAdmin(req.user!.id);
     const documentId = typeof req.body?.documentId === 'string'
       ? req.body.documentId.trim()
       : '';
@@ -73,10 +74,27 @@ router.delete('/professors/:professorId/document', authMiddleware, (req, res) =>
   }
 });
 
-router.post('/professors/:professorId/document:get-or-create', authMiddleware, (req, res) => {
+router.post('/professors/:professorId/document:get-or-create', authMiddleware, requireProfessorManagerMiddleware, (req, res) => {
+  try {
+    const result = getOrCreateProfessorDocument(req.params.professorId, req.user!.id);
+    res.status(200).json(result);
+  } catch (error) {
+    sendError(res, error);
+  }
+});
+
+/**
+ * C16 admin-only, initialize-only seeding of a professor document's manual
+ * body. Fails closed when any human content already exists outside the two
+ * C14 managed sections; never writes managed content itself.
+ */
+router.post('/professors/:professorId/document/initialize-manual-body', express.json({ limit: '1mb' }), authMiddleware, async (req, res) => {
   try {
     requireResearchAdmin(req.user!.id);
-    const result = getOrCreateProfessorDocument(req.params.professorId, req.user!.id);
+    const markdown = (req.body && typeof req.body === 'object' && !Array.isArray(req.body))
+      ? (req.body as Record<string, unknown>).markdown
+      : undefined;
+    const result = await initializeProfessorManualBody(req.params.professorId, markdown, req.user!.id);
     res.status(200).json(result);
   } catch (error) {
     sendError(res, error);

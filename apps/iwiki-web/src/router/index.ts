@@ -70,6 +70,11 @@ const router = createRouter({
               name: 'research-projects',
               component: () => import('@/views/research-space/ProjectsView.vue'),
             },
+            {
+              path: 'admin/permissions',
+              name: 'research-admin-permissions',
+              component: () => import('@/views/research-space/AdminPermissionsView.vue'),
+            },
             { path: 'projects/catalog', name: 'research-competition-catalog', component: () => import('@/views/research-space/ProjectsView.vue'), props: { section: 'catalog' } },
             { path: 'projects/activities', name: 'research-activity-posts', component: () => import('@/views/research-space/ProjectsView.vue'), props: { section: 'activities' } },
             { path: 'projects/teams', name: 'research-team-plaza', component: () => import('@/views/research-space/ProjectsView.vue'), props: { section: 'teams' } },

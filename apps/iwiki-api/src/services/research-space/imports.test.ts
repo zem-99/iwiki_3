@@ -34,6 +34,26 @@ test('JSON import defaults to dry-run, supports stable-key upsert, and is repeat
   assert.equal(getImportRun(first.runId).status,'succeeded');
 });
 
+test('multi-direction joins use SQLite BINARY ordering for idempotent comparisons',()=>{
+  const now=new Date().toISOString();
+  db.prepare("INSERT INTO research_professors(id,name,source_system,external_key,created_at,updated_at) VALUES('prof-binary','Binary Professor','binary-fixture','p',?,?)").run(now,now);
+  db.prepare("INSERT INTO research_directions(id,name,source_system,external_key,created_at,updated_at) VALUES('A-direction','Upper','binary-fixture','upper',?,?),('a-direction','Lower','binary-fixture','lower',?,?)").run(now,now,now,now);
+  db.prepare("INSERT INTO research_professor_directions(professor_id,direction_id,is_primary,sort_order,created_at) VALUES('prof-binary','A-direction',1,0,?),('prof-binary','a-direction',0,10,?)").run(now,now);
+  const envelope={
+    schemaVersion:1,
+    sourceSystem:'binary-fixture',
+    professors:[{externalKey:'p',name:'Binary Professor'}],
+    directions:[{externalKey:'upper',name:'Upper'},{externalKey:'lower',name:'Lower'}],
+    professorDirections:[
+      {professor:'p',direction:'upper',isPrimary:true,sortOrder:0},
+      {professor:'p',direction:'lower',isPrimary:false,sortOrder:10},
+    ],
+  };
+  const result=importEnvelope(envelope,'admin-c15',false);
+  assert.deepEqual(result.summary,{create:0,update:0,unchanged:3,error:0});
+  assert.equal((db.prepare("SELECT version FROM research_professors WHERE id='prof-binary'").get() as {version:number}).version,1);
+});
+
 test('invalid references fail the complete envelope without writing domain rows',()=>{
   const invalid={...base,sourceSystem:'broken-import',meetings:[{externalKey:'meeting-1',group:'missing-group',weekday:2,startTime:'10:00',endTime:'11:00',meetingMode:'offline'}]};
   const result=importEnvelope(invalid,'admin-c15',false);
