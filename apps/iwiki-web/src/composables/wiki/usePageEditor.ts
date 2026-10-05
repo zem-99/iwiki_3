@@ -112,6 +112,13 @@ export function usePageEditor() {
   /** 正文/元数据加载完成后才为 true —— 编辑区据此延迟挂载，避免先以默认模式渲染再切换造成正文丢失 */
   const ready = ref(false);
 
+  /**
+   * 恢复出来的草稿基线可疑（没记基线=未知，或基线落后于服务端最新版本）。
+   * 用于：① 编辑页提示用户「草稿基于旧版本，发布前请核对」；
+   *      ② 阻断协同握手时把本地草稿自动推给服务端（那是纯客户端的静默覆盖通道）。
+   */
+  const draftBaseStale = ref(false);
+
   /** 实时协同编辑（Yjs）：正文与协作文档双向实时同步；不可编辑或普通文档（normal）时不启用 */
   const collab = useYjsCollab({
     pageId,
@@ -133,7 +140,15 @@ export function usePageEditor() {
      * 协同握手时若一律以服务端为准，草稿会在这一瞬间被冲掉，
      * 用户上次没发布就关页面的改动就彻底没了（本地草稿随后还会被自动保存覆盖）。
      */
-    preferLocal: () => hasDraft.value || hasLocalDraft.value,
+    preferLocal: () => {
+      if (!hasDraft.value && !hasLocalDraft.value) return false;
+      /*
+       * 草稿基线可疑时不推：让服务端正文为准，用户可在编辑页显式选择「以本地草稿为准」。
+       * 自动推送 + 房间落盘 = 一条纯客户端的静默覆盖通道（和房间反向覆盖是同一类事故）。
+       */
+      if (draftBaseStale.value) return false;
+      return true;
+    },
   });
 
   /* ---- 文档字体实时同步：awareness 即时链路 + page_meta_change 兜底链路 ----
@@ -523,10 +538,12 @@ export function usePageEditor() {
       pageType.value = p.pageType ?? draft.pageType ?? pageType.value;
       pageConfig.value = withServerFont(draft.pageConfig ?? pageConfig.value, p.pageConfig);
       /*
-       * 草稿没记基线时，用加载编辑信息时拿到的最新基线，不要置 0（master !37 修复，
-       * 置 0 会让服务端以「缺少有效的基线版本」直接 409，之后每次保存都失败）。
+       * 草稿没记基线时**不要**回填成「服务端最新」：那样基线与草稿内容错配，
+       * 服务端会以为无需合并，把旧草稿直接覆盖成最新版本（静默覆盖别人的改动）。
+       * 置 0 = 「基线未知」哨兵，服务端会走「逐处确认」的冲突流程（不再 409 卡死）。
        */
-      baseRevNo.value = draft.baseRevNo ?? baseRevNo.value;
+      draftBaseStale.value = !draft.baseRevNo || draft.baseRevNo < baseRevNo.value;
+      baseRevNo.value = draft.baseRevNo ?? 0;
       visibility.value = draft.visibility;
       viewerMembers.value = toMembers(draft.allowedUserIds.filter((id) => id !== p.editorId));
       if (draft.allowedTeams?.length) applyDraftTeams(draft.allowedTeams);
@@ -546,8 +563,9 @@ export function usePageEditor() {
         content.value = local.content;
         pageType.value = p.pageType ?? (local.pageType as typeof pageType.value) ?? pageType.value;
         pageConfig.value = withServerFont(local.pageConfig ?? pageConfig.value, p.pageConfig);
-        // 同上：本地草稿没记基线就沿用加载时拿到的基线，不置 0
-        baseRevNo.value = local.baseRevNo ?? baseRevNo.value;
+        // 同上：本地草稿没记基线 → 哨兵 0（基线未知），并标记可疑
+        draftBaseStale.value = !local.baseRevNo || local.baseRevNo < baseRevNo.value;
+        baseRevNo.value = local.baseRevNo ?? 0;
         visibility.value = (local.visibility as PageVisibility) || visibility.value;
         viewerMembers.value = toMembers(local.allowedUserIds.filter((id) => id !== p.editorId));
         if (local.allowedTeams?.length) applyDraftTeams(local.allowedTeams);
@@ -637,6 +655,7 @@ export function usePageEditor() {
     }
 
     baseRevNo.value = result.newRevNo;
+    draftBaseStale.value = false;
     hasDraft.value = false;
     draftSavedAt.value = new Date().toISOString();
     // 正式保存成功：本地/云草稿使命完成，清掉避免下次打开误恢复旧内容
@@ -1042,6 +1061,7 @@ watch(
     localDraftSavedAt,
     formatLocalDraftTime,
     baseRevNo,
+    draftBaseStale,
     activeTemplateId,
     markdownTemplates: MARKDOWN_TEMPLATES,
     visibilityOptions: VISIBILITY_OPTIONS,

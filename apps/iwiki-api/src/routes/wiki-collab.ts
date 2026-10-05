@@ -56,7 +56,15 @@ router.post('/:pageId/save', authMiddleware, async (req, res) => {
       pageConfig?: Record<string, unknown>;
     };
 
-    if (!Number.isSafeInteger(body.baseRevNo) || (body.baseRevNo ?? 0) < 1 || typeof body.draftContent !== 'string') {
+    /*
+     * baseRevNo = 0 是「基线未知」哨兵（草稿没记基线等）：放行并交给 savePageWithMerge
+     * 走「需人工确认」的冲突流程，绝不能当成最新版直接追加——那会静默覆盖别人的改动。
+     */
+    if (
+      !Number.isSafeInteger(body.baseRevNo) ||
+      (body.baseRevNo ?? -1) < 0 ||
+      typeof body.draftContent !== 'string'
+    ) {
       res.status(400).json({ code: 400, msg: '缺少 baseRevNo 或 draftContent' });
       return;
     }

@@ -478,6 +478,14 @@ export class WebSocketServerManager {
   }
 
   /**
+   * 正文被外部改动（回档 / 发布 / 冲突处理）：打开该文档的端重拉正文。
+   * meta 广播里不含正文，普通文档（不走协同通道）的阅读页只能靠这条刷新。
+   */
+  broadcastPageContentChange(pageId: string, revNo: number, source: string): void {
+    this.connectionManager.broadcast({ type: 'page_content_change', pageId, revNo, source });
+  }
+
+  /**
    * 关闭服务器
    */
   close(): void {
@@ -495,4 +503,9 @@ export function broadcastCatalogChange(spaceId: string, parentId: string | null 
 
 export function broadcastPageMetaChange(pageId: string): void {
   wsServerInstance?.broadcastPageMetaChange(pageId);
+}
+
+/** 正文被外部改动（回档 / 发布 / 冲突处理）→ 打开该文档的端重拉正文 */
+export function broadcastPageContentChange(pageId: string, revNo: number, source: string): void {
+  wsServerInstance?.broadcastPageContentChange(pageId, revNo, source);
 }

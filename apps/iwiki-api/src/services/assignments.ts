@@ -25,10 +25,11 @@ export type CollectionRow = {
 };
 
 /**
- * 应提交人数（收集页进度条的分母）：用户组成员 + 空间白名单用户。
- * 只统计「能进这个空间的人」，个人空间/无用户组时退回白名单人数。
+ * 应提交成员 id（用户组成员 ∪ 空间白名单用户）。
+ * 只包含「能进这个空间的人」；个人空间 / 无用户组时就是白名单。
+ * 收集进度条、未交名单、提醒收件人都以它为准。
  */
-export function countSpaceAudience(space: { teamId?: string; allowedUserIds?: string[] }): number {
+export function listSpaceAudienceIds(space: { teamId?: string; allowedUserIds?: string[] }): string[] {
   const ids = new Set<string>(space.allowedUserIds ?? []);
   if (space.teamId) {
     const rows = db
@@ -36,7 +37,12 @@ export function countSpaceAudience(space: { teamId?: string; allowedUserIds?: st
       .all(space.teamId) as { user_id: string }[];
     for (const r of rows) ids.add(r.user_id);
   }
-  return ids.size;
+  return [...ids];
+}
+
+/** 应提交人数（收集页进度条的分母） */
+export function countSpaceAudience(space: { teamId?: string; allowedUserIds?: string[] }): number {
+  return listSpaceAudienceIds(space).length;
 }
 
 export type SubmissionRow = {

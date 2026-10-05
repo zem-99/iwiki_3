@@ -73,6 +73,20 @@ export class PermissionChangeTemplate extends BaseNotificationTemplate {
 /**
  * 评论通知模板
  */
+/**
+ * 文档收集提醒（老师催交）
+ * context: collection_title / space_name / due_text
+ */
+export class AssignmentReminderTemplate extends BaseNotificationTemplate {
+  id = 'assignment_reminder';
+  type = 'assignment_reminder';
+  titleTemplate = '收集提醒：{{collection_title}}';
+  contentTemplate = '你在空间「{{space_name}}」的收集「{{collection_title}}」还没有提交{{due_text}}，请尽快提交。';
+  protected getRequiredVariables(): string[] {
+    return ['collection_title', 'space_name'];
+  }
+}
+
 export class CommentTemplate extends BaseNotificationTemplate {
   id = 'comment';
   type = 'comment';
@@ -250,6 +264,7 @@ export class NotificationTemplateEngine {
     this.registerTemplate(new TeamRoleChangeTemplate());
     this.registerTemplate(new TeamJoinRequestTemplate());
     this.registerTemplate(new TeamJoinResultTemplate());
+    this.registerTemplate(new AssignmentReminderTemplate());
   }
   
   /**

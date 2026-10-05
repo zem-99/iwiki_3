@@ -37,7 +37,8 @@ import { isPlatformAdmin } from '../services/platform-admin.js';
 import type { PermissionMode, SpaceAccessRole, Visibility } from '../types.js';
 import { deleteOwnPage, publishPageToSpace } from '../services/page-publish.js';
 import { getAssignmentEditLock } from './assignments.js';
-import { broadcastCatalogChange, broadcastPageMetaChange } from '../websocket-server-new.js';
+import { broadcastCatalogChange, broadcastPageContentChange, broadcastPageMetaChange } from '../websocket-server-new.js';
+import { syncRoomAfterExternalWrite } from '../collab/room-bridge.js';
 import { indexPageAsync, getRagIndexQueueStatus } from '../services/rag-index.js';
 import { setPublished } from '../services/page-state.js';
 import { ensureSpaceQuota } from '../services/space-quota.js';
@@ -581,9 +582,18 @@ router.post('/batch-content', authMiddleware, (req, res) => {
 });
 
 function historyRollbackUnavailable(page: ReturnType<typeof mapPage>): string | null {
-  if (page.collabMode === 'collab' || hasActiveCollabRoom(page.id) ||
-      db.prepare('SELECT 1 FROM yjs_docs WHERE page_id = ?').get(page.id)) {
-    return '协作文档暂不支持历史回滚，以免协作状态覆盖恢复的正文';
+  /*
+   * 回档的顾虑是「协同状态把恢复的正文又盖回去」。现在这条链路已经收口：
+   * 房间落盘前必须与版本链对账、外部写入（含回档）会把新正文同步进活跃房间，
+   * 所以普通文档即使历史上产生过 yjs 快照（yjs_docs 行）也不再被锁死——
+   * 之前「存在任意 yjs_docs 行就拒绝回档」把一批文档的回档永久禁掉了。
+   * 仍在编辑中的共享在线文档保持拒绝（回档会丢掉在线端未发布的输入）。
+   */
+  if (page.collabMode === 'collab') {
+    return '共享在线文档暂不支持历史回滚，以免协作状态覆盖恢复的正文';
+  }
+  if (hasActiveCollabRoom(page.id)) {
+    return '有人正在协同该文档，请等对方离开编辑页后再回档';
   }
   return null;
 }
@@ -701,11 +711,15 @@ router.post('/:pageId/rollback', authMiddleware, async (req, res) => {
         db.prepare('UPDATE pages SET page_config = ? WHERE id = ?')
           .run(JSON.stringify(configSnapshot), page.id);
       }
+      // 版本链已提交：让活跃协同房间就地收敛（回档同样不允许被房间状态盖回去）
+      syncRoomAfterExternalWrite(page.id, content, newRevNo, 'rollback');
       const updated = mapPage(db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]);
       return { newRevNo, page: updated };
     }).immediate());
     indexPageAsync(result.page.id, result.page.title, result.page.content);
     broadcastCatalogChange(result.page.spaceId, result.page.parentId ?? null);
+    // 正文被换成历史版本：打开该文档的阅读页/编辑页重拉正文（meta 广播不含正文）
+    broadcastPageContentChange(result.page.id, result.newRevNo, 'rollback');
     res.json({ ok: true, ...result });
   } catch (error) {
     const status = (error as { status?: number }).status ?? 500;
@@ -1494,7 +1508,7 @@ router.patch('/:pageId/meta', authMiddleware, (req, res) => {
   res.json({ page: updated });
 });
 
-router.put('/:pageId', authMiddleware, (req, res) => {
+router.put('/:pageId', authMiddleware, async (req, res) => {
   // 作业收集：截止修改时间过后，学生不能再修改自己的作业（指定老师不受限）
   const assignmentLock = getAssignmentEditLock(req.params.pageId, req.user!.id);
   if (assignmentLock.locked) {
@@ -1551,29 +1565,38 @@ router.put('/:pageId', authMiddleware, (req, res) => {
   );
   if (!ensureSpaceQuota(res, page.spaceId, { bytes: sizeDelta })) return;
   const contentChanged = nextContent !== page.content;
-  // PUT 是「正式保存」：无论之前是不是未发布草稿，保存即发布（published=1）
-  db.prepare(`
-    UPDATE pages SET title = ?, content = ?, visibility = ?, updated_at = ?, editor_mode = ?, published = 1,
-      allow_all_edit = CASE WHEN ? = 'public' THEN ? ELSE 0 END
-    WHERE id = ?
-  `).run(
-    title ?? page.title,
-    nextContent,
-    vis,
-    now,
-    mode,
-    vis,
-    nextAllowAllEdit ? 1 : 0,
-    page.id
-  );
   /*
-   * 正文改了必须同步建版本：编辑页打开的是版本链（getLatestPageText 读版本链顶部），
-   * 只改 pages.content 会让「文档正文」和「版本链」分叉——用户下次进编辑页看到的还是
-   * 版本链里的旧正文，一保存就把这次的改动无声覆盖回去。
+   * 正文写入 + 版本追加放进写队列，与协同房间的落盘串行化：
+   * 否则「PUT 改正文」与「房间按旧正文写版本」可能交错，后者会把这次的改动盖回去。
    */
-  if (contentChanged) {
-    appendRevision(page.id, req.user!.id, nextContent);
-  }
+  await enqueueWrite(() => {
+    // PUT 是「正式保存」：无论之前是不是未发布草稿，保存即发布（published=1）
+    db.prepare(`
+      UPDATE pages SET title = ?, content = ?, visibility = ?, updated_at = ?, editor_mode = ?, published = 1,
+        allow_all_edit = CASE WHEN ? = 'public' THEN ? ELSE 0 END
+      WHERE id = ?
+    `).run(
+      title ?? page.title,
+      nextContent,
+      vis,
+      now,
+      mode,
+      vis,
+      nextAllowAllEdit ? 1 : 0,
+      page.id
+    );
+    /*
+     * 正文改了必须同步建版本：编辑页打开的是版本链（getLatestPageText 读版本链顶部），
+     * 只改 pages.content 会让「文档正文」和「版本链」分叉——用户下次进编辑页看到的还是
+     * 版本链里的旧正文，一保存就把这次的改动无声覆盖回去。
+     */
+    if (contentChanged) {
+      const { newRevNo } = appendRevision(page.id, req.user!.id, nextContent);
+      // 阅读页「剪切正文」也算外部写入：活跃房间就地收敛，且通知打开端重拉正文
+      syncRoomAfterExternalWrite(page.id, nextContent, newRevNo, 'put-content');
+      broadcastPageContentChange(page.id, newRevNo, 'put-content');
+    }
+  });
   setAllowedUsers('page', page.id, allowed);
   if (allowedTeams !== undefined) setAllowedPageTeams(page.id, normalizeTeamGrants(allowedTeams));
   recordPageEditors(page.id, page.editorId, req.user!.id, editorUserIds);

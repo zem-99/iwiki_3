@@ -78,6 +78,26 @@ export function initSchema() {
       role TEXT NOT NULL CHECK (role IN ('teacher', 'reviewer')),
       PRIMARY KEY (space_id, user_id, role)
     );
+    /*
+     * 定时提醒：老师给「还没交的人」设一个提醒时间，到点自动催。
+     * 一次性任务（status: pending → sent / canceled），到点扫描时幂等领取（条件 UPDATE）。
+     */
+    CREATE TABLE IF NOT EXISTS assignment_reminders (
+      id TEXT PRIMARY KEY,
+      collection_id TEXT NOT NULL REFERENCES assignment_collections(id) ON DELETE CASCADE,
+      /* 提醒时间（epoch ms） */
+      remind_at INTEGER NOT NULL,
+      /* 渠道：JSON { inApp: boolean, email: boolean } */
+      channels TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_by TEXT NOT NULL REFERENCES users(id),
+      created_at INTEGER NOT NULL,
+      sent_at INTEGER,
+      sent_count INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_assignment_reminders_due
+      ON assignment_reminders(status, remind_at);
     CREATE INDEX IF NOT EXISTS idx_assignment_submissions_page
       ON assignment_submissions(page_id);
     CREATE INDEX IF NOT EXISTS idx_assignment_roles_space
@@ -476,6 +496,10 @@ function ensureAssignmentColumns() {
   if (!cols.some((c) => c.name === 'collection_space_id')) {
     db.exec(`ALTER TABLE assignment_collections ADD COLUMN collection_space_id TEXT REFERENCES spaces(id) DEFAULT NULL`);
   }
+  /* 上次提醒时间（手动/定时共用）：界面上显示「上次提醒」，也避免误以为没发出去 */
+  if (!cols.some((c) => c.name === 'last_reminder_at')) {
+    db.exec(`ALTER TABLE assignment_collections ADD COLUMN last_reminder_at INTEGER DEFAULT NULL`);
+  }
 }
 
 /**
@@ -801,11 +825,19 @@ function ensureWikiCollabTables() {
     );
     CREATE INDEX IF NOT EXISTS idx_draft_expire ON wiki_temp_draft(expire_ts);
 
-    /* 实时协同编辑：Yjs 文档二进制状态（CRDT），随文档存废 */
+    /*
+     * 实时协同编辑：Yjs 文档二进制状态（CRDT），随文档存废。
+     *
+     * base_rev_no 契约：这份快照的正文对应「哪个版本」。
+     * - = N：快照正文与 rev N 一致，或由 rev N 派生（rev N 之上叠加了会话内的客户端编辑）；
+     * - NULL：未知（升级前的旧行），由 createRoom 运行时判定并就地修正，不做离线回填。
+     * 房间落盘时与快照同事务写入；版本链是唯一权威，快照落后时以版本链为准收敛。
+     */
     CREATE TABLE IF NOT EXISTS yjs_docs (
       page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
       ydoc_state BLOB NOT NULL,
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      base_rev_no INTEGER NULL
     );
   `);
 
@@ -830,6 +862,11 @@ function ensureWikiCollabTables() {
   const annotationCols = db.prepare('PRAGMA table_info(page_annotations)').all() as { name: string }[];
   if (!annotationCols.some((c) => c.name === 'anchor_json')) {
     db.exec(`ALTER TABLE page_annotations ADD COLUMN anchor_json TEXT NOT NULL DEFAULT ''`);
+  }
+  // 协同快照对应的版本号（见上方 yjs_docs 的表注释契约）；老库补列，历史行为 NULL=未知
+  const yjsCols = db.prepare('PRAGMA table_info(yjs_docs)').all() as { name: string }[];
+  if (!yjsCols.some((c) => c.name === 'base_rev_no')) {
+    db.exec(`ALTER TABLE yjs_docs ADD COLUMN base_rev_no INTEGER NULL`);
   }
 }
 
