@@ -37,6 +37,23 @@ export function initCourseSchema(db: Database.Database): void {
       teacher_id TEXT NOT NULL REFERENCES course_teachers(id) ON DELETE RESTRICT,
       PRIMARY KEY(course_id,teacher_id)
     );
+    CREATE TABLE IF NOT EXISTS course_uploads (
+      filename TEXT PRIMARY KEY,
+      course_id TEXT NOT NULL REFERENCES course_courses(id) ON DELETE RESTRICT,
+      uploader_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      original_name TEXT NOT NULL,
+      mime TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL CHECK(typeof(size_bytes)='integer' AND size_bytes>0 AND size_bytes<=52428800),
+      sha256 TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_course_uploads_course ON course_uploads(course_id);
+    CREATE TABLE IF NOT EXISTS course_upload_attempts (
+      id TEXT PRIMARY KEY,
+      actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_course_upload_attempts_actor ON course_upload_attempts(actor_id,created_at);
     CREATE TABLE IF NOT EXISTS course_resources (
       id TEXT PRIMARY KEY,
       course_id TEXT NOT NULL REFERENCES course_courses(id) ON DELETE RESTRICT,

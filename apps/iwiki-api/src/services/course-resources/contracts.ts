@@ -62,7 +62,7 @@ export interface CourseHost {
 }
 export interface AttachmentPlatform {
   resolveAuthorized(actor: Actor, resourceId: string): Promise<{ absolutePath: string; sizeBytes: number; verifiedUploaderId: string | null }>;
-  validateContribution(actor: Actor, upload: UploadRef): Promise<{ filename: string; sizeBytes: number; verifiedUploaderId: string | null }>;
+  validateContribution(actor: Actor, upload: UploadRef, context: { courseId: string }): Promise<{ filename: string; sizeBytes: number; verifiedUploaderId: string | null }>;
 }
 
 export type CourseContext = { library: LibraryDto | null; courseId: string | null; kind: 'library' | 'course' | 'resource' | null; resourceId: string | null; canMaintain: boolean };

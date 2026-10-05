@@ -109,7 +109,7 @@ export function createCourseRegistrationService({db, host, platform, sync, clock
       return {resource,indexSync:indexState(clean.courseId),replayed:true};
     }
     if (library(course.libraryId).attachment_mode !== 'verified') fail('PLATFORM_DEPENDENCY','附件权限平台尚未验证');
-    const proof = await platform.validateContribution(actor,upload);
+    const proof = await platform.validateContribution(actor,upload,{courseId:clean.courseId});
     if (!proof || proof.filename !== upload.filename || proof.verifiedUploaderId !== actor.userId
       || !Number.isSafeInteger(proof.sizeBytes) || proof.sizeBytes < 0) fail('PLATFORM_DEPENDENCY','附件绑定或真实上传账号无法验证');
     if (proof.sizeBytes > 50 * 1024 * 1024) fail('LIMIT_EXCEEDED','单文件不能超过50MiB');

@@ -61,3 +61,25 @@ test('binary_client_parses_rfc5987_locale_and_preserves_abort_signal', async () 
         globalThis.fetch = old;
     }
 });
+
+
+test('course upload uses the dedicated course endpoint, native bearer and structured errors without a public URL', async () => {
+ const old=globalThis.XMLHttpRequest;let observedPath='',observedBody:Blob|undefined;const headers:Record<string,string>={};let status=201;
+ const data={filename:'cr-private.txt',name:'原件.txt',type:'text/plain',size:4};
+ class Xhr {
+   upload:{onprogress?: (event:{lengthComputable:boolean;loaded:number;total:number})=>void}={};
+   onload?:()=>void;onerror?:()=>void;onabort?:()=>void;status=0;responseText='';
+   open(method:string,path:string){assert.equal(method,'POST');observedPath=path;}
+   setRequestHeader(k:string,v:string){headers[k]=v;}
+   send(body:Blob){observedBody=body;this.status=status;this.responseText=JSON.stringify(status===201?data:{error:{code:'RATE_LIMITED',message:'稍后重试',retryAfterSeconds:12}});this.upload.onprogress?.({lengthComputable:true,loaded:2,total:4});this.onload?.();}
+ }
+ Object.defineProperty(globalThis,'XMLHttpRequest',{value:Xhr,configurable:true,writable:true});
+ const file=Object.assign(new Blob(['body'],{type:'text/plain'}),{name:'原件.txt'}) as File;const progress:number[]=[];
+ try {
+   assert.equal(typeof client.api.uploadCourseFile,'function');
+   assert.deepEqual(await client.api.uploadCourseFile('course /',file,n=>progress.push(n)),data);
+   assert.equal(observedPath,'/synthetic-api/course-resources/courses/course%20%2F/uploads');assert.equal(observedBody,file);
+   assert.equal(headers.Authorization,'Bearer synthetic-user-token');assert.equal(headers['X-Filename'],encodeURIComponent(file.name));assert.equal(headers['Content-Type'],'text/plain');assert.deepEqual(progress,[50,100]);
+   status=429;await assert.rejects(client.api.uploadCourseFile('c',file),error=>{assert.ok(error instanceof client.CourseApiError);assert.equal(error.status,429);assert.equal((error.detail as {retryAfterSeconds:number}).retryAfterSeconds,12);return true;});
+ }finally{Object.defineProperty(globalThis,'XMLHttpRequest',{value:old,configurable:true,writable:true});}
+});

@@ -95,7 +95,7 @@ test('host init mounts the additive schema with no library/page side effects', a
   try {
     initSchema(); initSchema();
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'course_%' ORDER BY name").all() as { name: string }[];
-    assert.deepEqual(tables.map(r => r.name), ['course_course_teachers', 'course_courses', 'course_history', 'course_idempotency', 'course_index_sync', 'course_libraries', 'course_reports', 'course_resources', 'course_teachers']);
+    assert.deepEqual(tables.map(r => r.name), ['course_course_teachers', 'course_courses', 'course_history', 'course_idempotency', 'course_index_sync', 'course_libraries', 'course_reports', 'course_resources', 'course_teachers', 'course_upload_attempts', 'course_uploads']);
     assert.deepEqual(db.prepare('SELECT (SELECT count(*) FROM course_libraries) libraries,(SELECT count(*) FROM spaces) spaces,(SELECT count(*) FROM pages) pages').get(), { libraries: 0, spaces: 0, pages: 0 });
   } finally { db.close(); }
 });

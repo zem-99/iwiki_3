@@ -35,6 +35,7 @@ import { createCourseQueryService } from './services/course-resources/query.js';
 import { createCourseMaintenanceService } from './services/course-resources/maintenance.js';
 import { createCourseDownloadService } from './services/course-resources/download.js';
 import type { AttachmentPlatform } from './services/course-resources/contracts.js';
+import { createCourseAttachmentPlatform } from './services/course-resources/attachment-platform.js';
 import notificationsRoutes from './routes/notifications.js';
 import commentsRoutes from './routes/comments.js';
 import glossaryRoutes from './routes/glossary.js';
@@ -92,20 +93,27 @@ setTimeout(() => {
   if (pruned > 0) console.log(`[rag] 已清理孤儿向量 ${pruned} 行`);
 }, 8000).unref();
 
-// One shared recovery instance; production attachment access stays fail-closed until D01/D02.
+// One recovery instance and a private, course-scoped attachment adapter. Shared uploads stay unchanged.
 const courseHost = new CourseHostAdapter(renderCourseIndex);
 const courseSync = createCourseSyncService({ db, host: courseHost });
 const unavailableAttachment = async (): Promise<never> => {
   throw Object.assign(new Error('附件权限平台尚未验证'), { code: 'PLATFORM_DEPENDENCY' });
 };
-const coursePlatform: AttachmentPlatform = {
+let courseAttachments: Awaited<ReturnType<typeof createCourseAttachmentPlatform>> | undefined;
+try {
+  courseAttachments = await createCourseAttachmentPlatform({ db, host: courseHost, publicUploadRoot: getUploadDir(), publicStaticRoot: staticDir ?? undefined });
+} catch {
+  // A storage misconfiguration disables only this module's file operations.
+  console.warn('[course-resources] 私有附件目录不可用；课程附件保持停用，共享上传不受影响');
+}
+const coursePlatform: AttachmentPlatform = courseAttachments?.platform ?? {
   resolveAuthorized: unavailableAttachment,
   validateContribution: unavailableAttachment,
 };
 const courseRegistration = createCourseRegistrationService({ db, host: courseHost, platform: coursePlatform, sync: courseSync });
 const courseQuery = createCourseQueryService({ db, host: courseHost });
-const courseMaintenance = createCourseMaintenanceService({ db, host: courseHost, platform: coursePlatform, sync: courseSync });
-const courseDownload = createCourseDownloadService({ query: courseQuery, platform: coursePlatform, uploadRoot: getUploadDir() });
+const courseMaintenance = createCourseMaintenanceService({ db, host: courseHost, platform: coursePlatform, sync: courseSync, platformReady: Boolean(courseAttachments) });
+const courseDownload = createCourseDownloadService({ query: courseQuery, platform: coursePlatform, uploadRoot: courseAttachments?.privateRoot ?? getUploadDir() });
 await courseDownload.cleanupStaleArtifacts();
 void courseSync.start().catch(() => console.warn('[course-resources] 索引恢复启动失败'));
 
@@ -169,7 +177,7 @@ app.use('/api/wiki/page', wikiCollabRoutes);
 app.use('/api/tokens', tokensRoutes);
 app.use('/api/code-wiki', codeWikiRoutes);
 app.use('/api/uploads', uploadsRoutes);
-app.use('/api/course-resources', createCourseResourcesRouter({ query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler }));
+app.use('/api/course-resources', createCourseResourcesRouter({ query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, uploadHandler: courseAttachments?.uploadHandler ?? ((_req, _res, next) => { void unavailableAttachment().catch(next); }), fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler }));
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/glossary', glossaryRoutes);
 app.use('/api', commentsRoutes);

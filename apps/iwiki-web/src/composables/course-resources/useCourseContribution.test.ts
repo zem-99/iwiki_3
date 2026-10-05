@@ -10,7 +10,7 @@ const file={name:'synthetic.txt',type:'text/plain',size:9} as File;
 function deferred<T>() {let resolve!:(value:T)=>void;const promise=new Promise<T>(r=>resolve=r);return {resolve,promise};}
 function setup(overrides:Partial<ContributionClient>={}) {
  const uploads:File[]=[]; const registrations:RegisterInput[]=[];
- const client:ContributionClient={createCourse:async()=>course,createTeacher:async()=>({id:'t',libraryId:'library',name:'老师',pageId:null}),precheckResource:async()=>({duplicates:[]}),registerResource:async input=>{registrations.push(structuredClone(input));return {resource,indexSync:'synced',replayed:false};},updateCourse:async()=>({...course,indexSync:'synced'}),updateResource:async()=>({...resource,indexSync:'synced'}),reportResource:async()=>({reportId:'report',status:'open'}),syncCourse:async()=>({indexSync:'synced'}),uploadFile:async f=>{uploads.push(f);return {url:'/unused',filename:'bound.txt',name:f.name,type:f.type};},...overrides};
+ const client:ContributionClient={createCourse:async()=>course,createTeacher:async()=>({id:'t',libraryId:'library',name:'老师',pageId:null}),precheckResource:async()=>({duplicates:[]}),registerResource:async input=>{registrations.push(structuredClone(input));return {resource,indexSync:'synced',replayed:false};},updateCourse:async()=>({...course,indexSync:'synced'}),updateResource:async()=>({...resource,indexSync:'synced'}),reportResource:async()=>({reportId:'report',status:'open'}),syncCourse:async()=>({indexSync:'synced'}),uploadCourseFile:async (_courseId,f)=>{uploads.push(f);return {size:9,url:'/unused',filename:'bound.txt',name:f.name,type:f.type};},...overrides};
  const ready=ref<LibraryDto|null>(library);const authorizedCourses=ref<Course[]>([course]);const flow=useCourseContribution(client,ready,authorizedCourses);
  Object.assign(flow.draft,{courseId:'c',teacherId:'t',year:'2026',semester:'秋',kind:'课件',title:'章节',sequence:'1',note:'原备注',file});
  return {flow,client,uploads,registrations,ready,authorizedCourses};
@@ -38,8 +38,8 @@ test('blocked_or_missing_authorized_library_never_calls_upload',async()=>{
  const {flow,uploads,ready}=setup();for(const value of [null,{...library,attachmentMode:'blocked' as const},{...library,enabled:false}]){ready.value=value;await flow.uploadAndRegister();assert.equal(uploads.length,0);assert.match(flow.message.value,/平台|资料库/);assert.equal(flow.draft.file?.name,'synthetic.txt');}
 });
 test('double_click_and_cancel_upload_ignore_late_progress_and_callback',async()=>{
- const wait=deferred<{url:string;filename:string;name:string;type:string}>();let progress!:(n:number)=>void;let calls=0;const {flow,registrations}=setup({uploadFile:async(_f,p)=>{calls++;progress=p!;return wait.promise;}});
- const first=flow.uploadAndRegister();const second=flow.uploadAndRegister();await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1);progress(45);assert.equal(flow.progress.value,45);assert.equal(flow.cancelOperation(),true);progress(80);wait.resolve({url:'unused',filename:'late',name:file.name,type:file.type});await Promise.all([first,second]);assert.equal(registrations.length,0);assert.equal(flow.uploadedRef.value,null);assert.equal(flow.stage.value,'editing');assert.equal(flow.draft.file?.name,file.name);
+ const wait=deferred<{url:string;filename:string;name:string;type:string;size:number}>();let progress!:(n:number)=>void;let calls=0;const {flow,registrations}=setup({uploadCourseFile:async(_courseId,_f,p)=>{calls++;progress=p!;return wait.promise;}});
+ const first=flow.uploadAndRegister();const second=flow.uploadAndRegister();await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1);progress(45);assert.equal(flow.progress.value,45);assert.equal(flow.cancelOperation(),true);progress(80);wait.resolve({size:9,url:'unused',filename:'late',name:file.name,type:file.type});await Promise.all([first,second]);assert.equal(registrations.length,0);assert.equal(flow.uploadedRef.value,null);assert.equal(flow.stage.value,'editing');assert.equal(flow.draft.file?.name,file.name);
 });
 test('register_request_cannot_be_cancelled_and_pending_response_cannot_be_resubmitted',async()=>{
  const wait=deferred<{resource:Resource;indexSync:'pending';replayed:boolean}>();let count=0;const {flow}=setup({registerResource:async()=>{count++;return wait.promise;}});const first=flow.uploadAndRegister();await new Promise(resolve=>setImmediate(resolve));assert.equal(flow.stage.value,'registering');assert.equal(flow.cancelOperation(),false);await flow.uploadAndRegister();wait.resolve({resource,indexSync:'pending',replayed:false});await first;await flow.uploadAndRegister();assert.equal(count,1);assert.equal(flow.result.value?.resource.contributorId,'server-actor');
@@ -58,21 +58,21 @@ test('precheck_reruns_for_changed_fields_and_retains_duplicate_note',async()=>{
  let checks=0;const {flow,uploads}=setup({precheckResource:async()=>{checks++;return {duplicates:checks===1?[]:[resource]};}});await flow.precheck();flow.draft.title='新章节';await flow.uploadAndRegister();assert.equal(checks,2);assert.equal(uploads.length,0);assert.equal(flow.stage.value,'duplicate');
 });
 test('readiness_revocation_after_precheck_blocks_upload_and_registration',async()=>{
- const wait=deferred<{duplicates:Resource[]}>();const {flow,ready,uploads}=setup({precheckResource:()=>wait.promise});const request=flow.uploadAndRegister();ready.value={...library,attachmentMode:'blocked'};wait.resolve({duplicates:[]});await request;assert.equal(uploads.length,0);assert.match(flow.message.value,/平台/);
+ const wait=deferred<{duplicates:Resource[]}>();const {flow,ready,uploads}=setup({precheckResource:()=>wait.promise});const request=flow.uploadAndRegister();ready.value={...library,attachmentMode:'blocked'};wait.resolve({duplicates:[]});await request;assert.equal(uploads.length,0);assert.match(flow.message.value,/课程私有附件/);
 });
 
 test('upload_network_failure_preserves_draft_and_can_retry_upload_without_registration',async()=>{
- let uploads=0,registrations=0;const {flow}=setup({uploadFile:async f=>{uploads++;if(uploads===1)throw new Error('上传断网');return {url:'ignored',filename:'bound',name:f.name,type:f.type};},registerResource:async()=>{registrations++;return {resource,indexSync:'synced',replayed:false};}});
+ let uploads=0,registrations=0;const {flow}=setup({uploadCourseFile:async (_courseId,f)=>{uploads++;if(uploads===1)throw new Error('上传断网');return {size:9,url:'ignored',filename:'bound',name:f.name,type:f.type};},registerResource:async()=>{registrations++;return {resource,indexSync:'synced',replayed:false};}});
  await flow.uploadAndRegister();assert.equal(flow.stage.value,'failed');assert.equal(flow.uploadedRef.value,null);assert.equal(flow.draft.file?.name,file.name);assert.equal(flow.draft.note,'原备注');assert.equal(registrations,0);await flow.uploadAndRegister();assert.equal(uploads,2);assert.equal(registrations,1);assert.equal(flow.stage.value,'complete');
 });
 test('malformed_upload_result_is_not_registered_and_url_is_not_an_upload_reference',async()=>{
- const {flow,registrations}=setup({uploadFile:async()=>({url:'https://ignored.test/file',filename:'',name:file.name,type:file.type})});await flow.uploadAndRegister();assert.equal(registrations.length,0);assert.equal(flow.uploadedRef.value,null);assert.match(flow.message.value,/文件标识/);
+ const {flow,registrations}=setup({uploadCourseFile:async()=>({size:9,url:'https://ignored.test/file',filename:'',name:file.name,type:file.type})});await flow.uploadAndRegister();assert.equal(registrations.length,0);assert.equal(flow.uploadedRef.value,null);assert.match(flow.message.value,/文件标识/);
 });
 test('structured_precheck_rate_limit_keeps_field_errors_and_retry_after',async()=>{
  const {flow,uploads}=setup({precheckResource:async()=>{throw {detail:{code:'RATE_LIMITED',message:'登记过于频繁',retryAfterSeconds:30,fieldErrors:{title:'请核对标题'}}};}});await flow.uploadAndRegister();assert.equal(uploads.length,0);assert.equal(flow.errors.value.title,'请核对标题');assert.match(flow.message.value,/30/);assert.equal(flow.draft.title,'章节');
 });
 test('lost_library_context_during_upload_prevents_registration_and_keeps_uploaded_reference',async()=>{
- const wait=deferred<{url:string;filename:string;name:string;type:string}>();const {flow,ready,registrations}=setup({uploadFile:()=>wait.promise});const request=flow.uploadAndRegister();await new Promise(resolve=>setImmediate(resolve));ready.value={...library,id:'another-library'};wait.resolve({url:'unused',filename:'bound',name:file.name,type:file.type});await request;assert.equal(registrations.length,0);assert.ok(flow.uploadedRef.value);assert.match(flow.message.value,/资料库/);
+ const wait=deferred<{url:string;filename:string;name:string;type:string;size:number}>();const {flow,ready,registrations}=setup({uploadCourseFile:()=>wait.promise});const request=flow.uploadAndRegister();await new Promise(resolve=>setImmediate(resolve));ready.value={...library,id:'another-library'};wait.resolve({size:9,url:'unused',filename:'bound',name:file.name,type:file.type});await request;assert.equal(registrations.length,0);assert.ok(flow.uploadedRef.value);assert.match(flow.message.value,/资料库/);
 });
 test('precheck_input_change_while_waiting_requires_new_precheck_before_upload',async()=>{
  const wait=deferred<{duplicates:Resource[]}>();const {flow,uploads}=setup({precheckResource:()=>wait.promise});const request=flow.uploadAndRegister();flow.draft.title='changed while waiting';wait.resolve({duplicates:[]});await request;assert.equal(uploads.length,0);assert.match(flow.message.value,/信息.*变化|重新检查/);
@@ -118,4 +118,10 @@ test('final_duplicate_amendment_keeps_original_context_and_uncertain_retry_keeps
  ready.value=library;authorizedCourses.value=[course];flow.draft.courseId='b';flow.draft.title='不应替换原始快照';await flow.retryRegistration();
  assert.equal(calls.length,2);assert.deepEqual(calls[1],{...calls[0],overrideDuplicate:true,duplicateNote:'核对后补充新版'});assert.equal(flow.stage.value,'failed');assert.equal(flow.duplicateReviewRequired.value,false);
  flow.draft.overrideDuplicate=false;flow.draft.duplicateNote='网络不确定期间禁止改写';await flow.retryRegistration();assert.equal(calls.length,3);assert.deepEqual(calls[2],calls[1]);assert.equal(uploads.length,1);assert.deepEqual(flow.registrationContext.value,{libraryId:'library',courseId:'c'});assert.equal(flow.stage.value,'complete');
+});
+
+
+test('course upload sends the frozen authorized course ID to its dedicated client method', async () => {
+ let observed='';const {flow}=setup({uploadCourseFile:async(id,f)=>{observed=id;return {filename:'private.txt',name:f.name,type:f.type,size:f.size};}});
+ await flow.uploadAndRegister();assert.equal(observed,'c');assert.equal(flow.stage.value,'complete');
 });

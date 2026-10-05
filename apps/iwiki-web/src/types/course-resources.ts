@@ -6,11 +6,12 @@ export type { Grade, Semester, ResourceKind, Actor, Course, Teacher, UploadRef, 
   CourseDetail, CourseContext, ResourceReport, HistorySummary } from '../../../iwiki-api/src/services/course-resources/contracts';
 import type { Grade, Course, Teacher, CourseDetail, LibraryDto, CourseSearchResult,
   ResourceInput, Resource, RegisterInput, RegisterResult, CoursePatch, ResourcePatch, CourseContext, ResourceReport, HistorySummary, LibraryConfig } from '../../../iwiki-api/src/services/course-resources/contracts';
-import type { api } from '../services/api';
 
+export type CourseUploadReceipt = { filename: string; name: string; type: string; size: number };
 export type CourseFileResponse = { blob: Blob; downloadName: string };
 // Structural method contracts for injection; T4 implements these on the existing api.
 export type CourseApiMethods = {
+  uploadCourseFile(courseId: string, file: File, onProgress?: (percent: number) => void): Promise<CourseUploadReceipt>;
   getCourseContext(spaceId: string, pageId?: string): Promise<CourseContext>;
   updateCourseLibrary(libraryId: string, input: Pick<LibraryConfig, 'rootSpaceId'|'gradeSpaceIds'|'enabled'|'maintainerIds'> & {expectedVersion:number;attachmentMode?:LibraryConfig['attachmentMode']}): Promise<LibraryDto>;
   listCourseTeachers(libraryId: string,q?:string): Promise<Teacher[]>;
@@ -42,5 +43,5 @@ export type CourseApiMethods = {
   requestCourseZip(resourceIds: string[], signal: AbortSignal): Promise<CourseFileResponse>;
 };
 export type CourseClient = Pick<CourseApiMethods, 'getCourseLibrary' | 'listCourses' | 'getCourse' | 'listTeachers' | 'searchCourseLibrary'>;
-export type ContributionClient = Pick<CourseApiMethods, 'createCourse' | 'createTeacher' | 'precheckResource' | 'registerResource' | 'updateCourse' | 'updateResource' | 'reportResource' | 'syncCourse'> & Pick<typeof api, 'uploadFile'>;
+export type ContributionClient = Pick<CourseApiMethods, 'createCourse' | 'createTeacher' | 'precheckResource' | 'registerResource' | 'updateCourse' | 'updateResource' | 'reportResource' | 'syncCourse' | 'uploadCourseFile'>;
 export type DownloadClient = Pick<CourseApiMethods, 'requestCourseFile' | 'requestCourseZip'>;

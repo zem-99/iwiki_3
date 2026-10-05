@@ -1,5 +1,5 @@
 import type { Course, Grade, Teacher, CourseDetail, CourseContext, LibraryDto, LibraryConfig, CourseSearchResult, ResourceInput, Resource, RegisterInput, RegisterResult, CoursePatch, ResourcePatch, ModuleError, ResourceReport, HistorySummary } from '../types/course-resources';
-import type { CourseFileResponse } from '../types/course-resources';
+import type { CourseFileResponse, CourseUploadReceipt } from '../types/course-resources';
 import { apiUrl } from '@/config/api-base';
 import { setFileBasePath } from '@sse/ui';
 
@@ -70,6 +70,26 @@ async function requestCourseBinary(path: string, options: RequestInit): Promise<
 }
 const cid = encodeURIComponent;
 const courseApi = {
+  async uploadCourseFile(courseId: string, file: File, onProgress?: (percent: number) => void): Promise<CourseUploadReceipt> {
+    const token = getToken();
+    const headers: Record<string, string> = {
+      'Content-Type': file.type || 'application/octet-stream',
+      'X-Filename': encodeURIComponent(file.name || 'file.bin'),
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const {status, data} = await uploadWithProgress(`/course-resources/courses/${cid(courseId)}/uploads`, file, headers, onProgress);
+    if (status < 200 || status >= 300) {
+      const error = data.error as ModuleError | undefined;
+      throw new CourseApiError(status, error && typeof error === 'object' && typeof error.code === 'string' && typeof error.message === 'string'
+        ? error : {code:'INTERNAL', message:`课程上传失败 (${status})`});
+    }
+    if (typeof data.filename !== 'string' || !data.filename || typeof data.name !== 'string' || !data.name || typeof data.type !== 'string' || !data.type
+      || !Number.isSafeInteger(data.size) || Number(data.size) < 1 || Number(data.size) > 50 * 1024 * 1024) {
+      throw new CourseApiError(502, {code:'INTERNAL',message:'课程上传返回无效，无法登记'});
+    }
+    onProgress?.(100);
+    return {filename:data.filename, name:data.name, type:data.type, size:Number(data.size)};
+  },
   getCourseContext: (spaceId: string, pageId?: string) => requestCourseJson<CourseContext>(`/context?spaceId=${cid(spaceId)}${pageId ? `&pageId=${cid(pageId)}` : ''}`),
   getCourseLibrary: (libraryId: string) => requestCourseJson<LibraryDto>(`/libraries/${cid(libraryId)}`),
   updateCourseLibrary: (libraryId: string, input: Pick<LibraryConfig, 'rootSpaceId' | 'gradeSpaceIds' | 'enabled' | 'maintainerIds'> & { expectedVersion: number; attachmentMode?: LibraryConfig['attachmentMode'] }) => requestCourseJson<LibraryDto>(`/libraries/${cid(libraryId)}`, { method: 'PUT', body: JSON.stringify(input) }),

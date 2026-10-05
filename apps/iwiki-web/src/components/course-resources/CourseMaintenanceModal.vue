@@ -50,7 +50,7 @@ async function save() {
       if (replacement.value && !replacementRef.value) {
         // Readiness is the authorized server DTO, never a public client bypass flag.
         if (!fileReady.value) throw { detail: { code: 'PLATFORM_DEPENDENCY', message: '平台依赖未就绪，替换暂不可用' } };
-        const upload = await props.client.uploadFile(replacement.value, value => { if (current === token) progress.value = value; });
+        const upload = await props.client.uploadCourseFile(props.course.id, replacement.value, value => { if (current === token) progress.value = value; });
         if (current !== token) return;
         replacementRef.value = courseUploadRef(upload); pendingPatch.upload = { ...replacementRef.value };
       }

@@ -13,6 +13,7 @@ export type CourseRouteDependencies = {
     sync: Pick<CourseSyncService, 'syncCourseIndex'>;
     host: CourseHost;
     authMiddleware: RequestHandler;
+    uploadHandler?: RequestHandler;
     fileHandler?: RequestHandler;
     zipHandler?: RequestHandler;
 };
@@ -76,6 +77,8 @@ export function createCourseResourcesRouter(deps: CourseRouteDependencies): Rout
         }) as Response['json'];
         deps.authMiddleware(req, res, next);
     });
+    // Binary course uploads authenticate first and bypass only the JSON parser.
+    if (deps.uploadHandler) router.post('/courses/:courseId/uploads', deps.uploadHandler);
     router.use(express.json({ limit: '64kb' }));
     router.use((req, _res, next) => {
         if (req.body !== undefined && Buffer.byteLength(JSON.stringify(req.body)) > 64 * 1024) {

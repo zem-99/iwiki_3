@@ -134,7 +134,7 @@ export function createCourseMaintenanceService({ db, host, platform, sync, platf
                 fail('PLATFORM_DEPENDENCY', '附件权限平台尚未验证');
             if (!u || [u.filename, u.originalName].some(s => typeof s !== 'string' || !s.trim() || /[\\/\u0000-\u001f\u007f]/.test(s) || s === '.' || s === '..'))
                 fail('VALIDATION', '附件字段无效');
-            const proof = await platform.validateContribution(actor, u);
+            const proof = await platform.validateContribution(actor, u, { courseId: current.courseId });
             if (proof.filename !== u.filename || proof.verifiedUploaderId !== actor.userId || !Number.isSafeInteger(proof.sizeBytes) || proof.sizeBytes < 0)
                 fail('PLATFORM_DEPENDENCY', '附件绑定无法验证');
             if (proof.sizeBytes > 50 * 1024 * 1024)

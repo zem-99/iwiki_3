@@ -1,6 +1,16 @@
 # 课程资料模块交接
 
-## 当前交付
+## 2026-10-05 私有附件接入增量
+
+新增课程专用私有上传入口和真实生产附件适配器；贡献与替换原文件两处使用该入口。原共享上传 API 和普通编辑器保持原样，50 MiB 单文件上限不变。上传归属、课程绑定、实际大小、类型及 SHA-256 存于 SQLite，原件默认随现有 data 卷持久化，不进入公共 upload/web-static 目录。
+
+本增量定向回归 **157/157 PASS**（失败/跳过/取消/todo 均为 0）；API `tsc`、Web `vue-tsc` 和 Vite 构建通过。真实两文件 demo 的 `--check` 和 `--web` 启动均已运行；这里尚未包含最新 master/导航改动后的完整仓库回归和 Mac 浏览器验收。
+
+此前 D01/D02 的“依赖共享平台补齐”方案改为课程私有模式：新课程原件可由本模块完成认证上传、登记、受控原文件与 ZIP；这不包含历史公共附件迁移或平台全入口限频。课程限频是每用户每分钟五次，重启不重置；并发是每用户一项、每进程两项。原 ZIP 上限及部署内存预算边界不变。
+
+当前功能基线仍是下述 `60ef5d9`，该接入增量还需与最终 master/界面改动合并后统一验证，不把独立分支证据视为最终发布验收。可运行的真实两文件演示、配置与浏览器验收步骤见 [私有附件验收](./private-upload-acceptance.md)。
+
+## 原功能分支交付基线
 
 功能分支：`feature/course-resources-v1`。原实现基线是 `5cde4d4e19355081dc8c665d5fbc682beaec5e07`；本次云端整合基线是 `8e61519555aa154395ebf9b914775a9e9a784dcf`。完整保留其手机大纲防溢出修复与普通用户 AI 模型可见性修复。
 
@@ -50,9 +60,9 @@ npm run build:web
 
 ## 迁移、停用与恢复
 
-启动 `initSchema()` 追加九张表：`course_libraries`、`course_courses`、`course_teachers`、`course_course_teachers`、`course_resources`、`course_reports`、`course_history`、`course_idempotency`、`course_index_sync`。举报处理字段是附加列。迁移不自动创建资料库、空间、页面或导入文件。
+原功能分支启动 `initSchema()` 追加九张表：`course_libraries`、`course_courses`、`course_teachers`、`course_course_teachers`、`course_resources`、`course_reports`、`course_history`、`course_idempotency`、`course_index_sync`。举报处理字段是附加列。私有附件增量再追加 `course_uploads` 和 `course_upload_attempts` 两张表。迁移不自动创建资料库、空间、页面或导入文件。
 
-配置默认 `enabled=false`、`attachmentMode=blocked`，生产附件适配器继续返回 `PLATFORM_DEPENDENCY`。仅批准的现有全登录可见资料库子树可配置映射，不授予新权限。首次配置 `expectedVersion=0`，之后使用实际版本 CAS；已有课程时不可更换根/年级映射。
+配置默认 `enabled=false`、`attachmentMode=blocked`。私有附件适配器初始化成功后，真实管理员可设为 `verified`；私有目录无效时仍返回 `PLATFORM_DEPENDENCY`，不能由前端绕过。仅批准的现有全登录可见资料库子树可配置映射，不授予新权限。首次配置 `expectedVersion=0`，之后使用实际版本 CAS；已有课程时不可更换根/年级映射。
 
 停用由真实管理员保留完整映射及维护者配置，以当前版本提交 `enabled=false` 并保存返回的新版本。停用不删除登记、历史、宿主修订或原附件；移除登记同样保留原附件。已停用库不可通过查询猜下一版本，原生可读登记索引仍受只读守卫保护。
 
@@ -66,12 +76,12 @@ npm run build:web
 
 | 依赖 | 状态与需要的证据 |
 | --- | --- |
-| D01 授权附件 | **BLOCKED**：附件与文档可信绑定、原生登录/撤权/无登录保护、既有公共静态 URL 处理与真实预览兼容；公开 URL 不能替代授权 |
-| D02 上传者与全入口限频 | **BLOCKED**：平台可信上传者/handle 与全入口限频；登记账号及每分钟 5 次模块登记限制不能替代这两项 |
+| D01 授权附件 | 课程私有原件已接入，须在最终 release 验收；历史公共静态附件迁移及全平台预览保护不在本次增量内 |
+| D02 上传者与限频 | 新课程上传/替换有真实上传者、课程绑定与持久上传限频；仍不能声称共享平台全入口限频已完成 |
 | 部署内存预算 | **UNRESOLVED**：历史受控 RSS 峰值 872,529,920 B，约 832 MiB；256 MiB 是 worker V8 旧生代限额，不是 RSS/external buffer 上限 |
 | 多副本生成协调 | 每用户 1、当前进程全局 2；未证明跨副本协调。每批 20 文件、100 MiB 输入/输出、每用户 60 秒 2 次、120 秒 deadline 保持 |
 
-完整说明见 [平台依赖](./platform-dependencies.md)。以上未闭合前不得启用受限真实资料或宣称生产就绪。
+完整说明见 [平台依赖](./platform-dependencies.md)。独立分支测试不代表生产就绪；最终合并树和部署环境须按课程私有模式边界完成验收。
 
 ## 团队交付顺序
 

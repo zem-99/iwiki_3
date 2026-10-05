@@ -10,6 +10,12 @@ The final fixes cover duplicate-confirmation retry after a known noncommitted 40
 
 Fresh cloud integration results and repeatable commands are maintained in [handoff](./handoff.md). The existing iwiki app remains the host, including its routes, sidebar/header, native editor/drafts/history/Yjs, renderer, export and permissions.
 
+## 2026-10-05 course-private integration
+
+The new production adapter and dedicated upload route supersede the historical shared-platform attachment blocker for **new registered course originals and replacements**. Actual production-composition HTTP/SQLite/filesystem tests now cover upload provenance, course binding, private original/ZIP delivery, revoked access, overflow/failure cleanup and restart persistence. The reusable two-file demo also verifies one managed index's document links and every ZIP entry hash. See [private-upload acceptance](./private-upload-acceptance.md) for the executable flow.
+
+This does not rewrite the historical results below, certify legacy public attachments, establish all-platform upload rate limiting, or replace final merged-tree/deployed/browser acceptance.
+
 ## Historical requirement matrix
 
 | Requirement | Local result | Evidence / limit |
@@ -42,7 +48,7 @@ Fresh cloud integration results and repeatable commands are maintained in [hando
 
 ## Known limits
 
-- D01 authorized original-attachment binding and D02 trusted uploader/platform-wide upload frequency remain **BLOCKED**. The production adapter remains fail-closed. See [platform dependencies](./platform-dependencies.md).
+- New course-private D01 binding/access and D02 uploader/own-entry-point frequency are implemented and locally testable. Legacy public attachments and platform-wide upload frequency remain outside this increment. Invalid private storage still fails closed. Final-release acceptance remains required; see [platform dependencies](./platform-dependencies.md).
 - Historical controlled HTTP/ZIP sampling reached 872,529,920 bytes RSS (about 832 MiB). The 256 MiB worker V8 old-generation limit is not an RSS or external-buffer ceiling. Deployment budget acceptance remains **UNRESOLVED**.
 - The earlier native browser drivers did not collect every console event. No blanket zero-console-error assertion is made. The managed-index edit-info 409 and denied-reader host errors remain documented existing behavior.
 - Earlier invalid empty `{}` page snapshots were superseded by a corrected 20-field authorized page comparison. Read counters were excluded. Read-only presence did not establish live body synchronization.
@@ -56,7 +62,7 @@ After coordinating the shared test slot and deploying the exact feature commit, 
 1. Grade/course browse, course-scoped search and ordinary native search
 2. Module disabled behavior, native ACL enforcement, managed-index read-only behavior and ordinary document editing
 3. Contribution, duplicate confirmation/retry, metadata maintenance, report and admin-only removal using approved synthetic material only
-4. Original-file and ZIP behavior only if an approved isolated synthetic setup exists; never enable real attachments before D01/D02 evidence
+4. Run the course-private real-upload fixture first; then verify original/ZIP behavior on the approved test release, including two registered files, one managed index, byte hashes, ownership and revoked access. Never use a synthetic adapter or legacy public URL to claim private readiness
 5. Mobile outline/content layout, existing AI model visibility, console/API errors and ordinary host regressions
 6. Any deployment resource-budget observations and outstanding platform blockers
 

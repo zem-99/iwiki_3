@@ -23,7 +23,7 @@ export function validateResourceDraft(draft: Pick<ContributionDraft, 'courseId' 
 export function resourceDraftInput(draft: Pick<ContributionDraft, 'courseId' | 'teacherId' | 'year' | 'semester' | 'kind' | 'title' | 'sequence' | 'note'>): ResourceInput {
   return { courseId: draft.courseId, teacherId: draft.teacherId || null, year: Number(draft.year), semester: draft.semester as Semester, kind: draft.kind, title: draft.title.trim(), sequence: draft.sequence === '' ? null : Number(draft.sequence), note: draft.note.trim() };
 }
-// The unchanged host upload result is adapted once. The public URL is never a registration input.
+// The private course upload receipt is adapted once; it has no public file URL.
 export function courseUploadRef(upload: { filename: string; name: string; type: string }): UploadRef {
   if (!upload.filename || !upload.name || !upload.type) throw new Error('上传返回缺少文件标识、原名或类型，无法登记。');
   return { filename: upload.filename, originalName: upload.name, mime: upload.type };
@@ -90,7 +90,7 @@ export function useCourseContribution(client: ContributionClient, library: Maybe
     if (!assertCourseContext(expectedLibraryId)) return false;
     if (fileReady.value) return true;
     errors.value = { file: '资料库原文件能力尚未通过平台验证' };
-    message.value = '平台依赖未就绪：需要登录授权附件、实际上传者证明与上传限频验证；目前无法上传原文件。';
+    message.value = '课程私有附件尚未启用，请联系管理员确认存储与资料库配置；目前无法上传原文件。';
     errorCode.value = 'PLATFORM_DEPENDENCY'; stage.value = 'failed'; return false;
   }
   function selectCourse(id: string) {
@@ -173,7 +173,7 @@ export function useCourseContribution(client: ContributionClient, library: Maybe
       const input = resourceDraftInput(draft), file = draft.file!;
       const overrideDuplicate = draft.overrideDuplicate, duplicateNote = draft.duplicateNote.trim();
       stage.value = 'uploading'; progress.value = 0;
-      const upload = await client.uploadFile(file, value => { if (token === operation) progress.value = Math.max(0, Math.min(100, value)); });
+      const upload = await client.uploadCourseFile(input.courseId, file, value => { if (token === operation) progress.value = Math.max(0, Math.min(100, value)); });
       if (token !== operation) return;
       uploadedRef.value = courseUploadRef(upload); progress.value = 100;
       idempotencyKey.value = globalThis.crypto?.randomUUID?.() ?? `course-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -201,7 +201,7 @@ export function useCourseContribution(client: ContributionClient, library: Maybe
     if (stage.value === 'registering') { message.value = '登记请求已发出，正在确认结果，请勿重复提交。'; return false; }
     if (creating.value || frozen.value) return false;
     ++operation; running = false; stage.value = 'editing'; progress.value = 0;
-    message.value = '已停止本次流程。宿主上传接口不支持中止传输，迟到结果不会登记，也不会删除附件。'; return true;
+    message.value = '已停止本次流程。上传请求可能仍在传输，迟到结果不会登记，私有文件不会公开。'; return true;
   }
   function resetAfterSuccess() {
     if (!result.value || busy.value) return false;
