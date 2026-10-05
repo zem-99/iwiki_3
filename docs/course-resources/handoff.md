@@ -10,7 +10,7 @@
 
 真实demo已改为PDF、PNG、TXT三份原件，通过生产组合上传、登记到同一课程、单索引链接、逐原件下载和ZIP三条目SHA验证。根空间显式`is_root=1`，年级子空间为0，并通过真实bootstrap检查能在原生知识库列表返回。demo只使用隔离账户和临时目录。
 
-独立私有附件安全复核未发现Important/Critical问题；预览补查确认私有Blob/同源worker/纯文本转义和清理边界，发现的干净打包worker缺失已通过上述修复和实际打包验证。**Mac已通过实际PDF/PNG/TXT、上传/替换/ZIP SHA、401/停用404、长短简介、规整字号及390px无溢出；R01–R25为15 PASS/8 PARTIAL/2 NOTTESTED，后续宽正文/行内信息/复制窄修还需Mac复核**；逐项状态见 [R01–R25当前验收表](./acceptance.md)。源码/bundle候选不等于已上线；未push、未部署、未创建PR。
+独立私有附件安全复核未发现Important/Critical问题；预览补查确认私有Blob/同源worker/纯文本转义和清理边界，发现的干净打包worker缺失已通过上述修复和实际打包验证。**Mac已通过实际PDF/PNG/TXT、上传/替换/ZIP SHA、401/停用404、长短简介、规整字号及390px无溢出；R01–R25为18 PASS/7 PARTIAL/0 NOTTESTED；宽正文、授权行内下载、复制/拒绝反馈、教师新建、同名课程复用、重复理由、举报/管理员软移除窄修均已Mac通过；部分GUI边界仍明确保留**；逐项状态见 [R01–R25当前验收表](./acceptance.md)。通过产品提交85b80e0（完整树c0b58486798908a5b330134132aabff7550c9a67）；后续最终提交只更新验收文档，以apps/packages/scripts零差异证明产品不变，不重复全量回归。Mac保持原有演示数据，仅按SHA更新源码。源码/bundle候选不等于已上线；未push、未部署、未创建PR。
 
 构建保留现有动态导入及>500kB chunk警告。执行机npm11对Node18有CLI兼容提示，实际构建退出0；未顺手升级依赖或修改锁文件。正式环境的内存容量和多副本协调仍按下文边界处理。
 
