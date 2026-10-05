@@ -1,5 +1,6 @@
 import { db } from '../../db/init.js';
 import { getResearchDocumentConfig } from './config.js';
+import { isResearchAdmin } from './access.js';
 
 /**
  * A bound professor document is stricter than a generic Page.  Return undefined
@@ -24,10 +25,7 @@ export function getBoundProfessorDocumentEditorEligibility(
   if (!binding) return undefined;
   if (binding.professor_user_id === userId) return true;
 
-  const isResearchAdmin = Boolean(
-    db.prepare('SELECT 1 FROM research_space_admins WHERE user_id = ?').get(userId),
-  );
-  if (isResearchAdmin) return true;
+  if (isResearchAdmin(userId,db)) return true;
 
   return getResearchDocumentConfig().syncActorUserId === userId;
 }

@@ -14,8 +14,8 @@ const field: Record<Kind,Record<string,string>> = {
   groups:{kind:'kind',name:'name',description:'description',status:'status',sortOrder:'sort_order'},
   meetings:{subgroupName:'subgroup_name',topic:'topic',weekday:'weekday',startTime:'start_time',endTime:'end_time',timezone:'timezone',meetingMode:'meeting_mode',location:'location',meetingCode:'meeting_code',joinUrl:'join_url',joinNote:'join_note',audienceNote:'audience_note',isPublic:'is_public',validFrom:'valid_from',validUntil:'valid_until',status:'status',sortOrder:'sort_order'},
   competitions:{name:'name',category:'category',summary:'summary',typicalSchedule:'typical_schedule',bonusInfo:'bonus_info',details:'details',officialUrl:'official_url',isFeatured:'is_featured',status:'status',sortOrder:'sort_order'},
-  activities:{title:'title',activityType:'activity_type',sourceName:'source_name',summary:'summary',details:'details',detailUrl:'detail_url',startsAt:'starts_at',endsAt:'ends_at',status:'status',publishedAt:'published_at',sortOrder:'sort_order'},
-  projects:{title:'title',summary:'summary',details:'details',status:'status',startsOn:'starts_on',endsOn:'ends_on',detailUrl:'detail_url',sortOrder:'sort_order'},
+  activities:{title:'title',activityType:'activity_type',sourceName:'source_name',summary:'summary',details:'details',detailUrl:'detail_url',pageId:'page_id',startsAt:'starts_at',endsAt:'ends_at',status:'status',publishedAt:'published_at',sortOrder:'sort_order'},
+  projects:{title:'title',summary:'summary',details:'details',status:'status',startsOn:'starts_on',endsOn:'ends_on',detailUrl:'detail_url',pageId:'page_id',sortOrder:'sort_order'},
   recruitments:{title:'title',summary:'summary',details:'details',requirements:'requirements',contact:'contact',neededRoles:'needed_roles_json',deadlineAt:'deadline_at',status:'status',publishedAt:'published_at',endedAt:'ended_at',withdrawnAt:'withdrawn_at'},
   teamPosts:{targetType:'target_type',title:'title',summary:'summary',initiatorGrade:'initiator_grade',contact:'contact',status:'status',expiresAt:'expires_at'},
   knowledgeRefs:{refType:'ref_type',refKey:'ref_key',label:'label',definition:'definition',targetKind:'target_kind',targetDocumentId:'target_document_id',targetRoute:'target_route',isEnabled:'is_enabled'},
@@ -52,7 +52,17 @@ export function importEnvelope(input:unknown,actor:string,dryRun=true,database:D
   const runId=`import_${nanoid(18)}`,createdAt=new Date().toISOString(),errors:Array<{path:string;message:string}>=[];
   const summary={create:0,update:0,unchanged:0,error:0};let source='invalid',schemaVersion=1;
   let env:Envelope|undefined;
-  try{env=validate(input,errors);source=env.sourceSystem;schemaVersion=env.schemaVersion;}catch(e){errors.push({path:'$',message:e instanceof Error?e.message:'Invalid envelope'});}
+  try{
+    env=validate(input,errors);source=env.sourceSystem;schemaVersion=env.schemaVersion;
+    for(const [i,row] of ((env.activities as Row[]|undefined)??[]).entries()){
+      const prior=database.prepare('SELECT page_id,status FROM research_activities WHERE source_system=? AND external_key=?').get(source,String(row.externalKey)) as {page_id:string|null;status:string}|undefined;
+      const pageId=row.pageId===undefined?prior?.page_id:row.pageId;
+      const status=String(row.status??prior?.status??'draft');
+      if(status==='published'&&(typeof pageId!=='string'||!pageId.trim())) errors.push({path:`activities[${i}].pageId`,message:'published activity requires a bound public universal document pageId'});
+      else if(pageId!=null&&!database.prepare("SELECT 1 FROM pages WHERE id=? AND page_type='universal' AND visibility='public' AND deleted_at IS NULL").get(pageId)) errors.push({path:`activities[${i}].pageId`,message:'must reference a public universal document'});
+    }
+    for(const [i,row] of ((env.projects as Row[]|undefined)??[]).entries()) if(row.pageId!=null&&!database.prepare("SELECT 1 FROM pages WHERE id=? AND page_type='universal' AND visibility='public' AND deleted_at IS NULL").get(row.pageId)) errors.push({path:`projects[${i}].pageId`,message:'must reference a public universal document'});
+  }catch(e){errors.push({path:'$',message:e instanceof Error?e.message:'Invalid envelope'});}
   if(env){
     const operations:Array<{kind:Kind;row:Row;path:string;external:string;id:string;prior?:Row;values:Array<[string,unknown]>}>=[];
     const ids=new Map<string,string>();

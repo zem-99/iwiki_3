@@ -23,6 +23,8 @@ const meeting = (overrides: Partial<MeetingScheduleDto> = {}): MeetingScheduleDt
   validUntil: null,
   status: 'active',
   isPublic: true,
+  createdByUserId: 'fixture-user',
+  canEdit: false,
   version: 1,
   ...overrides,
 });

@@ -40,6 +40,10 @@ test('invalid references fail the complete envelope without writing domain rows'
   assert.equal(result.status,'failed');
   assert.ok(result.errors.some(e=>e.message.includes('unknown groups externalKey')));
   assert.equal((db.prepare('SELECT COUNT(*) n FROM research_professors WHERE source_system=?').get('broken-import') as {n:number}).n,0);
+  const pageLess=importEnvelope({...base,sourceSystem:'page-less-activity',activities:[{externalKey:'published-without-page',title:'Invalid published activity',activityType:'activity',status:'published'}]},'admin-c15',false);
+  assert.equal(pageLess.status,'failed');
+  assert.ok(pageLess.errors.some(e=>e.path==='activities[0].pageId'));
+  assert.equal((db.prepare('SELECT COUNT(*) n FROM research_activities WHERE source_system=?').get('page-less-activity') as {n:number}).n,0);
 });
 
 test('a SQL constraint failure rolls back every domain row in the envelope',()=>{

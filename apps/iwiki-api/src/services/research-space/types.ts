@@ -131,6 +131,8 @@ export interface MeetingScheduleDto {
   validUntil: string | null;
   status: MeetingStatus;
   isPublic: boolean;
+  createdByUserId: string;
+  canEdit: boolean;
   version: number;
 }
 
@@ -166,9 +168,13 @@ export interface ActivityDto {
   summary: string;
   details: string;
   detailUrl: string | null;
+  pageId: string;
+  documentUrl: string;
   startsAt: string | null;
   endsAt: string | null;
   status: ActivityStatus;
+  createdByUserId: string;
+  canEdit: boolean;
   version: number;
 }
 
@@ -182,6 +188,10 @@ export interface ProjectDto {
   startsOn: string | null;
   endsOn: string | null;
   href: string;
+  pageId: string | null;
+  documentUrl: string | null;
+  createdByUserId: string;
+  canEdit: boolean;
   version: number;
   updatedAt: string;
 }
@@ -212,7 +222,9 @@ export interface TeamPostDto {
   id: string;
   title: string;
   summary: string;
-  targetType: TeamPostTargetType;
+  targetType: TeamPostTargetType | 'CATALOG_COMPETITION' | 'ACTIVITY_POST';
+  targetId: string | null;
+  initiatorName: string;
   target: { id: string; label: string; href: string | null } | null;
   initiatorGrade: string;
   neededRoles: Array<{ key: string; label: string }>;

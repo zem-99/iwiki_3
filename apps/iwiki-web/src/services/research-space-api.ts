@@ -86,6 +86,8 @@ function write<T>(path: string, method: 'POST' | 'PATCH', payload: Record<string
 }
 
 export const researchSpaceApi = {
+  getCompetitionCatalog() { return get<{ technology: import('@/types/research-space').CatalogCompetition[]; nonTechnology: import('@/types/research-space').CatalogCompetition[]; notices: import('@/types/research-space').CatalogNotice }>('/competition-catalog'); },
+  getCapabilities() { return get<{ isResearchAdmin: boolean; canManageProfessors: boolean; canPublishMeeting: boolean; canPublishActivity: boolean; canPublishMentorProject: boolean; canPublishTeamPost: boolean }>('/capabilities'); },
   getProfessors(query: ProfessorListQuery = {}) {
     return get<PageResult<ProfessorCardDto>>('/professors', query);
   },
@@ -132,6 +134,7 @@ export const researchSpaceApi = {
   },
   createActivity(payload: Record<string, unknown>) { return write<ActivityDto>('/activities', 'POST', payload); },
   updateActivity(id: string, payload: Record<string, unknown>) { return write<ActivityDto>(`/activities/${encodeURIComponent(id)}`, 'PATCH', payload); },
+  setActivityStatus(id: string, status: ActivityDto['status'], expectedVersion: number) { return write<ActivityDto>(`/activities/${encodeURIComponent(id)}`, 'PATCH', { status, expectedVersion }); },
   getProjects(query: ProjectListQuery = {}) {
     return get<PageResult<ProjectDto>>('/projects', query);
   },

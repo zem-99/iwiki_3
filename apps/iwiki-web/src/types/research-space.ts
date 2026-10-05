@@ -32,6 +32,7 @@ export type MeetingListQuery = PaginationQuery & {
 };
 export type CompetitionListQuery = PaginationQuery & { q?: string; featured?: boolean };
 export type ActivityListQuery = PaginationQuery & {
+  status?: 'draft' | 'published' | 'ended' | 'cancelled';
   upcoming?: boolean;
   source?: string;
   type?: 'competition' | 'activity' | 'lecture' | 'other';
@@ -143,6 +144,8 @@ export type MeetingScheduleDto = {
   validUntil: string | null;
   status: 'active' | 'inactive';
   isPublic: boolean;
+  createdByUserId: string;
+  canEdit: boolean;
   version: number;
 };
 export type CompetitionDto = {
@@ -158,6 +161,12 @@ export type CompetitionDto = {
   status: 'active' | 'inactive';
   version: number;
 };
+export type CatalogCompetition = {
+  competitionName: string; organizer: string; classLevel: string; bonusLevel: string;
+  awards: Array<{ bonusLevel: string; award: string }>;
+  previousEventDate: string; note: string;
+};
+export type CatalogNotice = { '科技类': string[]; '非科技类': string[] };
 export type ActivityDto = {
   id: string;
   title: string;
@@ -166,9 +175,13 @@ export type ActivityDto = {
   summary: string;
   details: string;
   detailUrl: string | null;
+  pageId: string;
+  documentUrl: string;
   startsAt: string | null;
   endsAt: string | null;
   status: 'draft' | 'published' | 'ended' | 'cancelled';
+  createdByUserId: string;
+  canEdit: boolean;
   version: number;
 };
 export type ProjectDto = {
@@ -181,6 +194,10 @@ export type ProjectDto = {
   startsOn: string | null;
   endsOn: string | null;
   href: string;
+  pageId: string | null;
+  documentUrl: string | null;
+  createdByUserId: string;
+  canEdit: boolean;
   version: number;
   updatedAt: string;
 };
@@ -209,7 +226,9 @@ export type TeamPostDto = {
   id: string;
   title: string;
   summary: string;
-  targetType: 'competition' | 'project' | 'other';
+  targetType: 'competition' | 'project' | 'other' | 'CATALOG_COMPETITION' | 'ACTIVITY_POST';
+  targetId: string | null;
+  initiatorName: string;
   target: { id: string; label: string; href: string | null } | null;
   initiatorGrade: string;
   neededRoles: Array<{ key: string; label: string }>;

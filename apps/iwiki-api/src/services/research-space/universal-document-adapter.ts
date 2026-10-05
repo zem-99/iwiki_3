@@ -17,7 +17,6 @@ import {
   mapSpace,
   setAllowedPageTeams,
 } from '../permission.js';
-import { isPlatformAdmin } from '../platform-admin.js';
 import { getPageEditInfo, savePageWithMerge } from '../collab/collab-service.js';
 import type { ProfessorDocumentTargetDto } from './types.js';
 import { ResearchSpaceError, validationError } from './errors.js';
@@ -123,8 +122,7 @@ function getPageRow(pageId: string): Parameters<typeof mapPage>[0] | undefined {
 }
 
 function assertResearchAdmin(actorUserId: string): void {
-  if (isPlatformAdmin(actorUserId)) return;
-  if (db.prepare('SELECT 1 FROM research_space_admins WHERE user_id = ?').get(actorUserId)) return;
+  if (isResearchSpaceAdmin(actorUserId)) return;
   throw new ResearchSpaceError('FORBIDDEN', '需要科研空间管理员权限');
 }
 
@@ -136,9 +134,8 @@ function assertDocumentProvisioner(actorUserId: string): void {
 }
 
 export function isResearchSpaceAdmin(userId: string): boolean {
-  return isPlatformAdmin(userId) || Boolean(
-    db.prepare('SELECT 1 FROM research_space_admins WHERE user_id = ?').get(userId),
-  );
+  return Boolean(db.prepare("SELECT 1 FROM research_space_role_memberships WHERE user_id=? AND role='research_admin'").get(userId)) ||
+    Boolean(db.prepare('SELECT 1 FROM research_space_admins WHERE user_id = ?').get(userId));
 }
 
 function assertSharedProfessorSpace(spaceId: string) {
@@ -202,7 +199,7 @@ function setBindingStatus(binding: BindingRow, status: BindingRow['status']): vo
 function eligibleEditorIds(professor: ProfessorRow): string[] {
   const ids = new Set<string>();
   if (professor.user_id) ids.add(professor.user_id);
-  const admins = db.prepare('SELECT user_id FROM research_space_admins').all() as Array<{
+  const admins = db.prepare("SELECT user_id FROM research_space_admins UNION SELECT user_id FROM research_space_role_memberships WHERE role='research_admin'").all() as Array<{
     user_id: string;
   }>;
   for (const admin of admins) ids.add(admin.user_id);
@@ -665,6 +662,7 @@ export function addResearchSpaceAdmin(
       `INSERT OR IGNORE INTO research_space_admins (user_id, added_by, created_at)
        VALUES (?, ?, ?)`,
     ).run(userId, actorUserId, nowIso());
+    db.prepare("INSERT OR IGNORE INTO research_space_role_memberships(user_id,role,added_by,created_at) VALUES(?,'research_admin',?,?)").run(userId,actorUserId,nowIso());
     for (const row of rows) {
       const pageRow = getPageRow(row.document_id);
       if (pageRow) reconcileDocumentEditors(getProfessor(row.professor_id), mapPage(pageRow));
@@ -673,16 +671,31 @@ export function addResearchSpaceAdmin(
   for (const row of rows) broadcastPageMetaChange(row.document_id);
 }
 
+/** First-admin bootstrap primitive; the route enforces platform-admin identity and one-time eligibility. */
+export function bootstrapResearchSpaceAdmin(userId: string): void {
+  if (!getUserById(userId)) throw new ResearchSpaceError('NOT_FOUND', 'User not found');
+  const count = (db.prepare("SELECT COUNT(*) AS count FROM (SELECT user_id FROM research_space_admins UNION SELECT user_id FROM research_space_role_memberships WHERE role='research_admin')").get() as { count: number }).count;
+  if (count) throw new ResearchSpaceError('INVALID_TRANSITION', 'Research admin is already initialized');
+  const rows = db.prepare('SELECT professor_id, document_id FROM research_professor_document_bindings').all() as Array<{ professor_id: string; document_id: string }>;
+  db.transaction(() => {
+    db.prepare("INSERT INTO research_space_role_memberships(user_id,role,added_by,created_at) VALUES(?,'research_admin',?,?)").run(userId,userId,nowIso());
+    db.prepare('INSERT INTO research_space_admins(user_id,added_by,created_at) VALUES(?,?,?)').run(userId,userId,nowIso());
+    for (const row of rows) {
+      const pageRow=getPageRow(row.document_id);
+      if(pageRow) reconcileDocumentEditors(getProfessor(row.professor_id),mapPage(pageRow));
+    }
+  }).immediate();
+  for(const row of rows) broadcastPageMetaChange(row.document_id);
+}
+
 export function removeResearchSpaceAdmin(
   userId: string,
   actorUserId: string,
 ): void {
   assertResearchAdmin(actorUserId);
-  const exists = Boolean(
-    db.prepare('SELECT 1 FROM research_space_admins WHERE user_id = ?').get(userId),
-  );
+  const exists = isResearchSpaceAdmin(userId);
   if (!exists) throw new ResearchSpaceError('NOT_FOUND', '科研空间管理员不存在');
-  const count = (db.prepare('SELECT COUNT(*) AS count FROM research_space_admins').get() as {
+  const count = (db.prepare("SELECT COUNT(*) AS count FROM (SELECT user_id FROM research_space_admins UNION SELECT user_id FROM research_space_role_memberships WHERE role='research_admin')").get() as {
     count: number;
   }).count;
   if (count <= 1) {
@@ -693,6 +706,7 @@ export function removeResearchSpaceAdmin(
   ).all() as Array<{ professor_id: string; document_id: string }>;
   db.transaction(() => {
     db.prepare('DELETE FROM research_space_admins WHERE user_id = ?').run(userId);
+    db.prepare("DELETE FROM research_space_role_memberships WHERE user_id=? AND role='research_admin'").run(userId);
     for (const row of rows) {
       const pageRow = getPageRow(row.document_id);
       if (pageRow) reconcileDocumentEditors(getProfessor(row.professor_id), mapPage(pageRow));
