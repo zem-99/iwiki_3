@@ -19,7 +19,7 @@
 | C12 | Meetings frontend | Gate C + frontend design spec | yes | codex/research-c12-meetings-ui | MERGED | 2026-10-05 09:42 +08:00 | reviewed; Node 18 focused tests 5/5 and post-merge web build passed | 6dc1740 / 62c35b7 / merge 9fcbaf3 |
 | C13 | Projects/competitions frontend | Gate C + frontend design spec | yes | codex/research-c13-projects-ui | MERGED | 2026-10-05 10:00 +08:00 | reviewed after focused test fix; Node 18 view-model tests 3/3 and branch web build passed | e918eda / feb8ff2 / 8383f9e / merge ceab8a4 |
 | C14 | Professor document managed-section sync/template structure | C06 + C07; preferably Gate C; frontend design spec | no | codex/research-c14-document-sync | IN_PROGRESS | 2026-10-05 09:42 +08:00 | independently started by user in confirmed GPT-5.6 Sol High session; worktree is exclusively owned by that session | - |
-| C15 | Seed/import/admin completion | C03-C08 stable | limited | codex/research-c15-seed-import | IN_PROGRESS | 2026-10-05 00:55 +08:00 | requested GPT-6 Luna Medium; actual runtime metadata UNKNOWN | - |
+| C15 | Seed/import/admin completion | C03-C08 stable | limited | codex/research-c15-seed-import | MERGED | 2026-10-05 10:12 +08:00 | reviewed after idempotency fix; Node 18 importer tests 6/6 and API build passed | e3b58f7 / fix c8cafaf / merge f4c1179 |
 | C16 | Integration/E2E/regression fixes | Gate D | no | codex/research-c16-integration | WAITING | 2026-10-04 01:01 +08:00 | Gate D | - |
 | C17 | Release preparation/acceptance docs | Gate E | no | codex/research-c17-release | WAITING | 2026-10-04 01:01 +08:00 | Gate E | - |
 
@@ -71,7 +71,6 @@
 
 | Task | Status | Requested model | Actual model / effort | Branch | Worktree | Review result |
 |---|---|---|---|---|---|---|
-| C15 | IN_PROGRESS | GPT-6 Luna Medium | UNKNOWN / UNKNOWN | codex/research-c15-seed-import | `C:\Users\huang\iwiki-worktrees\c15-seed-import` | pending |
 | C14 | IN_PROGRESS (independent session) | GPT-5.6 Sol High | user-confirmed GPT-5.6 Sol High | codex/research-c14-document-sync | `C:\Users\huang\iwiki-worktrees\c14-document-sync` | pending handoff; M0 must not modify/spawn |
 - C02 passed M0 review and was merged locally at `5eef45c`; its V1 contract is frozen for downstream workers. Frontend design compatibility is confirmed.
 - Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
