@@ -60,6 +60,13 @@ test('the envelope imports groups, meetings, competitions, projects, recruitment
   assert.equal((db.prepare("SELECT COUNT(*) n FROM research_team_post_roles WHERE team_post_id=(SELECT id FROM research_team_posts WHERE external_key='t')").get() as {n:number}).n,1);
   const repeated=importEnvelope(full,'admin-c15',false);assert.equal(repeated.summary.unchanged,10);
   assert.equal((db.prepare("SELECT COUNT(*) n FROM research_domain_events WHERE aggregate_id IN (SELECT id FROM research_recruitments UNION SELECT id FROM research_projects)").get() as {n:number}).n,2);
+  const professor=(db.prepare("SELECT version,updated_at,updated_by FROM research_professors WHERE source_system='full-fixture' AND external_key='p'").get() as {version:number;updated_at:string;updated_by:string});
+  const recruitment=(db.prepare("SELECT version,updated_at,updated_by FROM research_recruitments WHERE source_system='full-fixture' AND external_key='r'").get() as {version:number;updated_at:string;updated_by:string});
+  const project=(db.prepare("SELECT version,updated_at,updated_by FROM research_projects WHERE source_system='full-fixture' AND external_key='pr'").get() as {version:number;updated_at:string;updated_by:string});
+  const beforeAgain={professor,recruitment,project};
+  const third=importEnvelope(full,'admin-c15',false);assert.equal(third.summary.unchanged,10);
+  assert.deepEqual({professor:db.prepare("SELECT version,updated_at,updated_by FROM research_professors WHERE source_system='full-fixture' AND external_key='p'").get(),recruitment:db.prepare("SELECT version,updated_at,updated_by FROM research_recruitments WHERE source_system='full-fixture' AND external_key='r'").get(),project:db.prepare("SELECT version,updated_at,updated_by FROM research_projects WHERE source_system='full-fixture' AND external_key='pr'").get()},beforeAgain);
+  assert.equal((db.prepare("SELECT COUNT(*) n FROM research_domain_events WHERE aggregate_id IN (SELECT id FROM research_recruitments UNION SELECT id FROM research_projects)").get() as {n:number}).n,2);
 });
 
 test('CSV row envelope parses quoted JSON records into the JSON schema',()=>{
