@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import ResearchState from '@/components/research-space/ResearchState.vue';
 import { researchSpaceApi } from '@/services/research-space-api';
 import type { MeetingScheduleDto } from '@/types/research-space';
-import { copyMeetingCode as copyMeetingCodeSafely, isPublicMeetingCurrent, meetingAccessLabel, meetingModeLabel, meetingTimeLabel } from './meetings-view-model';
+import { copyMeetingCode as copyMeetingCodeSafely, isPublicMeetingCurrent, meetingAccessLabel, meetingCalendarFilename, meetingCalendarIcs, meetingModeLabel, meetingOccursToday, meetingTimeLabel } from './meetings-view-model';
 
 const meetings = ref<MeetingScheduleDto[]>([]);
 const loading = ref(true);
 const error = ref(false);
 const professorFilter = ref('');
 const groupFilter = ref('');
+const timeScope = ref<'today' | 'week'>('week');
+const selectedMeeting = ref<MeetingScheduleDto | null>(null);
+const detailLoading = ref(false);
+const detailError = ref(false);
 const copiedMeetingId = ref('');
 const copyFailedMeetingId = ref('');
 let copyFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
@@ -27,6 +31,7 @@ const groups = computed(() => {
 const visibleMeetings = computed(() => meetings.value.filter((meeting) =>
   (!professorFilter.value || meeting.professor?.id === professorFilter.value)
   && (!groupFilter.value || meeting.group.id === groupFilter.value)
+  && (timeScope.value === 'week' || meetingOccursToday(meeting))
 ));
 
 async function loadMeetings() {
@@ -64,7 +69,43 @@ async function copyMeetingCode(meeting: MeetingScheduleDto, event: MouseEvent) {
   }
 }
 
-onMounted(loadMeetings);
+async function openMeetingDetails(meeting: MeetingScheduleDto) {
+  selectedMeeting.value = meeting;
+  detailLoading.value = true;
+  detailError.value = false;
+  try {
+    selectedMeeting.value = await researchSpaceApi.getMeeting(meeting.id);
+  } catch {
+    detailError.value = true;
+  } finally {
+    detailLoading.value = false;
+  }
+}
+
+function closeMeetingDetails() {
+  selectedMeeting.value = null;
+  detailError.value = false;
+}
+
+function addMeetingToCalendar(meeting: MeetingScheduleDto) {
+  const blob = new Blob([meetingCalendarIcs(meeting)], { type: 'text/calendar;charset=utf-8' });
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = meetingCalendarFilename(meeting);
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(href), 0);
+}
+
+function handleEscape(event: KeyboardEvent) {
+  if (event.key === 'Escape' && selectedMeeting.value) closeMeetingDetails();
+}
+
+onMounted(() => {
+  loadMeetings();
+  window.addEventListener('keydown', handleEscape);
+});
+onBeforeUnmount(() => window.removeEventListener('keydown', handleEscape));
 </script>
 
 <template>
@@ -75,6 +116,10 @@ onMounted(loadMeetings);
     </header>
 
     <section v-if="!loading && !error && meetings.length" class="meeting-filters" aria-label="筛选组会">
+      <div class="meeting-scope" role="group" aria-label="组会时间范围">
+        <button type="button" :class="{ active: timeScope === 'today' }" @click="timeScope = 'today'">今天</button>
+        <button type="button" :class="{ active: timeScope === 'week' }" @click="timeScope = 'week'">本周</button>
+      </div>
       <label class="meeting-filters__field">
         <span>导师</span>
         <select v-model="professorFilter" aria-label="按导师筛选">
@@ -132,9 +177,39 @@ onMounted(loadMeetings);
             打开会议入口<span aria-hidden="true">↗</span>
           </a>
           <span v-if="!meeting.meetingCode && !meeting.joinUrl" class="meeting-card__no-access">{{ meeting.location || '参与方式请查看组会说明' }}</span>
+          <div class="meeting-card__actions">
+            <button type="button" @click="openMeetingDetails(meeting)">查看详情</button>
+            <button type="button" @click="addMeetingToCalendar(meeting)">添加到日历</button>
+          </div>
         </div>
       </article>
     </section>
+
+    <div v-if="selectedMeeting" class="meeting-dialog-backdrop" @click.self="closeMeetingDetails">
+      <section class="meeting-dialog" role="dialog" aria-modal="true" aria-labelledby="meeting-dialog-title">
+        <button type="button" class="meeting-dialog__close" aria-label="关闭组会详情" @click="closeMeetingDetails">×</button>
+        <span class="meeting-card__eyebrow">{{ selectedMeeting.group.name }}</span>
+        <h2 id="meeting-dialog-title">{{ selectedMeeting.subgroupName || selectedMeeting.group.name }}</h2>
+        <ResearchState v-if="detailLoading" kind="loading" title="正在加载组会详情" />
+        <ResearchState v-else-if="detailError" kind="error" title="详情暂时无法更新" description="当前仍展示列表中的公开信息。" @retry="openMeetingDetails(selectedMeeting)" />
+        <template v-if="!detailLoading">
+          <p class="meeting-dialog__topic">{{ selectedMeeting.topic || '讨论主题待更新' }}</p>
+          <dl class="meeting-dialog__details">
+            <div><dt>导师</dt><dd>{{ selectedMeeting.professor?.name || '导师信息暂未提供' }}</dd></div>
+            <div><dt>固定时间</dt><dd>{{ meetingTimeLabel(selectedMeeting) }}（{{ selectedMeeting.timezone }}）</dd></div>
+            <div><dt>会议方式</dt><dd>{{ meetingModeLabel(selectedMeeting.meetingMode) }}</dd></div>
+            <div v-if="selectedMeeting.location"><dt>地点</dt><dd>{{ selectedMeeting.location }}</dd></div>
+            <div v-if="selectedMeeting.audienceNote"><dt>旁听说明</dt><dd>{{ selectedMeeting.audienceNote }}</dd></div>
+            <div v-if="selectedMeeting.joinNote"><dt>参与说明</dt><dd>{{ selectedMeeting.joinNote }}</dd></div>
+            <div v-if="selectedMeeting.meetingCode"><dt>会议号</dt><dd>{{ selectedMeeting.meetingCode }}</dd></div>
+          </dl>
+          <div class="meeting-dialog__actions">
+            <button type="button" @click="addMeetingToCalendar(selectedMeeting)">添加到日历</button>
+            <a v-if="selectedMeeting.joinUrl" :href="selectedMeeting.joinUrl" target="_blank" rel="noopener noreferrer">打开会议入口 ↗</a>
+          </div>
+        </template>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -144,6 +219,9 @@ onMounted(loadMeetings);
 .research-page__header h1 { margin: 0; color: var(--iwiki-fg); font-size: 1.5rem; }
 .research-page__header p { margin: 0.5rem 0 0; color: var(--iwiki-fg-secondary); }
 .meeting-filters { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.25rem 0 1.5rem; }
+.meeting-scope { display: flex; align-self: flex-end; padding: 0.2rem; border: 1px solid var(--iwiki-border); border-radius: var(--iwiki-radius); background: var(--iwiki-card); }
+.meeting-scope button { min-height: 2.3rem; padding: 0.4rem 0.8rem; border: 0; border-radius: calc(var(--iwiki-radius) - 2px); background: transparent; color: var(--iwiki-fg-secondary); font: inherit; cursor: pointer; }
+.meeting-scope button.active { background: var(--iwiki-primary); color: #fff; }
 .meeting-filters__field { display: grid; gap: 0.35rem; min-width: min(100%, 13rem); color: var(--iwiki-fg-secondary); font-size: 0.8125rem; }
 .meeting-filters__field select { min-height: 2.75rem; padding: 0.5rem 2.25rem 0.5rem 0.75rem; border: 1px solid var(--iwiki-border); border-radius: var(--iwiki-radius); background: var(--iwiki-card); color: var(--iwiki-fg); font: inherit; }
 .meeting-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
@@ -171,5 +249,16 @@ onMounted(loadMeetings);
 .meeting-card__join { display: flex; min-height: 2.75rem; align-items: center; justify-content: center; gap: 0.5rem; border-radius: var(--iwiki-radius); background: var(--iwiki-primary); color: #fff; font-size: 0.875rem; font-weight: 600; text-decoration: none; }
 .meeting-card__no-access { color: var(--iwiki-fg-secondary); font-size: 0.8125rem; }
 .meeting-card__copy-error { color: var(--iwiki-fg-secondary); font-size: 0.75rem; }
-@media (max-width: 720px) { .meeting-grid { grid-template-columns: minmax(0, 1fr); } .meeting-card { padding: 1rem; } }
+.meeting-card__actions, .meeting-dialog__actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.meeting-card__actions button, .meeting-dialog__actions button, .meeting-dialog__actions a { min-height: 2.5rem; padding: 0.5rem 0.75rem; border: 1px solid var(--iwiki-border); border-radius: var(--iwiki-radius); background: var(--iwiki-card); color: var(--iwiki-fg); font: inherit; font-size: 0.8125rem; text-decoration: none; cursor: pointer; }
+.meeting-dialog-backdrop { position: fixed; z-index: 120; inset: 0; display: grid; place-items: center; padding: 1rem; background: rgb(15 23 42 / 45%); }
+.meeting-dialog { position: relative; width: min(100%, 36rem); max-height: min(90vh, 44rem); overflow: auto; padding: 1.5rem; border-radius: var(--iwiki-radius-lg, var(--iwiki-radius)); background: var(--iwiki-card); box-shadow: 0 24px 60px rgb(15 23 42 / 24%); }
+.meeting-dialog h2 { margin: 0.35rem 2rem 1rem 0; color: var(--iwiki-fg); }
+.meeting-dialog__close { position: absolute; top: 0.75rem; right: 0.75rem; width: 2.5rem; height: 2.5rem; border: 0; border-radius: 50%; background: transparent; color: var(--iwiki-fg-secondary); font-size: 1.5rem; cursor: pointer; }
+.meeting-dialog__topic { color: var(--iwiki-fg-secondary); line-height: 1.6; }
+.meeting-dialog__details { display: grid; gap: 0.75rem; margin: 1.25rem 0; }
+.meeting-dialog__details div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0.75rem; }
+.meeting-dialog__details dt { color: var(--iwiki-fg-secondary); }
+.meeting-dialog__details dd { margin: 0; color: var(--iwiki-fg); overflow-wrap: anywhere; }
+@media (max-width: 720px) { .meeting-grid { grid-template-columns: minmax(0, 1fr); } .meeting-card { padding: 1rem; } .meeting-scope { width: 100%; } .meeting-scope button { flex: 1; } .meeting-filters__field { flex: 1 1 100%; } .meeting-dialog { padding: 1.25rem; } }
 </style>

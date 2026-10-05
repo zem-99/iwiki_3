@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { MeetingScheduleDto } from '@/types/research-space';
-import { copyMeetingCode, isPublicMeetingCurrent, meetingAccessLabel, meetingModeLabel, meetingTimeLabel } from './meetings-view-model';
+import { copyMeetingCode, isPublicMeetingCurrent, meetingAccessLabel, meetingCalendarFilename, meetingCalendarIcs, meetingModeLabel, meetingOccursToday, meetingTimeLabel } from './meetings-view-model';
 
 const meeting = (overrides: Partial<MeetingScheduleDto> = {}): MeetingScheduleDto => ({
   id: 'meeting-fixture',
@@ -55,4 +55,27 @@ test('copies the meeting code without triggering the parent action', async () =>
   assert.equal(stopped, true);
   assert.equal(prevented, true);
   assert.equal(copied, 'fixture-code');
+});
+
+test('identifies today in the meeting timezone', () => {
+  const sundayUtc = new Date('2026-10-04T16:30:00.000Z');
+  assert.equal(meetingOccursToday(meeting({ weekday: 1 }), sundayUtc), true);
+  assert.equal(meetingOccursToday(meeting({ weekday: 7 }), sundayUtc), false);
+  assert.doesNotThrow(() => meetingOccursToday(meeting({ timezone: 'invalid/timezone' }), sundayUtc));
+});
+
+test('builds a recurring calendar event from the public schedule', () => {
+  const item = meeting({
+    id: 'meeting/fixture',
+    subgroupName: 'AI / Systems',
+    meetingCode: '123,456',
+    joinUrl: 'https://meet.example.test/room',
+    validUntil: '2026-12-31',
+  });
+  const ics = meetingCalendarIcs(item, new Date('2026-10-05T01:00:00.000Z'));
+  assert.match(ics, /DTSTART;TZID=Asia\/Shanghai:20261007T140000/);
+  assert.match(ics, /RRULE:FREQ=WEEKLY;BYDAY=WE;UNTIL=20261231T235959/);
+  assert.match(ics, /会议号：123\\,456/);
+  assert.match(ics, /URL:https:\/\/meet\.example\.test\/room/);
+  assert.equal(meetingCalendarFilename(item), 'AI - Systems.ics');
 });

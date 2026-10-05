@@ -103,6 +103,9 @@ export const researchSpaceApi = {
   getMeetings(query: MeetingListQuery = {}) {
     return get<PageResult<MeetingScheduleDto>>('/meetings', query);
   },
+  getMeeting(meetingId: string) {
+    return get<MeetingScheduleDto>(`/meetings/${encodeURIComponent(meetingId)}`);
+  },
   getCompetitions(query: CompetitionListQuery = {}) {
     return get<PageResult<CompetitionDto>>('/competitions', query);
   },
