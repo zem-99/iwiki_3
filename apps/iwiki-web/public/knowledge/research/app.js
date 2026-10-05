@@ -101,7 +101,7 @@
     if(pattern){for(const m of block.text.matchAll(pattern)){text+=esc(block.text.slice(cursor,m.index));text+=link('direction',aliases.find(a=>a[1]===m[0])[0],m[0]);cursor=m.index+m[0].length;}}
     text+=esc(block.text.slice(cursor));
     if(/SSE\d{3,4}/.test(block.text))text=text.replace(/(?=SSE\d{3,4})/g,'<br>').replace(/^<br>/,'');
-    const images=(block.images||[]).map(img=>`<figure class="official-image"><img src="${img.url.includes('screenshot-20240314')?'assets/su-contact.png':esc(img.url)}" alt="${esc(img.alt||'官网资料图片')}"><figcaption>${external(img.url,'官网原始图片')}${img.title?' · '+esc(img.title):''}</figcaption></figure>`).join('');
+    const images=(block.images||[]).map(img=>`<figure class="official-image"><img src="${img.url.includes('screenshot-20240314')?'media/su-contact.png':esc(img.url)}" alt="${esc(img.alt||'官网资料图片')}"><figcaption>${external(img.url,'官网原始图片')}${img.title?' · '+esc(img.title):''}</figcaption></figure>`).join('');
     const resources=(block.links||[]).length?`<div class="official-links">${block.links.map(l=>external(l.url,l.label)).join('')}</div>`:'';
     return `<div class="official-block ${block.heading?'official-subheading':''}" data-source-block="${teacher}:${block.id}">${block.text?para(`official-${teacher}-${block.id}`,text,'official-text'):''}${resources}${images}</div>`;
   }
