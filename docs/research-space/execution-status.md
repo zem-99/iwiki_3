@@ -20,7 +20,7 @@
 | C13 | Projects/competitions frontend | Gate C + frontend design spec | yes | codex/research-c13-projects-ui | MERGED | 2026-10-05 10:00 +08:00 | reviewed after focused test fix; Node 18 view-model tests 3/3 and branch web build passed | e918eda / feb8ff2 / 8383f9e / merge ceab8a4 |
 | C14 | Professor document managed-section sync/template structure | C06 + C07; preferably Gate C; frontend design spec | no | codex/research-c14-document-sync | MERGED | 2026-10-05 15:02 +08:00 | final review passed; post-merge Node 18 managed-sync 3/3, C15 importer regression 6/6, and API build passed | bedfc95 / merge c07c46d |
 | C15 | Seed/import/admin completion | C03-C08 stable | limited | codex/research-c15-seed-import | MERGED | 2026-10-05 10:12 +08:00 | reviewed after idempotency fix; Node 18 importer tests 6/6 and API build passed | e3b58f7 / fix c8cafaf / merge f4c1179 |
-| C13R | Projects Hub Revision | C14 + C15 on latest master; final UI reference and competition Excel | no | codex/research-c13r-projects-hub | READY | 2026-10-05 15:02 +08:00 | - | - |
+| C13R | Projects Hub Revision | C14 + C15 on latest master; final UI reference and competition Excel | no | codex/research-c13r-projects-hub | IN_PROGRESS | 2026-10-05 15:08 +08:00 | worker started from master `515238b`; C16 remains locked | - |
 | C16 | Integration/E2E/regression fixes | Gate D after C13R | no | codex/research-c16-integration | WAITING | 2026-10-05 15:02 +08:00 | Gate D / C13R | - |
 | C17 | Release preparation/acceptance docs | Gate E | no | codex/research-c17-release | WAITING | 2026-10-04 01:01 +08:00 | Gate E | - |
 
@@ -75,7 +75,7 @@
 | Task | Status | Requested model | Actual model / effort | Branch | Worktree | Review result |
 |---|---|---|---|---|---|---|
 | C14 | MERGED | GPT-5.6 Sol High | implementation user-confirmed Sol High; runtime metadata was not exposed to M0 | codex/research-c14-document-sync | `C:\Users\huang\iwiki-worktrees\c14-document-sync` | final review passed; merge `c07c46d` |
-| C13R | READY | GPT-6 Luna Medium; fallback GPT-5.6 Sol Medium | not started | codex/research-c13r-projects-hub | `C:\Users\huang\iwiki-worktrees\c13r-projects-hub` | pending implementation |
+| C13R | IN_PROGRESS | GPT-6 Luna Medium | UNKNOWN / UNKNOWN (explicitly requested GPT-6 Luna / medium; runtime metadata is not exposed) | codex/research-c13r-projects-hub | `C:\Users\huang\iwiki-worktrees\c13r-projects-hub` | pending implementation and handoff |
 - C02 passed M0 review and was merged locally at `5eef45c`; its V1 contract is frozen for downstream workers. Frontend design compatibility is confirmed.
 - Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
 - Highest-priority Git safety boundary: all work remains local. Remote writes (`push`, remote branch/tag creation, PR/MR creation, release upload, or remote repository API/settings mutation) are forbidden without separate explicit user authorization. Any task that genuinely requires a remote write must become `BLOCKED` and wait for the user.
