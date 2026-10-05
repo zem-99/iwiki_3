@@ -36,7 +36,22 @@ type Detail = {
   mySubmission: { pageId: string; submittedAt: string; updatedAt: string } | null;
   locked: boolean;
   submissions?: Submission[];
+  /** 还没交的人数 + 提醒记录（老师/管理视角） */
+  pendingCount?: number;
+  lastReminderAt?: number | null;
+  reminders?: {
+    id: string;
+    remindAt: number;
+    channels: { inApp: boolean; email: boolean };
+    status: 'pending' | 'sent' | 'canceled';
+    sentAt: number | null;
+    sentCount: number;
+    lastError: string | null;
+  }[];
 };
+
+/** 提醒方式选择（站内信默认开，邮件需显式勾选） */
+type ReminderChannels = { inApp: boolean; email: boolean };
 
 type RoleEntry = { id: string; name: string };
 
@@ -75,6 +90,16 @@ const submitting = ref(false);
 
 // 删除收集
 const showDelete = ref(false);
+/* ---- 催交提醒 ---- */
+const showRemind = ref(false);
+const showSchedule = ref(false);
+const reminding = ref(false);
+const scheduling = ref(false);
+const remindChannels = ref<ReminderChannels>({ inApp: true, email: false });
+const scheduleChannels = ref<ReminderChannels>({ inApp: true, email: false });
+const remindAt = ref('');
+/** 提醒结果提示（发完显示「已提醒 N 人」这类回执） */
+const remindNote = ref('');
 const deleting = ref(false);
 
 const spaceKey = computed(() => spaceId.value);
@@ -123,6 +148,18 @@ const detailProgress = computed(() => {
   const total = c?.audience ?? 0;
   return { done, total, percent: total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0 };
 });
+
+/** 当前收集的待发定时提醒（同一收集最多一条） */
+const pendingReminder = computed(() => detail.value?.reminders?.find((r) => r.status === 'pending') ?? null);
+/** 未交人数：老师视角直接用后端的未交名单人数，其他人用「应交 − 已交」估算 */
+const pendingCount = computed(
+  () => detail.value?.pendingCount ?? Math.max(0, detailProgress.value.total - detailProgress.value.done)
+);
+
+function formatReminderTime(ms: number): string {
+  const d = new Date(ms);
+  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
 
 const filters: { key: FilterKey; label: string; count: number }[] = [
   { key: 'all', label: '全部', count: 0 },
@@ -202,6 +239,83 @@ async function createCollection() {
     error.value = e instanceof Error ? e.message : '创建失败';
   } finally {
     creating.value = false;
+  }
+}
+
+/** 立刻提醒未交成员（站内信 / 邮件），返回回执文案 */
+async function sendRemind() {
+  const id = detail.value?.collection.id;
+  if (!id || reminding.value) return;
+  if (!remindChannels.value.inApp && !remindChannels.value.email) return;
+  reminding.value = true;
+  remindNote.value = '';
+  try {
+    const result = await api.remindAssignmentCollection(id, remindChannels.value);
+    const parts: string[] = [];
+    if (result.pending === 0) {
+      parts.push('所有人都已经提交，不用提醒');
+    } else {
+      if (remindChannels.value.inApp) parts.push(`站内信 ${result.inApp} 人`);
+      if (remindChannels.value.email) parts.push(`邮件 ${result.email} 人`);
+      parts.push(`（未交 ${result.pending} 人`);
+      if (result.noEmail) parts.push(`，其中 ${result.noEmail} 人没填邮箱只发了站内信`);
+      parts.push('）');
+      if (result.note) parts.push(`· ${result.note}`);
+    }
+    remindNote.value = parts.join('');
+    showRemind.value = false;
+    await refreshDetail();
+  } catch (e) {
+    remindNote.value = e instanceof Error ? e.message : '提醒失败';
+  } finally {
+    reminding.value = false;
+  }
+}
+
+/** 设置定时提醒：到点自动催未交成员 */
+async function scheduleRemind() {
+  const id = detail.value?.collection.id;
+  if (!id || scheduling.value) return;
+  if (!remindAt.value || (!scheduleChannels.value.inApp && !scheduleChannels.value.email)) return;
+  scheduling.value = true;
+  remindNote.value = '';
+  try {
+    await api.scheduleAssignmentReminder(id, {
+      remindAt: new Date(remindAt.value).toISOString(),
+      channels: scheduleChannels.value,
+    });
+    remindNote.value = `已设置提醒：${formatReminderTime(new Date(remindAt.value).getTime())} 自动提醒未交成员`;
+    showSchedule.value = false;
+    remindAt.value = '';
+    await refreshDetail();
+  } catch (e) {
+    remindNote.value = e instanceof Error ? e.message : '设置失败';
+  } finally {
+    scheduling.value = false;
+  }
+}
+
+async function cancelReminder() {
+  const id = detail.value?.collection.id;
+  const reminder = pendingReminder.value;
+  if (!id || !reminder) return;
+  try {
+    await api.cancelAssignmentReminder(id, reminder.id);
+    remindNote.value = '已取消定时提醒';
+    await refreshDetail();
+  } catch (e) {
+    remindNote.value = e instanceof Error ? e.message : '取消失败';
+  }
+}
+
+/** 只刷新详情（提醒/定时设置后同步状态），不重拉列表 */
+async function refreshDetail() {
+  const id = detail.value?.collection.id;
+  if (!id) return;
+  try {
+    detail.value = await api.getAssignmentCollection(id);
+  } catch {
+    /* 详情刷新失败不打断当前操作 */
   }
 }
 
@@ -423,6 +537,29 @@ onMounted(async () => {
             <span class="asg__subs-count">已交 {{ detailProgress.done }} / {{ detailProgress.total }}</span>
           </div>
           <div class="asg__bar"><span class="asg__bar-fill" :style="{ width: `${detailProgress.percent}%` }" /></div>
+
+          <!-- 催交提醒：立刻提醒未交的人，或设一个到点自动提醒的时间 -->
+          <div class="asg__remind">
+            <span class="asg__remind-status">
+              未交 <strong>{{ pendingCount }}</strong> 人
+              <template v-if="pendingReminder">
+                · 已设定时提醒 {{ formatReminderTime(pendingReminder.remindAt) }}
+              </template>
+              <template v-else-if="detail.lastReminderAt">
+                · 上次提醒 {{ formatReminderTime(detail.lastReminderAt) }}
+              </template>
+            </span>
+            <div class="asg__remind-actions">
+              <SlButton size="sm" variant="secondary" :disabled="pendingCount === 0" @click="showRemind = true">
+                提醒未交
+              </SlButton>
+              <SlButton size="sm" variant="secondary" @click="showSchedule = true">设置提醒时间</SlButton>
+              <button v-if="pendingReminder" type="button" class="asg__remind-cancel" @click="cancelReminder">
+                取消定时
+              </button>
+            </div>
+          </div>
+          <p v-if="remindNote" class="asg__remind-note">{{ remindNote }}</p>
           <p v-if="!detail.submissions.length" class="asg__hint">还没有人提交。</p>
           <ul v-else class="asg__subs">
             <li v-for="item in detail.submissions" :key="item.pageId" class="asg__sub">
@@ -489,6 +626,68 @@ onMounted(async () => {
         <SlButton size="sm" variant="secondary" @click="showRoles = false">取消</SlButton>
         <SlButton size="sm" :disabled="savingRoles" @click="saveRoles">
           {{ savingRoles ? '保存中…' : '保存' }}
+        </SlButton>
+      </template>
+    </SlModal>
+
+    <!-- 提醒未交：选提醒方式，立刻发 -->
+    <SlModal :model-value="showRemind" title="提醒未交的成员" width="440px" @update:model-value="showRemind = false">
+      <div class="asg__form">
+        <p class="asg__hint">
+          将提醒「{{ detail?.collection.title }}」里还没提交的 <strong>{{ pendingCount }}</strong> 位成员。
+        </p>
+        <label>提醒方式</label>
+        <div class="asg__chan">
+          <label class="asg__chan-item">
+            <input v-model="remindChannels.inApp" type="checkbox" />
+            站内信（通知中心 + 红点）
+          </label>
+          <label class="asg__chan-item">
+            <input v-model="remindChannels.email" type="checkbox" />
+            邮件（没填邮箱的成员会自动跳过）
+          </label>
+        </div>
+      </div>
+      <template #footer>
+        <SlButton size="sm" variant="secondary" @click="showRemind = false">取消</SlButton>
+        <SlButton
+          size="sm"
+          :disabled="reminding || (!remindChannels.inApp && !remindChannels.email)"
+          @click="sendRemind"
+        >
+          {{ reminding ? '发送中…' : '发送提醒' }}
+        </SlButton>
+      </template>
+    </SlModal>
+
+    <!-- 设置定时提醒：到点自动催未交成员 -->
+    <SlModal :model-value="showSchedule" title="设置定时提醒" width="460px" @update:model-value="showSchedule = false">
+      <div class="asg__form">
+        <p class="asg__hint">
+          到点后自动提醒「{{ detail?.collection.title }}」里还没提交的成员；同一收集只保留一条定时提醒，重新设置会覆盖。
+        </p>
+        <label>提醒时间</label>
+        <input v-model="remindAt" type="datetime-local" class="asg__input" />
+        <label>提醒方式</label>
+        <div class="asg__chan">
+          <label class="asg__chan-item">
+            <input v-model="scheduleChannels.inApp" type="checkbox" />
+            站内信（通知中心 + 红点）
+          </label>
+          <label class="asg__chan-item">
+            <input v-model="scheduleChannels.email" type="checkbox" />
+            邮件（没填邮箱的成员会自动跳过）
+          </label>
+        </div>
+      </div>
+      <template #footer>
+        <SlButton size="sm" variant="secondary" @click="showSchedule = false">取消</SlButton>
+        <SlButton
+          size="sm"
+          :disabled="scheduling || !remindAt || (!scheduleChannels.inApp && !scheduleChannels.email)"
+          @click="scheduleRemind"
+        >
+          {{ scheduling ? '设置中…' : '设置提醒' }}
         </SlButton>
       </template>
     </SlModal>
@@ -668,6 +867,39 @@ onMounted(async () => {
   font-size: 0.8125rem;
   text-decoration: none;
 }
+/* 催交提醒区：状态 + 两个动作按钮 */
+.asg__remind {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin: 0.75rem 0 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--iwiki-border-subtle, #ececf1);
+  border-radius: 10px;
+  background: #fbfbfd;
+  font-size: 0.8125rem;
+}
+.asg__remind-status { color: var(--iwiki-muted-fg, #64748b); }
+.asg__remind-actions { display: flex; align-items: center; gap: 0.5rem; }
+.asg__remind-cancel {
+  border: none;
+  background: transparent;
+  color: #c62828;
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.asg__remind-cancel:hover { text-decoration: underline; }
+.asg__remind-note {
+  margin: 0.375rem 0 0;
+  color: var(--iwiki-primary, #3370ff);
+  font-size: 0.75rem;
+}
+.asg__chan { display: flex; flex-direction: column; gap: 0.375rem; margin-bottom: 0.25rem; }
+.asg__chan-item { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8125rem; cursor: pointer; }
+
 .asg__hint { color: var(--iwiki-muted-fg); font-size: 0.78rem; margin: 0 0 0.5rem; }
 .asg__locked { color: #b42318; font-size: 0.8125rem; }
 .asg__input, .asg__textarea {

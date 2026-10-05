@@ -56,6 +56,7 @@ import { getRagIndexQueueStatus } from './services/rag-index.js';
 import { auditMiddleware } from './middleware/audit.js';
 import { WebSocketServerManager } from './websocket-server-new.js';
 import { setupCollabServer } from './collab/yjs-server.js';
+import { runDueAssignmentReminders } from './services/assignment-reminder.js';
 
 // 确保 .env 已加载（oauth 也会加载；此处再调一次保证 PORT 等生效）
 loadEnvFile();
@@ -217,6 +218,23 @@ const server = app.listen(PORT, () => {
   // 启动维护任务
   runCollabMaintenance();
   setInterval(runCollabMaintenance, 60 * 60 * 1000);
+
+  /*
+   * 文档收集的定时催交：老师设了提醒时间后，到点自动给「还没交的人」发提醒。
+   * 每分钟扫一次（提醒时间为分钟级精度）；启动 15 秒后先扫一次，补偿停机期间错过的。
+   * 任务用条件 UPDATE 领取（pending → sent），重复/并发扫描不会重复发。
+   * 注意：必须放在「启动维护任务」这一层——放进 RAG 条件块里会在未配置向量库时静默不启动。
+   */
+  const runAssignmentReminders = async () => {
+    try {
+      const result = await runDueAssignmentReminders();
+      if (result.sent > 0) console.log(`[assignment] 已发送 ${result.sent} 条收集提醒`);
+    } catch (e) {
+      console.warn('[assignment] 收集提醒扫描失败：', e instanceof Error ? e.message : e);
+    }
+  };
+  setTimeout(() => { void runAssignmentReminders(); }, 15 * 1000);
+  setInterval(() => { void runAssignmentReminders(); }, 60 * 1000).unref?.();
   if (isRagVectorConfigured()) {
     const stale = countStaleChunks();
     if (stale > 0) {

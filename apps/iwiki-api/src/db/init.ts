@@ -79,6 +79,26 @@ export function initSchema() {
       role TEXT NOT NULL CHECK (role IN ('teacher', 'reviewer')),
       PRIMARY KEY (space_id, user_id, role)
     );
+    /*
+     * 定时提醒：老师给「还没交的人」设一个提醒时间，到点自动催。
+     * 一次性任务（status: pending → sent / canceled），到点扫描时幂等领取（条件 UPDATE）。
+     */
+    CREATE TABLE IF NOT EXISTS assignment_reminders (
+      id TEXT PRIMARY KEY,
+      collection_id TEXT NOT NULL REFERENCES assignment_collections(id) ON DELETE CASCADE,
+      /* 提醒时间（epoch ms） */
+      remind_at INTEGER NOT NULL,
+      /* 渠道：JSON { inApp: boolean, email: boolean } */
+      channels TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_by TEXT NOT NULL REFERENCES users(id),
+      created_at INTEGER NOT NULL,
+      sent_at INTEGER,
+      sent_count INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_assignment_reminders_due
+      ON assignment_reminders(status, remind_at);
     CREATE INDEX IF NOT EXISTS idx_assignment_submissions_page
       ON assignment_submissions(page_id);
     CREATE INDEX IF NOT EXISTS idx_assignment_roles_space
@@ -477,6 +497,10 @@ function ensureAssignmentColumns() {
   /* 收集空间：发起收集时自动创建，提交文档都落在里面；删除收集即整空间清理 */
   if (!cols.some((c) => c.name === 'collection_space_id')) {
     db.exec(`ALTER TABLE assignment_collections ADD COLUMN collection_space_id TEXT REFERENCES spaces(id) DEFAULT NULL`);
+  }
+  /* 上次提醒时间（手动/定时共用）：界面上显示「上次提醒」，也避免误以为没发出去 */
+  if (!cols.some((c) => c.name === 'last_reminder_at')) {
+    db.exec(`ALTER TABLE assignment_collections ADD COLUMN last_reminder_at INTEGER DEFAULT NULL`);
   }
 }
 
