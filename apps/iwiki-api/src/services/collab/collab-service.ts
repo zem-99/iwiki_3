@@ -17,6 +17,7 @@ import type { SpaceAccessRole, Visibility } from '../../types.js';
 import { deleteConflictDraft, getConflictDraft, saveConflictDraft } from './conflict-draft.js';
 import { acquireEditLock, refreshEditLock, type LockInfo } from './edit-lock.js';
 import { hasConflictMarkers, threeWayMerge } from './merge-service.js';
+import { syncRoomAfterExternalWrite } from '../../collab/room-bridge.js';
 import { normalizeMarkdownContent, parseEditorMode } from '../markdown-normalize.js';
 import { ensureInitialRevision, appendRevision } from './revision-writer.js';
 import { getLatestRevNo, getLatestPageText, loadRevisionText } from './revision-loader.js';
@@ -108,7 +109,8 @@ export type SavePageResult =
     };
 
 export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult> {
-  return enqueueWrite(() => runHostPageAccessMutation({userId:input.userId},[input.pageId],() => {
+  return enqueueWrite(() => {
+    const result = runHostPageAccessMutation<SavePageResult>({userId:input.userId},[input.pageId],() => {
     const page = assertEditable(input.pageId, input.userId, input.userRole);
     assertManagedPageMutation(input.pageId,'content');
     if (input.title != null && input.title !== page.title) assertManagedPageMutation(input.pageId,'title');
@@ -117,8 +119,35 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
     refreshEditLock(input.pageId, input.userId);
 
     const latestRevNo = getLatestRevNo(input.pageId);
-    if (!Number.isSafeInteger(input.baseRevNo) || input.baseRevNo < 1) {
+    if (!Number.isSafeInteger(input.baseRevNo) || input.baseRevNo < 0) {
       throw Object.assign(new Error('缺少有效的基线版本，请重新打开编辑页'), { status: 409 });
+    }
+    /*
+     * baseRevNo = 0：基线未知（历史草稿没记基线）。此时**不能**当成「最新版直接追加」——
+     * 基线与草稿内容错配会让服务端以为无需合并，于是旧草稿静默覆盖线上别人的改动。
+     * 按「需人工确认」处理：用 base=线上最新 的 diff3 逐处标出草稿与线上的差异，返回 409 + 冲突草稿。
+     */
+    if (input.baseRevNo === 0) {
+      const latestText = tryLoadRevisionText(input.pageId, latestRevNo);
+      if (latestText === null) {
+        throw Object.assign(
+          new Error('该文档的历史版本已不可读，无法确认草稿基线；请刷新页面核对后再试'),
+          { status: 409 }
+        );
+      }
+      const normalizedLatest = normalizeMarkdownContent(latestText);
+      const normalizedDraft = normalizeMarkdownContent(input.draftContent);
+      if (normalizedLatest === normalizedDraft) {
+        // 内容本来就一致：不产生新版本，直接返回当前版本
+        return { code: 0, msg: '保存成功', newRevNo: latestRevNo, page };
+      }
+      const merge = threeWayMerge(latestText, input.draftContent, latestText);
+      saveConflictDraft(input.pageId, input.userId, latestRevNo, merge.mergedText, merge.conflictList);
+      return {
+        code: 409,
+        msg: '本地草稿的基线已不可知（可能是很久以前的草稿），请逐处确认差异后再提交',
+        data: { mergedDraft: merge.mergedText, conflictList: merge.conflictList },
+      };
     }
     if (input.pageType !== undefined && !PAGE_TYPES.includes(input.pageType)) {
       throw Object.assign(new Error('无效的页面类型'), { status: 400 });
@@ -204,6 +233,12 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
       }
       return revision;
     })();
+    /*
+     * 版本链已提交 → 让活跃协同房间就地收敛到这份正文。
+     * 否则房间会把它的旧正文当成新版本写回版本链，静默回退刚发布的内容（线上事故根因）。
+     * 只在写队列临界区内同步调用，见 room-bridge 的契约。
+     */
+
 
     if (input.title !== undefined || input.visibility !== undefined || input.allowedUserIds) {
       const title = input.title ?? page.title;
@@ -268,7 +303,12 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
     }
 
     return { code: 0, msg: '保存成功', newRevNo, page: updated };
-  }));
+    });
+    if ('newRevNo' in result && result.newRevNo !== undefined && result.page) {
+      syncRoomAfterExternalWrite(input.pageId, result.page.content, result.newRevNo, 'rest-publish');
+    }
+    return result;
+  });
 }
 
 export function resolveConflictSave(
@@ -364,6 +404,7 @@ export function resolveConflictSave(
         { status: 409 }
       );
     }
+    syncRoomAfterExternalWrite(pageId, outcome.result.page.content, outcome.result.newRevNo, 'conflict-resolve');
     return outcome.result;
   });
 }

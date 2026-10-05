@@ -19,7 +19,7 @@ const { default: spaces }=await import('../../routes/spaces.js');
 const { createCourseRecord }=await import('./repository.js');
 const { ensureInitialRevision }=await import('../collab/revision-writer.js');
 const { savePageWithMerge,resolveConflictSave }=await import('../collab/collab-service.js');
-const { setupCollabServer }=await import('../../collab/yjs-server.js');
+const { setupCollabServer,discardCollabRoom }=await import('../../collab/yjs-server.js');
 const { enqueueWrite }=await import('../collab/write-queue.js');
 const { publishPageToSpace }=await import('../page-publish.js');
 const { backfillCodeWikiSubSpaces,deleteCodeWiki }=await import('../code-wiki.js');
@@ -52,7 +52,7 @@ async function call(path:string,method:string,body:unknown,user='owner') {
  const r=await fetch(`http://127.0.0.1:${port}${path}`,{method,headers:{Authorization:`Bearer ${user}`,'Content-Type':'application/json'},...(method==='GET'?{}:{body:JSON.stringify(body)})});
  return {status:r.status,body:await r.json() as any};
 }
-test.after(()=>new Promise<void>(resolve=>{wss.close();server.close(()=>resolve());}));
+test.after(()=>new Promise<void>(resolve=>{for(const id of ['ordinary','resource','index']) discardCollabRoom(id);wss.close();server.close(()=>resolve());}));
 function content(id:string) {return (db.prepare('SELECT content FROM pages WHERE id=?').get(id) as {content:string}).content;}
 test('ordinary_page_remains_editable_but_managed_index_is_guarded',async()=>{
  assert.doesNotThrow(()=>assertManagedPageMutation('ordinary','content'));
@@ -109,14 +109,16 @@ test('ordinary_draft_publish_history_and_conflict_resolution_remain_functional',
  assert.equal((await resolveConflictSave('ordinary','owner',undefined,'resolved content')).code,0);
  assert.equal(content('ordinary'),'resolved content');
 });
-test('yjs_index_editor_join_rejected_and_ordinary_resource_persistence_unchanged',async()=>{
+test('yjs_index_editor_join_rejected_normal_pages_readonly_and_shared_resources_persist',async()=>{
  await new Promise<void>((resolve,reject)=>{
   const ws=new WebSocket(`ws://127.0.0.1:${port}/ws/collab/index?token=owner`);
   ws.on('unexpected-response',(_request,response)=>{try {assert.equal(response.statusCode,409);response.resume();resolve();}catch(e){reject(e);}});
   ws.on('open',()=>{ws.close();reject(new Error('managed index joined as editor'));});
   ws.on('error',()=>{});
  });
- for(const pageId of ['ordinary','resource']) {
+ for(const mode of ['normal','collab']) for(const pageId of ['ordinary','resource']) {
+  db.prepare('UPDATE pages SET collab_mode=? WHERE id=?').run(mode,pageId);
+  const beforeText=content(pageId);
   const ws=new WebSocket(`ws://127.0.0.1:${port}/ws/collab/${pageId}?token=owner`);
   await new Promise<void>((resolve,reject)=>{ws.once('open',()=>resolve());ws.once('error',reject);});
   const doc=new Y.Doc();
@@ -125,14 +127,15 @@ test('yjs_index_editor_join_rejected_and_ordinary_resource_persistence_unchanged
   const encoder=encoding.createEncoder();encoding.writeVarUint(encoder,0);syncProtocol.writeUpdate(encoder,Y.encodeStateAsUpdate(doc));
   ws.send(encoding.toUint8Array(encoder));
   await new Promise<void>(resolve=>{ws.once('close',()=>resolve());ws.close();});
-  const deadline=Date.now()+1000;
-  while (!content(pageId).includes('Yjs contribution') && Date.now()<deadline) {
+  const deadline=Date.now()+(mode==='collab'?1000:30);
+  while ((mode==='normal' || !content(pageId).includes('Yjs contribution')) && Date.now()<deadline) {
     await new Promise(resolve=>setTimeout(resolve,10));
     await enqueueWrite(()=>undefined);
   }
-  assert.match(content(pageId),/Yjs contribution/);
-  assert.ok(db.prepare('SELECT 1 FROM yjs_docs WHERE page_id=?').get(pageId));
-  doc.destroy();
+  if(mode==='normal') assert.equal(content(pageId),beforeText,'ordinary docs cannot publish through their presence room');
+  else {assert.match(content(pageId),/Yjs contribution/);assert.ok(db.prepare('SELECT 1 FROM yjs_docs WHERE page_id=?').get(pageId));}
+  doc.destroy();discardCollabRoom(pageId);
+  db.prepare("UPDATE pages SET collab_mode='normal' WHERE id=?").run(pageId);
  }
  assert.doesNotMatch(content('index'),/corrupted|merged|AI overwrite|AI append/);
  assert.equal(db.prepare("SELECT 1 FROM yjs_docs WHERE page_id='index'").get(),undefined);
@@ -376,7 +379,22 @@ test('failed_placeholder_quota_or_missing_actor_rolls_back_source_acl_and_revisi
  const response=await call('/pages/'+resourceId+'/visibility','PUT',{visibility:'private'});assert.equal(response.status,403);assert.match(JSON.stringify(response.body),/配额/);
  assert.equal((db.prepare('SELECT visibility AS v FROM pages WHERE id=?').get(resourceId) as {v:string}).v,'public');
  assert.deepEqual(db.prepare('SELECT content,latest_rev_no FROM pages WHERE id=?').get(indexId),before);assert.deepEqual(db.prepare("SELECT * FROM course_index_sync WHERE course_id='safe-course'").get(),pending);
+ const { registerCollabRoomHook }=await import('../../collab/room-bridge.js');
+ const delivered: Array<{text:string;inTransaction:boolean}>=[];
+ registerCollabRoomHook({hasRoom:()=>true,applyExternalWrite:(_id,text)=>{delivered.push({text,inTransaction:db.inTransaction});}});
+ const page=db.prepare('SELECT content,latest_rev_no FROM pages WHERE id=?').get(resourceId) as {content:string;latest_rev_no:number};
+ await assert.rejects(savePageWithMerge({pageId:resourceId,userId:'owner',baseRevNo:page.latest_rev_no,draftContent:page.content,visibility:'private'}),/配额/);
+ assert.deepEqual(delivered,[],'failed publish must not deliver uncommitted text to online rooms');
+ await assert.rejects(resolveConflictSave(resourceId,'owner',undefined,page.content,{visibility:'private'}),/配额/);
+ assert.deepEqual(delivered,[],'failed conflict resolution must not deliver uncommitted text');
+ const failedPut=await call('/pages/'+resourceId,'PUT',{content:page.content.toUpperCase(),title:resourceId,visibility:'private'});
+ assert.equal(failedPut.status,403);assert.deepEqual(delivered,[],'failed PUT must not synchronize online rooms');
  setSpaceQuota('space',{},'owner');
+ await savePageWithMerge({pageId:resourceId,userId:'owner',baseRevNo:page.latest_rev_no,draftContent:page.content,visibility:'private'});
+ assert.equal(delivered.length,1);assert.equal((delivered as Array<{inTransaction:boolean}>)[0]!.inTransaction,false,'successful publish synchronizes after the outer transaction commits');
+ db.prepare("UPDATE pages SET visibility='public' WHERE id=?").run(resourceId);
+ registerCollabRoomHook({hasRoom:()=>false,applyExternalWrite:()=>{}});
+
  assert.throws(()=>runHostPageAccessMutation(undefined,[resourceId],()=>db.prepare("UPDATE pages SET visibility='private' WHERE id=?").run(resourceId)),/真实操作账号/);
  assert.equal((db.prepare('SELECT visibility AS v FROM pages WHERE id=?').get(resourceId) as {v:string}).v,'public');
 });

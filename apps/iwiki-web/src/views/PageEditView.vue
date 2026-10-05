@@ -44,6 +44,7 @@ const {
   hasDraft,
   hasLocalDraft,
   localDraftSavedAt,
+  draftBaseStale,
   formatLocalDraftTime,
   draftSavedAt,
   formatDraftTime,
@@ -315,6 +316,13 @@ onBeforeRouteLeave(async (_to, _from, next) => {
           本地草稿 {{ formatLocalDraftTime(localDraftSavedAt ?? '') }}
         </span>
         <span v-else-if="isNew" class="doc-edit__tag doc-edit__tag--new">未发布</span>
+        <span
+          v-if="draftBaseStale"
+          class="doc-edit__tag doc-edit__tag--warn"
+          title="这份草稿来自旧版本（或没记录基线）。发布时会与线上最新内容逐处核对差异，确认后再提交；也可以先返回阅读页看看线上版本。"
+        >
+          草稿基线待核对
+        </span>
       </div>
       <div class="doc-edit__actions">
         <PageTypeBadge v-if="pageType !== 'doc'" :type="pageType" />
@@ -462,6 +470,8 @@ onBeforeRouteLeave(async (_to, _from, next) => {
 }
 .doc-edit__tag--ok { color: #16a34a; border-color: #86efac; }
 .doc-edit__tag--new { color: #b45309; border-color: #fcd34d; }
+/* 草稿基线可疑（未知/落后）：提醒发布前核对，避免静默覆盖线上版本 */
+.doc-edit__tag--warn { color: #b45309; border-color: #fcd34d; background: #fffbeb; }
 .doc-edit__actions {
   display: flex;
   align-items: center;

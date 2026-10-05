@@ -2,6 +2,7 @@
 import { useCourseResourceRoute } from '@/composables/course-resources/useCourseResourceRoute';
 import { useCourseReadingPanels } from '@/composables/course-resources/useCourseReadingPanels';
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { onPageContentChange } from '@/services/websocket-client';
 import { useRoute, useRouter } from 'vue-router';
 import { applyGlossaryHighlight, clearGlossaryHighlight, type GlossaryHighlightTerm } from '@sse/ui';
 import PermissionGate from '@/components/PermissionGate.vue';
@@ -1395,6 +1396,17 @@ watch(
   () => scheduleToc(),
   { immediate: true, flush: 'post' }
 );
+/**
+ * 正文被外部改动（回档 / 他人发布 / 冲突处理 / 阅读页剪切）：重拉这篇文档的正文。
+ * 普通文档不走协同通道，meta 广播又不含正文，没有这条链路时回档后阅读页会一直显示旧内容。
+ */
+const offPageContentSync = onPageContentChange((changedId) => {
+  const p = page.value;
+  if (!p || p.id !== changedId) return;
+  void wiki.loadPageContent(p.id, { force: true });
+  void refreshAnnotations();
+});
+
 onMounted(() => {
   scheduleToc();
   document.addEventListener('scroll', onDocScrollCapture, { capture: true, passive: true });
@@ -1410,6 +1422,7 @@ onMounted(() => {
   updateSpy();
 });
 onUnmounted(() => {
+  offPageContentSync();
   cancelAnimationFrame(tocRaf);
   cancelAnimationFrame(spyRaf);
   stopGotoScroll();
