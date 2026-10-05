@@ -30,8 +30,8 @@ function imageFailed() { preview.error.value = '图片无法预览，可重新�
   </section>
 </template>
 <style scoped>
-.course-original-preview { margin: 20px 0; padding: 20px 0; border-block: 1px solid #e1e7ef; color: #334155; }
-.course-original-preview h2 { margin: 0 0 16px; font-size: 20px; color: #172b4d; }
+.course-original-preview { margin: 20px 0; padding: 20px 0; border-block: 1px solid #e1e7ef; color: #334155; font-size: 15px; line-height: 1.6; }
+.course-original-preview h2 { margin: 0 0 16px; padding: 0; border: 0; font-size: 22px; line-height: 1.4; color: #172b4d; }
 .course-original-preview p { font-size: 14px; line-height: 1.7; }
 .course-original-preview img { display: block; max-width: 100%; max-height: 75vh; object-fit: contain; margin: 0 auto 16px; }
 .course-original-preview pre { overflow: auto; max-height: 70vh; white-space: pre-wrap; overflow-wrap: anywhere; padding: 18px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; font: 14px/1.7 ui-monospace,monospace; }

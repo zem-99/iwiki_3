@@ -4,7 +4,9 @@
 
 已合入最新 master `bc22d1aa6b99f61c0d95d5580f74d8ef13910a3b`（!72）和最终两按钮导航补丁；补丁12文件逐项SHA一致。原始 DOCX 要求的点击预览补为原生资料页内的授权 PDF/图片/纯文本预览；Office/HTML/SVG等明确下载 fallback，不通过第三方服务公开私有原件。实现与整合由 AI 辅助，发布前仍由用户/团队审核。
 
-最终当前源码自动化：**343/343 PASS**，失败/跳过/取消/todo均为0；已删除生成的PDF worker、API/Web dist和split-out后实际运行 `npm run pack:split -- --no-data`，Web/API构建与拆分打包均exit 0。包内 `html/pdf.worker.min.js` 和 `.mjs` 均存在，SHA-256都为 `8ab0e5e30031b4a06ecfddd5ae9562f0227f830ee7ec9ed1a968b134243d2386`，与已安装源worker一致；从该打包目录静态HTTP读取两者均200、JavaScript MIME、全内容哈希一致。没有数据库、真实上传或`.env`进入拆分包。
+课程字体窄修仅改课程索引/原件预览的scoped样式，保留原生大纲、评论、所有用户内容与交互；新增3条字号/响应式CSS约束测试。
+
+最终当前源码自动化：**346/346 PASS**，失败/跳过/取消/todo均为0；已删除生成的PDF worker、API/Web dist和split-out后实际运行 `npm run pack:split -- --no-data`，Web/API构建与拆分打包均exit 0。包内 `html/pdf.worker.min.js` 和 `.mjs` 均存在，SHA-256都为 `8ab0e5e30031b4a06ecfddd5ae9562f0227f830ee7ec9ed1a968b134243d2386`，与已安装源worker一致；从该打包目录静态HTTP读取两者均200、JavaScript MIME、全内容哈希一致。没有数据库、真实上传或`.env`进入拆分包。
 
 真实demo已改为PDF、PNG、TXT三份原件，通过生产组合上传、登记到同一课程、单索引链接、逐原件下载和ZIP三条目SHA验证。根空间显式`is_root=1`，年级子空间为0，并通过真实bootstrap检查能在原生知识库列表返回。demo只使用隔离账户和临时目录。
 
