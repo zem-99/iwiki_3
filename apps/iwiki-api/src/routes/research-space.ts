@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { authMiddleware } from '../middleware/auth.js';
 import {
   addResearchSpaceAdmin,
@@ -20,6 +20,7 @@ import { directionsRouter } from './research-space/directions.js';
 import { adminMeetingsRouter, groupsRouter, meetingsRouter } from './research-space/meetings.js';
 import { knowledgeRefsRouter } from './research-space/knowledge-refs.js';
 import researchSpaceProjectsRouter from './research-space-projects.js';
+import { csvToEnvelope, getImportRun, importEnvelope } from '../services/research-space/imports.js';
 
 const router = Router();
 
@@ -108,6 +109,31 @@ router.delete('/admins/:userId', authMiddleware, (req, res) => {
   } catch (error) {
     sendError(res, error);
   }
+});
+
+router.post('/admin/imports', express.text({ type: 'text/csv', limit: '2mb' }), authMiddleware, (req, res) => {
+  try {
+    requireResearchAdmin(req.user!.id);
+    const dryRun = req.query.dryRun === undefined || req.query.dryRun === 'true';
+    if (req.query.dryRun !== undefined && req.query.dryRun !== 'true' && req.query.dryRun !== 'false') {
+      throw validationError('dryRun 必须为 true 或 false');
+    }
+    let envelope: unknown = req.body;
+    if (req.is('text/csv')) {
+      const sourceSystem = req.get('x-research-source-system') ?? req.query.sourceSystem;
+      if (typeof sourceSystem !== 'string' || !sourceSystem.trim()) throw validationError('CSV 导入必须提供 X-Research-Source-System');
+      envelope = csvToEnvelope(String(req.body ?? ''), sourceSystem);
+    }
+    const result = importEnvelope(envelope, req.user!.id, dryRun);
+    res.status(result.status === 'failed' ? 422 : 200).json(result.status === 'failed'
+      ? { ...result, error: '导入校验失败', code: 'IMPORT_INVALID' }
+      : result);
+  } catch (error) { sendError(res, error); }
+});
+
+router.get('/admin/imports/:runId', authMiddleware, (req, res) => {
+  try { requireResearchAdmin(req.user!.id); res.json(getImportRun(req.params.runId)); }
+  catch (error) { sendError(res, error); }
 });
 
 // Mount module routers after document/admin routes so the adapter remains the
