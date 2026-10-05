@@ -6,7 +6,7 @@
  * Optional: --api-port=3101 --web-port=5179. Never loads a real .env or database.
  */
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, createWriteStream, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, createWriteStream, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +20,10 @@ const repository = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Set(process.argv.slice(2));
 const checkOnly = args.has('--check');
 const withWeb = args.has('--web') && !checkOnly;
-const temp = mkdtempSync(join(tmpdir(), 'iwiki-course-demo-'));
+// macOS commonly exposes /var as an alias of /private/var. Keep the product's
+// strict private-root check and give the isolated fixture canonical paths.
+const canonicalTempRoot = realpathSync(tmpdir());
+const temp = mkdtempSync(join(canonicalTempRoot, 'iwiki-course-demo-'));
 const filesDir = join(temp, 'browser-files');
 mkdirSync(filesDir);
 const envFile = join(temp, 'empty.env');
@@ -47,6 +50,7 @@ for (const key of ['PATH', 'HOME', 'USER', 'USERNAME', 'TMPDIR', 'TEMP', 'TMP', 
   if (process.env[key] !== undefined) environment[key] = process.env[key];
 }
 Object.assign(environment, {
+  TMPDIR: canonicalTempRoot, TMP: canonicalTempRoot, TEMP: canonicalTempRoot,
   NODE_ENV: 'test', PORT: String(apiPort), IWIKI_ENV_FILE: envFile,
   IWIKI_DATA_DIR: join(temp, 'data'), IWIKI_UPLOAD_DIR: join(temp, 'public-uploads'),
   IWIKI_COURSE_UPLOAD_DIR: join(temp, 'data', 'course-uploads'), STATIC_DIR: join(temp, 'no-web'),

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useCourseReadingPanels } from '@/composables/course-resources/useCourseReadingPanels';
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { applyGlossaryHighlight, clearGlossaryHighlight, type GlossaryHighlightTerm } from '@sse/ui';
@@ -881,11 +882,13 @@ function readTocCollapsed(): boolean {
   try { return localStorage.getItem('iwiki-toc-collapsed') === '1'; } catch { return false; }
 }
 function toggleToc() {
-  tocCollapsed.value = !tocCollapsed.value;
+  coursePanels.outline.value = !coursePanels.outline.value;
+  if (isRegisteredCourse.value) return;
   try { localStorage.setItem('iwiki-toc-collapsed', tocCollapsed.value ? '1' : '0'); } catch { /* ignore */ }
 }
 
 const commentsCollapsed = ref(readCommentsCollapsed());
+const coursePanels = useCourseReadingPanels(isRegisteredCourse, tocCollapsed, commentsCollapsed);
 function readCommentsCollapsed(): boolean {
   try { return localStorage.getItem('iwiki-comments-collapsed') === '1'; } catch { return false; }
 }
@@ -916,11 +919,12 @@ const commentsFabVisible = computed(
  * 窄屏（≤900px）两栏退化为「大纲横条 + 评论覆盖式抽屉」，收起状态没有意义，
  * 因此在窄屏下一律按展开处理，避免桌面端遗留的收起状态把内容藏掉。
  */
-const outlineCollapsed = computed(() => tocCollapsed.value && !narrowViewport.value);
-const commentsCollapsedEffective = computed(() => commentsCollapsed.value && !narrowViewport.value);
+const outlineCollapsed = computed(() => coursePanels.outline.value && !narrowViewport.value);
+const commentsCollapsedEffective = computed(() => coursePanels.comments.value && !narrowViewport.value);
 
 function setCommentsCollapsed(next: boolean) {
-  commentsCollapsed.value = next;
+  coursePanels.comments.value = next;
+  if (isRegisteredCourse.value) return;
   try { localStorage.setItem('iwiki-comments-collapsed', next ? '1' : '0'); } catch { /* ignore */ }
 }
 
@@ -1252,7 +1256,7 @@ async function submitPendingAnchor(content: string) {
 /** 评论栏收起/移动端抽屉关闭时，先展开再定位，保证用户看得到结果 */
 function ensureCommentsPanelOpen() {
   if (narrowViewport.value) mobileCommentsOpen.value = true;
-  else if (commentsCollapsed.value) setCommentsCollapsed(false);
+  else if (commentsCollapsedEffective.value) setCommentsCollapsed(false);
 }
 
 /** 点正文红虚线 / 评论卡引用：滚动正文到锚点 + 短暂强调 + 评论栏定位 */
@@ -1792,12 +1796,12 @@ function formatReadTime(readAt: string): string {
       </aside>
 
       <!-- 中栏：正文（阅读渲染 / 协同编辑器） -->
-      <div class="doc-page__main" :class="{ 'doc-page__main--wide': page.pageType === 'slides' }">
+      <div class="doc-page__main" :class="{ 'doc-page__main--wide': page.pageType === 'slides', 'doc-page__main--course': isRegisteredCourse }">
         <PermissionGate v-if="!canView" :page="page" />
         <article
           v-else-if="space"
           class="doc-article iwiki-animate-in"
-          :class="{ 'doc-article--nocopy': disableCopyOn, 'doc-article--wide': page.pageType === 'slides' }"
+          :class="{ 'doc-article--nocopy': disableCopyOn, 'doc-article--wide': page.pageType === 'slides', 'doc-article--course': isRegisteredCourse }"
         >
         <!-- 演示文稿编辑态：整行隐藏（标题以首页为准，操作按钮传送到 PPT 工具栏右侧） -->
         <header
@@ -2342,6 +2346,11 @@ function formatReadTime(readAt: string): string {
 </template>
 
 <style scoped>
+.doc-page__main.doc-page__main--course { padding: 1rem 1.5rem 3rem; }
+.doc-article.doc-article--course, .doc-article--course .doc-article__body { max-width: 100%; }
+.doc-article--course .doc-article__header { margin-bottom: .75rem; padding-bottom: .5rem; }
+.doc-article--course .doc-article__fav { margin: 0 0 .75rem; }
+.doc-article--course .course-host-actions { margin: .75rem 0; }
 .course-host-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:16px 0; color:#7183a7; font-size:13px; }
 .course-host-actions button { padding:8px 13px; border:1px solid #b7d9ff; border-radius:6px; background:#fff; color:#087bff; font:inherit; cursor:pointer; }
 .course-host-actions button:disabled { opacity:.5; cursor:default; }

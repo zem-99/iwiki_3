@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type { Resource, Teacher } from '@/types/course-resources';
+import { formatCourseFileSize } from '@/utils/course-resources/file-size';
 import { appPath } from '@/utils/app-path';
 const props = defineProps<{ open: boolean; resource: Resource | null; teacher?: Teacher | null; spaceId?: string; downloadable?: boolean }>();
 const emit = defineEmits<{ 'update:open': [open: boolean]; download: [id: string]; report: [resource: Resource]; openDocument: [resource: Resource] }>();
@@ -15,7 +16,7 @@ function containFocus(event: KeyboardEvent) {
   else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog.value)) { event.preventDefault(); first.focus(); }
 }
 const href = computed(() => props.resource && props.spaceId ? appPath(`/space/${encodeURIComponent(props.spaceId)}/page/${encodeURIComponent(props.resource.pageId)}`) : undefined);
-const size = computed(() => !props.resource ? '' : props.resource.sizeBytes < 1048576 ? `${(props.resource.sizeBytes / 1024).toFixed(1)} KiB` : `${(props.resource.sizeBytes / 1048576).toFixed(1)} MiB`);
+const size = computed(() => props.resource ? formatCourseFileSize(props.resource.sizeBytes) : '');
 const previewSupported = computed(() => Boolean(props.resource && /\.(pdf|txt|md|png|jpe?g|gif|webp)$/i.test(props.resource.originalName)));
 watch(() => props.open, async open => { await nextTick(); if (open && !dialog.value?.open) dialog.value?.showModal(); else if (!open && dialog.value?.open) dialog.value.close(); }, { immediate: true });
 onBeforeUnmount(() => dialog.value?.close());
