@@ -7,7 +7,7 @@ defineProps<{ onBlue?: boolean }>();
 
 <template>
   <RouterLink
-    to="/spaces"
+    to="/home"
     class="iwiki-brand"
     :class="{ 'iwiki-brand--on-blue': onBlue }"
     aria-label="iWiki 首页"

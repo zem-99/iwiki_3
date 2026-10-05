@@ -62,6 +62,7 @@ function openSection(section: HomeSection) {
   display: grid;
   align-content: center;
   padding: clamp(28px, 5vw, 72px);
+  padding-bottom: 72px;
   background: var(--iwiki-card);
 }
 .home__sr-only {
@@ -160,7 +161,7 @@ function openSection(section: HomeSection) {
 .home-notice form { display: flex; justify-content: flex-end; }
 .home-notice__close { padding: 8px 16px; border: 0; border-radius: 7px; background: var(--iwiki-primary); color: #fff; font: inherit; cursor: pointer; }
 @media (max-width: 600px) {
-  .home { padding: 20px 18px; align-content: start; }
+  .home { padding: 20px 18px 72px; align-content: start; }
   .home__grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .home-card { min-height: 192px; padding: 24px; border-radius: 18px; }
   .home-card__icon { width: 48px; height: 48px; margin-bottom: 16px; border-radius: 13px; }
