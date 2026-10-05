@@ -20,7 +20,7 @@
 | C13 | Projects/competitions frontend | Gate C + frontend design spec | yes | codex/research-c13-projects-ui | MERGED | 2026-10-05 10:00 +08:00 | reviewed after focused test fix; Node 18 view-model tests 3/3 and branch web build passed | e918eda / feb8ff2 / 8383f9e / merge ceab8a4 |
 | C14 | Professor document managed-section sync/template structure | C06 + C07; preferably Gate C; frontend design spec | no | codex/research-c14-document-sync | MERGED | 2026-10-05 15:02 +08:00 | final review passed; post-merge Node 18 managed-sync 3/3, C15 importer regression 6/6, and API build passed | bedfc95 / merge c07c46d |
 | C15 | Seed/import/admin completion | C03-C08 stable | limited | codex/research-c15-seed-import | MERGED | 2026-10-05 10:12 +08:00 | reviewed after idempotency fix; Node 18 importer tests 6/6 and API build passed | e3b58f7 / fix c8cafaf / merge f4c1179 |
-| C13R | Projects Hub Revision | C14 + C15 on latest master; final UI reference and competition Excel | no | codex/research-c13r-projects-hub | IN_PROGRESS | 2026-10-05 15:08 +08:00 | worker started from master `515238b`; C16 remains locked | - |
+| C13R | Projects Hub Revision + final research permission backend | C14 + C15 on latest master; final UI reference and competition Excel | no | codex/research-c13r-projects-hub | IN_PROGRESS | 2026-10-05 17:02 +08:00 | implementing final research_admin/publisher ownership/capability/permission-assignment contract; C16 remains locked | - |
 | C16 | Integration/E2E/regression fixes | Gate D after C13R | no | codex/research-c16-integration | WAITING | 2026-10-05 15:02 +08:00 | Gate D / C13R | - |
 | C17 | Release preparation/acceptance docs | Gate E | no | codex/research-c17-release | WAITING | 2026-10-04 01:01 +08:00 | Gate E | - |
 
@@ -31,7 +31,7 @@
 | A | PASSED | 2026-10-04 13:02 +08:00 | C01 and C02 accepted/merged; Node 18.20.2, npm ci, real build and V1 contract verified |
 | B | PASSED | 2026-10-04 14:09 +08:00 | C03 merged; 20-table schema, shared types/errors/pagination, idempotence, empty DB, regression and API smoke verified |
 | C | PASSED | 2026-10-05 00:28 +08:00 | C04-C09 merged; central routes, KnowledgeRef DTO, professor-document ACL reconciliation integrated at 6e94017; Node 18 build, 37/37 regression and 2/2 integration smoke passed |
-| D | WAITING | 2026-10-05 15:02 +08:00 | C10-C15 are merged; the final product revision adds C13R, which must be reviewed and merged before Gate D can be recalculated |
+| D | WAITING | 2026-10-05 17:02 +08:00 | C10-C15 are merged; C13R must finish the Projects Hub revision and final permission backend/ACL contract, then pass review and merge before Gate D is recalculated |
 | E | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C16 |
 
 ## Frontend Design Input Gate
@@ -69,13 +69,14 @@
 - Gate C passed after local integration commit `6e94017`: C04-C08 routers are mounted through the C07 research router; C04 professor document DTOs use the C07 authority; direction DTOs use the C08 resolver; professor user-binding changes reconcile C07 Page editors. Node 18 API build passed, the research regression suite passed 37/37, and new central-route/ACL smoke passed 2/2. C10/C11 and explicitly configured Sol High C14 started; C12/C13/C15 are READY for subsequent slots.
 - C14 final review accepted the existing independent implementation and the previously inspected `6e94017..bedfc95` diff with no new blocker. C14 was merged locally at `c07c46d`; the automatic merge preserved both C14 sync routes and C15 import routes. Post-merge Node 18 checks passed: managed sync 3/3, importer regression 6/6, and API build.
 - Final product inputs are now present on master: four UI references at `87b7ca6` and the tracked competition workbook at `7d0c0a8`. The resulting C13R Projects Hub Revision is the only remaining feature task before Gate D; C16 remains locked until C13R is reviewed and merged.
+- The final permission supplement supersedes earlier ambiguous manager/publisher language. C13R now also owns the complete backend role membership, capabilities, ownership ACL, user-search/grant/revoke APIs, first-admin bootstrap path, and focused permission tests. Full permission-management UI may be completed in C16, but Gate D cannot pass with a backend that requires permanent manual database or frontend hardcoding.
 
 ## Active Worker Runtime Requests
 
 | Task | Status | Requested model | Actual model / effort | Branch | Worktree | Review result |
 |---|---|---|---|---|---|---|
 | C14 | MERGED | GPT-5.6 Sol High | implementation user-confirmed Sol High; runtime metadata was not exposed to M0 | codex/research-c14-document-sync | `C:\Users\huang\iwiki-worktrees\c14-document-sync` | final review passed; merge `c07c46d` |
-| C13R | IN_PROGRESS | GPT-6 Luna Medium | UNKNOWN / UNKNOWN (explicitly requested GPT-6 Luna / medium; runtime metadata is not exposed) | codex/research-c13r-projects-hub | `C:\Users\huang\iwiki-worktrees\c13r-projects-hub` | pending implementation and handoff |
+| C13R | IN_PROGRESS | GPT-6 Luna Medium | UNKNOWN / UNKNOWN (explicitly requested GPT-6 Luna / medium; runtime metadata is not exposed) | codex/research-c13r-projects-hub | `C:\Users\huang\iwiki-worktrees\c13r-projects-hub` | Projects Hub implementation tests passed pre-supplement; final permission model adjustments/tests and handoff pending |
 - C02 passed M0 review and was merged locally at `5eef45c`; its V1 contract is frozen for downstream workers. Frontend design compatibility is confirmed.
 - Backend progression remains active while frontend tasks wait for their normal Gates and the C02/design compatibility check: Gate A -> C03 -> Gate B -> C04-C08.
 - Highest-priority Git safety boundary: all work remains local. Remote writes (`push`, remote branch/tag creation, PR/MR creation, release upload, or remote repository API/settings mutation) are forbidden without separate explicit user authorization. Any task that genuinely requires a remote write must become `BLOCKED` and wait for the user.

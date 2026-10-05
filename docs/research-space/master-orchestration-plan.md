@@ -947,9 +947,11 @@ C14、C15 已进入最新 master；正式 UI reference 与竞赛 Excel 已进入
 3. 竞赛 / 活动独立页面使用卡片流，`pageId` 必填，卡片直接进入万能文档，不新增 ActivityDetail。
 4. 组队广场复用 team-post，稳定保存 `targetType + targetId`，区分 `CATALOG_COMPETITION` 与 `ACTIVITY_POST`，卡片内完整展示信息且不新增自定义详情页。
 5. 导师项目独立页面复用相同卡片与发布体验，`pageId` 可选；无文档时不输出死链接。
-6. 发布、编辑、撤销竞赛 / 活动和导师项目只允许后端强制校验的 research publisher；不得 hardcode 用户名或用户 ID，前端只消费 capability。
+6. 采用最终权限模型：`research_admin` 可管理全部；`content_publisher` 只能创建并维护自己发布的竞赛 / 活动和导师项目；`meeting_publisher` 只能创建并维护自己的组会；`professor_manager` 维护导师结构化信息；普通用户只维护自己的组队帖；`professor_editor` 继续通过 user-professor binding + UniversalDocumentAdapter ACL 限定到本人文档。
 7. 继续保留业务 DB -> outbox -> C14 managed section sync -> 导师万能文档链路，不放宽 ACL，不覆盖人工正文。
 8. 前端以 `frontend-design-spec.md` 和 `docs/research-space/ui-reference/projects-competitions.png` 为最终规范，不做大规模架构重构。
+9. 后端提供统一 capabilities、research-admin-only 的用户搜索和角色授予/撤销 API，以及稳定的首位 research_admin bootstrap/assignment 机制；不得依赖前端特判、永久手改数据库或每次修改代码/.env。
+10. 所有发布型记录保存创建者/发布者身份。后端按 `research_admin OR (对应 publisher AND createdByUserId=currentUser.id)` 强制校验更新、撤销；普通用户伪造写请求返回 403。
 
 ## 验收
 
@@ -988,6 +990,12 @@ GATE D
 - 其他导师不可改
 - 科研管理员可改
 - 平台管理员原能力不破坏
+- `meeting_publisher A` 可创建/修改/撤销自己的组会，修改或撤销 B 的组会返回 403
+- `content_publisher A` 可创建/修改/撤销自己的活动和导师项目，修改或撤销 B 的内容返回 403
+- `research_admin` 可管理 A/B 的全部上述内容与科研空间权限
+- 普通用户创建组会/活动/导师项目返回 403；可创建/修改自己的组队帖，修改他人组队帖返回 403
+- 前端管理入口与后端 capability/逐条 ownership 一致，直接调用 API 仍由后端拒绝越权
+- 权限管理 UI 可搜索已有 iWiki 用户并授予/撤销 research_admin、content_publisher、meeting_publisher、professor_manager
 
 ### 研究方向
 - 方向 -> 导师
