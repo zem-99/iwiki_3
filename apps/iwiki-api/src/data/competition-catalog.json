@@ -1,0 +1,814 @@
+{
+  "科技类": [
+    {
+      "competitionName": "美国大学生数学建模竞赛（MCM/ICM）",
+      "organizer": "美国数学及其应用联合会",
+      "classLevel": "国际级",
+      "bonusLevel": "国家级一等奖",
+      "awards": [
+        {
+          "bonusLevel": "国家级一等奖",
+          "award": "Outstanding Winner 美赛特等奖"
+        },
+        {
+          "bonusLevel": "国家级二等奖",
+          "award": "Finalist 美赛特等奖提名"
+        },
+        {
+          "bonusLevel": "省级一等奖",
+          "award": "Meritorious Winner 美赛一等奖"
+        },
+        {
+          "bonusLevel": "校级一等",
+          "award": "Honorable Mention 美赛二等奖"
+        }
+      ],
+      "previousEventDate": "2026-01-29—2026-02-02",
+      "note": ""
+    },
+    {
+      "competitionName": "全国大学生数学建模竞赛",
+      "organizer": "中国工业与应用数学学会",
+      "classLevel": "省级\n国家级",
+      "bonusLevel": "省级\n国家级",
+      "awards": [
+        {
+          "bonusLevel": "省级\n国家级",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "2026-09-10 18:00—2026-09-13 20:00（广东赛区/全国同步）",
+      "note": ""
+    },
+    {
+      "competitionName": "全国大学生信息安全竞赛",
+      "organizer": "中国互联网发展基金会",
+      "classLevel": "校级          \n省级          \n国家级",
+      "bonusLevel": "校级          \n省级          \n国家级",
+      "awards": [
+        {
+          "bonusLevel": "校级          \n省级          \n国家级",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "2026-08-20—2026-08-22（作品赛全国总决赛）",
+      "note": ""
+    },
+    {
+      "competitionName": "ACM国际大学生程序设计大赛\n（ACM-ICPC）",
+      "organizer": "美国计算机协会",
+      "classLevel": "校级          \n省级          \n国家级\n国际级",
+      "bonusLevel": "校级          \n省级          \n国家级\n国际级",
+      "awards": [
+        {
+          "bonusLevel": "校级          \n省级          \n国家级\n国际级",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "优胜奖"
+        }
+      ],
+      "previousEventDate": "2025-10-18—2025-11-30（亚洲区区域赛）；EC Final：2026-01-31—2026-02-02",
+      "note": ""
+    },
+    {
+      "competitionName": "中山大学程序设计校赛（ACM校赛）",
+      "organizer": "中山大学",
+      "classLevel": "校级",
+      "bonusLevel": "校级",
+      "awards": [
+        {
+          "bonusLevel": "校级",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "2025-10-12 09:00—14:00",
+      "note": ""
+    },
+    {
+      "competitionName": "中山大学程序设计新手赛",
+      "organizer": "中山大学计算机学院",
+      "classLevel": "校级",
+      "bonusLevel": "院级",
+      "awards": [
+        {
+          "bonusLevel": "院级",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "2026-04-18 13:00—18:00",
+      "note": "经征求专业老师意见，该比赛比ACM校赛低一个级别，故加分参考院级。"
+    },
+    {
+      "competitionName": "中山大学人工智能新手赛",
+      "organizer": "中山大学计算机学院",
+      "classLevel": "校级",
+      "bonusLevel": "院级",
+      "awards": [
+        {
+          "bonusLevel": "院级",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "2026-04-18",
+      "note": "参考中山大学程序设计新手赛加分"
+    },
+    {
+      "competitionName": "中国大学生程序设计竞赛(CCPC)",
+      "organizer": "中国大学生程序设计竞赛组委会",
+      "classLevel": "省级\n国家级",
+      "bonusLevel": "省级/国家级一等",
+      "awards": [
+        {
+          "bonusLevel": "省级/国家级一等",
+          "award": "金奖"
+        },
+        {
+          "bonusLevel": "省级/国家级二等",
+          "award": "银奖"
+        }
+      ],
+      "previousEventDate": "2026-04-25—2026-04-26",
+      "note": ""
+    },
+    {
+      "competitionName": "大学生计算机系统与程序设计竞赛(CCSP竞赛)",
+      "organizer": "中国计算机学会",
+      "classLevel": "国家级",
+      "bonusLevel": "国家级一等",
+      "awards": [
+        {
+          "bonusLevel": "国家级一等",
+          "award": "金奖"
+        },
+        {
+          "bonusLevel": "国家级二等",
+          "award": "银奖"
+        }
+      ],
+      "previousEventDate": "2025-10-22—2025-10-23",
+      "note": ""
+    },
+    {
+      "competitionName": "全国大学生计算机系统能力大赛",
+      "organizer": "全国高等学校计算机教育研究会",
+      "classLevel": "国家级",
+      "bonusLevel": "国家级一等",
+      "awards": [
+        {
+          "bonusLevel": "国家级一等",
+          "award": "特等奖"
+        },
+        {
+          "bonusLevel": "国家级二等",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "国家级三等",
+          "award": "二等奖"
+        }
+      ],
+      "previousEventDate": "2026-08-18—2026-08-24（不同赛道分时举行）",
+      "note": ""
+    },
+    {
+      "competitionName": "花旗杯金融创新应用大赛",
+      "organizer": "花旗金融信息服务(中国)有限公司",
+      "classLevel": "国家级",
+      "bonusLevel": "省级",
+      "awards": [
+        {
+          "bonusLevel": "省级",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "“花旗挑战”单项特别奖 –“人工智能 – 风险控制”"
+        },
+        {
+          "bonusLevel": "",
+          "award": "“花旗挑战”单项特别奖 –“人工智能 - 幻觉偏差”"
+        },
+        {
+          "bonusLevel": "",
+          "award": "最具投资潜力奖"
+        }
+      ],
+      "previousEventDate": "2026-06-20—2026-06-21",
+      "note": ""
+    },
+    {
+      "competitionName": "“挑战杯”全国大学生课外学术科技作品竞赛",
+      "organizer": "共青团中央、中国科协、教育部、全国学联和地方政府",
+      "classLevel": "省级          \n国家级",
+      "bonusLevel": "省级          \n国家级",
+      "awards": [
+        {
+          "bonusLevel": "省级          \n国家级",
+          "award": "特等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "2025-10-31—2025-11-03",
+      "note": ""
+    },
+    {
+      "competitionName": "中国“互联网+”大学生创新创业大赛",
+      "organizer": "教育部、中央统战部、中央网信办、国家发展改革委、工业和信息化部、人力资源社会保障部等",
+      "classLevel": "国家级",
+      "bonusLevel": "国家级特等奖",
+      "awards": [
+        {
+          "bonusLevel": "国家级特等奖",
+          "award": "金奖"
+        },
+        {
+          "bonusLevel": "国家级一等奖",
+          "award": "银奖"
+        },
+        {
+          "bonusLevel": "国家级二等奖",
+          "award": "铜奖"
+        },
+        {
+          "bonusLevel": "国家级三等奖",
+          "award": "单项奖"
+        }
+      ],
+      "previousEventDate": "2025-10-13—2025-10-15",
+      "note": ""
+    },
+    {
+      "competitionName": "亚洲大学生超级计算机竞赛",
+      "organizer": "浪潮集团有限公司\n国际超级计算机大会组委会\n国际高性能计算咨询委员会",
+      "classLevel": "国际级",
+      "bonusLevel": "国家级",
+      "awards": [
+        {
+          "bonusLevel": "国家级",
+          "award": "团队奖冠军"
+        },
+        {
+          "bonusLevel": "",
+          "award": "团队奖银奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "LINPACK单项奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "AIA应用创新奖"
+        }
+      ],
+      "previousEventDate": "2026-05-16—2026-05-20",
+      "note": "参考：http://www.asc-events.org/StudentChallenge/History/2022-2023/index.html"
+    },
+    {
+      "competitionName": "中国机器人大赛（含物联网、安防、仿真和武术擂台机器人项目）",
+      "organizer": "中国自动化学会",
+      "classLevel": "国家级",
+      "bonusLevel": "国家级三等",
+      "awards": [
+        {
+          "bonusLevel": "国家级三等",
+          "award": "冠军"
+        },
+        {
+          "bonusLevel": "省级一等",
+          "award": "亚军"
+        },
+        {
+          "bonusLevel": "省级二等",
+          "award": "季军"
+        },
+        {
+          "bonusLevel": "省级三等",
+          "award": "一等奖"
+        }
+      ],
+      "previousEventDate": "2026-05-02—2026-05-04（RoboCup赛区）",
+      "note": ""
+    },
+    {
+      "competitionName": "亚太大学生机器人大赛国内选拨赛",
+      "organizer": "全国大学生机器人大赛组委会",
+      "classLevel": "国家级",
+      "bonusLevel": "国家级",
+      "awards": [
+        {
+          "bonusLevel": "国家级",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "2026-07-10—2026-07-18",
+      "note": "骨干队员、技术助理加分分别为很新队员的80%、50%。"
+    },
+    {
+      "competitionName": "“华为杯”程序设计竞赛",
+      "organizer": "ICPC 基金会",
+      "classLevel": "国家级",
+      "bonusLevel": "省级",
+      "awards": [
+        {
+          "bonusLevel": "省级",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "2026-01-31—2026-02-02",
+      "note": ""
+    },
+    {
+      "competitionName": "国际基因工程机器大赛",
+      "organizer": "美国麻省理工学院",
+      "classLevel": "国际级",
+      "bonusLevel": "国际级特等奖",
+      "awards": [
+        {
+          "bonusLevel": "国际级特等奖",
+          "award": "Grand prize 特等奖"
+        },
+        {
+          "bonusLevel": "国际级一等奖",
+          "award": "Finalist Golden 特等奖提名"
+        },
+        {
+          "bonusLevel": "",
+          "award": "Golden prize 一等奖"
+        },
+        {
+          "bonusLevel": "国际级二等奖",
+          "award": "Silver prize 二等奖"
+        },
+        {
+          "bonusLevel": "国际级三等奖",
+          "award": "Bronze prize 三等奖"
+        },
+        {
+          "bonusLevel": "国际级单项奖",
+          "award": "单项奖"
+        }
+      ],
+      "previousEventDate": "2025-10-28—2025-10-31",
+      "note": ""
+    },
+    {
+      "competitionName": "全国大学生物联网设计竞赛",
+      "organizer": "全国高等学校计算机教育研究会",
+      "classLevel": "国家级",
+      "bonusLevel": "省级一等奖",
+      "awards": [
+        {
+          "bonusLevel": "省级一等奖",
+          "award": "分赛区特等奖"
+        },
+        {
+          "bonusLevel": "省级二等奖",
+          "award": "分赛区一等奖"
+        },
+        {
+          "bonusLevel": "省级三等奖",
+          "award": "分赛区二等奖"
+        },
+        {
+          "bonusLevel": "国家级特等奖",
+          "award": "全国特等奖"
+        },
+        {
+          "bonusLevel": "国家级特等奖",
+          "award": "全国技术创新奖"
+        },
+        {
+          "bonusLevel": "国家级一等奖",
+          "award": "全国一等奖"
+        },
+        {
+          "bonusLevel": "国家级二等奖",
+          "award": "全国二等奖"
+        },
+        {
+          "bonusLevel": "国家级三等奖",
+          "award": "全国三等奖"
+        }
+      ],
+      "previousEventDate": "2026-08-20—2026-08-31（全国总决赛阶段）",
+      "note": ""
+    },
+    {
+      "competitionName": "全国大学生软件测试大赛",
+      "organizer": "教育部软件工程专业教学指导委员会\n中国电子技术标准化研究院",
+      "classLevel": "省级\n国家级",
+      "bonusLevel": "省级\n国家级",
+      "awards": [
+        {
+          "bonusLevel": "省级\n国家级",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "2025-12-06—2025-12-07",
+      "note": ""
+    },
+    {
+      "competitionName": "国际大学生超算竞赛(SC)",
+      "organizer": "浪潮集团有限公司\n国际超级计算机大会组委会\n国际高性能计算咨询委员会",
+      "classLevel": "国际级",
+      "bonusLevel": "国家级",
+      "awards": [
+        {
+          "bonusLevel": "国家级",
+          "award": "冠军"
+        },
+        {
+          "bonusLevel": "",
+          "award": "亚军"
+        },
+        {
+          "bonusLevel": "",
+          "award": "季军"
+        }
+      ],
+      "previousEventDate": "2025-11-17—2025-11-19",
+      "note": ""
+    },
+    {
+      "competitionName": "国际超算学生集群竞赛(ISC)",
+      "organizer": "浪潮集团有限公司\n国际超级计算机大会组委会\n国际高性能计算咨询委员会",
+      "classLevel": "国际级",
+      "bonusLevel": "国家级",
+      "awards": [
+        {
+          "bonusLevel": "国家级",
+          "award": "冠军"
+        },
+        {
+          "bonusLevel": "",
+          "award": "亚军"
+        },
+        {
+          "bonusLevel": "",
+          "award": "季军"
+        }
+      ],
+      "previousEventDate": "2026-06-23—2026-06-25",
+      "note": ""
+    },
+    {
+      "competitionName": "全国大学生软件创新大赛—软件设计创新赛",
+      "organizer": "示范性软件学院联盟",
+      "classLevel": "国家级",
+      "bonusLevel": "省级",
+      "awards": [
+        {
+          "bonusLevel": "省级",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "2026-05-30—2026-05-31",
+      "note": ""
+    },
+    {
+      "competitionName": "中国大学生计算机设计大赛",
+      "organizer": "中国大学生计算机设计大赛组织委员会",
+      "classLevel": "国家级",
+      "bonusLevel": "省级",
+      "awards": [
+        {
+          "bonusLevel": "省级",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "2026-07-17—2026-08-20（不同作品类别分赛场）",
+      "note": ""
+    },
+    {
+      "competitionName": "中国计算机学会（CCF）各专业委员会主办的学科竞赛",
+      "organizer": "中国计算机学会（CCF）各专业委员会",
+      "classLevel": "国家级",
+      "bonusLevel": "省级",
+      "awards": [
+        {
+          "bonusLevel": "省级",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "不适用（赛事集合，无统一举办时间）",
+      "note": ""
+    }
+  ],
+  "非科技类": [
+    {
+      "competitionName": "“外研社杯”全国英语写作大赛\n初赛、复赛、决赛",
+      "organizer": "外语教学与研究出版社",
+      "classLevel": "校级/省级/国家级",
+      "bonusLevel": "",
+      "awards": [
+        {
+          "bonusLevel": "",
+          "award": "特等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "单项奖（仅决赛有）"
+        }
+      ],
+      "previousEventDate": "2025-11-01；2025-11-08—2025-11-09（广东赛区，不同赛项）",
+      "note": ""
+    },
+    {
+      "competitionName": "“创青春” 全国大学生创业大赛",
+      "organizer": "共青团中央、人力资源社会保障部、农业农村部、商务部、国家卫生健康委等",
+      "classLevel": "国家级",
+      "bonusLevel": "",
+      "awards": [
+        {
+          "bonusLevel": "",
+          "award": "金奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "银奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "铜奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "单项奖"
+        }
+      ],
+      "previousEventDate": "",
+      "note": ""
+    },
+    {
+      "competitionName": "全国大学生数学竞赛",
+      "organizer": "中国数学会",
+      "classLevel": "省级/国家级\n（加分等级对应校级/国家级）",
+      "bonusLevel": "",
+      "awards": [
+        {
+          "bonusLevel": "",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "2025-11-08 09:00—11:30（广东赛区）",
+      "note": ""
+    },
+    {
+      "competitionName": "赢在中大创新创业大赛",
+      "organizer": "中山大学科技园\n中山大学团委",
+      "classLevel": "校级",
+      "bonusLevel": "",
+      "awards": [
+        {
+          "bonusLevel": "",
+          "award": "金奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "银奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "铜奖"
+        }
+      ],
+      "previousEventDate": "2026-03（校级决赛/冠军争夺赛）",
+      "note": ""
+    },
+    {
+      "competitionName": "“挑战杯”中国大学生创业计划竞赛",
+      "organizer": "共青团中央 中国科协 教育部 全国学联 地方人民政府",
+      "classLevel": "国家级",
+      "bonusLevel": "",
+      "awards": [
+        {
+          "bonusLevel": "",
+          "award": "特等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "三等奖"
+        }
+      ],
+      "previousEventDate": "2024-10-31—2024-11-02",
+      "note": ""
+    },
+    {
+      "competitionName": "全国大学生广告艺术大赛",
+      "organizer": "教育部高等教育司指导、教育部高等学校新闻传播学类专业教学指导委员会、中国高等教育学会广告教育专业委员会",
+      "classLevel": "国家级一等",
+      "bonusLevel": "",
+      "awards": [
+        {
+          "bonusLevel": "",
+          "award": "总赛区一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "总赛区二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "总赛区三等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "总赛区优秀奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "分赛区一等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "分赛区二等奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "分赛区三等奖"
+        }
+      ],
+      "previousEventDate": "2026-06-24—2026-06-28（广东赛区评选）",
+      "note": ""
+    },
+    {
+      "competitionName": "全国大学生职业规划大赛",
+      "organizer": "教育部",
+      "classLevel": "院级\n校级\n省级\n国家级",
+      "bonusLevel": "",
+      "awards": [
+        {
+          "bonusLevel": "",
+          "award": "金奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "银奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "铜奖"
+        },
+        {
+          "bonusLevel": "",
+          "award": "优胜奖"
+        }
+      ],
+      "previousEventDate": "2026-01-30—2026-01-31（广东省分赛决赛）",
+      "note": ""
+    }
+  ],
+  "notices": {
+    "科技类": [
+      "备注：评奖学年内，除本列表已列举比赛外，经学院官方渠道发布通知动员学院学生报名参加的比赛，该比赛的最高类级（如比赛有省赛和国赛，只取国赛）可参照院级科技类比赛进行加分（需经班级综合素质测评工作小组、学院学工组认定）。"
+    ],
+    "非科技类": [
+      "备注：评奖学年内，经学校官方发文面向全校学生通知报名，且有组织更高级别（如省级、国家级等）的非科技类比赛，可参照本列表内比赛进行加分（需经班级奖学金评审小组、学院学工组认定）。"
+    ]
+  }
+}

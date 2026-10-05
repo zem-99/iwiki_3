@@ -1,11 +1,9 @@
 import type Database from 'better-sqlite3';
 import { db } from '../../db/init.js';
-import { isPlatformAdmin } from '../platform-admin.js';
 import { ResearchSpaceError } from './errors.js';
 
 export function isResearchAdmin(userId: string, database: Database.Database = db): boolean {
-  if (isPlatformAdmin(userId)) return true;
-  return Boolean(
+  return Boolean(database.prepare("SELECT 1 FROM research_space_role_memberships WHERE user_id=? AND role='research_admin'").get(userId)) || Boolean(
     database.prepare('SELECT 1 FROM research_space_admins WHERE user_id = ?').get(userId),
   );
 }

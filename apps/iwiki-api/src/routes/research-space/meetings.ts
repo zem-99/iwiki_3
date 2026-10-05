@@ -64,15 +64,15 @@ meetingsRouter.get('/:meetingId', (req, res) => {
   try { res.json(getMeetingSchedule(req.params.meetingId, req.user!.id)); }
   catch (error) { sendResearchError(error, req, res); }
 });
-meetingsRouter.post('/', requireResearchAdmin, (req, res) => {
+meetingsRouter.post('/', (req, res) => {
   try { res.status(201).json(createMeetingSchedule(req.body, req.user!.id)); }
   catch (error) { sendResearchError(error, req, res); }
 });
-meetingsRouter.patch('/:meetingId', requireResearchAdmin, (req, res) => {
+meetingsRouter.patch('/:meetingId', (req, res) => {
   try { res.json(updateMeetingSchedule(req.params.meetingId, req.body, req.user!.id)); }
   catch (error) { sendResearchError(error, req, res); }
 });
-meetingsRouter.post('/:meetingId/disable', requireResearchAdmin, (req, res) => {
+meetingsRouter.post('/:meetingId/disable', (req, res) => {
   try { res.json(deactivateMeetingSchedule(req.params.meetingId, req.user!.id)); }
   catch (error) { sendResearchError(error, req, res); }
 });

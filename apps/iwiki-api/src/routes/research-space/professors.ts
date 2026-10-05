@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authMiddleware } from '../../middleware/auth.js';
-import { requireResearchAdmin } from '../../middleware/research-space.js';
+import { requireProfessorManager } from '../../middleware/research-space.js';
 import {
   createProfessor,
   getProfessor,
@@ -44,22 +44,22 @@ professorsRouter.get('/:professorId', (req, res) => {
   catch (error) { sendResearchError(error, req, res); }
 });
 
-professorsRouter.post('/', requireResearchAdmin, (req, res) => {
+professorsRouter.post('/', requireProfessorManager, (req, res) => {
   try { res.status(201).json(createProfessor(req.body, req.user!.id)); }
   catch (error) { sendResearchError(error, req, res); }
 });
 
-professorsRouter.patch('/:professorId', requireResearchAdmin, (req, res) => {
+professorsRouter.patch('/:professorId', requireProfessorManager, (req, res) => {
   try { res.json(updateProfessor(req.params.professorId, req.body, req.user!.id)); }
   catch (error) { sendResearchError(error, req, res); }
 });
 
-professorsRouter.put('/:professorId/directions', requireResearchAdmin, (req, res) => {
+professorsRouter.put('/:professorId/directions', requireProfessorManager, (req, res) => {
   try { res.json(replaceProfessorDirections(req.params.professorId, req.body, req.user!.id)); }
   catch (error) { sendResearchError(error, req, res); }
 });
 
-professorsRouter.put('/:professorId/user-binding', requireResearchAdmin, (req, res) => {
+professorsRouter.put('/:professorId/user-binding', requireProfessorManager, (req, res) => {
   try { res.json(setProfessorUserBinding(req.params.professorId, req.body, req.user!.id)); }
   catch (error) { sendResearchError(error, req, res); }
 });

@@ -54,7 +54,7 @@ test('public lists always apply current public visibility regardless of filters 
   assert.equal(listMeetingSchedules({ pagination, groupId: group.id, weekday: '2' }, 'student-c05', db).total, 1);
   assert.deepEqual(listMeetingSchedules({ pagination, status: 'active' }, 'student-c05', db).items.map(x => x.id), [current.id, otherDay.id]);
   assert.deepEqual(listMeetingSchedules({ pagination, status: 'active' }, 'admin-c05', db).items.map(x => x.id), [current.id, otherDay.id]);
-  assert.throws(() => getMeetingSchedule(privateMeeting.id, 'admin-c05', db), (e: unknown) => e instanceof ResearchSpaceError && e.code === 'NOT_FOUND');
+  assert.equal(getMeetingSchedule(privateMeeting.id, 'admin-c05', db).isPublic,false);
   assert.equal(listMeetingSchedules({ pagination }, 'admin-c05', db, 'admin').total, 7);
   assert.equal(listMeetingSchedules({ pagination, status: 'active' }, 'admin-c05', db, 'admin').total, 6);
   assert.equal(listMeetingSchedules({ pagination, groupId: group.id, weekday: '2' }, 'student-c05', db).total, 1);
@@ -102,4 +102,26 @@ test('meeting service validates scheduling constraints', () => {
   const g = createResearchGroup({ kind: 'research_group', name: 'Validation Group' }, 'admin-c05', db);
   assert.throws(() => createMeetingSchedule({ groupId: g.id, weekday: 8, startTime: '11:00', endTime: '10:00', meetingMode: 'online' }, 'admin-c05', db), (e: unknown) => e instanceof ResearchSpaceError && e.code === 'VALIDATION_ERROR');
   assert.throws(() => createMeetingSchedule({ groupId: g.id, weekday: 1, startTime: '09:00', endTime: '10:00', meetingMode: 'online' }, 'admin-c05', db), (e: unknown) => e instanceof ResearchSpaceError && e.code === 'VALIDATION_ERROR');
+});
+
+test('meeting publishers manage only their own meetings while research admins manage all', async () => {
+  const now=new Date().toISOString();
+  db.prepare('INSERT INTO users(id,name,role) VALUES(?,?,?),(?,?,?)').run('meeting-pub-a','Meeting A','student','meeting-pub-b','Meeting B','student');
+  db.prepare("INSERT INTO research_space_role_memberships(user_id,role,added_by,created_at) VALUES(?,'meeting_publisher',?,?),(?,'meeting_publisher',?,?)").run('meeting-pub-a','admin-c05',now,'meeting-pub-b','admin-c05',now);
+  const group=createResearchGroup({kind:'lab',name:'Publisher-owned meetings'},'admin-c05',db);
+  const app=express();app.use(express.json());app.use('/api/research-space/meetings',meetingsRouter);
+  const server=app.listen(0,'127.0.0.1');await once(server,'listening');const address=server.address();assert.ok(address&&typeof address!=='string');
+  const base=`http://127.0.0.1:${address.port}/api/research-space/meetings`;
+  const req=async(method:string,path:string,user:string,body?:Record<string,unknown>)=>fetch(`${base}${path}`,{method,headers:{authorization:`Bearer ${user}`,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+  const payload={groupId:group.id,topic:'Own schedule',weekday:2,startTime:'10:00',endTime:'11:00',meetingMode:'offline',location:'Room 8'};
+  try {
+    assert.equal((await req('POST','/','student-c05',payload)).status,403);
+    const a=await req('POST','/','meeting-pub-a',payload);assert.equal(a.status,201);const aDto=await a.json() as {id:string;version:number;canEdit:boolean};assert.equal(aDto.canEdit,true);
+    const b=await req('POST','/','meeting-pub-b',{...payload,topic:'B schedule'});assert.equal(b.status,201);const bDto=await b.json() as {id:string;version:number};
+    assert.equal((await req('PATCH',`/${aDto.id}`,'meeting-pub-a',{topic:'A updated',expectedVersion:aDto.version})).status,200);
+    assert.equal((await req('PATCH',`/${bDto.id}`,'meeting-pub-a',{topic:'Not mine',expectedVersion:bDto.version})).status,403);
+    const ownWithdraw=await req('POST',`/${aDto.id}/disable`,'meeting-pub-a',{});assert.equal(ownWithdraw.status,200);assert.equal((await ownWithdraw.json() as {status:string}).status,'inactive');
+    assert.equal((await req('POST',`/${bDto.id}/disable`,'meeting-pub-a',{})).status,403);
+    assert.equal((await req('PATCH',`/${bDto.id}`,'admin-c05',{topic:'Admin updated',expectedVersion:bDto.version})).status,200);
+  } finally { server.close(); await once(server,'close'); }
 });

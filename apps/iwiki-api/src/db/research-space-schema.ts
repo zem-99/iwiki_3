@@ -1,4 +1,6 @@
 import type Database from 'better-sqlite3';
+import { createHash } from 'node:crypto';
+import catalogSource from '../data/competition-catalog.json' with { type: 'json' };
 
 /**
  * 科研与项目空间 V1 的幂等 schema 初始化。
@@ -7,6 +9,42 @@ import type Database from 'better-sqlite3';
  * 跨行/跨表业务规则（例如项目至少一位 lead、不可删除最后一位科研管理员）
  * 无法由 SQLite CHECK 表达，必须由后续领域 service 在事务中校验。
  */
+export function importCompetitionCatalog(database: Database.Database, source = catalogSource): void {
+  const timestamp = new Date().toISOString();
+  const insert = database.prepare(`INSERT INTO research_competition_catalog
+    (category,competition_name,organizer,class_level,bonus_level,award,previous_event_date,note,group_key,group_order,award_order,source_system)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,'competition-workbook')
+    ON CONFLICT(category,group_key,award_order) DO UPDATE SET
+      competition_name=excluded.competition_name,organizer=excluded.organizer,class_level=excluded.class_level,
+      bonus_level=excluded.bonus_level,award=excluded.award,previous_event_date=excluded.previous_event_date,
+      note=excluded.note,group_order=excluded.group_order,source_system=excluded.source_system`);
+  const importState = database.prepare(`INSERT INTO research_catalog_import_state(source_system,digest,imported_at)
+    VALUES ('competition-workbook',?,?) ON CONFLICT(source_system) DO UPDATE SET digest=excluded.digest,imported_at=excluded.imported_at`);
+  const rows = (['科技类', '非科技类'] as const).flatMap((category) => source[category].flatMap((group, groupIndex) => {
+    // Business identity excludes presentation/order metadata so workbook reorder or class-level edits do not retarget team posts.
+    const stableIdentity = `${category}\0${group.competitionName.trim().normalize('NFKC')}\0${group.organizer.trim().normalize('NFKC')}`;
+    const groupKey = `${category}:${createHash('sha256').update(stableIdentity).digest('hex').slice(0, 20)}`;
+    const awards = group.awards.length ? group.awards : [{ bonusLevel: '', award: '' }];
+    return awards.map((award, awardIndex) => ({ category, group, groupKey, groupIndex, award, awardIndex }));
+  }));
+  const digest = createHash('sha256').update(JSON.stringify(source)).digest('hex');
+  const run = database.transaction(() => {
+    const current = database.prepare("SELECT digest FROM research_catalog_import_state WHERE source_system='competition-workbook'").get() as { digest?: string } | undefined;
+    if (current?.digest === digest) return;
+    for (const { category, group, groupKey, groupIndex, award, awardIndex } of rows) {
+      insert.run(category, group.competitionName, group.organizer, group.classLevel,
+        award.bonusLevel || group.bonusLevel, award.award, group.previousEventDate, group.note,
+        groupKey, groupIndex + 1, awardIndex + 1);
+    }
+    const keys = new Set(rows.map((row) => `${row.category}\0${row.groupKey}\0${row.awardIndex + 1}`));
+    const stale = database.prepare("SELECT category,group_key,award_order FROM research_competition_catalog WHERE source_system='competition-workbook'").all() as Array<{category:string;group_key:string;award_order:number}>;
+    const remove = database.prepare("DELETE FROM research_competition_catalog WHERE category=? AND group_key=? AND award_order=?");
+    for (const row of stale) if (!keys.has(`${row.category}\0${row.group_key}\0${row.award_order}`)) remove.run(row.category,row.group_key,row.award_order);
+    importState.run(digest, timestamp);
+  });
+  run();
+}
+
 export function ensureResearchSpaceSchema(database: Database.Database): void {
   database.exec(`
     /* ---- 导师与研究方向 ---- */
@@ -188,6 +226,45 @@ export function ensureResearchSpaceSchema(database: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_research_competitions_status_featured_sort_name
       ON research_competitions(status, is_featured DESC, sort_order, name);
 
+    CREATE TABLE IF NOT EXISTS research_competition_catalog (
+      id INTEGER PRIMARY KEY,
+      category TEXT NOT NULL CHECK (category IN ('科技类','非科技类')),
+      competition_name TEXT NOT NULL,
+      organizer TEXT NOT NULL DEFAULT '',
+      class_level TEXT NOT NULL DEFAULT '',
+      bonus_level TEXT NOT NULL DEFAULT '',
+      award TEXT NOT NULL DEFAULT '',
+      previous_event_date TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      group_key TEXT NOT NULL,
+      group_order INTEGER NOT NULL,
+      award_order INTEGER NOT NULL,
+      source_system TEXT NOT NULL DEFAULT 'competition-workbook',
+      UNIQUE(category, group_key, award_order)
+    );
+    CREATE INDEX IF NOT EXISTS idx_research_competition_catalog_category_order
+      ON research_competition_catalog(category, group_order, award_order);
+
+    CREATE TABLE IF NOT EXISTS research_space_publishers (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      added_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS research_space_role_memberships (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role TEXT NOT NULL CHECK (role IN ('research_admin','meeting_publisher','content_publisher','professor_manager')),
+      added_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY(user_id,role)
+    );
+    CREATE INDEX IF NOT EXISTS idx_research_space_role_memberships_role ON research_space_role_memberships(role,user_id);
+
+    CREATE TABLE IF NOT EXISTS research_catalog_import_state (
+      source_system TEXT PRIMARY KEY,
+      digest TEXT NOT NULL,
+      imported_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS research_activities (
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
@@ -196,6 +273,7 @@ export function ensureResearchSpaceSchema(database: Database.Database): void {
       summary TEXT NOT NULL DEFAULT '',
       details TEXT NOT NULL DEFAULT '',
       detail_url TEXT,
+      page_id TEXT REFERENCES pages(id) ON DELETE SET NULL,
       starts_at TEXT,
       ends_at TEXT,
       status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'ended', 'cancelled')),
@@ -226,6 +304,7 @@ export function ensureResearchSpaceSchema(database: Database.Database): void {
       starts_on TEXT,
       ends_on TEXT,
       detail_url TEXT,
+      page_id TEXT REFERENCES pages(id) ON DELETE SET NULL,
       sort_order INTEGER NOT NULL DEFAULT 0,
       source_system TEXT NOT NULL DEFAULT 'manual',
       external_key TEXT,
@@ -290,7 +369,9 @@ export function ensureResearchSpaceSchema(database: Database.Database): void {
     CREATE TABLE IF NOT EXISTS research_team_posts (
       id TEXT PRIMARY KEY,
       created_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-      target_type TEXT NOT NULL CHECK (target_type IN ('competition', 'project', 'other')),
+      target_type TEXT NOT NULL CHECK (target_type IN ('competition', 'project', 'other', 'CATALOG_COMPETITION', 'ACTIVITY_POST')),
+      association_type TEXT CHECK (association_type IN ('CATALOG_COMPETITION','ACTIVITY_POST')),
+      target_id TEXT,
       competition_id TEXT REFERENCES research_competitions(id) ON DELETE SET NULL,
       project_id TEXT REFERENCES research_projects(id) ON DELETE SET NULL,
       title TEXT NOT NULL,
@@ -306,6 +387,8 @@ export function ensureResearchSpaceSchema(database: Database.Database): void {
       updated_at TEXT NOT NULL,
       updated_by TEXT REFERENCES users(id) ON DELETE SET NULL,
       CHECK (
+        (target_type IN ('CATALOG_COMPETITION','ACTIVITY_POST') AND target_id IS NOT NULL AND competition_id IS NULL AND project_id IS NULL)
+        OR
         (target_type = 'competition' AND competition_id IS NOT NULL AND project_id IS NULL)
         OR (target_type = 'project' AND project_id IS NOT NULL AND competition_id IS NULL)
         OR (target_type = 'other' AND competition_id IS NULL AND project_id IS NULL)
@@ -458,4 +541,16 @@ export function ensureResearchSpaceSchema(database: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_research_import_runs_source_created
       ON research_import_runs(source_system, created_at DESC);
   `);
+
+  // Idempotent source import; workbook rows retain a stable parent key so the API
+  // can return award groups without repeating the competition name.
+  const hasColumn = (table: string, column: string) =>
+    (database.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some((item) => item.name === column);
+  if (!hasColumn('research_activities', 'page_id')) database.exec('ALTER TABLE research_activities ADD COLUMN page_id TEXT REFERENCES pages(id) ON DELETE SET NULL');
+  if (!hasColumn('research_projects', 'page_id')) database.exec('ALTER TABLE research_projects ADD COLUMN page_id TEXT REFERENCES pages(id) ON DELETE SET NULL');
+  if (!hasColumn('research_team_posts', 'target_id')) database.exec('ALTER TABLE research_team_posts ADD COLUMN target_id TEXT');
+  if (!hasColumn('research_team_posts', 'association_type')) database.exec("ALTER TABLE research_team_posts ADD COLUMN association_type TEXT CHECK (association_type IN ('CATALOG_COMPETITION','ACTIVITY_POST'))");
+  database.prepare(`INSERT OR IGNORE INTO research_space_role_memberships(user_id,role,added_by,created_at)
+    SELECT user_id,'content_publisher',added_by,created_at FROM research_space_publishers`).run();
+  importCompetitionCatalog(database);
 }

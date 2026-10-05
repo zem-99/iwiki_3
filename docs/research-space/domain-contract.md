@@ -4,6 +4,17 @@
 
 本文只冻结后续 worker 共同依赖的领域、SQLite、API、DTO、权限、状态机和同步边界，不代表业务代码已经实现。若实现发现与现有代码事实冲突，必须停止修改冻结项并交由 M0 裁决。
 
+## C13R Additive Contract Extension: Final Permission Model
+
+This user-approved extension supersedes the earlier single-admin/single-publisher wording in this frozen draft. It does not weaken the UniversalDocumentAdapter, Page ACL, managed-section isolation, or outbox contracts below.
+
+- `research_space_role_memberships(user_id, role, added_by, created_at)` is the stable role assignment source for `research_admin`, `meeting_publisher`, `content_publisher`, and `professor_manager`. Existing `research_space_admins` and publisher rows remain compatible during migration; administrators can revoke legacy memberships through the permission API.
+- First-admin bootstrap is `POST /api/research-space/permissions/bootstrap`, called by an authenticated platform administrator only while no research admin exists. It assigns the caller, never a source-coded user ID. Thereafter `GET /permissions/users?q=...`, `PUT /permissions/:userId/:role`, and `DELETE /permissions/:userId/:role` are restricted to a research admin. `GET /capabilities` is the canonical frontend capability source.
+- `research_admin` manages all research records and permission memberships. `meeting_publisher` may create meetings and may update/withdraw only records with matching `created_by`. `content_publisher` may create activities and mentor projects and may update/withdraw only own records. A research admin overrides ownership; a second publisher does not. Ordinary users may read published content and create/edit/withdraw only their own team posts.
+- `professor_manager` manages structured professor, direction, professor-direction, and research-group association records. `professor_editor` is not a global role: edit access to a bound professor UniversalDocument requires the professor's user binding plus existing page ACL, or research-admin fallback. Sync actors retain their narrow Adapter authority only.
+- Publishable records carry `created_by` and expose `createdByUserId` plus backend-computed `canEdit`; all writes recheck roles and ownership. Activity `pageId` is required and must bind a public universal document. Mentor project `pageId` is optional. Withdrawal is status-based/soft and does not delete source records.
+- The permission-management UI is deferred to C16; backend assignment, user search, capability DTO, ownership enforcement, and bootstrap are part of C13R and do not require permanent manual DB or `.env` edits.
+
 ## 1. V1 核心决定
 
 1. 导师、方向、课题组、组会、竞赛、活动、项目、招募、组队均为独立实体，不合并成 JSON 大字段。

@@ -1,7 +1,6 @@
 import type Database from 'better-sqlite3';
 import { nanoid } from 'nanoid';
 import { db } from '../../db/init.js';
-import { isPlatformAdmin } from '../platform-admin.js';
 import { ResearchSpaceError, validationError } from './errors.js';
 
 export const researchDb = db;
@@ -15,14 +14,31 @@ export function newId(prefix: string): string {
 }
 
 export function isResearchAdministrator(userId: string, database: Database.Database = researchDb): boolean {
-  if (isPlatformAdmin(userId)) return true;
-  return Boolean(database.prepare('SELECT 1 FROM research_space_admins WHERE user_id = ?').get(userId));
+  return Boolean(database.prepare('SELECT 1 FROM research_space_role_memberships WHERE user_id=? AND role=\'research_admin\'').get(userId)) ||
+    Boolean(database.prepare('SELECT 1 FROM research_space_admins WHERE user_id = ?').get(userId));
+}
+
+export type ResearchRole = 'research_admin' | 'meeting_publisher' | 'content_publisher' | 'professor_manager';
+export function hasResearchRole(userId: string, role: ResearchRole, database: Database.Database = researchDb): boolean {
+  return role === 'research_admin' ? isResearchAdministrator(userId, database) : Boolean(database.prepare('SELECT 1 FROM research_space_role_memberships WHERE user_id=? AND role=?').get(userId, role));
+}
+export function isMeetingPublisher(userId: string, database: Database.Database = researchDb): boolean {
+  return isResearchAdministrator(userId,database) || hasResearchRole(userId,'meeting_publisher',database);
 }
 
 export function requireResearchAdministrator(userId: string, database: Database.Database = researchDb): void {
   if (!isResearchAdministrator(userId, database)) {
     throw new ResearchSpaceError('FORBIDDEN', '需要科研空间管理员权限');
   }
+}
+
+/** Backend authority for publishing and editing Projects Hub content. */
+export function isResearchPublisher(userId: string, database: Database.Database = researchDb): boolean {
+  return isResearchAdministrator(userId,database) || hasResearchRole(userId,'content_publisher',database);
+}
+
+export function requireResearchPublisher(userId: string, database: Database.Database = researchDb): void {
+  if (!isResearchPublisher(userId, database)) throw new ResearchSpaceError('FORBIDDEN', '需要科研内容发布权限');
 }
 
 export function isProfessorUser(professorId: string, userId: string, database: Database.Database = researchDb): boolean {

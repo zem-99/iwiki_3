@@ -4,26 +4,21 @@ import type { Pagination } from './pagination.js';
 import { buildPageResult } from './pagination.js';
 import { PROJECT_PROFESSOR_ROLES, PROJECT_STATUSES, RECRUITMENT_STATUSES, TEAM_POST_STATUSES, TEAM_POST_TARGET_TYPES } from './status.js';
 import { ResearchSpaceError } from './errors.js';
-import { isPlatformAdmin as platformAdminCheck } from '../platform-admin.js';
 import {
   assertDateOrder, assertVersion, enumValue, escapeLike, expectedVersion, httpUrl,
   insertDomainEvent, integer, isoDate, isoDateTime, newId, nowIso, optionalText, parseJsonStringArray,
-  queryText, requireCanManageProfessor, researchDb, stringArray, text,
+  queryText, requireCanManageProfessor, researchDb, stringArray, text, isResearchPublisher, requireResearchPublisher, isResearchAdministrator,
 } from './projects-competitions-common.js';
 
 type ProfessorRow = { id: string; name: string; title: string; avatar_url: string | null };
-type ProjectRow = { id: string; title: string; summary: string; details: string; status: ProjectDto['status']; starts_on: string | null; ends_on: string | null; detail_url: string | null; version: number; updated_at: string };
+type ProjectRow = { id: string; title: string; summary: string; details: string; status: ProjectDto['status']; starts_on: string | null; ends_on: string | null; detail_url: string | null; page_id: string | null; version: number; updated_at: string; created_by: string };
 type RecruitmentRow = { id: string; professor_id: string; project_id: string | null; competition_id: string | null; title: string; summary: string; details: string; requirements: string; contact: string; needed_roles_json: string; deadline_at: string | null; status: RecruitmentDto['status']; published_at: string | null; ended_at: string | null; withdrawn_at: string | null; version: number; updated_at: string };
-type TeamPostRow = { id: string; created_by: string; target_type: TeamPostDto['targetType']; competition_id: string | null; project_id: string | null; title: string; summary: string; initiator_grade: string; contact: string; status: TeamPostDto['status']; expires_at: string | null; version: number; updated_at: string };
+type TeamPostRow = { id: string; created_by: string; target_type: TeamPostDto['targetType']; association_type: 'CATALOG_COMPETITION' | 'ACTIVITY_POST' | null; target_id: string | null; competition_id: string | null; project_id: string | null; title: string; summary: string; initiator_grade: string; contact: string; status: TeamPostDto['status']; expires_at: string | null; version: number; updated_at: string };
 
 const professorRef = (row: ProfessorRow): ProfessorRefDto => ({ id: row.id, name: row.name, title: row.title, avatarUrl: row.avatar_url });
 const makeHref = (kind: 'project' | 'recruitment' | 'competition' | 'activity', id: string) => `/research/${kind === 'project' ? 'projects' : `${kind}s`}/${encodeURIComponent(id)}`;
 function isAdmin(userId: string, database: Database.Database): boolean {
-  return Boolean(database.prepare('SELECT 1 FROM research_space_admins WHERE user_id = ?').get(userId)) || requirePlatformAdminSafe(userId);
-}
-function requirePlatformAdminSafe(userId: string): boolean {
-  // Kept local to this module so C06 does not own C04's shared access helper.
-  return platformAdminCheck(userId);
+  return isResearchAdministrator(userId,database);
 }
 function professor(database: Database.Database, id: string): ProfessorRow {
   const row = database.prepare('SELECT id,name,title,avatar_url FROM research_professors WHERE id=?').get(id) as ProfessorRow | undefined;
@@ -36,8 +31,10 @@ function projectProfessors(database: Database.Database, projectId: string): Arra
     JOIN research_professors p ON p.id=pp.professor_id WHERE pp.project_id=? ORDER BY pp.role='lead' DESC,pp.sort_order,p.name,p.id`).all(projectId) as Array<ProfessorRow & { role: 'lead' | 'member' }>).map((row) => ({ ...professorRef(row), role: row.role }));
 }
 
-function mapProject(database: Database.Database, row: ProjectRow): ProjectDto {
-  return { id: row.id, title: row.title, summary: row.summary, details: row.details, status: row.status, professors: projectProfessors(database, row.id), startsOn: row.starts_on, endsOn: row.ends_on, href: makeHref('project', row.id), version: row.version, updatedAt: row.updated_at };
+function mapProject(database: Database.Database, row: ProjectRow, actorUserId: string): ProjectDto {
+  const page = row.page_id ? database.prepare("SELECT id,space_id FROM pages WHERE id=? AND page_type='universal' AND visibility='public' AND deleted_at IS NULL").get(row.page_id) as { id: string; space_id: string } | undefined : undefined;
+  const documentUrl = page ? `/space/${encodeURIComponent(page.space_id)}/page/${encodeURIComponent(page.id)}` : null;
+  return { id: row.id, title: row.title, summary: row.summary, details: row.details, status: row.status, professors: projectProfessors(database, row.id), startsOn: row.starts_on, endsOn: row.ends_on, href: makeHref('project', row.id), pageId: page?.id ?? null, documentUrl, createdByUserId: row.created_by, canEdit: isResearchAdministrator(actorUserId,database) || (isResearchPublisher(actorUserId,database) && row.created_by===actorUserId), version: row.version, updatedAt: row.updated_at };
 }
 
 function getProjectRow(database: Database.Database, id: string): ProjectRow {
@@ -47,12 +44,11 @@ function getProjectRow(database: Database.Database, id: string): ProjectRow {
 }
 
 function canManageProject(database: Database.Database, projectId: string, userId: string): boolean {
-  return isAdmin(userId, database) || Boolean(database.prepare(`SELECT 1 FROM research_project_professors pp JOIN research_professors p ON p.id=pp.professor_id
-    WHERE pp.project_id=? AND pp.role='lead' AND p.user_id=?`).get(projectId, userId));
+  return isResearchPublisher(userId, database);
 }
 
 function canViewProject(database: Database.Database, row: ProjectRow, userId: string): boolean {
-  return row.status === 'active' || row.status === 'completed' || isAdmin(userId, database) || Boolean(database.prepare(`SELECT 1 FROM research_project_professors pp JOIN research_professors p ON p.id=pp.professor_id WHERE pp.project_id=? AND p.user_id=?`).get(row.id, userId));
+  return row.status === 'active' || row.status === 'completed' || isResearchAdministrator(userId,database) || (row.created_by===userId && isResearchPublisher(userId,database)) || Boolean(database.prepare(`SELECT 1 FROM research_project_professors pp JOIN research_professors p ON p.id=pp.professor_id WHERE pp.project_id=? AND p.user_id=?`).get(row.id, userId));
 }
 
 export interface ProjectListQuery { professorId?: unknown; status?: unknown; q?: unknown; pagination: Pagination }
@@ -63,8 +59,8 @@ export function listProjects(query: ProjectListQuery, userId: string, database: 
     const value = enumValue(status, 'status', PROJECT_STATUSES);
     clauses.push('p.status=?'); params.push(value);
     if (value === 'planned' || value === 'cancelled') {
-      if (!isAdmin(userId, database)) {
-        clauses.push(`EXISTS (SELECT 1 FROM research_project_professors pp JOIN research_professors pr ON pr.id=pp.professor_id WHERE pp.project_id=p.id AND pr.user_id=?)`); params.push(userId);
+      if (!isResearchAdministrator(userId, database)) {
+        clauses.push(`(p.created_by=? OR EXISTS (SELECT 1 FROM research_project_professors pp JOIN research_professors pr ON pr.id=pp.professor_id WHERE pp.project_id=p.id AND pr.user_id=?))`); params.push(userId,userId);
       }
     }
   } else clauses.push("p.status IN ('active','completed')");
@@ -75,13 +71,13 @@ export function listProjects(query: ProjectListQuery, userId: string, database: 
   const where = `WHERE ${clauses.join(' AND ')}`;
   const total = (database.prepare(`SELECT COUNT(*) AS count FROM research_projects p ${where}`).get(...params) as { count: number }).count;
   const rows = database.prepare(`SELECT p.* FROM research_projects p ${where} ORDER BY p.sort_order,p.updated_at DESC,p.id LIMIT ? OFFSET ?`).all(...params, query.pagination.limit, query.pagination.offset) as ProjectRow[];
-  return buildPageResult(rows.map((row) => mapProject(database, row)), total, query.pagination);
+  return buildPageResult(rows.map((row) => mapProject(database, row, userId)), total, query.pagination);
 }
 
 export function getProject(id: string, userId: string, database: Database.Database = researchDb): ProjectDto {
   const row = getProjectRow(database, id);
   if (!canViewProject(database, row, userId)) throw new ResearchSpaceError('FORBIDDEN', '无权查看该项目');
-  return mapProject(database, row);
+  return mapProject(database, row, userId);
 }
 
 type ProjectProfessorInput = { professorId: string; role: 'lead' | 'member' };
@@ -99,7 +95,7 @@ function projectAssociations(input: Record<string, unknown>, database: Database.
   if (new Set(entries.map((item) => item.professorId)).size !== entries.length) throw new ResearchSpaceError('VALIDATION_ERROR', 'professors 不能重复');
   if (!entries.length || entries.filter((item) => item.role === 'lead').length !== 1) throw new ResearchSpaceError('VALIDATION_ERROR', '项目必须且只能有一位 lead 导师');
   for (const item of entries) professor(database, item.professorId);
-  if (!isAdmin(actor, database) && (entries.length !== 1 || entries[0].role !== 'lead' || !database.prepare('SELECT 1 FROM research_professors WHERE id=? AND user_id=?').get(entries[0].professorId, actor))) {
+  if (!isResearchPublisher(actor, database) && (entries.length !== 1 || entries[0].role !== 'lead' || !database.prepare('SELECT 1 FROM research_professors WHERE id=? AND user_id=?').get(entries[0].professorId, actor))) {
     throw new ResearchSpaceError('FORBIDDEN', '导师本人只能将自己设为项目 lead');
   }
   return entries;
@@ -128,14 +124,17 @@ function replaceProjectProfessors(database: Database.Database, projectId: string
 }
 
 export function createProject(input: Record<string, unknown>, userId: string, database: Database.Database = researchDb): ProjectDto {
+  requireResearchPublisher(userId, database);
   const id = newId('project'); const now = nowIso();
   const entries = projectAssociations(input, database, userId, true);
   const starts = isoDate(input.startsOn, 'startsOn'); const ends = isoDate(input.endsOn, 'endsOn'); assertDateOrder(starts, ends, 'startsOn', 'endsOn');
   const status = enumValue(input.status, 'status', PROJECT_STATUSES, 'planned');
-  if (!isAdmin(userId, database) && status !== 'planned') throw new ResearchSpaceError('FORBIDDEN', '导师本人只能创建 planned 项目');
+  if (!isResearchPublisher(userId, database) && status !== 'planned') throw new ResearchSpaceError('FORBIDDEN', '导师本人只能创建 planned 项目');
   const run = database.transaction(() => {
-    database.prepare(`INSERT INTO research_projects (id,title,summary,details,status,starts_on,ends_on,detail_url,sort_order,source_system,external_key,version,created_at,updated_at,created_by,updated_by)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`).run(id, text(input.title, 'title', { required: true, max: 200 }), text(input.summary, 'summary'), text(input.details, 'details'), status, starts, ends, httpUrl(input.detailUrl, 'detailUrl'), integer(input.sortOrder, 'sortOrder'), text(input.sourceSystem, 'sourceSystem', { max: 100 }) || 'manual', optionalText(input.externalKey, 'externalKey', 200), now, now, userId, userId);
+    const pageId = input.pageId == null ? null : text(input.pageId, 'pageId', { max: 200 });
+    if (pageId && !database.prepare("SELECT 1 FROM pages WHERE id=? AND page_type='universal' AND visibility='public' AND deleted_at IS NULL").get(pageId)) throw new ResearchSpaceError('VALIDATION_ERROR', 'pageId 必须指向可公开访问的万能文档');
+    database.prepare(`INSERT INTO research_projects (id,title,summary,details,status,starts_on,ends_on,detail_url,page_id,sort_order,source_system,external_key,version,created_at,updated_at,created_by,updated_by)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`).run(id, text(input.title, 'title', { required: true, max: 200 }), text(input.summary, 'summary'), text(input.details, 'details'), status, starts, ends, httpUrl(input.detailUrl, 'detailUrl'), pageId, integer(input.sortOrder, 'sortOrder'), text(input.sourceSystem, 'sourceSystem', { max: 100 }) || 'manual', optionalText(input.externalKey, 'externalKey', 200), now, now, userId, userId);
     replaceProjectProfessors(database, id, entries, now);
     emitProjectEvents(database, id, 1, status, null, 'create', now);
   });
@@ -150,7 +149,8 @@ function validateProjectTransition(from: ProjectDto['status'], to: ProjectDto['s
 
 export function updateProject(id: string, input: Record<string, unknown>, userId: string, database: Database.Database = researchDb): ProjectDto {
   const current = getProjectRow(database, id);
-  if (!canManageProject(database, id, userId)) throw new ResearchSpaceError('FORBIDDEN', '仅项目 lead 或科研管理员可修改');
+  requireResearchPublisher(userId, database);
+  if (!isResearchAdministrator(userId,database) && current.created_by!==userId) throw new ResearchSpaceError('FORBIDDEN','Only the content publisher or research admin may edit this mentor project');
   assertVersion(current.version, expectedVersion(input.expectedVersion));
   const status = input.status === undefined ? current.status : enumValue(input.status, 'status', PROJECT_STATUSES); validateProjectTransition(current.status, status);
   const starts = input.startsOn === undefined ? current.starts_on : isoDate(input.startsOn, 'startsOn'); const ends = input.endsOn === undefined ? current.ends_on : isoDate(input.endsOn, 'endsOn'); assertDateOrder(starts, ends, 'startsOn', 'endsOn');
@@ -158,8 +158,10 @@ export function updateProject(id: string, input: Record<string, unknown>, userId
   const now = nowIso(); const nextVersion = current.version + 1;
   const previousProfessorIds = associations ? (database.prepare('SELECT professor_id FROM research_project_professors WHERE project_id=?').all(id) as Array<{ professor_id: string }>).map((row) => row.professor_id) : [];
   const run = database.transaction(() => {
-    database.prepare(`UPDATE research_projects SET title=?,summary=?,details=?,status=?,starts_on=?,ends_on=?,detail_url=?,sort_order=?,version=?,updated_at=?,updated_by=? WHERE id=?`).run(
-      input.title === undefined ? current.title : text(input.title, 'title', { required: true, max: 200 }), input.summary === undefined ? current.summary : text(input.summary, 'summary'), input.details === undefined ? current.details : text(input.details, 'details'), status, starts, ends, input.detailUrl === undefined ? current.detail_url : httpUrl(input.detailUrl, 'detailUrl'), input.sortOrder === undefined ? (database.prepare('SELECT sort_order FROM research_projects WHERE id=?').get(id) as { sort_order: number }).sort_order : integer(input.sortOrder, 'sortOrder'), nextVersion, now, userId, id,
+    const pageId = input.pageId === undefined ? current.page_id : input.pageId == null ? null : text(input.pageId, 'pageId', { max: 200 });
+    if (pageId && !database.prepare("SELECT 1 FROM pages WHERE id=? AND page_type='universal' AND visibility='public' AND deleted_at IS NULL").get(pageId)) throw new ResearchSpaceError('VALIDATION_ERROR', 'pageId 必须指向可公开访问的万能文档');
+    database.prepare(`UPDATE research_projects SET title=?,summary=?,details=?,status=?,starts_on=?,ends_on=?,detail_url=?,page_id=?,sort_order=?,version=?,updated_at=?,updated_by=? WHERE id=?`).run(
+      input.title === undefined ? current.title : text(input.title, 'title', { required: true, max: 200 }), input.summary === undefined ? current.summary : text(input.summary, 'summary'), input.details === undefined ? current.details : text(input.details, 'details'), status, starts, ends, input.detailUrl === undefined ? current.detail_url : httpUrl(input.detailUrl, 'detailUrl'), pageId, input.sortOrder === undefined ? (database.prepare('SELECT sort_order FROM research_projects WHERE id=?').get(id) as { sort_order: number }).sort_order : integer(input.sortOrder, 'sortOrder'), nextVersion, now, userId, id,
     );
     if (associations) replaceProjectProfessors(database, id, associations, now);
     emitProjectEvents(database, id, nextVersion, status, current.status, 'update', now, previousProfessorIds);
@@ -266,12 +268,23 @@ export const endRecruitment = (id: string, userId: string, database: Database.Da
 export const withdrawRecruitment = (id: string, userId: string, database: Database.Database = researchDb) => transitionRecruitment(id, 'withdraw', userId, database);
 
 function mapTeamPost(database: Database.Database, row: TeamPostRow, userId: string): TeamPostDto {
+  const associationType = row.association_type ?? row.target_type;
+  const author = database.prepare('SELECT name FROM users WHERE id=?').get(row.created_by) as { name: string } | undefined;
   let target: TeamPostDto['target'] = null;
   if (row.target_type === 'project' && row.project_id) { const item = database.prepare('SELECT id,title FROM research_projects WHERE id=?').get(row.project_id) as { id: string; title: string } | undefined; if (item) target = { id: item.id, label: item.title, href: makeHref('project', item.id) }; }
   if (row.target_type === 'competition' && row.competition_id) { const item = database.prepare('SELECT id,name FROM research_competitions WHERE id=?').get(row.competition_id) as { id: string; name: string } | undefined; if (item) target = { id: item.id, label: item.name, href: makeHref('competition', item.id) }; }
+  if (associationType === 'CATALOG_COMPETITION' && row.target_id) {
+    const item = database.prepare('SELECT group_key,competition_name FROM research_competition_catalog WHERE group_key=? LIMIT 1').get(row.target_id) as { group_key: string; competition_name: string } | undefined;
+    if (item) target = { id: item.group_key, label: item.competition_name, href: null };
+  }
+  if (associationType === 'ACTIVITY_POST' && row.target_id) {
+    const item = database.prepare(`SELECT a.id,a.title,a.page_id,p.space_id FROM research_activities a
+      LEFT JOIN pages p ON p.id=a.page_id AND p.visibility='public' AND p.deleted_at IS NULL WHERE a.id=? AND a.status='published'`).get(row.target_id) as { id: string; title: string; page_id: string | null; space_id: string | null } | undefined;
+    if (item) target = { id: item.id, label: item.title, href: item.page_id && item.space_id ? `/space/${encodeURIComponent(item.space_id)}/page/${encodeURIComponent(item.page_id)}` : null };
+  }
   const roles = database.prepare('SELECT role_key AS key,label FROM research_team_post_roles WHERE team_post_id=? ORDER BY sort_order,role_key').all(row.id) as Array<{ key: string; label: string }>;
   const expired = row.status === 'open' && row.expires_at !== null && row.expires_at < nowIso();
-  return { id: row.id, title: row.title, summary: row.summary, targetType: row.target_type, target, initiatorGrade: row.initiator_grade, neededRoles: roles, contact: row.contact, status: expired ? 'closed' : row.status, expiresAt: row.expires_at, canEdit: isAdmin(userId, database) || row.created_by === userId, version: row.version, updatedAt: row.updated_at };
+  return { id: row.id, title: row.title, summary: row.summary, targetType: associationType, targetId: row.target_id ?? row.competition_id ?? row.project_id, initiatorName: author?.name ?? '', target, initiatorGrade: row.initiator_grade, neededRoles: roles, contact: row.contact, status: expired ? 'closed' : row.status, expiresAt: row.expires_at, canEdit: isAdmin(userId, database) || row.created_by === userId, version: row.version, updatedAt: row.updated_at };
 }
 function getTeamPostRow(database: Database.Database, id: string): TeamPostRow {
   const row = database.prepare('SELECT * FROM research_team_posts WHERE id=?').get(id) as TeamPostRow | undefined;
@@ -303,6 +316,9 @@ export function getTeamPost(id: string, userId: string, database: Database.Datab
 }
 function teamPostInput(input: Record<string, unknown>, database: Database.Database, current?: TeamPostRow) {
   const targetType = enumValue(input.targetType === undefined ? current?.target_type : input.targetType, 'targetType', TEAM_POST_TARGET_TYPES, 'other');
+  const targetId = targetType === 'CATALOG_COMPETITION' || targetType === 'ACTIVITY_POST' ? text(input.targetId === undefined ? current?.target_id : input.targetId, 'targetId', { required: true, max: 200 }) : null;
+  if (targetType === 'CATALOG_COMPETITION' && !database.prepare('SELECT 1 FROM research_competition_catalog WHERE group_key=?').get(targetId)) throw new ResearchSpaceError('VALIDATION_ERROR', 'targetId 必须指向目录中的竞赛');
+  if (targetType === 'ACTIVITY_POST' && !database.prepare("SELECT 1 FROM research_activities WHERE id=? AND status='published' AND page_id IS NOT NULL").get(targetId)) throw new ResearchSpaceError('VALIDATION_ERROR', 'targetId 必须指向已发布且绑定文档的活动');
   const competitionId = targetType === 'competition' ? optionalText(input.competitionId === undefined ? current?.competition_id : input.competitionId, 'competitionId', 100) : null;
   const projectId = targetType === 'project' ? optionalText(input.projectId === undefined ? current?.project_id : input.projectId, 'projectId', 100) : null;
   if (targetType === 'competition' && (!competitionId || !database.prepare('SELECT 1 FROM research_competitions WHERE id=?').get(competitionId))) throw new ResearchSpaceError('VALIDATION_ERROR', 'competition target 必须指向现存竞赛');
@@ -312,14 +328,16 @@ function teamPostInput(input: Record<string, unknown>, database: Database.Databa
     const value = item as Record<string, unknown>; return { key: text(value.key, `neededRoles[${i}].key`, { required: true, max: 100 }), label: text(value.label, `neededRoles[${i}].label`, { required: true, max: 200 }), sortOrder: i };
   }) : (() => { throw new ResearchSpaceError('VALIDATION_ERROR', 'neededRoles 必须是数组'); })();
   if (roles && new Set(roles.map((role) => role.key)).size !== roles.length) throw new ResearchSpaceError('VALIDATION_ERROR', 'neededRoles.key 不能重复');
-  return { targetType, competitionId, projectId, roles };
+  return { targetType, targetId, competitionId, projectId, roles };
 }
 export function createTeamPost(input: Record<string, unknown>, userId: string, database: Database.Database = researchDb): TeamPostDto {
   const target = teamPostInput(input, database); const id = newId('team-post'); const now = nowIso(); const expires = isoDateTime(input.expiresAt, 'expiresAt');
   const status = enumValue(input.status, 'status', TEAM_POST_STATUSES, 'open'); if (status === 'closed' || status === 'withdrawn') throw new ResearchSpaceError('INVALID_TRANSITION', '新组队招募只能是 draft 或 open');
   const tx = database.transaction(() => {
-    database.prepare(`INSERT INTO research_team_posts (id,created_by,target_type,competition_id,project_id,title,summary,initiator_grade,contact,status,expires_at,version,created_at,updated_at,updated_by)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)`).run(id,userId,target.targetType,target.competitionId,target.projectId,text(input.title,'title',{required:true,max:200}),text(input.summary,'summary'),text(input.initiatorGrade,'initiatorGrade',{max:100}),text(input.contact,'contact'),status,expires,now,now,userId);
+    const legacyType = target.targetType === 'CATALOG_COMPETITION' || target.targetType === 'ACTIVITY_POST' ? 'other' : target.targetType;
+    const associationType = legacyType === 'other' && target.targetId ? target.targetType : null;
+    database.prepare(`INSERT INTO research_team_posts (id,created_by,target_type,association_type,target_id,competition_id,project_id,title,summary,initiator_grade,contact,status,expires_at,version,created_at,updated_at,updated_by)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)`).run(id,userId,legacyType,associationType,target.targetId,target.competitionId,target.projectId,text(input.title,'title',{required:true,max:200}),text(input.summary,'summary'),text(input.initiatorGrade,'initiatorGrade',{max:100}),text(input.contact,'contact'),status,expires,now,now,userId);
     const insert = database.prepare('INSERT INTO research_team_post_roles (team_post_id,role_key,label,sort_order) VALUES (?,?,?,?)'); target.roles?.forEach((role) => insert.run(id,role.key,role.label,role.sortOrder));
   }); tx(); return getTeamPost(id,userId,database);
 }
@@ -330,7 +348,9 @@ export function updateTeamPost(id: string, input: Record<string, unknown>, userI
   if (status !== current.status && !transitions[current.status].includes(status)) throw new ResearchSpaceError('INVALID_TRANSITION',`组队招募不能从 ${current.status} 变为 ${status}`);
   const target = teamPostInput(input,database,current); const now=nowIso(); const expires=input.expiresAt===undefined?current.expires_at:isoDateTime(input.expiresAt,'expiresAt');
   const tx=database.transaction(()=>{
-    database.prepare(`UPDATE research_team_posts SET target_type=?,competition_id=?,project_id=?,title=?,summary=?,initiator_grade=?,contact=?,status=?,expires_at=?,version=version+1,updated_at=?,updated_by=? WHERE id=?`).run(target.targetType,target.competitionId,target.projectId,input.title===undefined?current.title:text(input.title,'title',{required:true,max:200}),input.summary===undefined?current.summary:text(input.summary,'summary'),input.initiatorGrade===undefined?current.initiator_grade:text(input.initiatorGrade,'initiatorGrade',{max:100}),input.contact===undefined?current.contact:text(input.contact,'contact'),status,expires,now,userId,id);
+    const legacyType = target.targetType === 'CATALOG_COMPETITION' || target.targetType === 'ACTIVITY_POST' ? 'other' : target.targetType;
+    const associationType = legacyType === 'other' && target.targetId ? target.targetType : null;
+    database.prepare(`UPDATE research_team_posts SET target_type=?,association_type=?,target_id=?,competition_id=?,project_id=?,title=?,summary=?,initiator_grade=?,contact=?,status=?,expires_at=?,version=version+1,updated_at=?,updated_by=? WHERE id=?`).run(legacyType,associationType,target.targetId,target.competitionId,target.projectId,input.title===undefined?current.title:text(input.title,'title',{required:true,max:200}),input.summary===undefined?current.summary:text(input.summary,'summary'),input.initiatorGrade===undefined?current.initiator_grade:text(input.initiatorGrade,'initiatorGrade',{max:100}),input.contact===undefined?current.contact:text(input.contact,'contact'),status,expires,now,userId,id);
     if(target.roles){database.prepare('DELETE FROM research_team_post_roles WHERE team_post_id=?').run(id);const ins=database.prepare('INSERT INTO research_team_post_roles (team_post_id,role_key,label,sort_order) VALUES (?,?,?,?)');target.roles.forEach(role=>ins.run(id,role.key,role.label,role.sortOrder));}
   }); tx(); return getTeamPost(id,userId,database);
 }

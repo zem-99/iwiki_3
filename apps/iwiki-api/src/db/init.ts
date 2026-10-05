@@ -1007,6 +1007,11 @@ export function resetDatabase() {
     'research_directions',
     'research_professors',
     'research_import_runs',
+    // C13R additive permission/catalog extension (see research-space domain contract).
+    'research_catalog_import_state',
+    'research_competition_catalog',
+    'research_space_role_memberships',
+    'research_space_publishers',
     'audit_logs',
     'page_annotations',
     'page_comments',
