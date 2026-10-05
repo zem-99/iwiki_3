@@ -376,6 +376,7 @@ C04 导师+方向后端 C05 组会后端 C06 项目竞赛后端 C07 文档Adapte
 必须满足：
 
 - C10~C15 均 MERGED
+- 产品修订任务 C13R 已从包含 C14/C15 的最新 master 开发、review 并 MERGED
 - 四个模块页面都能加载
 - 导师卡片能进万能文档
 - 权限链路可验证
@@ -928,6 +929,31 @@ C03~C08 基本稳定。
 11. 不内置虚假真实数据。
 12. 如产品方提供真实文件，再用相同 importer 导入。
 13. 补必要的管理员维护 API/UI 缺口。
+
+---
+
+# 22R. C13R：Projects Hub Revision
+
+## 依赖
+
+C14、C15 已进入最新 master；正式 UI reference 与竞赛 Excel 已进入仓库。
+
+## 目标
+
+按最终产品修订重构项目与竞赛模块，不把新增业务开发转移给 C16：
+
+1. 首页只保留四个入口卡片：竞赛列表、竞赛 / 活动、组队广场、导师项目；PC 2×2，Mobile 单列。
+2. 竞赛列表从 `docs/research-space/data/学生竞赛列表_2025_补充上一届举办时间.xlsx` 完整导入并显示科技类、非科技类两张分组表格；不伪造数据。
+3. 竞赛 / 活动独立页面使用卡片流，`pageId` 必填，卡片直接进入万能文档，不新增 ActivityDetail。
+4. 组队广场复用 team-post，稳定保存 `targetType + targetId`，区分 `CATALOG_COMPETITION` 与 `ACTIVITY_POST`，卡片内完整展示信息且不新增自定义详情页。
+5. 导师项目独立页面复用相同卡片与发布体验，`pageId` 可选；无文档时不输出死链接。
+6. 发布、编辑、撤销竞赛 / 活动和导师项目只允许后端强制校验的 research publisher；不得 hardcode 用户名或用户 ID，前端只消费 capability。
+7. 继续保留业务 DB -> outbox -> C14 managed section sync -> 导师万能文档链路，不放宽 ACL，不覆盖人工正文。
+8. 前端以 `frontend-design-spec.md` 和 `docs/research-space/ui-reference/projects-competitions.png` 为最终规范，不做大规模架构重构。
+
+## 验收
+
+focused tests、API build、web build 通过；写出 `docs/research-space/handoffs/C13R.md`，经 M0 review 后本地 merge。C13R merge 前不得启动 C16。
 
 ---
 
