@@ -6,6 +6,7 @@ import { ResearchApiError, researchSpaceApi } from '@/services/research-space-ap
 import { useAuthStore } from '@/stores/auth';
 import { useWikiStore } from '@/stores/wiki';
 import type { ActivityDto, CompetitionDto, ProjectDto, RecruitmentDto, TeamPostDto } from '@/types/research-space';
+import { canShowEditAction, projectsDetailPath, projectsStatusLabel as statusLabel } from './projects-view-model';
 
 type Resource = 'recruitment' | 'project' | 'competition' | 'activity';
 const props = defineProps<{ resource?: Resource }>();
@@ -51,8 +52,10 @@ const filteredTeamPosts = computed(() => filterRows(teamPosts.value, (item) => `
 const detailTitle = computed(() => detail.value ? ('name' in detail.value ? detail.value.name : detail.value.title) : '');
 const canEditDetail = computed(() => {
   if (!detail.value) return false;
-  if (isAdmin.value) return true;
-  return 'canEdit' in detail.value && detail.value.canEdit;
+  if ('professor' in detail.value) return canShowEditAction('recruitment', isAdmin.value, detail.value.canEdit);
+  if ('professors' in detail.value) return canShowEditAction('project', isAdmin.value);
+  if ('name' in detail.value) return canShowEditAction('competition', isAdmin.value);
+  return canShowEditAction('activity', isAdmin.value);
 });
 
 function filterRows<T>(rows: T[], getText: (row: T) => string) {
@@ -182,10 +185,6 @@ function dateLabel(value: string | null | undefined) {
   const date = new Date(value);
   return Number.isNaN(date.valueOf()) ? value : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: value.includes('T') ? 'short' : undefined }).format(date);
 }
-function statusLabel(status: string) {
-  const labels: Record<string, string> = { active: '进行中', planned: '筹备中', completed: '已完成', published: '报名中', draft: '草稿', ended: '已结束', cancelled: '已取消', open: '招募中', closed: '已满员', withdrawn: '已撤回' };
-  return labels[status] || status;
-}
 function goBack() { if (window.history.length > 1) void router.back(); else void router.push('/research/projects'); }
 </script>
 
@@ -206,7 +205,7 @@ function goBack() { if (window.history.length > 1) void router.back(); else void
           <section v-if="detail.neededRoles.length" class="tag-list"><span v-for="role in detail.neededRoles" :key="role" class="tag">{{ role }}</span></section>
           <section v-if="detail.details" class="detail-section"><h2>详细介绍</h2><p class="prewrap">{{ detail.details }}</p></section>
           <section v-if="detail.contact" class="detail-section"><h2>联系方式</h2><p>{{ detail.contact }}</p></section>
-          <div v-if="detail.canEdit" class="action-row"><button v-if="detail.status === 'draft'" class="primary-button" type="button" @click="transitionRecruitment('publish')">发布招募</button><button v-if="detail.status === 'published'" class="secondary-button" type="button" @click="transitionRecruitment('end')">结束招募</button><button v-if="detail.status === 'draft' || detail.status === 'published'" class="quiet-button" type="button" @click="transitionRecruitment('withdraw')">撤回</button></div>
+          <div v-if="canEditDetail" class="action-row"><button v-if="detail.status === 'draft'" class="primary-button" type="button" @click="transitionRecruitment('publish')">发布招募</button><button v-if="detail.status === 'published'" class="secondary-button" type="button" @click="transitionRecruitment('end')">结束招募</button><button v-if="detail.status === 'draft' || detail.status === 'published'" class="quiet-button" type="button" @click="transitionRecruitment('withdraw')">撤回</button></div>
         </template>
         <template v-else-if="'professors' in detail">
           <p class="detail-card__lead">{{ detail.summary }}</p><div class="meta-row"><span>{{ detail.professors.map((p) => `${p.name}（${p.role === 'lead' ? '负责人' : '成员'}）`).join('、') }}</span><span>{{ statusLabel(detail.status) }}</span><span>{{ dateLabel(detail.startsOn) }}<template v-if="detail.endsOn"> — {{ dateLabel(detail.endsOn) }}</template></span></div>
@@ -238,21 +237,21 @@ function goBack() { if (window.history.length > 1) void router.back(); else void
       <ResearchState v-else-if="loadError" :kind="loadError instanceof ResearchApiError && loadError.status === 403 ? 'forbidden' : 'error'" title="项目与竞赛信息暂时无法加载" description="请稍后重试；如果问题持续，请联系科研空间管理员。" @retry="loadDashboard" />
       <template v-else>
         <section id="competitions" class="content-section"><div class="section-heading"><div><span class="section-kicker">长期关注</span><h2>固定竞赛</h2></div><span class="section-count">{{ filteredCompetitions.length }}</span></div>
-          <div v-if="filteredCompetitions.length" class="card-grid"><article v-for="item in filteredCompetitions" :key="item.id" class="content-card"><div class="card-topline"><span class="tag">{{ item.category || '竞赛' }}</span><span v-if="item.isFeatured" class="featured">推荐</span></div><h3><RouterLink :to="`/research/competitions/${encodeURIComponent(item.id)}`">{{ item.name }}</RouterLink></h3><p>{{ item.summary || '赛事简介待补充。' }}</p><div class="card-meta"><span>{{ item.typicalSchedule || '时间以官方通知为准' }}</span><span v-if="item.bonusInfo">{{ item.bonusInfo }}</span></div><RouterLink class="card-link" :to="`/research/competitions/${encodeURIComponent(item.id)}`">查看详情 →</RouterLink></article></div>
+          <div v-if="filteredCompetitions.length" class="card-grid"><article v-for="item in filteredCompetitions" :key="item.id" class="content-card"><div class="card-topline"><span class="tag">{{ item.category || '竞赛' }}</span><span v-if="item.isFeatured" class="featured">推荐</span></div><h3><RouterLink :to="projectsDetailPath('competition', item.id)">{{ item.name }}</RouterLink></h3><p>{{ item.summary || '赛事简介待补充。' }}</p><div class="card-meta"><span>{{ item.typicalSchedule || '时间以官方通知为准' }}</span><span v-if="item.bonusInfo">{{ item.bonusInfo }}</span></div><RouterLink class="card-link" :to="projectsDetailPath('competition', item.id)">查看详情 →</RouterLink></article></div>
           <p v-else class="section-empty">暂无符合条件的固定竞赛。</p>
         </section>
         <section id="activities" class="content-section"><div class="section-heading"><div><span class="section-kicker">近期动态</span><h2>竞赛 / 活动 / 讲座</h2></div><span class="section-count">{{ filteredActivities.length }}</span></div>
-          <div v-if="filteredActivities.length" class="card-grid"> <article v-for="item in filteredActivities" :key="item.id" class="content-card"><div class="card-topline"><span class="tag tag--blue">{{ item.activityType === 'lecture' ? '讲座' : item.activityType === 'competition' ? '竞赛' : item.activityType === 'activity' ? '活动' : '其他' }}</span><span class="source-label">{{ item.sourceName || '来源待补充' }}</span></div><h3><RouterLink :to="`/research/activities/${encodeURIComponent(item.id)}`">{{ item.title }}</RouterLink></h3><p>{{ item.summary || '活动简介待补充。' }}</p><div class="card-meta"><span>{{ dateLabel(item.startsAt) }}</span><span>{{ statusLabel(item.status) }}</span></div><RouterLink class="card-link" :to="`/research/activities/${encodeURIComponent(item.id)}`">查看详情 →</RouterLink></article></div>
+          <div v-if="filteredActivities.length" class="card-grid"> <article v-for="item in filteredActivities" :key="item.id" class="content-card"><div class="card-topline"><span class="tag tag--blue">{{ item.activityType === 'lecture' ? '讲座' : item.activityType === 'competition' ? '竞赛' : item.activityType === 'activity' ? '活动' : '其他' }}</span><span class="source-label">{{ item.sourceName || '来源待补充' }}</span></div><h3><RouterLink :to="projectsDetailPath('activity', item.id)">{{ item.title }}</RouterLink></h3><p>{{ item.summary || '活动简介待补充。' }}</p><div class="card-meta"><span>{{ dateLabel(item.startsAt) }}</span><span>{{ statusLabel(item.status) }}</span></div><RouterLink class="card-link" :to="projectsDetailPath('activity', item.id)">查看详情 →</RouterLink></article></div>
           <p v-else class="section-empty">暂无近期活动或讲座。</p>
         </section>
         <section id="opportunities" class="content-section"><div class="section-heading"><div><span class="section-kicker">导师与课题组</span><h2>教师项目 / 课题招募</h2></div><span class="section-count">{{ filteredProjects.length + filteredRecruitments.length }}</span></div>
           <div v-if="filteredProjects.length || filteredRecruitments.length" class="card-grid">
-            <article v-for="item in filteredProjects" :key="`project-${item.id}`" class="content-card"><div class="card-topline"><span class="tag tag--green">教师项目</span><span class="status-pill">{{ statusLabel(item.status) }}</span></div><h3><RouterLink :to="`/research/projects/${encodeURIComponent(item.id)}`">{{ item.title }}</RouterLink></h3><p>{{ item.summary || '项目介绍待补充。' }}</p><div class="card-meta"><span>{{ item.professors.map((p) => p.name).join('、') || '导师待补充' }}</span><span>{{ dateLabel(item.startsOn) }}</span></div><RouterLink class="card-link" :to="`/research/projects/${encodeURIComponent(item.id)}`">查看详情 →</RouterLink></article>
-            <article v-for="item in filteredRecruitments" :key="`recruitment-${item.id}`" class="content-card"><div class="card-topline"><span class="tag tag--amber">课题招募</span><span class="status-pill">{{ statusLabel(item.status) }}</span></div><h3><RouterLink :to="item.href">{{ item.title }}</RouterLink></h3><p>{{ item.summary || item.requirements || '招募详情请打开查看。' }}</p><div class="card-meta"><span>{{ item.professor.name }}</span><span>截止：{{ dateLabel(item.deadlineAt) }}</span></div><RouterLink class="card-link" :to="item.href">查看详情 →</RouterLink></article>
+            <article v-for="item in filteredProjects" :key="`project-${item.id}`" class="content-card"><div class="card-topline"><span class="tag tag--green">教师项目</span><span class="status-pill">{{ statusLabel(item.status) }}</span></div><h3><RouterLink :to="projectsDetailPath('project', item.id)">{{ item.title }}</RouterLink></h3><p>{{ item.summary || '项目介绍待补充。' }}</p><div class="card-meta"><span>{{ item.professors.map((p) => p.name).join('、') || '导师待补充' }}</span><span>{{ dateLabel(item.startsOn) }}</span></div><RouterLink class="card-link" :to="projectsDetailPath('project', item.id)">查看详情 →</RouterLink></article>
+            <article v-for="item in filteredRecruitments" :key="`recruitment-${item.id}`" class="content-card"><div class="card-topline"><span class="tag tag--amber">课题招募</span><span class="status-pill">{{ statusLabel(item.status) }}</span></div><h3><RouterLink :to="projectsDetailPath('recruitment', item.id)">{{ item.title }}</RouterLink></h3><p>{{ item.summary || item.requirements || '招募详情请打开查看。' }}</p><div class="card-meta"><span>{{ item.professor.name }}</span><span>截止：{{ dateLabel(item.deadlineAt) }}</span></div><RouterLink class="card-link" :to="projectsDetailPath('recruitment', item.id)">查看详情 →</RouterLink></article>
           </div><p v-else class="section-empty">暂无公开项目或招募。</p>
         </section>
         <section id="team-posts" class="content-section"><div class="section-heading"><div><span class="section-kicker">寻找队友</span><h2>组队广场</h2></div><span class="section-count">{{ filteredTeamPosts.length }}</span></div>
-          <div v-if="filteredTeamPosts.length" class="card-grid"><article v-for="item in filteredTeamPosts" :id="`team-${item.id}`" :key="item.id" class="content-card team-card"><div class="card-topline"><span class="tag tag--blue">{{ item.target?.label || (item.targetType === 'competition' ? '竞赛组队' : item.targetType === 'project' ? '项目组队' : '自由组队') }}</span><span class="status-pill">{{ statusLabel(item.status) }}</span></div><h3>{{ item.title }}</h3><p>{{ item.summary || '发起人尚未填写详细说明。' }}</p><div class="role-tags"><span v-for="role in item.neededRoles" :key="role.key" class="tag">缺 {{ role.label }}</span><span v-if="!item.neededRoles.length" class="muted">暂无角色缺口说明</span></div><div class="card-meta"><span>{{ item.initiatorGrade || '年级待补充' }}</span><span>截止：{{ dateLabel(item.expiresAt) }}</span></div><div class="contact-row"><span>联系发起人</span><strong>{{ item.contact || '请登录后查看详情' }}</strong></div><button v-if="item.canEdit" class="quiet-button post-edit" type="button" @click="openEditTeamPost(item)">编辑这条组队帖</button></article></div>
+          <div v-if="filteredTeamPosts.length" class="card-grid"><article v-for="item in filteredTeamPosts" :id="`team-${item.id}`" :key="item.id" class="content-card team-card"><div class="card-topline"><span class="tag tag--blue">{{ item.target?.label || (item.targetType === 'competition' ? '竞赛组队' : item.targetType === 'project' ? '项目组队' : '自由组队') }}</span><span class="status-pill">{{ statusLabel(item.status) }}</span></div><h3>{{ item.title }}</h3><p>{{ item.summary || '发起人尚未填写详细说明。' }}</p><div class="role-tags"><span v-for="role in item.neededRoles" :key="role.key" class="tag">缺 {{ role.label }}</span><span v-if="!item.neededRoles.length" class="muted">暂无角色缺口说明</span></div><div class="card-meta"><span>{{ item.initiatorGrade || '年级待补充' }}</span><span>截止：{{ dateLabel(item.expiresAt) }}</span></div><div class="contact-row"><span>联系发起人</span><strong>{{ item.contact || '请登录后查看详情' }}</strong></div><button v-if="canShowEditAction('team-post', isAdmin, item.canEdit)" class="quiet-button post-edit" type="button" @click="openEditTeamPost(item)">编辑这条组队帖</button></article></div>
           <p v-else class="section-empty">暂无开放组队帖，发布一条招募队友吧。</p>
         </section>
       </template>
