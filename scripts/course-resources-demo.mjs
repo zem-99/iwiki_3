@@ -6,7 +6,7 @@
  * Optional: --api-port=3101 --web-port=5179. Never loads a real .env or database.
  */
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, createWriteStream, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, copyFileSync, createWriteStream, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,7 @@ import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import AdmZip from 'adm-zip';
+import { PDFDocument, rgb } from 'pdf-lib';
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = new Set(process.argv.slice(2));
@@ -62,7 +63,7 @@ for (const [id, name] of [['course-demo-author', '课程演示贡献者（隔离
 db.prepare("INSERT INTO platform_admins(oauth_id,added_at) VALUES ('course-demo-admin',?)").run(new Date().toISOString());
 db.prepare("INSERT INTO teams(id,name) VALUES ('course-demo-team','课程模块隔离验收')").run();
 for (const [id, name, parent] of [['course-demo-root', '课程教学资源库（本地验收）', null], ['course-demo-g1', '大一', 'course-demo-root'], ['course-demo-g2', '大二', 'course-demo-root'], ['course-demo-g3', '大三', 'course-demo-root']]) {
-  db.prepare('INSERT INTO spaces(id,team_id,name,visibility,updated_at,owner_id,parent_id) VALUES (?,?,?,?,?,?,?)').run(id, 'course-demo-team', name, 'public', '2026-10-05', 'course-demo-admin', parent);
+  db.prepare('INSERT INTO spaces(id,team_id,name,visibility,updated_at,owner_id,parent_id,is_root) VALUES (?,?,?,?,?,?,?,?)').run(id, 'course-demo-team', name, 'public', '2026-10-05', 'course-demo-admin', parent, parent === null ? 1 : 0);
 }
 db.close();
 
@@ -115,17 +116,26 @@ try {
   await json('/course-resources/libraries/course-demo-library', { actor: 'course-demo-admin', method: 'PUT', body: {
     expectedVersion: 0, rootSpaceId: 'course-demo-root', gradeSpaceIds: { 大一: 'course-demo-g1', 大二: 'course-demo-g2', 大三: 'course-demo-g3' }, enabled: true, attachmentMode: 'verified', maintainerIds: ['course-demo-admin'],
   } });
+  const bootstrap = await json('/bootstrap');
+  assert.equal(bootstrap.spaces.find(space => space.id === 'course-demo-root')?.isRoot, true, 'Demo library must remain reachable from the native knowledge list');
   const course = await json('/course-resources/libraries/course-demo-library/courses', { method: 'POST', body: { grade: '大一', name: '数据结构', introduction: '这是一段用于验收展开、收起交互的长课程简介。课程包括线性表、树、图、查找和排序，资料文件均由隔离测试脚本通过真实上传接口创建。'.repeat(8) } });
   const shortCourse = await json('/course-resources/libraries/course-demo-library/courses', { method: 'POST', body: { grade: '大二', name: '数据库系统', introduction: '用于验收短简介与课程名称卡片。' } });
   const teacher = await json('/course-resources/libraries/course-demo-library/teachers', { method: 'POST', body: { name: '演示教师' } });
   const resources = [];
+  const pdf = await PDFDocument.create();
+  const pdfPage = pdf.addPage([480, 300]);
+  pdfPage.drawRectangle({x:0,y:0,width:480,height:300,color:rgb(0.95,0.97,1)});
+  pdfPage.drawText('Private Course PDF Preview', {x:35,y:240,size:24,color:rgb(0.07,0.2,0.4)});
+  pdfPage.drawText('Isolated fixture. Real authenticated upload and download.', {x:35,y:195,size:13});
+  pdfPage.drawText('No real user documents or credentials are used.', {x:35,y:166,size:13});
   const sourceFiles = [
-    { name: '数据结构-第一章.txt', title: '第一章 链表与数组', kind: '课件', sequence: 1, text: '【隔离验收文件 1】\n链表与数组：真实 HTTP 上传、私有持久化、课程登记和批量下载。\n' },
-    { name: '数据结构-练习题.txt', title: '第一章 练习题', kind: '真题', sequence: null, text: '【隔离验收文件 2】\n比较顺序表和链表的插入复杂度。此文件不含真实用户资料。\n' },
+    { name: '数据结构-第一章.pdf', title: '第一章 PDF 课件', kind: '课件', sequence: 1, mime:'application/pdf', bytes:Buffer.from(await pdf.save()) },
+    { name: '数据结构-示意图.png', title: '课程 PNG 示意图', kind: '其他', sequence: null, mime:'image/png', bytes:readFileSync(join(repository,'apps/iwiki-web/src/assets/course-resources/course-calculus-icon.png')) },
+    { name: '数据结构-练习题.txt', title: '第一章 练习题', kind: '真题', sequence: null, mime:'text/plain', bytes:Buffer.from('【隔离验收文本】\n比较顺序表和链表的插入复杂度。此文件不含真实用户资料。\n') },
   ];
   for (const [index, file] of sourceFiles.entries()) {
-    const bytes = Buffer.from(file.text); const filePath = join(filesDir, file.name); writeFileSync(filePath, bytes);
-    const upload = await fetch(apiBase + `/course-resources/courses/${course.id}/uploads`, { method: 'POST', headers: { Authorization: 'Bearer course-demo-author', 'Content-Type': 'text/plain', 'X-Filename': encodeURIComponent(file.name) }, body: bytes });
+    const bytes = file.bytes; const filePath = join(filesDir, file.name); writeFileSync(filePath, bytes);
+    const upload = await fetch(apiBase + `/course-resources/courses/${course.id}/uploads`, { method: 'POST', headers: { Authorization: 'Bearer course-demo-author', 'Content-Type': file.mime, 'X-Filename': encodeURIComponent(file.name) }, body: bytes });
     assert.equal(upload.status, 201, await upload.clone().text());
     const receipt = await upload.json(); assert.equal('url' in receipt, false);
     const registration = await json('/course-resources/resources', { method: 'POST', body: { courseId: course.id, teacherId: teacher.id, year: 2026, semester: '秋', kind: file.kind, title: file.title, sequence: file.sequence, note: '隔离验收文件，经课程专用私有上传接口登记。', upload: { filename: receipt.filename, originalName: receipt.name, mime: receipt.type }, idempotencyKey: `demo-upload-${index}`, overrideDuplicate: false, duplicateNote: '' } });
@@ -134,7 +144,7 @@ try {
     assert.equal(sha256(Buffer.from(await downloaded.arrayBuffer())), sha256(bytes));
   }
   const detail = await json('/course-resources/courses/' + course.id);
-  assert.equal(detail.resources.length, 2); assert.equal(detail.indexSync, 'synced');
+  assert.equal(detail.resources.length, 3); assert.equal(detail.indexSync, 'synced');
   const pageResponse = await json('/pages/' + course.indexPageId);
   const page = pageResponse.page ?? pageResponse;
   for (const resource of resources) {
@@ -145,11 +155,15 @@ try {
   assert.equal(listed.filter(item => item.id === course.id && item.indexPageId === course.indexPageId).length, 1);
   const zip = await request('/course-resources/downloads/zip', { actor: 'course-demo-reader', method: 'POST', body: { resourceIds: resources.map(resource => resource.id) } });
   const archive = new AdmZip(Buffer.from(await zip.arrayBuffer()));
-  assert.equal(archive.getEntries().length, 2);
+  assert.equal(archive.getEntries().length, 3);
   for (const resource of resources) assert.equal(sha256(archive.readFile(resource.downloadName)), resource.sha256);
   const replacementPath = join(filesDir, '用于前端替换验收.txt');
   writeFileSync(replacementPath, '【隔离验收替换文件】通过维护资料信息对话框选择本文件，确认私有替换流程。\n');
   if (withWeb) {
+    // Same asset as the existing copy-pdf-worker build script; no CDN is needed by course previews.
+    mkdirSync(join(repository,'apps/iwiki-web/public'), {recursive:true});
+    copyFileSync(join(repository,'node_modules/pdfjs-dist/build/pdf.worker.min.mjs'),join(repository,'apps/iwiki-web/public/pdf.worker.min.mjs'));
+    copyFileSync(join(repository,'node_modules/pdfjs-dist/build/pdf.worker.min.mjs'),join(repository,'apps/iwiki-web/public/pdf.worker.min.js'));
     const web = launch('web', [resolve(repository, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', String(webPort)], join(repository, 'apps/iwiki-web'));
     await waitFor(web, webBase, 'Local:');
   }
@@ -160,7 +174,7 @@ try {
   };
   writeFileSync(join(temp, 'fixture.json'), JSON.stringify(fixture, null, 2));
   console.log('COURSE_DEMO_FIXTURE=' + join(temp, 'fixture.json'));
-  console.log('COURSE_DEMO_RESULT=' + JSON.stringify({ productionComposition: true, uploadedFiles: 2, managedIndexes: 1, documentLinks: 2, zipEntries: 2, zipHashesMatch: true, sharedUploadFallback: false }));
+  console.log('COURSE_DEMO_RESULT=' + JSON.stringify({ productionComposition: true, uploadedFiles: 3, managedIndexes: 1, documentLinks: 3, zipEntries: 3, zipHashesMatch: true, sharedUploadFallback: false, previewFormats: ['pdf','png','txt'] }));
   if (!checkOnly) {
     console.log(`Isolated API: ${apiBase}`);
     if (webBase) console.log(`Preview: ${webBase}${fixture.coursePath}`);

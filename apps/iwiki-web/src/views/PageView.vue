@@ -49,6 +49,7 @@ import type { Course, CourseContext, Grade, RegisterResult, Resource, Teacher } 
 import { useCourseLibrary } from '@/composables/course-resources/useCourseLibrary';
 import { createCourseDownloadController } from '@/services/course-resources-download';
 import CourseDocumentContent from '@/components/course-resources/CourseDocumentContent.vue';
+import CourseOriginalPreview from '@/components/course-resources/CourseOriginalPreview.vue';
 import CourseContributionModal from '@/components/course-resources/CourseContributionModal.vue';
 import CourseMaintenanceModal from '@/components/course-resources/CourseMaintenanceModal.vue';
 import ResourceReportModal from '@/components/course-resources/ResourceReportModal.vue';
@@ -1974,6 +1975,7 @@ function formatReadTime(readAt: string): string {
         </div>
         <p v-if="courseContext?.library && courseNotice" class="course-host-notice" role="status">{{ courseNotice }}</p>
         <p v-if="courseContext?.kind === 'resource' && courseState.downloadNotice.value" class="course-host-notice" role="status">{{ courseState.downloadNotice.value }}</p>
+        <CourseOriginalPreview v-if="registeredResource && !courseContextLoading && !courseContextError && !isEditorHost" :key="registeredResource.id + ':' + registeredResource.version" :resource="registeredResource" :client="api" :enabled="Boolean(courseState.library.value?.enabled && courseState.library.value.attachmentMode === 'verified')" @download="downloadCourseResources([$event])" />
         <!-- 共享在线文档（collab）：有权限时正文即编辑器；普通文档走独立编辑页 -->
         <div
           v-if="isEditorHost"

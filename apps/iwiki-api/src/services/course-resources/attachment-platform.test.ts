@@ -221,7 +221,11 @@ test('production composition enables the real private adapter and survives a ser
   db.prepare("INSERT INTO users(id,name,oauth_id) VALUES ('production-author','Local HTTP test','production-author')").run();
   const base=`http://127.0.0.1:${port}`;
   async function start(extra:Record<string,string> = {}) {
-    const child=spawn(process.execPath,['--import','tsx','apps/iwiki-api/src/index.ts'],{cwd:process.cwd(),env:{...process.env,PORT:String(port),NODE_ENV:'test',PLATFORM_ADMIN_OAUTH_IDS:'admin',STATIC_DIR:join(root,'no-web'),...extra},stdio:['ignore','pipe','pipe']});
+    const environment:Record<string,string>={};
+    for(const key of ['PATH','HOME','USER','USERNAME','TMPDIR','TEMP','TMP','SystemRoot','SYSTEMROOT','COMSPEC','WINDIR','LANG','LC_ALL','IWIKI_DATA_DIR','IWIKI_UPLOAD_DIR','IWIKI_COURSE_UPLOAD_DIR','IWIKI_ENV_FILE']) {
+      if(process.env[key]!==undefined)environment[key]=process.env[key]!;
+    }
+    const child=spawn(process.execPath,['--import','tsx','apps/iwiki-api/src/index.ts'],{cwd:process.cwd(),env:{...environment,PORT:String(port),NODE_ENV:'test',PLATFORM_ADMIN_OAUTH_IDS:'admin',STATIC_DIR:join(root,'no-web'),...extra},stdio:['ignore','pipe','pipe']});
     let output='';child.stdout.on('data',chunk=>{output+=String(chunk);});child.stderr.on('data',chunk=>{output+=String(chunk);});
     for(let i=0;i<200;i++){
       if(child.exitCode!==null)assert.fail('Production server exited: '+output.slice(-3000));
@@ -343,5 +347,20 @@ test('same-length on-disk corruption cannot masquerade as the uploaded original'
     writeFileSync(join(f.attachments.privateRoot,receipt.filename),'evil');
     assert.equal((await f.call(`/resources/${resource.id}/file`)).status,404);
     assert.equal((await f.register(receipt)).status,404);
+  }finally{await f.close();}
+});
+
+test('master !72 image resolver can still read shared images but cannot read private course originals',async()=>{
+  const f=await fixture();
+  try{
+    const {resolveImageToDataUrl,ImageResolveError}=await import('../agent/image-resolver.js');
+    const png=Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),Buffer.alloc(64,7)]);
+    writeFileSync(join(getUploadDir(),'shared-compatibility.png'),png);
+    assert.equal((await resolveImageToDataUrl('/api/uploads/files/shared-compatibility.png',{allowRemote:false})).dataUrl,'data:image/png;base64,'+png.toString('base64'));
+    const uploaded=await f.upload(png,'author',f.course.id,'private-image.png');assert.equal(uploaded.status,201);const receipt=await uploaded.json();
+    const registered=await f.register(receipt);assert.equal(registered.status,201);const resource=(await registered.json()).resource as Resource;
+    await assert.rejects(resolveImageToDataUrl('/api/uploads/files/'+receipt.filename,{allowRemote:false}),error=>{assert.ok(error instanceof ImageResolveError);assert.equal(error.reason,'not_found');return true;});
+    await assert.rejects(resolveImageToDataUrl('/api/course-resources/resources/'+resource.id+'/file',{allowRemote:false}),error=>{assert.ok(error instanceof ImageResolveError);assert.equal(error.reason,'remote_disabled');return true;});
+    const download=await f.call('/resources/'+resource.id+'/file');assert.equal(download.status,200);assert.equal(hash(Buffer.from(await download.arrayBuffer())),hash(png));
   }finally{await f.close();}
 });

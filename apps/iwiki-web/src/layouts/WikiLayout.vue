@@ -13,10 +13,15 @@ import PageCreateMenu from '@/components/PageCreateMenu.vue';
 import DraftResumeModal from '@/components/DraftResumeModal.vue';
 import { useOnboardingStore } from '@/stores/onboarding';
 import { useBuildWatcher } from '@/composables/useBuildWatcher';
+import { api } from '@/services/api';
+import CourseNavigation from '@/components/course-resources/CourseNavigation.vue';
+import { useCourseNavigationContext } from '@/composables/course-resources/useCourseNavigationContext';
 
 const route = useRoute();
 const ui = useWikiUiStore();
 const onboarding = useOnboardingStore();
+const navigationRoute = computed(() => ({ name: String(route.name), spaceId: route.params.spaceId as string | undefined, pageId: route.params.pageId as string | undefined }));
+const { rootSpaceId: courseRootSpaceId, shellActive: showBusinessShell } = useCourseNavigationContext(navigationRoute, api.getCourseContext);
 /** 部署了新版本时提示刷新，避免用户一直跑着旧代码以为改动没生效 */
 const { outdated: buildOutdated, reload: reloadBuild } = useBuildWatcher();
 const showOnboardingAi = computed(
@@ -35,6 +40,7 @@ watch(
 
 /** 文档场景才带上下文侧栏；设置类页面用整幅画布 */
 const showSidebar = computed(() =>
+  !showBusinessShell.value &&
   ['spaces', 'my-documents', 'team-templates', 'page', 'page-edit', 'space', 'space-catalog'].includes(
     String(route.name)
   )
@@ -49,6 +55,7 @@ const isDocPage = computed(() => route.name === 'page' || route.name === 'page-e
  */
 const showMobileTabBar = computed(
   () =>
+    !showBusinessShell.value &&
     !ui.searchOpen &&
     !['page', 'page-edit', 'page-conflict'].includes(String(route.name))
 );
@@ -57,21 +64,23 @@ const showMobileTabBar = computed(
 <template>
   <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar }">
     <div class="iwiki-shell">
-      <AppRail />
+      <CourseNavigation v-if="showBusinessShell" :root-space-id="courseRootSpaceId ?? undefined" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
+      <AppRail v-else />
       <WikiTreeSidebar v-if="showSidebar" />
       <div
-        v-if="showSidebar && ui.sidebarMobileOpen"
+        v-if="(showSidebar || showBusinessShell) && ui.sidebarMobileOpen"
         class="iwiki-sidebar-backdrop"
         aria-hidden="true"
         @click="ui.closeSidebarMobile()"
       />
       <div class="iwiki-column">
-        <WikiHeader :show-sidebar-toggle="showSidebar" />
+        <WikiHeader :show-sidebar-toggle="showSidebar || showBusinessShell" :business-shell="showBusinessShell" :course-root-space-id="courseRootSpaceId ?? undefined" />
         <main
           class="iwiki-main"
           :class="{
             'iwiki-main--doc': isDocPage,
-            'iwiki-main--with-sidebar': showSidebar,
+            'iwiki-main--with-sidebar': showSidebar || showBusinessShell,
+            'iwiki-main--course': showBusinessShell,
             'iwiki-main--search': ui.searchOpen,
             'iwiki-main--tabbar': showMobileTabBar,
           }"
@@ -152,6 +161,11 @@ const showMobileTabBar = computed(
 }
 .iwiki-main--doc {
   padding: 0;
+}
+.iwiki-main--course :deep(.course-host-actions) {
+  color: #52688f;
+  font-size: 15px;
+  line-height: 1.5;
 }
 .iwiki-main--search {
   padding: 0;

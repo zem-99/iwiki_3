@@ -1,69 +1,62 @@
-# Course resources acceptance
+# 课程资料模块当前验收表
 
-## Scope and evidence boundaries
+## 基准与读法
 
-The requirement matrix below summarizes the **historical pre-integration synthetic acceptance** supplied with the implementation. Local raw logs, browser traces and screenshots are not published in this repository. References such as `final-mount` identify those historical runs, not downloadable repository artifacts.
+需求来源是《课程资料板块v1.zip》中的《课程教学资源库_V1.0_产品方案.docx》，已核对三页正文、两张表及五张参考图。下表 R01–R25 沿用项目既有需求编号。原文页码/章节列出对应来源；后续已确认的四项调整及最终导航范围优先于参考图。
 
-The earlier complete suite passed **279/279 across 28 test files** under Node 18.20.2, with zero failures, skips, cancellations or todos. Earlier API and web builds exited 0. A whole-branch review found 3 Important and 1 Minor issues; the subsequent scoped review marked all four addressed. These are supplied historical records and must not be represented as fresh cloud, shared-test or production evidence.
+本轮自动化基准：课程模块 `60ef5d9`、私有上传实现 `dd52627`、最新 master `bc22d1a`（!72）、最终两按钮导航补丁，以及原生资料页 PDF/图片/纯文本预览。当前完整测试 **343/343 PASS**，失败/跳过/取消/todo 均为 0。生产组合测试使用隔离账户、真实 HTTP、SQLite 和实际文件，不使用假附件适配器。最终提交与构建记录见 [handoff](./handoff.md)。
 
-The final fixes cover duplicate-confirmation retry after a known noncommitted 409, actual platform-admin-only removal, guarded actorless host relocation, and ignoring stale removal responses after navigation. Previously recorded native 26-case, focused browser and memory-pressure evidence retain their separate source boundaries. This integration does not repeat that broad review or claim those historical browser results apply exhaustively to the new base.
+状态含义：PASS 表示对应列所述检查通过；FAIL 表示已观察到失败；NOTTESTED 表示没有本轮对应证据。自动化 PASS 不等于浏览器/设备或正式部署验收通过。Mac GUI 列在此交接时尚未运行，必须按交付后的实际记录更新，不沿用旧截图或历史 localhost 结果。
 
-Fresh cloud integration results and repeatable commands are maintained in [handoff](./handoff.md). The existing iwiki app remains the host, including its routes, sidebar/header, native editor/drafts/history/Yjs, renderer, export and permissions.
+## R01–R25 当前映射
 
-## 2026-10-05 course-private integration
+| 编号 | 原文/最终要求 | 自动化 | Mac GUI | 本轮证据与边界 |
+| --- | --- | --- | --- | --- |
+| R01 | §1、§2、§4：统一查找、贡献与维护流程 | PASS | NOTTESTED | `routes`、`registration`、`maintenance`、`useCourseContribution`；真实生产组合上传→登记→读取→替换→下载 |
+| R02 | §2.1；调整①：首页仅大一/大二/大三，保留搜索和贡献入口 | PASS | NOTTESTED | `CourseNavigation.test` 真实组件输出及 `query` 默认年级；隐藏首页入口不删历史大四/其他数据 |
+| R03 | §2.1–2.2：首页→年级→课程→文件，原生路由 | PASS | NOTTESTED | `useCourseNavigationContext`、`query` 与导航组件链接检查；点击和返回待浏览器验收 |
+| R04 | §2.2；调整②：课程卡片只显示课程名 | PASS | NOTTESTED | `CourseNavigation.test` 检查课程卡无简介/资料数量；响应式密度和字号待实屏 |
+| R05 | 调整③：长简介三行折叠、可展开/收起，短简介不出现多余按钮 | NOTTESTED | NOTTESTED | 已有真实溢出测量/ResizeObserver；demo 同时提供长、短简介。真实字号与滚动高度必须在 Mac 核验 |
+| R06 | §2.3：教师、年份、学期筛选 | PASS | NOTTESTED | `useCourseLibrary` 的三类筛选、清空隐藏选择和迟到响应测试；实际下拉交互待 GUI |
+| R07 | §2.3：课件/真题/其他三个分区，无更深层文件夹 | PASS | NOTTESTED | `projection`、`rules`、查询顺序；同一课程索引渲染三组资料 |
+| R08 | §2.3：资料详情、PC 悬停、点击预览、下载/举报 | PASS（状态/接线） | NOTTESTED | 新预览状态测试及真实 Vue 组件：PDF 同源 Blob→原生 SlPdfViewer/本地 worker，图片 Blob，文本转义；取消/切页/撤权失败无旧内容。实际 PDF canvas/图片画面、悬停与移动端详情待 GUI。Office/HTML/SVG 等明确下载 fallback，不声称所有格式预览 |
+| R09 | §3：部分匹配课程、教师、资料标题；课程/资料两组结果；返回所属课程 | PASS | NOTTESTED | `query.search_matches_substrings_after_authorization`、`useCourseLibrary` 搜索隔离/竞态；搜索结果资料进入同一带预览的原生资料页 |
+| R10 | §4：选择年级/课程→填写→查重→上传完成 | PASS | NOTTESTED | `useCourseContribution` 及真实上传 route；前端 XHR 使用专用课程端点，无共享上传 fallback |
+| R11 | §4.1：新建课程、同名不重复建 | PASS | NOTTESTED | `rules` 名称归一化、`registration` 并发唯一课程及单索引、`schema` 唯一约束 |
+| R12 | §5：选择/新增教师，并进入教师列表 | PASS | NOTTESTED | `maintenance.createTeacher`、贡献表单与查询测试；demo 经真实 API 创建教师 |
+| R13 | §5：必填字段、枚举、四位年份；课件教师/正顺序号；原文件 | PASS | NOTTESTED | `rules`、表单/路由校验；50 MiB 正好接受、+1/分块超限拒绝、危险原名拒绝 |
+| R14 | §8：查重提示、查看/返回/仍上传；仍上传理由必填 | PASS | NOTTESTED | `registration.duplicate_final_check_requires_note`、贡献流程最终409、幂等重试冻结文件/字段/理由 |
+| R15 | §5：服务端记录上传时间、账号、原始名称 | PASS | NOTTESTED | `course_uploads` 持久记录真实认证上传者、课程、时间、原名、类型、大小、SHA；登记贡献者/时间与替换上传者分别保留，不把客户端身份当证明 |
+| R16 | §6：系统生成各类型展示/下载名，保留原名 | PASS | NOTTESTED | `rules` 三类命名/中文长度/安全后缀；原文件和 ZIP 的 Content-Disposition/条目名及逐文件 SHA |
+| R17 | §7：年份/学期倒序；课件顺序号升序；其他同学期上传时间倒序 | PASS | NOTTESTED | `rules` 固定分组、年份学期、顺序号与时间排序；前端保留服务端排序 |
+| R18 | §8：字段查重，不比较文件内容、不覆盖旧资料 | PASS | NOTTESTED | 结构化 duplicate key、重复保留测试；SHA 仅用于原件完整性，不参与重复业务判定 |
+| R19 | §9：原生登录权限、可查询/贡献/创建，无新增前置人工审核 | PASS | NOTTESTED | 原生 Bearer/Token resolver、真实库/文档权限、上传归属、跨课程拒绝、撤权/停用/删除重查；不越权打开宿主私密空间 |
+| R20 | §9：举报、实际管理员移除、基础上传限频 | PASS | NOTTESTED | `maintenance` 举报权限/管理员移除/CAS；课程入口5次/用户/分钟，失败尝试计数且重启不清零。按已批准范围，仅课程原件/替换限频，未声称全平台限频 |
+| R21 | §10：提供课程/教师/资料/年份/类型结构化关系 | PASS | NOTTESTED | 稳定ID、外键、同库教师约束、原生文档链接；公共底座的完整双链/实体页不在本模块重做 |
+| R22 | 调整④及既有宿主：一个原生索引，普通正文编辑/历史/导出/协作保留 | PASS | NOTTESTED | `managed-page-policy`、`host-adapter`、`sync` 覆盖原生保护及普通文档不回归；新 PDF 选项向后兼容，原调用仍用原默认行为 |
+| R23 | 调整④：同一课程一个索引存资料链接，可勾选批量原件 ZIP | PASS | NOTTESTED | 真实 demo 的一个索引含 PDF/PNG/TXT 三条文档/原件链接；ZIP 三个条目 SHA 匹配；20项/100MiB/取消/超时/整批失败测试。实屏勾选待 GUI |
+| R24 | 已确认协作约束：共享上传接口与50 MiB限制不变 | PASS | NOTTESTED | 共享 routes/uploads、upload-handler、upload-store、普通 PageEditorSurface 未修改；真实共享上传及其原 URL 回归通过。新增课程独立入口 |
+| R25 | 已确认范围与交付：模块内两按钮、去顶部跨模块导航、不直接推主干 | PASS | NOTTESTED | 两按钮补丁12个文件SHA匹配；没有其他模块待接入项；宿主其他页保留原壳；只做本地提交、未推送/部署/创建PR，最终发布助手默认锁定 |
 
-The new production adapter and dedicated upload route supersede the historical shared-platform attachment blocker for **new registered course originals and replacements**. Actual production-composition HTTP/SQLite/filesystem tests now cover upload provenance, course binding, private original/ZIP delivery, revoked access, overflow/failure cleanup and restart persistence. The reusable two-file demo also verifies one managed index's document links and every ZIP entry hash. See [private-upload acceptance](./private-upload-acceptance.md) for the executable flow.
+## 四项展示调整与当前导航
 
-This does not rewrite the historical results below, certify legacy public attachments, establish all-platform upload rate limiting, or replace final merged-tree/deployed/browser acceptance.
+- 首页移除大四/其他入口：自动化 PASS；Mac NOTTESTED
+- 课程卡仅课程名：自动化 PASS；Mac NOTTESTED
+- 长简介三行展开/收起，短简介不冗余：Mac NOTTESTED，demo 已准备长短两例
+- 单一索引文档与资料链接、批量下载：真实 HTTP/SQLite/ZIP PASS；Mac 勾选和链接跳转 NOTTESTED
+- 最终侧栏仅“课程资源库”“返回主页”；去掉模块顶部跨业务导航，其他宿主页面不换壳。来源是后续明确选择，不能倒称原始 DOCX 的侧栏文字要求
 
-## Historical requirement matrix
+## 必须保留的边界
 
-| Requirement | Local result | Evidence / limit |
-| --- | --- | --- |
-| R01 unified browse/contribute/maintain flow | PASS controlled synthetic | `final-mount` 10/10, `final-workflow` 5/5, `final-states1` 6/6; actual HTTP receipts and DB counts in frozen evidence. |
-| R02 three entrances and contribution/search | PASS controlled synthetic | `task-8-screens/final-mount`: actual labels exactly 大一/大二/大三 at 1672/1440/768/390. Exact 1672×941/DPR1 root in `task-8-screens/handoff`. |
-| R03 native grade/course navigation | PASS controlled synthetic | Real anchor keyboard Enter reaches the registered native page route. |
-| R04 course card fields | PASS controlled synthetic | Actual card visible text is the course name alone; optional image omitted for the synthetic no-cover course. |
-| R05 course title and three-line introduction | PASS controlled synthetic | One H1, computed line-clamp=3, keyboard expansion/collapse; responsive screenshots. |
-| R06 metadata filters | PASS controlled synthetic | Actual selected count 20; the rejected 21st checkbox is unchecked; year filter clears all selections and disables zero-count download. |
-| R07 three groups | PASS controlled synthetic | Actual H2 任教老师/学习资料 and groups 课件/真题/其他 in one native course document. |
-| R08 details, preview and original download | PASS software / BLOCKED real preview | Real unknown-format native document and byte-identical authenticated download; compatible real preview is D01. |
-| R09 grouped course search and course return | PASS controlled synthetic; fix1/fix2 focused | Existing `/search` query mode and historical 大四 route retained. Fix1 pending search→blank is idle/empty after old200 responses, without blank API; failed query→blank clears error; unavailable context retains explanation. Fix2 holds actual context beyond300ms debounce: loader remains, results empty/no search request; released context/search200 produces1 course/24 resources and idle. |
-| R10 native contribution dialog | PASS controlled synthetic | Actual modal upload/register and close/reopen receipt; keyboard boundary focus and responsive screenshots. |
-| R11 normalized course name uniqueness | PASS software | Frozen T1/T3/T6 tests; actual new course through native contribution form. |
-| R12 teachers | PASS controlled synthetic | Actual teacher creation, selection and two authorized teacher chips; full authorized teacher DTO list used for maintenance. |
-| R13 fields/enums/file bound | PASS software / controlled synthetic | Frozen field tests, actual four-digit year/semester/kind/file submission; existing 50 MiB boundary below. |
-| R14 duplicate explanation | PASS software / controlled synthetic | Original actual precheck stops upload until override/reason. Final I1 known-noncommit409 allows only override/reason amendment with the same upload/key/frozen metadata/context, including zero authorized duplicate DTOs; uncertain transport retries stay exact. Final24 unit checks and Chrome1 injected component case are separate from backend end-to-end evidence. |
-| R15 actor/time/original name | PASS registration software / BLOCKED uploader proof | Original name retained, real actor-derived registration; D02 uploader proof remains blocked. |
-| R16 generated naming | PASS controlled synthetic | Actual Chinese generated download name and unchanged original bytes. |
-| R17 metadata ordering | PASS software | Frozen business ordering tests; actual ordered DTO rendered without another client comparator. |
-| R18 field-based duplicate detection | PASS controlled synthetic | Actual duplicate precheck/register flow; no content-hash matching. |
-| R19 native login/ACL boundaries | PASS software / controlled synthetic | Original Bearer actor resolver and API Token create/revoke evidence; denied search/detail/file HTTP404/no title/no save. Disabled readable registered index stays readonly; ordinary editor remains available. Real attachments remain D01/D02. |
-| R20 report/remove/frequency | PASS module software / BLOCKED all-platform frequency | Final I2 uses actual native platform administration in the removal transaction and UI. Nonadmin maintainer still maintains metadata, but actual DELETE404/FORBIDDEN preserves state. Service17/17 plus native focused controls prove denial/admin CAS and removal; originals remain. D02 global upload limit remains blocked. |
-| R21 stable structured references | PASS software | Existing course/teacher/resource/page IDs and native links; no additional relationship platform. |
-| R22 native document/export/route reuse | PASS controlled synthetic | One course H1/two H2 and real native Markdown export. Exact-index synthetic write failure leaves metadata pending, exports no revoked source title/ID, and recovers after trigger removal. No new app route. |
-| R23 batch originals ZIP | PASS software / controlled synthetic; BLOCKED real platform | 100 MiB UI rejection causes zero ZIP requests. Actual ZIP contains two complete originals with generated Chinese names, CRC and exact bytes. Missing one synthetic original returns HTTP404 and zero save events; original restored in finally. |
-| R24 unchanged native upload | PASS controlled synthetic / source preservation | `native3/results.json`: byte-identical upload, 50 MiB accepted, +1 byte HTTP413, blocked extension/wrong image HTTP400. Native upload route/store/client are byte-identical to the T8 baseline. |
-| R25 scope/project/push control | Historical local scope verified; delivery in progress | The delivered increment contains 93 files: 27 modifications and 66 additions. No changes to shared upload interfaces or limits. Current integration and delivery state are in [handoff](./handoff.md). |
+- 预览不把原件上传到 Office/CDN：课程 PDF worker 从同源构建资产加载；图片使用本地 Blob；Markdown/文本按纯文本转义。未知/主动格式仅提供原文件下载
+- R08 的组件测试隔离了 PDF 解码引擎，证明接线/本地 worker/转义/清理；不冒充真实 PDF 页面已在浏览器画出。Mac 必须打开 demo 的实际 PDF/PNG/TXT 页面检查
+- 私有原件不迁移历史公开附件，普通正文自行添加的宿主附件仍沿用原规则。数据库与私有文件需一致备份
+- 单进程限并发不是跨副本保证；历史 ZIP 受控 RSS 约832MiB不代表正式环境内存预算已批准
+- 当前无生产部署证据。共享测试站、正式 release、真实用户文件、真实设备和部署内存预算均未由云端测试替代
+- 旧279/279、旧浏览器截图/26案例、旧审查记录只作历史背景，本表没有用它们充当本轮 PASS
 
-## Known limits
+## 复核入口
 
-- New course-private D01 binding/access and D02 uploader/own-entry-point frequency are implemented and locally testable. Legacy public attachments and platform-wide upload frequency remain outside this increment. Invalid private storage still fails closed. Final-release acceptance remains required; see [platform dependencies](./platform-dependencies.md).
-- Historical controlled HTTP/ZIP sampling reached 872,529,920 bytes RSS (about 832 MiB). The 256 MiB worker V8 old-generation limit is not an RSS or external-buffer ceiling. Deployment budget acceptance remains **UNRESOLVED**.
-- The earlier native browser drivers did not collect every console event. No blanket zero-console-error assertion is made. The managed-index edit-info 409 and denied-reader host errors remain documented existing behavior.
-- Earlier invalid empty `{}` page snapshots were superseded by a corrected 20-field authorized page comparison. Read counters were excluded. Read-only presence did not establish live body synchronization.
-- Historical responsive checks used 1672/1440/768/390 widths with grid columns 2/2/2/1. They did not establish pixel-identical reconstruction or testing on real devices.
-- Shared test-site acceptance, post-merge master acceptance and production release remain unperformed. A successful local or cloud check cannot substitute for those stages.
-
-## Shared-test acceptance checklist
-
-After coordinating the shared test slot and deploying the exact feature commit, record the release ID and verify:
-
-1. Grade/course browse, course-scoped search and ordinary native search
-2. Module disabled behavior, native ACL enforcement, managed-index read-only behavior and ordinary document editing
-3. Contribution, duplicate confirmation/retry, metadata maintenance, report and admin-only removal using approved synthetic material only
-4. Run the course-private real-upload fixture first; then verify original/ZIP behavior on the approved test release, including two registered files, one managed index, byte hashes, ownership and revoked access. Never use a synthetic adapter or legacy public URL to claim private readiness
-5. Mobile outline/content layout, existing AI model visibility, console/API errors and ordinary host regressions
-6. Any deployment resource-budget observations and outstanding platform blockers
-
-Submit the PR only after shared-test acceptance according to the team's workflow. Maintainers then merge, test latest master as a whole and release that same accepted release.
+- [真实三格式演示与接入说明](./private-upload-acceptance.md)
+- [平台权限和存储边界](./platform-dependencies.md)
+- [交接、当前版本及部署顺序](./handoff.md)

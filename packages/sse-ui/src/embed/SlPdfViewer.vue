@@ -10,6 +10,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import * as pdfjsLib from 'pdfjs-dist';
+import { isPdfPreviewUrl } from './pdf-source';
 
 /**
  * pdfjs worker：指向前端 public/ 下的 pdf.worker.min.mjs（随构建自动复制、随 dist 一起部署）。
@@ -29,6 +30,8 @@ const props = withDefaults(
     /** PDF 地址（/api/uploads/files/xxx.pdf） */
     url: string;
     name?: string;
+    /** Optional same-origin worker for private/offline previews; legacy calls keep their default. */
+    workerSrc?: string;
     /** 只读（查看页）下依然允许翻页/放映，只是不显示「移除」类操作 */
     readonly?: boolean;
     /** 传入即显示「评论当页」按钮（宿主的页级评论入口），不传不渲染 */
@@ -83,6 +86,12 @@ let lastWidth = -1;
 let rendering = false;
 /** 每页渲染任务，切页时取消避免并发绘制同一个 canvas */
 let renderTask: { cancel: () => void } | null = null;
+let privateWorker: pdfjsLib.PDFWorker | null = null;
+let privateWorkerPort: Worker | null = null;
+function stopPrivateWorker() {
+  privateWorker?.destroy(); privateWorker = null;
+  privateWorkerPort?.terminate(); privateWorkerPort = null;
+}
 
 async function load() {
   loading.value = true;
@@ -90,13 +99,20 @@ async function load() {
   // 渲染前先校验地址：地址缺失/非法直接给友好提示，别让 pdfjs 把
   // "expected either 'data', 'range', or 'url'" 这类内部报错抛给用户。
   const rawUrl = String(props.url ?? '').trim();
-  if (!rawUrl || !/^(https?:)?\//i.test(rawUrl)) {
+  if (!isPdfPreviewUrl(rawUrl, window.location.origin)) {
     failed.value = rawUrl ? '文件地址无效，无法预览' : '缺少文件地址，无法预览';
     return;
   }
   try {
     void loadingTask.value?.destroy();
-    loadingTask.value = pdfjsLib.getDocument({ url: props.url });
+    stopPrivateWorker();
+    if (props.workerSrc) {
+      const workerUrl = new URL(props.workerSrc, document.baseURI);
+      if (workerUrl.origin !== window.location.origin) throw new Error('私有预览需要同源 PDF worker');
+      privateWorkerPort = new Worker(workerUrl.href, {type:'module'});
+      privateWorker = pdfjsLib.PDFWorker.create({port:privateWorkerPort});
+    }
+    loadingTask.value = pdfjsLib.getDocument({ url: rawUrl, ...(privateWorker ? {worker:privateWorker} : {}) });
     const loaded = await loadingTask.value.promise;
     doc.value = loaded;
     numPages.value = loaded.numPages;
@@ -304,6 +320,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', onFullscreenChange);
   renderTask?.cancel();
   void loadingTask.value?.destroy();
+  stopPrivateWorker();
 });
 watch(() => props.url, load);
 </script>

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 
-test('the reusable isolated demo seeds two real uploads, one managed index and verifies both ZIP hashes', async () => {
+test('the reusable isolated demo seeds PDF, PNG and text uploads, one managed index and verifies all three ZIP hashes', async () => {
   const child = spawn(process.execPath, ['--import', 'tsx', 'scripts/course-resources-demo.mjs', '--check'], { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', chunk => { output += String(chunk); });
@@ -14,6 +14,6 @@ test('the reusable isolated demo seeds two real uploads, one managed index and v
     const line = output.split('\n').find(value => value.startsWith('COURSE_DEMO_RESULT='));
     assert.ok(line, output);
     const result = JSON.parse(line.slice('COURSE_DEMO_RESULT='.length));
-    assert.deepEqual(result, { productionComposition: true, uploadedFiles: 2, managedIndexes: 1, documentLinks: 2, zipEntries: 2, zipHashesMatch: true, sharedUploadFallback: false });
+    assert.deepEqual(result, { productionComposition: true, uploadedFiles: 3, managedIndexes: 1, documentLinks: 3, zipEntries: 3, zipHashesMatch: true, sharedUploadFallback: false, previewFormats: ['pdf','png','txt'] });
   } finally { clearTimeout(timer); if (child.exitCode === null) child.kill('SIGKILL'); }
 });
