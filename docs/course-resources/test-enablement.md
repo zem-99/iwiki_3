@@ -50,3 +50,18 @@
 - 启用前以 SQLite backup API 保存一致的测试站数据库快照，并记录此前 release；快照保存在服务器 `iWiki/backups/*-course-test-preenable/`。
 
 停用时通过相同配置 API 提交当前版本、保留空间映射和维护者、设置 `enabled=false`，不会删除课程登记或附件。代码回滚使用启用前记录的 release；恢复数据库前必须另行备份期间新增的测试数据并停止写入，避免丢失后续操作。
+
+## 共享测试站实际验收结果
+
+配置已通过管理员配置 API 创建，版本为 1，`enabled=true`、`attachmentMode=verified`；普通登录账号读取资料库上下文成功。
+
+- 当前部署 release：`20261005-221708-05c1391`。
+- 课程总览示例：https://test.iwiki.ssemarket.cn/space/space-9P9Ef_bP/page/page-Hgbxyntn
+- 资料原生预览示例：https://test.iwiki.ssemarket.cn/space/space-9P9Ef_bP/page/page-qqU4h5A8
+- 示例课程名称为“功能验收示例（非真实课程）”，文件和正文均明确标记为功能验收示例，不作为真实课程资料。
+- 在共享测试 API 实际完成课程创建、私有 TXT 上传、资料登记、普通登录账号原件下载与 ZIP 下载；两种下载均与上传字节一致。
+- 上传文件 SHA-256：`c8dd604c588a5e72631f360e74d3dbcbba3b39c782b283762b7d4a2ed7f32a2c`。
+- 未登录原件下载返回 HTTP 401。
+- 浏览器访问首页正常进入测试站 OAuth 登录；当前自动化浏览器未登录，因此不将 API 验收或自动化检查表述为完整 GUI 验收。
+
+新增示例资料的原件仍在课程专用私有存储中，不具有公共静态链接。当前测试库只有明确标注的验收示例；真实课程及资料可从“贡献资料”录入，未导入旧库或私人资料。
