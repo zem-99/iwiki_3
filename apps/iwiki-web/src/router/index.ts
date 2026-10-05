@@ -46,6 +46,9 @@ const router = createRouter({
       component: () => import('@/layouts/WikiLayout.vue'),
       children: [
         { path: 'home', name: 'home', component: () => import('@/views/HomeView.vue') },
+        { path: 'research', name: 'research', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'research' } },
+        { path: 'growth', name: 'growth', component: () => import('@/views/GrowthView.vue') },
+        { path: 'growth/postgraduate', name: 'postgraduate', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'postgraduate' } },
         { path: 'spaces', name: 'spaces', component: () => import('@/views/SpacesView.vue') },
         { path: 'my-docs', name: 'my-documents', component: () => import('@/views/MyDocumentsView.vue') },
         { path: 'search', name: 'search', component: () => import('@/views/SearchView.vue') },

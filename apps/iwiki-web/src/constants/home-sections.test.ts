@@ -12,7 +12,7 @@ test('course entry uses the visible public root and never a private, personal or
 });
 
 test('missing or ambiguous entries stay on the home page instead of picking a random library', () => {
-  assert.equal(resolveHomeDestination('growth', []), null);
+  assert.equal(resolveHomeDestination('student-work', []), null);
   assert.equal(resolveHomeDestination('courses', [
     { id: 'one', name: '课程资料库', visibility: 'public' },
     { id: 'two', name: '课程教学资源库', visibility: 'public' },
@@ -28,7 +28,12 @@ test('similar names and restricted roots are not treated as a shared section ent
 });
 
 test('space IDs are encoded as a single route segment', () => {
-  assert.equal(resolveHomeDestination('research', [
-    { id: 'research/shared', name: '科研与项目知识空间', visibility: 'public' },
-  ]), '/space/research%2Fshared');
+  assert.equal(resolveHomeDestination('courses', [
+    { id: 'course/shared', name: '课程资料库', visibility: 'public' },
+  ]), '/space/course%2Fshared');
+});
+
+test('delivered research and growth pages open even without a configured wiki space', () => {
+  assert.equal(resolveHomeDestination('research', []), '/research');
+  assert.equal(resolveHomeDestination('growth', []), '/growth');
 });

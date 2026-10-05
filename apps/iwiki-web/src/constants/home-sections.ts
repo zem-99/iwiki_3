@@ -53,6 +53,8 @@ interface HomeSpace {
 
 /** Only use a unique public root already visible to the current user. Never guess between libraries. */
 export function resolveHomeDestination(key: HomeSectionKey, visibleSpaces: readonly HomeSpace[]): string | null {
+  if (key === 'research') return '/research';
+  if (key === 'growth') return '/growth';
   const section = HOME_SECTIONS.find((item) => item.key === key);
   if (!section) return null;
   const matches = visibleSpaces.filter((space) =>

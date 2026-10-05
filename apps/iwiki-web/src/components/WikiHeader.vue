@@ -103,6 +103,9 @@ const visibleCrumbs = computed((): Crumb[] => {
 });
 
 const ROUTE_TITLES: Record<string, string> = {
+  research: '科研与项目',
+  growth: '学生成长经验库',
+  postgraduate: '保研专题',
   home: '首页',
   spaces: '知识库',
   'my-documents': '我的文档',

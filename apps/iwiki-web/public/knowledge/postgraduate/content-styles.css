@@ -1,0 +1,51 @@
+/* Same document layout, with source material integrated into expanded articles. */
+.reading-guide{scroll-margin-top:80px;padding:18px 0 20px}
+.guide-label{margin-bottom:10px}
+.guide-links{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.reading-route{background:#f7f9fc;border:1px solid #edf0f5;border-radius:6px;padding:10px 11px;min-width:0;transition:border-color .15s}
+.reading-route:hover{border-color:#ccd9f7}
+.route-start{display:block;padding-bottom:6px}
+.route-stage{display:block;font-size:9px;color:#96a0b0;margin-bottom:4px;line-height:1.6}
+.route-start strong{font-size:11px;line-height:1.6;color:#556b95}
+.route-start:hover strong{color:var(--blue)}
+.route-steps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:2px 0;align-items:center}
+.route-steps li{display:flex;align-items:center;font-size:9px;line-height:1.8;color:#8393ad}
+.route-steps li:not(:last-child)::after{content:'→';color:#bdc7d7;margin:0 4px}
+.route-steps a:hover,.guide-special a:hover{color:var(--blue);text-decoration:underline}
+.guide-special{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:10px;color:#9aa5b7;margin-top:10px;line-height:1.8}
+.guide-special a{color:#748caf}
+.demo-comment-badge{display:inline-block;margin-left:6px;padding:1px 5px;border-radius:3px;background:#f1f4f9;color:#a4afc0;font-size:8px;font-weight:400;vertical-align:middle}
+.experience-card:not(.expanded) .article-extra{display:none}
+.article-context{font-size:11px;color:#94a0b2;line-height:1.9;margin:17px 21px 0;padding:12px 14px;background:#f7f9fc;border-radius:4px}
+.article-provenance{padding:12px 21px 19px;display:flex;flex-direction:column;gap:7px;font-size:10px;color:#a2adbd}
+.source-reference{padding:0;text-align:left;display:block;color:#8a9fc0;font-size:10px;line-height:1.8;max-width:100%;overflow-wrap:anywhere}
+.source-reference:hover{color:var(--blue);text-decoration:underline}
+.article-resource{display:block;margin:0 21px 12px;font-size:12px;color:#6383b7;overflow-wrap:anywhere}
+.article-editor-note{margin:6px 21px 15px;padding-left:12px;border-left:2px solid #dce4f0;font-size:11px;line-height:1.9;color:#8f9bb0}
+.article-figure{margin:12px 21px 22px}
+.article-figure img{display:block;width:auto;height:auto;max-width:100%;max-height:400px;object-fit:contain;object-position:left;border:1px solid #edf0f4;border-radius:4px;background:#fafbfc}
+.article-figure figcaption{font-size:10px;line-height:1.8;color:#9aa7bb;margin-top:8px}
+.article-table-scroll{margin:10px 21px 22px;overflow-x:auto}
+.article-table{border-collapse:collapse;width:100%;font-size:12px;line-height:1.8;color:#708099}
+.article-table th,.article-table td{border:1px solid #e7ecf3;text-align:left;padding:10px 12px;min-width:120px}
+.article-table th{background:#f6f8fb;font-weight:550;color:#61738f}
+.faq-answer>p{margin-bottom:10px}.faq-related{display:block!important;margin:6px 0}.faq-origin{display:flex;flex-direction:column;gap:5px}
+.destination-list{display:flex;flex-wrap:wrap;gap:6px 17px;font-size:11px;line-height:1.8;margin-bottom:15px;color:#8091aa}
+.destination-list>span{white-space:nowrap}.destination-list b{font-weight:500;padding-left:7px;color:#6981a5}
+.timeline-card .stat-note{font-size:11px;line-height:1.9;margin-top:8px}.timeline-card-top{flex-wrap:wrap}.timeline-source .source-reference{font-size:9px}
+.source-dialog{width:min(820px,94vw);max-height:88vh;padding:0;border:1px solid #e0e7f2;border-radius:10px;box-shadow:0 25px 100px #21385530;color:var(--ink);scrollbar-width:thin}
+.source-dialog::backdrop{background:#26374e55;backdrop-filter:blur(2px)}
+.source-dialog-top{position:sticky;top:0;z-index:1;background:white;padding:19px 25px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:18px;justify-content:space-between}
+.source-dialog-top h2{font-size:17px;line-height:1.65;font-weight:650}.source-dialog-top button{flex-shrink:0}
+#source-content{padding:22px 28px 32px}.source-library-meta{font-size:11px;color:#99a5b7;line-height:1.9;margin-bottom:17px}
+.source-library{display:flex;flex-direction:column}.source-library>button{padding:15px 3px;border-bottom:1px solid #edf0f5;text-align:left}
+.source-library>button strong{display:block;font-size:13px;font-weight:550;color:#5f7291;line-height:1.8}.source-library>button span{display:block;font-size:10px;color:#9aa7ba;margin-top:5px}.source-library>button:hover{background:#f6f8fc}
+.source-original-meta{display:flex;justify-content:space-between;font-size:11px;color:#6d8abc;margin-bottom:15px;gap:15px}.source-original-meta button{padding:0;color:inherit;font-size:inherit}
+.source-original p{font-size:13px;line-height:1.95;white-space:pre-wrap;overflow-wrap:anywhere;color:#64748d}.source-block{margin:10px 0;scroll-margin-top:100px}
+.source-block>a{font-size:11px;line-height:1.8;color:#8ba2c5;display:block;overflow-wrap:anywhere}.source-comment-marker{border-top:1px solid #e9edf4;margin-top:24px;padding-top:18px}.source-comment-marker p{font-weight:600;color:#5b7093}
+.source-comment-time p{font-size:10px;color:#a5afbd}.source-image img{max-width:100%;max-height:550px;width:auto;height:auto;display:block;margin:14px 0;border-radius:3px}
+.source-target{background:#fff5d8;border-radius:4px;padding:8px}.source-related{border:1px solid #e6ebf4;border-radius:5px;padding:12px 15px;margin-bottom:23px;color:#8397b6;font-size:11px}.source-related summary{cursor:pointer}.source-related button{display:block;text-align:left;color:#6e8dbb;font-size:11px;padding:9px 0 0;line-height:1.8}
+@media(max-width:1200px){.article-context{margin-left:16px;margin-right:16px}.article-provenance{padding-left:16px;padding-right:16px}.section-heading h2{font-size:19px}}
+@media(max-width:720px){.document-actions{gap:1px}.document-actions button{font-size:9px}.document-type{font-size:10px}.document-topline{gap:4px}.article-table{font-size:11px}.article-context{font-size:10px}.source-dialog-top{padding:15px 18px}.source-dialog-top h2{font-size:15px}#source-content{padding:18px}.source-original p{font-size:12px}.source-original-meta{font-size:10px}.timeline-card .stat-note{font-size:10px}.destination-list{font-size:10px}.section-heading h2{font-size:19px}}
+@media(max-width:720px){.reading-route{padding:9px}.route-start strong{font-size:10px}.route-stage{font-size:9px}.route-steps li{font-size:8px}}
+@media(max-width:480px){.guide-links{grid-template-columns:repeat(4,minmax(125px,1fr));overflow-x:auto;padding-bottom:5px}}

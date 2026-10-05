@@ -41,6 +41,7 @@ const showSidebar = computed(() =>
 );
 
 const isDocPage = computed(() => route.name === 'page' || route.name === 'page-edit');
+const isKnowledgeTopic = computed(() => ['research', 'postgraduate'].includes(String(route.name)));
 
 /**
  * 移动端底部标签栏：只在「浏览型」页面出现。
@@ -50,7 +51,7 @@ const isDocPage = computed(() => route.name === 'page' || route.name === 'page-e
 const showMobileTabBar = computed(
   () =>
     !ui.searchOpen &&
-    !['page', 'page-edit', 'page-conflict'].includes(String(route.name))
+    !['page', 'page-edit', 'page-conflict', 'research', 'postgraduate'].includes(String(route.name))
 );
 </script>
 
@@ -71,6 +72,7 @@ const showMobileTabBar = computed(
           class="iwiki-main"
           :class="{
             'iwiki-main--home': route.name === 'home',
+            'iwiki-main--topic': isKnowledgeTopic,
             'iwiki-main--doc': isDocPage,
             'iwiki-main--with-sidebar': showSidebar,
             'iwiki-main--search': ui.searchOpen,
@@ -90,7 +92,7 @@ const showMobileTabBar = computed(
       <button type="button" @click="reloadBuild">立即刷新</button>
     </div>
 
-    <AiChatPanel v-if="ui.aiFloating || showOnboardingAi" placement="float" />
+    <AiChatPanel v-if="!isKnowledgeTopic && (ui.aiFloating || showOnboardingAi)" placement="float" />
     <MobileTabBar v-if="showMobileTabBar" />
     <OnboardingGuide />
     <PageCreateMenu />
@@ -155,6 +157,7 @@ const showMobileTabBar = computed(
   padding: 0;
   background: var(--iwiki-card);
 }
+.iwiki-main--topic { padding: 0; background: var(--iwiki-card); }
 .iwiki-main--doc {
   padding: 0;
 }
