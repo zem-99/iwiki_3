@@ -81,6 +81,10 @@ function get<T>(path: string, query?: Query) {
   return request<T>(withQuery(`${BASE}${path}`, query));
 }
 
+function write<T>(path: string, method: 'POST' | 'PATCH', payload: Record<string, unknown>) {
+  return request<T>(`${BASE}${path}`, { method, body: JSON.stringify(payload) });
+}
+
 export const researchSpaceApi = {
   getProfessors(query: ProfessorListQuery = {}) {
     return get<PageResult<ProfessorCardDto>>('/professors', query);
@@ -118,30 +122,41 @@ export const researchSpaceApi = {
   getCompetition(competitionId: string) {
     return get<CompetitionDto>(`/competitions/${encodeURIComponent(competitionId)}`);
   },
+  createCompetition(payload: Record<string, unknown>) { return write<CompetitionDto>('/competitions', 'POST', payload); },
+  updateCompetition(id: string, payload: Record<string, unknown>) { return write<CompetitionDto>(`/competitions/${encodeURIComponent(id)}`, 'PATCH', payload); },
   getActivities(query: ActivityListQuery = {}) {
     return get<PageResult<ActivityDto>>('/activities', query);
   },
   getActivity(activityId: string) {
     return get<ActivityDto>(`/activities/${encodeURIComponent(activityId)}`);
   },
+  createActivity(payload: Record<string, unknown>) { return write<ActivityDto>('/activities', 'POST', payload); },
+  updateActivity(id: string, payload: Record<string, unknown>) { return write<ActivityDto>(`/activities/${encodeURIComponent(id)}`, 'PATCH', payload); },
   getProjects(query: ProjectListQuery = {}) {
     return get<PageResult<ProjectDto>>('/projects', query);
   },
   getProject(projectId: string) {
     return get<ProjectDto>(`/projects/${encodeURIComponent(projectId)}`);
   },
+  createProject(payload: Record<string, unknown>) { return write<ProjectDto>('/projects', 'POST', payload); },
+  updateProject(id: string, payload: Record<string, unknown>) { return write<ProjectDto>(`/projects/${encodeURIComponent(id)}`, 'PATCH', payload); },
   getRecruitments(query: RecruitmentListQuery = {}) {
     return get<PageResult<RecruitmentDto>>('/recruitments', query);
   },
   getRecruitment(recruitmentId: string) {
     return get<RecruitmentDto>(`/recruitments/${encodeURIComponent(recruitmentId)}`);
   },
+  createRecruitment(payload: Record<string, unknown>) { return write<RecruitmentDto>('/recruitments', 'POST', payload); },
+  updateRecruitment(id: string, payload: Record<string, unknown>) { return write<RecruitmentDto>(`/recruitments/${encodeURIComponent(id)}`, 'PATCH', payload); },
+  transitionRecruitment(id: string, action: 'publish' | 'end' | 'withdraw') { return request<RecruitmentDto>(`${BASE}/recruitments/${encodeURIComponent(id)}/${action}`, { method: 'POST' }); },
   getTeamPosts(query: TeamPostListQuery = {}) {
     return get<PageResult<TeamPostDto>>('/team-posts', query);
   },
   getTeamPost(teamPostId: string) {
     return get<TeamPostDto>(`/team-posts/${encodeURIComponent(teamPostId)}`);
   },
+  createTeamPost(payload: Record<string, unknown>) { return write<TeamPostDto>('/team-posts', 'POST', payload); },
+  updateTeamPost(id: string, payload: Record<string, unknown>) { return write<TeamPostDto>(`/team-posts/${encodeURIComponent(id)}`, 'PATCH', payload); },
 };
 
 export type { PageResult } from '@/types/research-space';
