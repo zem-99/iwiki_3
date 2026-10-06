@@ -9,7 +9,6 @@ import NotificationBell from '@/components/NotificationBell.vue';
 import EditRequestButton from '@/components/EditRequestButton.vue';
 import { useStartNewDocument } from '@/composables/wiki/useStartNewDocument';
 import { useUserAvatar } from '@/composables/useUserAvatar';
-import CourseBrand from '@/components/course-resources/CourseBrand.vue';
 
 const props = defineProps<{ showSidebarToggle?: boolean; courseRootSpaceId?: string; businessShell?: boolean }>();
 
@@ -229,13 +228,13 @@ function logout() {
 </script>
 
 <template>
-  <header class="wiki-header" :class="{ 'wiki-header--course': businessShell }">
+  <header class="wiki-header">
     <div class="wiki-header__inner">
       <button
         v-if="props.showSidebarToggle"
         type="button"
         class="wiki-header__icon-btn wiki-header__sidebar-btn"
-        :aria-label="businessShell ? '打开业务导航' : '打开文档目录'"
+        :aria-label="businessShell ? '打开课程导航' : '打开文档目录'"
         :aria-controls="businessShell ? 'course-navigation' : undefined"
         :aria-expanded="ui.sidebarMobileOpen"
         @click="ui.toggleSidebarMobile()"
@@ -245,10 +244,6 @@ function logout() {
         </svg>
       </button>
 
-      <template v-if="businessShell">
-        <CourseBrand :root-space-id="courseRootSpaceId" class="wiki-header__course-brand" />
-      </template>
-      <template v-else>
 
       <!-- 移动端返回键：窄屏隐藏了面包屑，必须给出回到上一级的入口 -->
       <button
@@ -330,7 +325,6 @@ function logout() {
         </template>
       </nav>
       <h1 v-else class="wiki-header__plain-title">{{ plainTitle }}</h1>
-      </template>
 
       <div class="wiki-header__actions">
         <!-- 顶部搜索入口（飞书式，点击打开全屏搜索面板） -->
@@ -740,22 +734,6 @@ function logout() {
 .user-menu-enter-from,
 .user-menu-leave-to { opacity: 0; transform: translateY(-4px); }
 
-.wiki-header__course-brand { display: none; }
-.wiki-header--course { border-bottom-color: #edf5fc; }
-.wiki-header--course .wiki-header__inner { height: 80px; padding: 0 38px 0 80px; }
-.wiki-header--course .wiki-header__actions { gap: 26px; }
-.wiki-header--course .wiki-header__search { display: flex; width: 36px; height: 40px; padding: 4px; background: none; color: #4d5d80; }
-.wiki-header--course .wiki-header__search svg { width: 28px; height: 28px; }
-.wiki-header--course .wiki-header__search-text,.wiki-header--course .wiki-header__kbd { display: none; }
-.wiki-header--course :deep(.bell-icon) { width: 40px; height: 40px; padding: 5px; color: #4d5d80; }
-.wiki-header--course :deep(.bell-icon svg) { width: 28px; height: 28px; }
-.wiki-header--course .wiki-header__user { width: 52px; height: 52px; border-radius: 50%; }
-.wiki-header--course .wiki-header__user :deep(.sl-avatar) { width: 48px; height: 48px; font-size: 19px; }
-@media (max-width: 1200px) {
-  .wiki-header--course .wiki-header__inner { padding-left: 28px; padding-right: 22px; }
-  .wiki-header--course .wiki-header__actions { gap: 14px; }
-}
-
 @media (max-width: 900px) {
   .wiki-header__sidebar-btn { display: flex; }
   .wiki-header__crumbs { display: none; }
@@ -768,14 +746,6 @@ function logout() {
   /* 顶栏按钮太多会挤掉标题：编辑按钮收成图标 */
   .wiki-header__btn-label { display: none; }
   .wiki-header__edit { padding: 0 0.5rem; }
-  .wiki-header--course .wiki-header__inner { height: auto; min-height: 64px; padding: 0 14px; column-gap: 12px; row-gap: 0; flex-wrap: wrap; }
-  .wiki-header__course-brand { display: flex; gap: 7px; margin: 12px 0; font-size: 28px; }
-  .wiki-header__course-brand :deep(svg) { width: 40px; height: 40px; }
-  .wiki-header--course .wiki-header__actions { gap: 10px; }
-  .wiki-header--course .wiki-header__user { width: 34px; height: 34px; }
-  .wiki-header--course .wiki-header__user :deep(.sl-avatar) { width: 32px; height: 32px; font-size: 14px; }
-  .wiki-header--course .wiki-header__search,.wiki-header--course :deep(.bell-icon) { width: 30px; height: 34px; padding: 4px; }
-  .wiki-header--course .wiki-header__search svg,.wiki-header--course :deep(.bell-icon svg) { width: 22px; height: 22px; }
 }
 @media (max-width: 768px) {
   .wiki-header__search { display: none; }

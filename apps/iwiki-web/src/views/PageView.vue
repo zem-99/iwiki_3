@@ -2370,11 +2370,11 @@ function formatReadTime(readAt: string): string {
 .doc-article--course .doc-article__header { margin-bottom: .75rem; padding-bottom: .5rem; }
 .doc-article--course .doc-article__fav { margin: 0 0 .75rem; }
 .doc-article--course .course-host-actions { margin: .75rem 0; }
-.course-host-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:16px 0; color:#7183a7; font-size:13px; }
-.course-host-actions button { padding:8px 13px; border:1px solid #b7d9ff; border-radius:6px; background:#fff; color:#087bff; font:inherit; cursor:pointer; }
+.course-host-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:16px 0; color:var(--iwiki-fg-secondary); font-size:13px; }
+.course-host-actions button { padding:8px 13px; border:1px solid var(--iwiki-primary-border); border-radius:6px; background:var(--iwiki-card); color:var(--iwiki-primary); font:inherit; cursor:pointer; }
 .course-host-actions button:disabled { opacity:.5; cursor:default; }
-.course-host-actions button:focus-visible { outline:3px solid #087bff; outline-offset:3px; }
-.course-host-notice { color:#526f9b; padding:12px; background:#eff7fd; overflow-wrap:anywhere; }
+.course-host-actions button:focus-visible { outline:3px solid var(--iwiki-primary); outline-offset:3px; }
+.course-host-notice { color:var(--iwiki-fg-secondary); padding:12px; background:var(--iwiki-muted); overflow-wrap:anywhere; }
 .doc-page {
   position: relative;
   min-height: calc(100vh - var(--iwiki-header-h));

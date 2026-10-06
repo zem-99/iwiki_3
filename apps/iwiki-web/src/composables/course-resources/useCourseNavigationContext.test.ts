@@ -123,3 +123,15 @@ test('the sidebar receives only the authoritative current library mapping', asyn
   assert.equal(state.library.value?.rootSpaceId, 'root');
   scope.stop();
 });
+
+test('switching course and plaza query keeps the same authorized navigation without another context request', async () => {
+  let requests = 0;
+  const { scope, route, state } = setup(async () => { requests++; return context(); });
+  await settle();
+  assert.equal(state.shellActive.value, true);
+  route.value = { ...route.value };
+  assert.equal(state.shellActive.value, true);
+  await settle();
+  assert.equal(requests, 1);
+  scope.stop();
+});

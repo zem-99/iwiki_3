@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
-import CourseBrand from './CourseBrand.vue';
 
 const props = defineProps<{ rootSpaceId?: string; open?: boolean }>();
 const route = useRoute();
@@ -12,7 +11,7 @@ defineEmits<{ close: [] }>();
 <template>
   <aside id="course-navigation" class="course-navigation" :class="{ 'course-navigation--open': open }" @keydown.esc="$emit('close')">
     <div class="course-navigation__brand">
-      <CourseBrand :root-space-id="rootSpaceId" />
+      <div class="course-navigation__heading"><span>课程教学资源库</span><small>课程与共享资料</small></div>
       <button type="button" class="course-navigation__close" aria-label="关闭课程导航" @click="$emit('close')">×</button>
     </div>
     <nav class="course-navigation__items" aria-label="课程资源导航">
@@ -30,25 +29,9 @@ defineEmits<{ close: [] }>();
 </template>
 
 <style scoped>
-.course-navigation__home { display: block; padding: 12px 28px; margin-top: auto; color: #617791; font-size: 14px; text-decoration: none; }
-.course-navigation { display: flex; flex-direction: column; flex: none; width: 244px; height: 100vh; height: 100dvh; position: sticky; top: 0; align-self: flex-start; box-sizing: border-box; background: linear-gradient(110deg,#fbfdff,#f6fbff); border-right: 1px solid #e5f0fb; z-index: 41; font-family: 'PingFang SC','Microsoft YaHei','Noto Sans SC',sans-serif; }
-.course-navigation__brand { display: flex; align-items: center; height: 80px; padding-left: 43px; box-sizing: border-box; background: #fff; }
-.course-navigation__items { display: flex; flex-direction: column; gap: 10px; padding: 32px 7px 32px 18px; }
-.course-navigation__item { display: flex; align-items: center; gap: 18px; height: 58px; box-sizing: border-box; padding: 0 22px; color: #4d5d80; border-radius: 16px; text-decoration: none; font-size: 17px; font-weight: 500; line-height: 1.25; }
-.course-navigation__item svg { width: 28px; height: 28px; flex: none; }
-.course-navigation__item--active { color: #0057e7; background: linear-gradient(100deg,#e2efff,#d6e8ff); font-weight: 600; }
-a.course-navigation__item:hover { background: #e6f1ff; }
-.course-navigation__label { position: relative; white-space: nowrap; }
-.course-navigation__close { display: none; }
-.course-navigation a:focus-visible,.course-navigation button:focus-visible { outline: 3px solid #087bff; outline-offset: 3px; }
-@media (max-width: 900px) {
-  .course-navigation__home { display: block; padding: 12px 28px; margin-top: auto; color: #617791; font-size: 14px; text-decoration: none; }
-.course-navigation { display: flex; flex-direction: column; display: none; position: fixed; inset: 0 auto 0 0; overflow-y: auto; z-index: 50; box-shadow: 8px 0 24px rgb(30 61 104 / 14%); }
-  .course-navigation--open { display: block; }
-  .course-navigation__brand { padding-left: 18px; }
-  .course-navigation__brand :deep(.course-brand) { gap: 8px; font-size: 32px; }
-  .course-navigation__brand :deep(.course-brand svg) { width: 46px; height: 46px; }
-  .course-navigation__close { display: block; margin-left: auto; margin-right: 10px; padding: 4px 8px; border: 0; background: none; color: #4d5d80; font-size: 30px; line-height: 1; cursor: pointer; }
-  .course-navigation__items { padding-top: 24px; }
-}
+.course-navigation { display: flex; flex-direction: column; flex: none; width: var(--iwiki-sidebar-w); height: 100vh; height: 100dvh; position: sticky; top: 0; align-self: flex-start; box-sizing: border-box; background: var(--iwiki-card); border-right: 1px solid var(--iwiki-border-subtle); z-index: 40; font-family: var(--iwiki-font-sidebar); }
+.course-navigation__brand { display: flex; align-items: center; gap: 8px; padding: 14px 12px 10px; }.course-navigation__heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }.course-navigation__heading>span { color: var(--iwiki-fg); font-family: var(--iwiki-font-display); font-size: 15px; font-weight: 700; font-style: italic; }.course-navigation__heading small { font-size: 11px; color: var(--iwiki-muted-fg); }
+.course-navigation__items { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px 24px; }.course-navigation__item { display: flex; align-items: center; gap: 10px; min-height: 36px; box-sizing: border-box; padding: 8px 10px; color: var(--iwiki-fg-secondary); border-radius: var(--iwiki-radius); text-decoration: none; font-size: 14px; font-weight: 500; line-height: 1.4; }.course-navigation__item svg { width: 18px; height: 18px; flex: none; }.course-navigation__item--active { color: var(--iwiki-primary); background: var(--iwiki-primary-soft); }a.course-navigation__item:hover { background: var(--iwiki-muted); }.course-navigation__item--active:hover { background: var(--iwiki-primary-soft-hover); }.course-navigation__home { margin-top: auto; padding: 12px 18px; color: var(--iwiki-muted-fg); font-size: 12px; text-decoration: none; }.course-navigation__close { display: none; }
+.course-navigation a:focus-visible,.course-navigation button:focus-visible { outline: 2px solid var(--iwiki-primary); outline-offset: 2px; }
+@media(max-width:900px) { .course-navigation { display: none; position: fixed; inset: 0 auto 0 0; overflow-y: auto; z-index: 50; box-shadow: var(--iwiki-shadow-lg); }.course-navigation--open { display: flex; }.course-navigation__close { display: block; margin-left: auto; padding: 4px 8px; border: 0; background: none; color: var(--iwiki-fg-secondary); font-size: 24px; cursor: pointer; } }
 </style>
