@@ -23,6 +23,7 @@
     {id:'demo-wu-2',page:'teacher:wu',anchor:'official-wu-block-002',quote:'区块链数据共享平台Xblock',start:0,type:'question',author:'信息安全方向学生',sample:true,text:'如果更喜欢做系统和工程开发，而不是纯算法，还有适合参与的研究问题吗？',answer:'公开资料中既有链上安全、交易图分析，也提到 Xblock 平台开发。工程能力可以用于数据管线、分析工具和实验系统，但实际选题仍要结合课题组当前项目与导师安排。',resolved:false,date:'展示示例'},
     {id:'demo-wu-3',page:'teacher:wu',anchor:'official-wu-block-009',quote:'组内气氛融洽，活动丰富',start:0,type:'comment',author:'准备申请的同学',sample:true,text:'希望后续能补充组会频率、本科生通常怎样参与，以及不同研究方向由哪些同学负责。',answer:'这是很适合在交流时继续询问的问题。当前文档只保留官网已经公开的信息，不把未公开的组内安排写成确定事实。',resolved:false,date:'展示示例'}
   ];
+  const seedQuestionIds = new Set(seedDiscussions.filter(d=>d.type==='question').map(d=>d.id));
   let discussions = readStore('discussions',seedDiscussions);
   if(!Array.isArray(discussions)) discussions = seedDiscussions;
   discussions = discussions.filter(d=>d && d.id!=='example-1' && typeof d.id==='string' && typeof d.page==='string' && typeof d.text==='string' && typeof d.quote==='string');
@@ -245,7 +246,7 @@
     $('#entity-navigation').innerHTML=Object.entries(collection[browse]).map(([id,e])=>`<a class="entity-nav ${current.kind===browse&&current.id===id?'active':''}" href="${href(browse,id)}" ${current.kind===browse&&current.id===id?'aria-current="page"':''}>${browse==='teacher'?`<img class="nav-avatar" src="${e.photo}" alt="">`:icon(e.icon||'network')}<span>${esc(e.name)}</span>${browse==='teacher'?`<small>${e.title}</small>`:''}</a>`).join('');
     const sections=[...document.querySelectorAll('[data-section]')];
     $('#outline').innerHTML=sections.map((s,i)=>`<button class="outline-link ${i===0?'active':''}" data-scroll="${s.id}"><span>${String(i+1).padStart(2,'0')}</span>${esc($('h2',s).textContent)}</button>`).join('');
-    $('#mobile-outline').innerHTML=sections.map((s,i)=>`<button class="mobile-outline-link ${i===0?'active':''}" data-scroll="${s.id}"><span>${String(i+1).padStart(2,'0')}</span>${esc($('h2',s).textContent)}</button>`).join('');
+    $('#mobile-outline').innerHTML='<button class="mobile-outline-link" data-action="navigation" aria-label="打开导航">☰ 目录</button>'+sections.map((s,i)=>`<button class="mobile-outline-link ${i===0?'active':''}" data-scroll="${s.id}"><span>${String(i+1).padStart(2,'0')}</span>${esc($('h2',s).textContent)}</button>`).join('');
     $('#qa-count').textContent=discussions.filter(d=>d.type==='question').length;
     observer?.disconnect();
     observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){document.querySelectorAll('.outline-link,.mobile-outline-link').forEach(a=>a.classList.toggle('active',a.dataset.scroll===entry.target.id));}},{rootMargin:'-10% 0px -65% 0px',threshold:0});
@@ -261,7 +262,7 @@
     const body=`<p class="discussion-tip">划选正文中的一段文字，可以补充评论或提出问题。问题也会进入 QA 广场。</p>${own.length?own.map(discussionCard).join(''):`<div class="context-empty">这篇文档还没有讨论。<br>可以从你最想了解的那一段开始。</div>`}<button class="text-button" data-action="general-question">${icon('plus')}对当前文档提问</button>`;
     $('#context-panel').innerHTML=`<div class="context-panel-heading">${icon('message')}<strong>提问与讨论</strong><span>${own.length}</span><button class="icon-button context-close" data-action="context" aria-label="关闭讨论栏">×</button></div>${body}`;
   }
-  function discussionCard(d) { return `<article class="discussion-card ${activeComment===d.id?'active':''}" data-comment-id="${esc(d.id)}"><div class="discussion-top"><span>${esc(d.author)}</span>${d.type==='question'?'<span class="question-badge">问题</span>':''}<small>${d.sample?'示例':esc(d.date)}</small></div><button class="discussion-quote" data-action="locate-comment" data-id="${esc(d.id)}">${esc(d.quote)}</button><p class="discussion-text">${esc(d.text)}</p>${d.answer?`<div class="discussion-reply">${d.sample?'示例回答':'本地回答'}：${esc(d.answer)}</div>`:''}<div class="discussion-actions"><button data-action="answer" data-id="${esc(d.id)}">${d.answer?'补充回答':'回答'}</button><button data-action="resolve" data-id="${esc(d.id)}">${d.resolved?'重新打开':'标记解决'}</button></div></article>`; }
+  function discussionCard(d) { return `<article class="discussion-card ${activeComment===d.id?'active':''}" data-comment-id="${esc(d.id)}"><div class="discussion-top"><span>${esc((seedQuestionIds.has(d.id)?window.iwikiTopicUser?.name:null)||d.author)}</span>${d.type==='question'?'<span class="question-badge">问题</span>':''}<small>${d.sample?'示例':esc(d.date)}</small></div><button class="discussion-quote" data-action="locate-comment" data-id="${esc(d.id)}">${esc(d.quote)}</button><p class="discussion-text">${esc(d.text)}</p>${d.answer?`<div class="discussion-reply">${d.sample?'示例回答':'本地回答'}：${esc(d.answer)}</div>`:''}<div class="discussion-actions"><button data-action="answer" data-id="${esc(d.id)}">${d.answer?'补充回答':'回答'}</button><button data-action="resolve" data-id="${esc(d.id)}">${d.resolved?'重新打开':'标记解决'}</button></div></article>`; }
   function parseRoute() {
     const [path,query='']=location.hash.replace(/^#/,'').split('?');
     const parts=path.split('/').filter(Boolean);let id;
@@ -277,7 +278,6 @@
     if(current.kind==='teacher'||current.kind==='direction') browse=current.kind;
     if(changed) { activeComment=null;selected=null;contextTab='discussion'; }
     $('#selection-toolbar').hidden=true;$('#entity-preview').hidden=true;
-    $('#breadcrumb-title').textContent=getEntity(current.kind,current.id).name;
     document.title=`${getEntity(current.kind,current.id).name} · iWiki`;
     $('#document').innerHTML=({direction:directionDocument,teacher:teacherDocument,paper:paperDocument,course:courseDocument}[current.kind])(current.id);
     document.body.classList.remove('navigation-open');
@@ -331,7 +331,7 @@
     const text=$('#comment-text').value.trim();
     if(!text){toast('先写下评论或问题。');return;}
     const now=new Date();const id=`local-${now.getTime()}-${Math.random().toString(36).slice(2,6)}`;
-    discussions.push({...commentDraft,id,text,author:'本地读者',sample:false,date:now.toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'}),resolved:false});
+    discussions.push({...commentDraft,id,text,author:window.iwikiTopicUser?.name||'我',userId:window.iwikiTopicUser?.id||null,sample:false,date:now.toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai'}),resolved:false});
     saveStore('discussions',discussions);activeComment=id;closeDialog();window.getSelection()?.removeAllRanges();selected=null;
     CSS.highlights?.delete('wiki-selection');contextTab='discussion';document.body.classList.add('context-open');renderContext();renderNavigation();applyHighlights();toast('已发布，可以从 QA 广场或文档讨论查看。');
   }
@@ -490,5 +490,6 @@
   $('#main-dialog').addEventListener('click',event=>{if(event.target===$('#main-dialog')){const r=event.target.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)closeDialog();}});
   window.addEventListener('hashchange',renderRoute);
   window.addEventListener('scroll',()=>{$('#selection-toolbar').hidden=true;$('#entity-preview').hidden=true;},{passive:true});
+  window.addEventListener('iwiki-topic-userchange',renderContext);
   renderRoute();
 })();

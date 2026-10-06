@@ -3,10 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { getAppBasePath } from '@/config/app-base';
 import { normalizeTopicHash, type KnowledgeTopic } from '@/constants/knowledge-topics';
+import { useAuthStore } from '@/stores/auth';
 
 const props = defineProps<{ topic: KnowledgeTopic }>();
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 const frame = ref<HTMLIFrameElement>();
 const shareDialog = ref<HTMLDialogElement>();
 const shareUrl = ref('');
@@ -14,6 +16,16 @@ const copyStatus = ref('');
 const title = computed(() => ({ research: '研究方向与导师', postgraduate: '保研：从准备到去向选择', career: '实习与求职' })[props.topic]);
 const frameUrl = ref('');
 let frameHash = '';
+
+function sendTopicUser() {
+  const user = auth.user;
+  frame.value?.contentWindow?.postMessage({
+    type: 'iwiki-topic-user',
+    user: user ? { id: user.id, name: user.name } : null,
+  }, '*');
+}
+
+watch(() => [auth.user?.id, auth.user?.name], sendTopicUser);
 
 watch(() => props.topic, () => {
   frameHash = normalizeTopicHash(props.topic, route.hash);
@@ -31,6 +43,7 @@ watch(() => route.hash, (hash) => {
 function receiveTopicMessage(event: MessageEvent) {
   if (event.source !== frame.value?.contentWindow || event.origin !== 'null') return;
   const data = event.data;
+  if (data?.type === 'iwiki-topic-ready') { sendTopicUser(); return; }
   if (!data || typeof data !== 'object' || !['iwiki-topic-hash', 'iwiki-topic-share'].includes(data.type)) return;
   const hash = normalizeTopicHash(props.topic, data.hash);
   if (hash !== data.hash) return;
@@ -59,6 +72,7 @@ onBeforeUnmount(() => window.removeEventListener('message', receiveTopicMessage)
       ref="frame" class="knowledge-topic__frame" :key="topic" :src="frameUrl" :title="title"
       sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox"
       referrerpolicy="no-referrer"
+      @load="sendTopicUser"
     />
     <dialog ref="shareDialog" class="knowledge-share" aria-labelledby="knowledge-share-title">
       <h2 id="knowledge-share-title">分享当前内容</h2>

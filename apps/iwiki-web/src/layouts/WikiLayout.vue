@@ -78,7 +78,7 @@ const showMobileTabBar = computed(
       />
       <div class="iwiki-column">
         <WikiHeader :show-sidebar-toggle="showSidebar || showBusinessShell" :business-shell="showBusinessShell" :course-root-space-id="courseRootSpaceId ?? undefined" />
-        <ModuleReturnBar v-if="route.name !== 'home'" :topic-notice="isKnowledgeTopic" />
+        <ModuleReturnBar v-if="route.name !== 'home'" />
         <main
           class="iwiki-main"
           :class="{
