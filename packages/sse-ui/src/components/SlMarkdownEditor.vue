@@ -734,6 +734,99 @@ function onAlignSelect(align: string) {
 const bubbleVisible = ref(false);
 const bubbleStyle = ref<Record<string, string>>({});
 
+/* ---------- 图注 / 表注 ---------- */
+/*
+ * 选中整张图片 / 整张表格时，工具栏出现「图注 / 表注」输入框（与块编辑器一致）。
+ * 写入的是节点上的 data-caption，序列化时：图片 → ![alt](src "图注")（标准 title 位）、
+ * 表格 → 表格后紧跟一行「表：xxx」；阅读端由 attachCaptions 还原成 figcaption。
+ * 这里不往正文 DOM 里插任何东西，避免污染 Markdown 源码。
+ */
+const captionTarget = ref<'image' | 'table' | null>(null);
+const captionDraft = ref('');
+const captionHost = ref<HTMLElement | null>(null);
+const captionInput = ref<HTMLInputElement | null>(null);
+
+/** 选区是否完整覆盖某元素（图片/表格被整块选中，而不是只在里面选了文字） */
+function selectionCoversElement(range: Range, el: HTMLElement): boolean {
+  try {
+    const r = document.createRange();
+    r.selectNode(el);
+    return (
+      range.compareBoundaryPoints(Range.START_TO_START, r) <= 0 &&
+      range.compareBoundaryPoints(Range.END_TO_END, r) >= 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** 当前选区覆盖的图片 / 表格（没有则 null） */
+function captionTargetFromSelection(): { el: HTMLElement; kind: 'image' | 'table' } | null {
+  const host = editorEl.value;
+  const sel = window.getSelection();
+  if (!host || !sel || sel.rangeCount === 0) return null;
+  const range = sel.getRangeAt(0);
+  if (!host.contains(range.commonAncestorContainer)) return null;
+  const container = range.commonAncestorContainer;
+  let el: HTMLElement | null =
+    container.nodeType === Node.ELEMENT_NODE
+      ? (container as HTMLElement)
+      : container.parentElement;
+  if (!el || !host.contains(el)) return null;
+
+  // ① 选区就在图片/表格里（点击图片、拖过单元格）
+  const direct = el.closest('img, table') as HTMLElement | null;
+  if (direct && selectionCoversElement(range, direct)) {
+    return { el: direct, kind: direct.tagName.toLowerCase() === 'img' ? 'image' : 'table' };
+  }
+  // ② 选区覆盖的是「只装着一张图 / 一个表格」的块（浏览器把整段选中时的形态）
+  const block = el.closest('p, div, figure, li') as HTMLElement | null;
+  if (block && host.contains(block) && !block.textContent?.trim()) {
+    const imgs = block.querySelectorAll('img');
+    const tables = block.querySelectorAll('table');
+    if (imgs.length === 1 && !tables.length) return { el: imgs[0] as HTMLElement, kind: 'image' };
+    if (tables.length === 1 && !imgs.length && selectionCoversElement(range, tables[0] as HTMLElement)) {
+      return { el: tables[0] as HTMLElement, kind: 'table' };
+    }
+  }
+  return null;
+}
+
+/** 正在输入图注（焦点在输入框里，选区已离开正文）时不要收起输入框 */
+function captionInputFocused(): boolean {
+  return Boolean(captionInput.value && document.activeElement === captionInput.value);
+}
+
+/** 把已有图注回填到输入框（选区离开图片/表格则收起输入框） */
+function syncCaptionDraft() {
+  if (captionInputFocused()) return;
+  const hit = captionTargetFromSelection();
+  if (!hit) {
+    captionTarget.value = null;
+    captionHost.value = null;
+    return;
+  }
+  captionTarget.value = hit.kind;
+  captionHost.value = hit.el;
+  captionDraft.value = (hit.el.getAttribute('data-caption') || '').trim();
+}
+
+/** 回车 / 失焦即写入；空值等于删除图注 */
+function applyCaption() {
+  const el = captionHost.value;
+  if (!el || !captionTarget.value) return;
+  const value = captionDraft.value.trim();
+  if (value) el.setAttribute('data-caption', value);
+  else el.removeAttribute('data-caption');
+  emitFromDom();
+}
+
+function onCaptionBlur() {
+  applyCaption();
+  captionTarget.value = null;
+  captionHost.value = null;
+}
+
 function updateBubble() {
   const host = editorEl.value;
   const sel = window.getSelection();
@@ -742,6 +835,24 @@ function updateBubble() {
     return;
   }
   if (!sel || sel.isCollapsed || sel.rangeCount === 0 || !host.contains(sel.anchorNode)) {
+    bubbleVisible.value = false;
+    if (!captionInputFocused()) syncCaptionDraft();
+    return;
+  }
+  /*
+   * 选中整张图片 / 整张表格：弹的是「图注 / 表注」输入框，不是文字格式气泡——
+   * 对图片加粗没有意义，而且气泡会盖在图注框的位置上（用户报的就是这个）。
+   */
+  syncCaptionDraft();
+  if (captionTarget.value) {
+    bubbleVisible.value = false;
+    return;
+  }
+  /*
+   * 选中了「整块非文字内容」（流程图 / PDF 卡片 / 空行等）时同样不弹格式气泡：
+   * 没有文字可选，弹出来只会误触。
+   */
+  if (!sel.toString().trim()) {
     bubbleVisible.value = false;
     return;
   }
@@ -1859,6 +1970,19 @@ onBeforeUnmount(() => {
         >
           {{ uploading ? '上传中…' : '附件' }}
         </button>
+        <!-- 图注 / 表注：选中图片或表格时才出现，回车或失焦即写入 -->
+        <input
+          v-if="captionTarget"
+          ref="captionInput"
+          v-model="captionDraft"
+          class="sl-live__caption"
+          type="text"
+          :placeholder="captionTarget === 'table' ? '表注：显示在表格下方' : '图注：显示在图片下方'"
+          :aria-label="captionTarget === 'table' ? '表注' : '图注'"
+          @keydown.enter.prevent="applyCaption"
+          @change="applyCaption"
+          @blur="onCaptionBlur"
+        />
         <button
           type="button"
           class="sl-live__tool sl-live__tool--fullscreen"
@@ -2232,6 +2356,20 @@ onBeforeUnmount(() => {
 .sl-live__tool--italic { font-style: italic; }
 .sl-live__tool--strike { text-decoration: line-through; }
 /* ghost 工具栏控件：与块编辑器同一套视觉 */
+/* 图注 / 表注输入框（与块编辑器同款外观，嵌在工具栏里） */
+.sl-live__caption {
+  min-width: 11rem;
+  max-width: 18rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #dbe2ea;
+  border-radius: 5px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+  font-size: 0.8125rem;
+}
+.sl-live__caption:focus { outline: none; border-color: var(--iwiki-primary, #3370ff); }
+
 .sl-live__tool {
   height: 28px;
   display: inline-flex;
