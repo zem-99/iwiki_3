@@ -235,7 +235,7 @@ function logout() {
         v-if="props.showSidebarToggle"
         type="button"
         class="wiki-header__icon-btn wiki-header__sidebar-btn"
-        :aria-label="businessShell ? '打开业务导航' : '打开文档目录'"
+        :aria-label="businessShell ? '打开课程导航' : '打开文档目录'"
         :aria-controls="businessShell ? 'course-navigation' : undefined"
         :aria-expanded="ui.sidebarMobileOpen"
         @click="ui.toggleSidebarMobile()"
@@ -247,6 +247,11 @@ function logout() {
 
       <template v-if="businessShell">
         <CourseBrand :root-space-id="courseRootSpaceId" class="wiki-header__course-brand" />
+        <nav class="wiki-header__course-crumbs" aria-label="课程位置">
+          <span class="wiki-header__course-context">知识空间</span><span class="wiki-header__course-context wiki-header__course-sep">/</span>
+          <RouterLink :to="{ name: 'space', params: { spaceId: courseRootSpaceId } }" class="wiki-header__course-root">课程教学资源库</RouterLink><span class="wiki-header__course-sep">/</span>
+          <strong>{{ route.name === 'space' && route.params.spaceId === courseRootSpaceId && route.query.view === 'plaza' ? '资料广场' : route.name === 'space' && route.params.spaceId === courseRootSpaceId ? '课程资料' : mobileTitle }}</strong>
+        </nav>
       </template>
       <template v-else>
 
@@ -741,20 +746,15 @@ function logout() {
 .user-menu-leave-to { opacity: 0; transform: translateY(-4px); }
 
 .wiki-header__course-brand { display: none; }
-.wiki-header--course { border-bottom-color: #edf5fc; }
-.wiki-header--course .wiki-header__inner { height: 80px; padding: 0 38px 0 80px; }
-.wiki-header--course .wiki-header__actions { gap: 26px; }
-.wiki-header--course .wiki-header__search { display: flex; width: 36px; height: 40px; padding: 4px; background: none; color: #4d5d80; }
-.wiki-header--course .wiki-header__search svg { width: 28px; height: 28px; }
-.wiki-header--course .wiki-header__search-text,.wiki-header--course .wiki-header__kbd { display: none; }
-.wiki-header--course :deep(.bell-icon) { width: 40px; height: 40px; padding: 5px; color: #4d5d80; }
-.wiki-header--course :deep(.bell-icon svg) { width: 28px; height: 28px; }
-.wiki-header--course .wiki-header__user { width: 52px; height: 52px; border-radius: 50%; }
-.wiki-header--course .wiki-header__user :deep(.sl-avatar) { width: 48px; height: 48px; font-size: 19px; }
-@media (max-width: 1200px) {
-  .wiki-header--course .wiki-header__inner { padding-left: 28px; padding-right: 22px; }
-  .wiki-header--course .wiki-header__actions { gap: 14px; }
-}
+.wiki-header--course { border-bottom-color: var(--course-topic-line); font-family: var(--course-topic-font); color: var(--course-topic-ink); background: #fffffff7; backdrop-filter: blur(14px); }
+.wiki-header--course .wiki-header__inner { height: 62px; padding: 0 25px; gap: 20px; }
+.wiki-header__course-crumbs { display: flex; align-items: center; gap: 13px; min-width: 0; color: #96a0ae; font-size: 12px; white-space: nowrap; }.wiki-header__course-crumbs strong { font-weight: 500; color: #5f6e85; overflow: hidden; text-overflow: ellipsis; }.wiki-header__course-root { color: inherit; text-decoration: none; }.wiki-header__course-root:hover { color: var(--course-topic-blue); }.wiki-header__course-sep { color: #c9d0da; }
+.wiki-header--course .wiki-header__actions { gap: 17px; }
+.wiki-header--course .wiki-header__search { display: flex; width: auto; height: 34px; padding: 7px 9px; gap: 8px; border-radius: 5px; background: none; color: #94a0b1; font-size: 12px; }
+.wiki-header--course .wiki-header__search svg { width: 15px; height: 15px; }
+.wiki-header--course .wiki-header__search-text { display: inline; }.wiki-header--course .wiki-header__kbd { display: inline; border-color: #e6eaf0; color: #a5afbc; }
+.wiki-header--course :deep(.bell-icon) { width: 34px; height: 34px; padding: 7px; color: #8692a4; }.wiki-header--course :deep(.bell-icon svg) { width: 18px; height: 18px; }
+.wiki-header--course .wiki-header__user { width: 29px; height: 29px; border-radius: 50%; }.wiki-header--course .wiki-header__user :deep(.sl-avatar) { width: 29px; height: 29px; font-size: 11px; }
 
 @media (max-width: 900px) {
   .wiki-header__sidebar-btn { display: flex; }
@@ -768,14 +768,15 @@ function logout() {
   /* 顶栏按钮太多会挤掉标题：编辑按钮收成图标 */
   .wiki-header__btn-label { display: none; }
   .wiki-header__edit { padding: 0 0.5rem; }
-  .wiki-header--course .wiki-header__inner { height: auto; min-height: 64px; padding: 0 14px; column-gap: 12px; row-gap: 0; flex-wrap: wrap; }
-  .wiki-header__course-brand { display: flex; gap: 7px; margin: 12px 0; font-size: 28px; }
-  .wiki-header__course-brand :deep(svg) { width: 40px; height: 40px; }
-  .wiki-header--course .wiki-header__actions { gap: 10px; }
-  .wiki-header--course .wiki-header__user { width: 34px; height: 34px; }
-  .wiki-header--course .wiki-header__user :deep(.sl-avatar) { width: 32px; height: 32px; font-size: 14px; }
-  .wiki-header--course .wiki-header__search,.wiki-header--course :deep(.bell-icon) { width: 30px; height: 34px; padding: 4px; }
-  .wiki-header--course .wiki-header__search svg,.wiki-header--course :deep(.bell-icon svg) { width: 22px; height: 22px; }
+  .wiki-header--course .wiki-header__inner { height: 53px; padding: 0 17px; gap: 12px; flex-wrap: nowrap; }
+  .wiki-header__course-brand { display: flex; flex: none; margin: 0; font-size: 17px; }
+  .wiki-header__course-brand :deep(.course-brand__mark) { width: 26px; height: 26px; }
+  .wiki-header__course-context,.wiki-header__course-root { display: none; }
+  .wiki-header__course-crumbs { flex: 1; font-size: 11px; gap: 0; }.wiki-header__course-crumbs>.wiki-header__course-sep { display: none; }
+  .wiki-header--course .wiki-header__actions { gap: 8px; flex: none; }
+  .wiki-header--course .wiki-header__search { display: none; }
+  .wiki-header--course .wiki-header__icon-btn { color: #8692a4; }
+
 }
 @media (max-width: 768px) {
   .wiki-header__search { display: none; }

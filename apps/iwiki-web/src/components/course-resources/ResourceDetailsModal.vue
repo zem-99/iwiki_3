@@ -34,18 +34,18 @@ onBeforeUnmount(() => dialog.value?.close());
 </template>
 
 <style scoped>
-.resource-details { box-sizing: border-box; width: min(540px,calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 25px; border: 1px solid #cbdff5; border-radius: 15px; background: #fff; color: #173968; box-shadow: 0 8px 30px rgb(38 75 126 / 20%); font-family: 'PingFang SC','Microsoft YaHei',sans-serif; }
+.resource-details { box-sizing: border-box; width: min(540px,calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 25px; border: 1px solid var(--course-topic-line); border-radius: 7px; background: #fff; color: #465f82; box-shadow: 0 8px 30px #23344c1a; font-family: var(--course-topic-font); }
 .resource-details::backdrop { background: rgb(21 40 73 / 32%); }
 .resource-details header { display: flex; justify-content: space-between; align-items: flex-start; gap: 15px; }
 .resource-details h3 { margin: 9px 0 24px; font-size: 23px; line-height: 1.4; overflow-wrap: anywhere; }
-.resource-details__kind { padding: 5px 11px; border-radius: 20px; background: #eaf5fe; color: #087bff; font-size: 13px; }
-.resource-details button,.resource-details__document { padding: 10px 14px; border: 1px solid #d5e5f7; border-radius: 9px; background: #fff; color: #2768b3; font: inherit; font-size: 15px; cursor: pointer; text-decoration: none; text-align: center; }
+.resource-details__kind { padding: 5px 11px; border-radius: 20px; background: var(--course-topic-soft); color: var(--course-topic-blue); font-size: 13px; }
+.resource-details button,.resource-details__document { padding: 10px 14px; border: 1px solid #d5e5f7; border-radius: 9px; background: #fff; color: var(--course-topic-blue); font: inherit; font-size: 13px; cursor: pointer; text-decoration: none; text-align: center; }
 .resource-details .resource-details__close { padding: 0; width: 30px; height: 30px; border: 0; background: #f0f7fe; font-size: 24px; flex: none; }
-.resource-details dl { display: grid; grid-template-columns: 120px minmax(0,1fr); gap: 15px 12px; margin: 0; font-size: 15px; line-height: 1.5; }
+.resource-details dl { display: grid; grid-template-columns: 120px minmax(0,1fr); gap: 15px 12px; margin: 0; font-size: 13px; line-height: 1.5; }
 .resource-details dt { color: #647b9e; }.resource-details dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.resource-details__hint { margin: 22px 0 0; padding: 12px; background: #eff7fd; border-radius: 9px; color: #52688f; font-size: 14px; line-height: 1.6; }
+.resource-details__hint { margin: 22px 0 0; padding: 12px; background: var(--course-topic-wash); border-radius: 9px; color: #718198; font-size: 14px; line-height: 1.6; }
 .resource-details footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
-.resource-details .resource-details__download { background: #087bff; color: #fff; border-color: #087bff; }.resource-details button:disabled { opacity: .5; cursor: default; }
-.resource-details button:focus-visible,.resource-details a:focus-visible { outline: 3px solid #087bff; outline-offset: 3px; }
+.resource-details .resource-details__download { background: var(--course-topic-blue); color: #fff; border-color: var(--course-topic-blue); }.resource-details button:disabled { opacity: .5; cursor: default; }
+.resource-details button:focus-visible,.resource-details a:focus-visible { outline: 3px solid var(--course-topic-blue); outline-offset: 3px; }
 @media(max-width:600px) { .resource-details { padding: 20px; }.resource-details dl { grid-template-columns: 1fr; gap: 5px; }.resource-details dd { margin-bottom: 10px; }.resource-details footer { justify-content: stretch; }.resource-details footer>* { flex: 1; } }
 </style>

@@ -16,6 +16,7 @@ import { useBuildWatcher } from '@/composables/useBuildWatcher';
 import { api } from '@/services/api';
 import CourseNavigation from '@/components/course-resources/CourseNavigation.vue';
 import { useCourseNavigationContext } from '@/composables/course-resources/useCourseNavigationContext';
+import '@/styles/course-topic.css';
 
 const route = useRoute();
 const ui = useWikiUiStore();
@@ -63,7 +64,7 @@ const showMobileTabBar = computed(
 </script>
 
 <template>
-  <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar }">
+  <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar, 'iwiki-app--course': showBusinessShell }">
     <div class="iwiki-shell">
       <CourseNavigation v-if="showBusinessShell" :root-space-id="courseRootSpaceId ?? undefined" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
       <AppRail v-else />
@@ -141,6 +142,7 @@ const showMobileTabBar = computed(
   font-size: .75rem;
   cursor: pointer;
 }
+.iwiki-app--course { font-family: var(--course-topic-font); background: #fff; }
 .iwiki-shell {
   display: flex;
   min-height: 100vh;
@@ -171,9 +173,9 @@ const showMobileTabBar = computed(
   padding: 0;
 }
 .iwiki-main--course :deep(.course-host-actions) {
-  color: #52688f;
-  font-size: 15px;
-  line-height: 1.5;
+  color: #718198;
+  font-size: 13px;
+  line-height: 1.8;
 }
 .iwiki-main--search {
   padding: 0;

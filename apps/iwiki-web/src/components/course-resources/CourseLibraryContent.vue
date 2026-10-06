@@ -3,10 +3,6 @@ import { computed, ref, watch } from 'vue';
 import type { Course, Grade } from '@/types/course-resources';
 import { appPath } from '@/utils/app-path';
 import CourseCard from './CourseCard.vue';
-import firstCampus from '@/assets/course-resources/grade-first-campus.png';
-import secondCampus from '@/assets/course-resources/grade-second-campus.png';
-import thirdCampus from '@/assets/course-resources/grade-third-campus.png';
-import banner from '@/assets/course-resources/campus-grade-banner.png';
 
 const props = withDefaults(defineProps<{
   courses: Course[]; activeGrade?: Grade | null; gradeSpaceIds?: Partial<Record<Grade, string>>;
@@ -16,9 +12,9 @@ const emit = defineEmits<{ selectGrade: [grade: Grade | null]; openCourse: [cour
 const searchText = ref(props.query);
 watch(() => props.query, query => { searchText.value = query; });
 const grades = [
-  { name: '大一' as const, description: '夯实基础 · 开启新篇', image: firstCampus },
-  { name: '大二' as const, description: '深化专业 · 拓展视野', image: secondCampus },
-  { name: '大三' as const, description: '聚焦方向 · 提升能力', image: thirdCampus },
+  { name: '大一' as const, description: '基础课程与学习资料' },
+  { name: '大二' as const, description: '专业课程与学习资料' },
+  { name: '大三' as const, description: '进阶课程与学习资料' },
 ];
 const visibleCourses = computed(() => props.courses.filter(course => !props.activeGrade || props.query.trim() || course.grade === props.activeGrade));
 const isHome = computed(() => !props.activeGrade && !props.query.trim());
@@ -30,11 +26,11 @@ function gradeHref(grade: Grade) {
 
 <template>
   <section class="course-library" :class="{ 'course-library--grade': activeGrade, 'course-library--home': isHome }" :aria-busy="loading">
-    <div class="course-library__hero" :style="{ '--campus-banner': `url(${banner})` }">
+    <div class="course-library__hero">
       <div v-if="activeGrade" class="course-library__breadcrumb"><button type="button" @click="emit('selectGrade', null)">课程资源</button><span>/</span><span>{{ activeGrade }}</span></div>
-      <p class="course-library__eyebrow">COURSE LIBRARY</p>
+      <p class="course-library__eyebrow">课程教学资源库 / 课程资料</p>
       <h1>{{ activeGrade ? `${activeGrade}课程` : '课程资料' }}</h1>
-      <p class="course-library__subtitle">{{ activeGrade ? `探索${activeGrade}课程资源，获取课件、真题与更多学习资料` : '按年级找到你的课程，让每一次复习更从容' }}</p>
+      <p class="course-library__subtitle">{{ activeGrade ? `探索${activeGrade}课程资源，获取课件、真题与更多学习资料` : '按年级浏览课程，查找课件、真题与复习资料。' }}</p>
       <div class="course-library__actions">
         <form class="course-library__search" role="search" @submit.prevent="emit('search', searchText.trim())">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -50,14 +46,14 @@ function gradeHref(grade: Grade) {
       <p v-if="error" class="course-library__notice" role="alert">{{ error }}</p>
       <p v-else-if="loading" class="course-library__notice" role="status">正在加载课程资源…</p>
       <div v-if="!activeGrade && !query.trim()" class="course-library__grades" aria-label="年级入口">
-        <component :is="gradeHref(grade.name) ? 'a' : 'button'" v-for="(grade, index) in grades" :key="grade.name"
+        <component :is="gradeHref(grade.name) ? 'a' : 'button'" v-for="grade in grades" :key="grade.name"
           :href="gradeHref(grade.name)" :type="gradeHref(grade.name) ? undefined : 'button'" class="course-library__grade-card"
           @click="!gradeHref(grade.name) && emit('selectGrade', grade.name)">
-          <span class="course-library__grade-index" aria-hidden="true">0{{ index + 1 }}</span>
+          <span class="course-library__grade-category">课程与复习资料</span>
           <span class="course-library__grade-name">{{ grade.name }}</span>
           <span class="course-library__grade-description">{{ grade.description }}</span>
-          <span class="course-library__grade-line" aria-hidden="true" />
-          <img :src="grade.image" alt="" />
+
+          <span class="course-library__grade-link">浏览课程</span>
           <span class="course-library__grade-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h15m-7-7 7 7-7 7"/></svg></span>
         </component>
       </div>
@@ -68,34 +64,19 @@ function gradeHref(grade: Grade) {
         </div>
         <p v-else-if="!loading && !error" class="course-library__notice">暂无可显示的课程。</p>
       </template>
-      <p v-if="isHome" class="course-library__footer">从基础到专业，记录你的学习进阶。更多共享资料，请前往左侧资料广场。</p>
+      <p v-if="isHome" class="course-library__footer">更多共享资料与上传入口，请前往左侧资料广场。</p>
     </div>
   </section>
 </template>
 
 <style scoped>
-.course-library { min-height: 100%; background: #f7faff; color: #163052; font-family: 'PingFang SC','Microsoft YaHei','Noto Sans SC',sans-serif; }
-.course-library__hero { position: relative; isolation: isolate; padding: 52px 48px 0; }
-.course-library__hero::before { content: ''; position: absolute; z-index: -1; inset: 0 0 0 40%; background: linear-gradient(90deg,#f7faff,transparent),var(--campus-banner) right top / auto 230px no-repeat; opacity: .32; }
-.course-library__eyebrow { margin: 0 0 13px; color: #6386b2; font-size: 11px; font-weight: 650; letter-spacing: 2px; }
-.course-library h1 { font-size: 38px; letter-spacing: -1px; font-weight: 700; line-height: 1.2; margin: 0 0 14px; }
-.course-library__subtitle { margin: 0 0 30px; font-size: 16px; line-height: 1.7; color: #6d819b; }
-.course-library__actions { display: flex; align-items: center; gap: 16px; }
-.course-library__search { flex: 1; min-width: 0; max-width: 720px; display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 16px; background: #fff; border: 1px solid #dce6f3; border-radius: 10px; height: 49px; box-sizing: border-box; }
-.course-library__search svg { width: 20px; height: 20px; flex: none; color: #8294aa; }.course-library__search input { border: 0; background: none; outline: none; color: inherit; font: inherit; font-size: 14px; flex: 1; min-width: 0; }.course-library__search input::placeholder { color: #8294aa; }
-.course-library__search:focus-within { outline: 2px solid #1969dc; }.course-library__search button { border: 0; background: #eef4fc; color: #1969dc; padding: 8px 16px; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; }
-.course-library__contribute { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border: 0; border-radius: 10px; color: #fff; background: #1969dc; font: inherit; cursor: pointer; }.course-library__contribute svg { width: 24px; height: 24px; }
-.course-library__status { min-height: 30px; padding-top: 12px; }.course-library__status p { margin: 0; color: #6d819b; font-size: 13px; line-height: 1.6; }
-.course-library__body { padding: 12px 48px 88px; }.course-library__grades { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 22px; max-width: 1060px; }
-.course-library__grade-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding: 30px; min-height: 318px; box-sizing: border-box; overflow: hidden; border: 1px solid #dce8f6; border-radius: 18px; background: linear-gradient(135deg,#fff 10%,#edf5ff); color: #163a6d; text-decoration: none; text-align: left; font: inherit; cursor: pointer; transition: transform .2s,border-color .2s,box-shadow .2s; }
-.course-library__grade-card:nth-child(2) { background: linear-gradient(135deg,#fff 10%,#eef6f6); color: #286366; border-color: #dce9e9; }.course-library__grade-card:nth-child(3) { background: linear-gradient(135deg,#fff 10%,#f4f1fa); color: #625382; border-color: #e6e1ee; }
-.course-library__grade-index { position: absolute; right: 26px; top: 22px; font-size: 40px; font-weight: 700; color: currentColor; opacity: .12; }.course-library__grade-name { font-size: 32px; font-weight: 650; line-height: 1.2; margin-top: 10px; }.course-library__grade-description { margin-top: 14px; color: #7b8ca3; font-size: 14px; line-height: 1.6; }.course-library__grade-line { width: 24px; height: 2px; background: currentColor; opacity: .4; margin-top: 20px; }
-.course-library__grade-card img { position: absolute; left: 10%; bottom: 23px; width: 80%; height: 142px; object-fit: contain; }.course-library__grade-arrow { position: absolute; right: 24px; bottom: 22px; display: grid; place-items: center; width: 38px; height: 38px; background: #ffffffeb; border: 1px solid #dbe6f1; border-radius: 50%; }.course-library__grade-arrow svg { width: 20px; height: 20px; }
-.course-library__grade-card:hover { transform: translateY(-4px); border-color: #99bde9; box-shadow: 0 12px 28px #1630520a; }.course-library__footer { margin: 24px 0 0; color: #8a9bb0; font-size: 12px; line-height: 1.8; }
-.course-library__breadcrumb { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; color: #6d819b; font-size: 14px; }.course-library__breadcrumb button { padding: 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
-.course-library--grade .course-library__body { padding-top: 30px; }.course-library__courses { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; }.course-library__results-heading { margin: 0 0 20px; font-size: 20px; }.course-library__notice { color: #6d819b; font-size: 14px; line-height: 1.8; padding: 16px; }
-.course-library :focus-visible { outline: 3px solid #1969dc; outline-offset: 4px; }
-@media(max-width:1200px) { .course-library__hero { padding: 36px 28px 0; }.course-library__body { padding: 12px 28px 88px; }.course-library__grades { gap: 16px; }.course-library__grade-card { padding: 22px; }.course-library__grade-description { font-size: 13px; }.course-library__courses { grid-template-columns: repeat(2,minmax(0,1fr)); } }
-@media(max-width:650px) { .course-library__hero { padding: 28px 18px 0; }.course-library h1 { font-size: 30px; }.course-library__subtitle { font-size: 14px; margin-bottom: 24px; }.course-library__body { padding: 12px 18px 72px; }.course-library__grades { grid-template-columns: 1fr; }.course-library__grade-card { min-height: 204px; padding: 24px; }.course-library__grade-name { font-size: 29px; }.course-library__grade-description { font-size: 14px; }.course-library__grade-index { font-size: 32px; }.course-library__grade-card img { left: auto; right: 8px; bottom: 16px; width: 42%; height: 120px; opacity: .85; }.course-library__grade-arrow { right: 18px; bottom: 18px; }.course-library__search input { font-size: 13px; }.course-library__search { gap: 8px; padding-left: 12px; }.course-library__search button { padding-inline: 12px; }.course-library__courses { grid-template-columns: 1fr; } }
-@media(prefers-reduced-motion:reduce) { .course-library__grade-card { transition: none; }.course-library__grade-card:hover { transform: none; } }
+.course-library { min-height: 100%; width: 100%; max-width: 1020px; margin: 0 auto; background: #fff; color: var(--course-topic-ink); font-family: var(--course-topic-font); box-sizing: border-box; }
+.course-library__hero { padding: 32px clamp(28px,4vw,68px) 0; }.course-library__eyebrow { margin: 0 0 13px; color: #8495ae; font-size: 10px; font-weight: 500; letter-spacing: 1.1px; }.course-library h1 { font-size: clamp(28px,2.8vw,40px); font-weight: 750; font-style: normal; letter-spacing: -1.3px; line-height: 1.5; margin: 0; color: #23324b; }.course-library__subtitle { margin: 9px 0 24px; font-size: 14px; line-height: 1.9; color: #8291a7; }
+.course-library__actions { display: flex; align-items: center; gap: 12px; }.course-library__search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 12px; background: #fff; border: 1px solid var(--course-topic-line); border-radius: 6px; height: 40px; box-sizing: border-box; }.course-library__search svg { width: 15px; height: 15px; flex: none; color: #94a0b1; }.course-library__search input { border: 0; background: none; outline: none; color: var(--course-topic-ink); font: inherit; font-size: 12px; flex: 1; min-width: 0; }.course-library__search input::placeholder { color: #a2acba; }.course-library__search:focus-within { outline: 2px solid #789de9; outline-offset: 2px; }.course-library__search button { border: 0; background: #f1f5fc; color: var(--course-topic-blue); padding: 6px 12px; border-radius: 4px; font: inherit; font-size: 11px; cursor: pointer; }
+.course-library__contribute { display: flex; align-items: center; gap: 7px; padding: 9px 14px; border: 0; border-radius: 5px; color: #fff; background: var(--course-topic-blue); font: inherit; font-size: 12px; cursor: pointer; }.course-library__contribute svg { width: 17px; height: 17px; }.course-library__status { min-height: 20px; padding-top: 10px; }.course-library__status p { margin: 0; color: var(--course-topic-muted); font-size: 12px; line-height: 1.8; }
+.course-library__body { padding: 12px clamp(28px,4vw,68px) 65px; }.course-library__grades { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; border-top: 1px solid var(--course-topic-line); padding-top: 28px; }.course-library__grade-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding: 20px; min-height: 172px; box-sizing: border-box; border: 1px solid #e4eaf3; border-radius: 7px; background: #f8faff; color: #465f82; text-decoration: none; text-align: left; font: inherit; cursor: pointer; transition: border-color .15s,background .15s; }.course-library__grade-category { color: #a2adbd; font-size: 10px; }.course-library__grade-name { margin-top: 12px; font-size: 21px; font-weight: 680; line-height: 1.6; letter-spacing: -.6px; }.course-library__grade-description { margin-top: 5px; color: #8291a7; font-size: 12px; line-height: 1.9; }.course-library__grade-link { margin-top: 20px; color: #6c87b0; font-size: 11px; }.course-library__grade-arrow { position: absolute; right: 20px; bottom: 20px; color: #a7b7cf; }.course-library__grade-arrow svg { width: 15px; height: 15px; }.course-library__grade-card:hover { border-color: #b8ccef; background: #eef4ff; }.course-library__footer { margin: 22px 0 0; color: #a3b0c3; font-size: 10px; line-height: 1.9; }
+.course-library__breadcrumb { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; color: #96a0ae; font-size: 12px; }.course-library__breadcrumb button { padding: 0; background: none; border: 0; color: #5f6e85; font: inherit; cursor: pointer; }.course-library--grade .course-library__body { padding-top: 26px; }.course-library__courses { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }.course-library__results-heading { margin: 0 0 20px; font-size: 21px; font-weight: 680; color: #2e3e56; }.course-library__notice { color: #8390a4; font-size: 13px; line-height: 2; padding: 16px 0; }.course-library :focus-visible { outline: 2px solid #789de9; outline-offset: 4px; }
+@media(max-width:1200px) { .course-library__hero { padding: 28px 28px 0; }.course-library__body { padding: 12px 28px 65px; }.course-library__grade-card { padding: 17px; }.course-library__grade-arrow { right: 17px; bottom: 20px; }.course-library__courses { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media(max-width:650px) { .course-library__hero { padding: 24px 23px 0; }.course-library h1 { font-size: 27px; letter-spacing: -.7px; }.course-library__subtitle { font-size: 12px; }.course-library__body { padding: 12px 23px 65px; }.course-library__grades,.course-library__courses { grid-template-columns: 1fr; }.course-library__grade-card { min-height: 144px; }.course-library__grade-name { font-size: 20px; }.course-library__grade-description { font-size: 12px; }.course-library__grade-link { margin-top: 14px; }.course-library__search input { font-size: 12px; }.course-library__search { gap: 8px; } }
+@media(prefers-reduced-motion:reduce) { .course-library__grade-card { transition: none; } }
 </style>

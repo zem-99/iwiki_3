@@ -15,6 +15,7 @@ defineEmits<{ close: [] }>();
       <CourseBrand :root-space-id="rootSpaceId" />
       <button type="button" class="course-navigation__close" aria-label="关闭课程导航" @click="$emit('close')">×</button>
     </div>
+    <div class="course-navigation__space"><span class="course-navigation__space-icon" aria-hidden="true">▤</span><div><strong>课程教学资源库</strong><small>课程与共享资料</small></div></div>
     <nav class="course-navigation__items" aria-label="课程资源导航">
       <RouterLink :to="{ name: 'space', params: { spaceId: rootSpaceId } }" class="course-navigation__item" :class="{ 'course-navigation__item--active': !plazaActive }" :aria-current="!plazaActive ? 'page' : undefined" aria-current-value="false" @click="$emit('close')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5C9 2 5 2 2 3v17c4-1 7 0 10 2 3-2 6-3 10-2V3c-3-1-7-1-10 2Zm0 0v17" /></svg>
@@ -30,25 +31,10 @@ defineEmits<{ close: [] }>();
 </template>
 
 <style scoped>
-.course-navigation__home { display: block; padding: 12px 28px; margin-top: auto; color: #617791; font-size: 14px; text-decoration: none; }
-.course-navigation { display: flex; flex-direction: column; flex: none; width: 244px; height: 100vh; height: 100dvh; position: sticky; top: 0; align-self: flex-start; box-sizing: border-box; background: linear-gradient(110deg,#fbfdff,#f6fbff); border-right: 1px solid #e5f0fb; z-index: 41; font-family: 'PingFang SC','Microsoft YaHei','Noto Sans SC',sans-serif; }
-.course-navigation__brand { display: flex; align-items: center; height: 80px; padding-left: 43px; box-sizing: border-box; background: #fff; }
-.course-navigation__items { display: flex; flex-direction: column; gap: 10px; padding: 32px 7px 32px 18px; }
-.course-navigation__item { display: flex; align-items: center; gap: 18px; height: 58px; box-sizing: border-box; padding: 0 22px; color: #4d5d80; border-radius: 16px; text-decoration: none; font-size: 17px; font-weight: 500; line-height: 1.25; }
-.course-navigation__item svg { width: 28px; height: 28px; flex: none; }
-.course-navigation__item--active { color: #0057e7; background: linear-gradient(100deg,#e2efff,#d6e8ff); font-weight: 600; }
-a.course-navigation__item:hover { background: #e6f1ff; }
-.course-navigation__label { position: relative; white-space: nowrap; }
-.course-navigation__close { display: none; }
-.course-navigation a:focus-visible,.course-navigation button:focus-visible { outline: 3px solid #087bff; outline-offset: 3px; }
-@media (max-width: 900px) {
-  .course-navigation__home { display: block; padding: 12px 28px; margin-top: auto; color: #617791; font-size: 14px; text-decoration: none; }
-.course-navigation { display: flex; flex-direction: column; display: none; position: fixed; inset: 0 auto 0 0; overflow-y: auto; z-index: 50; box-shadow: 8px 0 24px rgb(30 61 104 / 14%); }
-  .course-navigation--open { display: block; }
-  .course-navigation__brand { padding-left: 18px; }
-  .course-navigation__brand :deep(.course-brand) { gap: 8px; font-size: 32px; }
-  .course-navigation__brand :deep(.course-brand svg) { width: 46px; height: 46px; }
-  .course-navigation__close { display: block; margin-left: auto; margin-right: 10px; padding: 4px 8px; border: 0; background: none; color: #4d5d80; font-size: 30px; line-height: 1; cursor: pointer; }
-  .course-navigation__items { padding-top: 24px; }
-}
+.course-navigation { display: flex; flex-direction: column; flex: none; width: 224px; height: 100vh; height: 100dvh; position: sticky; top: 0; align-self: flex-start; box-sizing: border-box; background: #fafbfd; border-right: 1px solid var(--course-topic-line); z-index: 41; font-family: var(--course-topic-font); }
+.course-navigation__brand { display: flex; align-items: center; flex: none; height: 62px; padding: 0 25px; box-sizing: border-box; border-bottom: 1px solid var(--course-topic-line); background: #fff; }
+.course-navigation__space { display: flex; align-items: center; gap: 12px; padding: 27px 25px 22px; }.course-navigation__space-icon { display: grid; place-items: center; width: 33px; height: 33px; flex: none; border: 1px solid #e2e9f6; border-radius: 8px; background: #eff4ff; color: #5679bc; font-size: 17px; }.course-navigation__space strong { display: block; color: var(--course-topic-ink); font-size: 13px; font-weight: 650; }.course-navigation__space small { display: block; color: #9ca6b4; font-size: 10px; margin-top: 5px; }
+.course-navigation__items { display: flex; flex-direction: column; gap: 5px; padding: 0 17px 24px; }.course-navigation__item { display: flex; align-items: center; gap: 10px; min-height: 42px; box-sizing: border-box; padding: 11px 10px; color: #6c7d94; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 500; line-height: 1.6; }.course-navigation__item svg { width: 15px; height: 15px; flex: none; }.course-navigation__item:hover { background: #edf2fa; }.course-navigation__item--active,.course-navigation__item--active:hover { color: var(--course-topic-blue); background: var(--course-topic-soft); font-weight: 550; }.course-navigation__label { white-space: nowrap; }.course-navigation__home { margin-top: auto; padding: 20px 27px; color: #7788a0; font-size: 11px; text-decoration: none; }.course-navigation__close { display: none; }
+.course-navigation a:focus-visible,.course-navigation button:focus-visible { outline: 2px solid #789de9; outline-offset: 4px; }
+@media(max-width:900px) { .course-navigation { display: none; position: fixed; inset: 0 auto 0 0; width: min(224px,85vw); overflow-y: auto; z-index: 50; box-shadow: 10px 0 35px #243b5917; }.course-navigation--open { display: flex; }.course-navigation__brand { padding: 0 17px; height: 53px; }.course-navigation__close { display: block; margin-left: auto; padding: 4px 6px; border: 0; background: none; color: var(--course-topic-muted); font-size: 24px; cursor: pointer; } }
 </style>
