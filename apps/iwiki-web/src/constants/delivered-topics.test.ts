@@ -62,7 +62,7 @@ test('career reading links open full articles and FAQs and publish their anchors
 });
 
 for (const topic of ['research', 'postgraduate', 'career']) {
-  test(`${topic} accepts account identity only from the host and updates discussion authors`, async () => {
+  test(`${topic} keeps Ch1pmunk as the discussion alias for existing and new questions`, async () => {
     const base = new URL(`../../public/knowledge/${topic}/`, import.meta.url);
     const browser = new Window({
       url: `https://iwiki.example/knowledge/${topic}/index.html`,
@@ -84,35 +84,29 @@ for (const topic of ['research', 'postgraduate', 'career']) {
       for (const file of files) browser.eval(readFileSync(new URL(file, base), 'utf8'));
       const identity = { type: 'iwiki-topic-user', user: { id: 'reader-42', name: '同学 <img src=x onerror=alert(1)>' } };
       const byline = topic === 'research' ? '.discussion-top > span:first-child' : topic === 'postgraduate' ? '.comment-author' : '.comment-byline > span:nth-child(2)';
-      const before = browser.document.querySelector(byline)!.textContent;
-      browser.dispatchEvent(new browser.MessageEvent('message', { source: host as never, origin: 'https://evil.example', data: identity }));
-      assert.equal(browser.document.querySelector(byline)!.textContent, before);
-      browser.dispatchEvent(new browser.MessageEvent('message', { source: {} as never, origin: 'https://iwiki.example', data: identity }));
-      assert.equal(browser.document.querySelector(byline)!.textContent, before);
-      browser.dispatchEvent(new browser.MessageEvent('message', { source: host as never, origin: 'https://iwiki.example', data: { ...identity, user: { id: 'reader-42', name: 'x'.repeat(121) } } }));
-      assert.equal(browser.document.querySelector(byline)!.textContent, before);
+      const authors = [...browser.document.querySelectorAll(byline)];
+      assert.ok(authors.length > 0);
+      assert.ok(authors.every(author => author.textContent!.startsWith('Ch1pmunk')));
       browser.dispatchEvent(new browser.MessageEvent('message', { source: host as never, origin: 'https://iwiki.example', data: identity }));
-      const author = browser.document.querySelector(byline)!;
-      assert.ok(author.textContent!.startsWith('同学 <img src=x onerror=alert(1)>'));
-      assert.equal(author.querySelector('img'), null);
+      assert.ok(browser.document.querySelector(byline)!.textContent!.startsWith('Ch1pmunk'));
       if (topic === 'research') {
         (browser.document.querySelector('[data-action="answer"][data-id="demo-blockchain-1"]') as HTMLButtonElement).click();
         (browser.document.querySelector('#answer-input') as HTMLTextAreaElement).value = '补充回答';
         (browser.document.querySelector('[data-action="save-answer"]') as HTMLButtonElement).click();
-        assert.equal(browser.document.querySelector('[data-comment-id="demo-blockchain-1"] .discussion-top > span')!.textContent, identity.user.name);
+        assert.equal(browser.document.querySelector('[data-comment-id="demo-blockchain-1"] .discussion-top > span')!.textContent, 'Ch1pmunk');
         (browser.document.querySelector('[data-action="general-question"]') as HTMLButtonElement).click();
         browser.document.querySelector('textarea')!.value = '我的新问题';
         (browser.document.querySelector('[data-action="submit-comment"]') as HTMLButtonElement).click();
         const card = [...browser.document.querySelectorAll('.discussion-card')].find(el => el.textContent!.includes('我的新问题'))!;
-        assert.equal(card.querySelector('.discussion-top > span')!.textContent, identity.user.name);
+        assert.equal(card.querySelector('.discussion-top > span')!.textContent, 'Ch1pmunk');
         (browser.document.querySelector('[data-action="search"]') as HTMLButtonElement).click();
         assert.ok(browser.document.querySelector('#knowledge-search'));
       }
       browser.dispatchEvent(new browser.MessageEvent('message', { source: host as never, origin: 'https://iwiki.example', data: { type: 'iwiki-topic-user', user: { id: 'reader-43', name: '另一同学' } } }));
-      assert.ok(browser.document.querySelector(byline)!.textContent!.startsWith('另一同学'));
+      assert.ok(browser.document.querySelector(byline)!.textContent!.startsWith('Ch1pmunk'));
       if (topic === 'research') {
         const saved = [...browser.document.querySelectorAll('.discussion-card')].find(el => el.textContent!.includes('我的新问题'))!;
-        assert.equal(saved.querySelector('.discussion-top > span')!.textContent, identity.user.name);
+        assert.equal(saved.querySelector('.discussion-top > span')!.textContent, 'Ch1pmunk');
       }
     } finally {
       await browser.happyDOM.abort();
