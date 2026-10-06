@@ -1,0 +1,71 @@
+/**
+ * 前端分层：五条「功能纵切」——视图 → 组合式函数 → Pinia → 服务/传输
+ * 每列一条真实依赖链：横向即模块，纵向即分层
+ * 渲染：node docs/architecture/render.mjs 02-frontend
+ */
+digraph frontend {
+  rankdir=TB;
+  newrank=true;
+  ordering=out;
+  splines=spline;
+  nodesep=0.36;
+  ranksep=1.30;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=14, margin="0.24,0.18", penwidth=1.8, height=0.85];
+  edge  [fontname="TencentSans W7", fontsize=13, color="#3d4652", penwidth=1.7, arrowsize=1.0, labeldistance=1.8];
+
+  subgraph cluster_v {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">① 视图层 · views/ ＋ 组件</FONT></B>>; labeljust="l"; fontsize=17; color="#a9cbe8"; style="rounded,filled"; fillcolor="#f4faff"; margin=16;
+
+    V1 [label=<<B>知识库 / 空间页</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">SpacesView · SpaceView<BR/>目录树 · 配额</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    V2 [label=<<B>阅读 / 编辑 / 冲突页</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">PageView · PageEditView<BR/>PageConflictView</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    V3 [label=<<B>富文档编辑器</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">PPT · 白板 · 流程图<BR/>表格 · 简历</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    V4 [label=<<B>AI 面板 / AI 全屏页</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">AiChatPanel · AiChatView<BR/>划词助手</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    V5 [label=<<B>用户组 / 管理台 / 个人中心</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">TeamsView · AdminSettingsView<BR/>ProfileView · 通知</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+  }
+
+  subgraph cluster_c {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">② 组合式函数 · composables/</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#b3d9c4"; style="rounded,filled"; fillcolor="#f5fcf7"; margin=16;
+    C1 [label=<<B>useSpacesHome / useCreateSpace</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">目录懒加载 · 新建空间</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    C2 [label=<<B>usePageReader / usePageEditor</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">只读降级 · 草稿 · 基线 · 发布</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    C3 [label=<<B>useYjsCollab / usePageConflict</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Yjs 绑定 · 光标 · 冲突会话</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    C4 [label=<<B>useSelectionCompanion / useGlossary</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">划词续写翻译 · 术语表标注</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    C5 [label=<<B>useAppBootstrap / useOAuthCallback</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">登录态 · 首屏装配 · 引导</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  }
+
+  subgraph cluster_s {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">③ Pinia 状态层 · stores/</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#e8cf9c"; style="rounded,filled"; fillcolor="#fffbf2"; margin=16;
+    S1 [label=<<B>wiki（空间目录分区）</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">目录 · 权限包装 · 回收站</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    S2 [label=<<B>wiki（文档分区）</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">正文缓存 · 收藏置顶 · 最近阅读</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    S3 [label=<<B>wiki/useCollabStore</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">云草稿 · 冲突 · 编辑锁</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    S4 [label=<<B>ai-home-chat</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">40 会话 · 跨标签页合并 · 断线续传</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    S5 [label=<<B>auth / onboarding / wiki-ui</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Token · 用户 · 引导 · 界面态</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+  }
+
+  subgraph cluster_sv {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">④ 服务层 · services/</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#c8bde6"; style="rounded,filled"; fillcolor="#f9f6ff"; margin=16;
+    SV1 [label=<<B>api.ts（唯一 HTTP 出口）</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">REST 封装 · Token 注入</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    SV2 [label=<<B>local-draft / page-content-cache</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">localStorage 草稿 · IndexedDB 正文</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    SV3 [label=<<B>yjs-client / websocket-client</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">协同通道 · 通知与目录广播</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    SV4 [label=<<B>agent-stream-transport</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">SSE 解析 · Last-Event-ID 续传</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    SV5 [label=<<B>document-export / doc-pdf</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Markdown · 打印 PDF · 矢量 PDF</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+  }
+
+  V1 -> C1 [weight=100]; V2 -> C2 [weight=100]; V3 -> C3 [weight=60]; V4 -> C4 [weight=100]; V5 -> C5 [weight=100];
+  C1 -> S1 [weight=100]; C2 -> S2 [weight=100]; C3 -> S3 [weight=100]; C4 -> S4 [weight=100]; C5 -> S5 [weight=100];
+  S1 -> SV1 [label="REST", weight=100]; S2 -> SV2 [label="本地优先", weight=100];
+  S3 -> SV3 [label="WS / Yjs", weight=100]; S4 -> SV4 [label="SSE", weight=100]; S5 -> SV1 [weight=60];
+
+  /* 交叉依赖：虚线只做说明，不参与排版 */
+  S2 -> SV1 [style=dotted, constraint=false, weight=0];
+  S5 -> SV5 [style=dotted, constraint=false, weight=0];
+  V3 -> C2 [style=dotted, constraint=false, weight=0];
+  C4 -> SV1 [style=dotted, constraint=false, weight=0];
+}

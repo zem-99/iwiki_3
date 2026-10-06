@@ -1,0 +1,62 @@
+/**
+ * 模型接入层：自部署模型网关是一等公民，内置通道与自定义端点共用一套 OpenAI 兼容协议
+ * 渲染：node docs/architecture/render.mjs 11-models
+ */
+digraph models {
+  rankdir=TB;
+  newrank=true;
+  ordering=out;
+  splines=spline;
+  nodesep=0.34;
+  ranksep=1.30;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=14, margin="0.24,0.18", penwidth=1.8, height=0.85];
+  edge  [fontname="TencentSans W7", fontsize=13, color="#3d4652", penwidth=1.7, arrowsize=1.0, labeldistance=1.8];
+
+  subgraph cluster_call {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">① 谁在调模型</FONT></B>>; labeljust="l"; fontsize=17; color="#a9cbe8"; style="rounded,filled"; fillcolor="#f4faff"; margin=16;
+
+    K1 [label=<<B>AI 问答 / Agent</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">/api/ai/agent/stream<br/>多轮 tool_calls · 流式</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    K2 [label=<<B>写作辅助 text-task</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">续写 / 润色 / 翻译 / 表格<br/>划词即用</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    K3 [label=<<B>CodeWiki 探索与成文</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">runToolAgent · 仓库问答</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    K4 [label=<<B>RAG Embedding / Rerank</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">索引与检索</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+  }
+
+  subgraph cluster_gate {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">② 服务端解析与治理</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#e8cf9c"; style="rounded,filled"; fillcolor="#fffbf2"; margin=16;
+    G1 [label=<<B>模型可见性判定</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">已配置 ∧ 未停用 ∧ 对用户开放<BR/>未配置 503 / 无权 403</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    G2 [label=<<B>密钥解密与鉴权</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">SM4 解密 · vLLM 端点免密钥</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    G3 [label=<<B>流式与重试</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">未吐字前可重试 · 断流续写 2 次<BR/>token 用量归一（3 种上游格式）</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    G4 [label=<<B>降级与红线</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">上游 400 去图重发 · 图片 ≤150KB<BR/>上下文窗口按模型配置</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+  }
+
+  subgraph cluster_prov {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">③ 端点</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#b3d9c4"; style="rounded,filled"; fillcolor="#f5fcf7"; margin=16;
+    P1 [label=<<B>自部署模型网关（主力）</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">api.ssemarket.cn/v1<BR/>Qwen-3.8 等 · 支持流式 tool_calls</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    P2 [label=<<B>自定义 OpenAI 兼容端点</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">custom-xxxxxxxx（管理员添加）</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    P3 [label=<<B>自定义 vLLM 端点</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">同协议 · 允许无密钥</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    P4 [label=<<B>内置 DeepSeek 通道</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">deepseek-v4-flash / pro</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    P5 [label=<<B>SiliconFlow 向量服务</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">BAAI/bge-m3 · bge-reranker-v2-m3</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  }
+
+  subgraph cluster_cfg {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">④ 配置真源 · platform_settings</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#c8bde6"; style="rounded,filled"; fillcolor="#f9f6ff"; margin=16;
+    C_ALL [label=<<B>platform_settings（键值配置表）</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">ai_custom_endpoints（端点 + SM4 密文密钥）　·　ai_models_disabled（停用名单，端点挂了先摘）　·　ai_default_model（默认模型）<BR/>agent_context_windows（各模型上下文窗口）　·　ai_agent_enabled（Agent 总开关，缺省关）　·　siliconflow_api_key（向量服务密钥）　·　search_web_config（联网搜索）</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+  }
+
+  K1 -> G1 [weight=100]; K2 -> G1 [weight=100]; K3 -> G1 [weight=100]; K4 -> G1 [weight=40];
+  G1 -> P1 [label="主力", weight=100]; G2 -> P2 [weight=60]; G3 -> P3 [weight=60]; G3 -> P4 [weight=60]; G4 -> P5 [weight=40];
+  /* 配置是被上层读取的底座；隐形约束边只用于把配置层压到最下面 */
+  P1 -> C_ALL [style=invis, weight=0];
+  G1 -> C_ALL [label="读默认模型 / 停用名单 / Agent 开关", weight=30];
+  G2 -> C_ALL [label="读端点与密钥", weight=30];
+  G4 -> C_ALL [label="读上下文窗口", weight=30];
+  K4 -> C_ALL [style=dotted, constraint=false, weight=0];
+}

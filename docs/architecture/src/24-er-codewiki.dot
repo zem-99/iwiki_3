@@ -1,0 +1,41 @@
+/**
+ * 数据模型 · CodeWiki 与作业收集
+ * 渲染：node docs/architecture/render.mjs 24-er-codewiki
+ */
+digraph er_cw {
+  rankdir=LR;
+  newrank=true;
+  splines=spline;
+  nodesep=0.42;
+  ranksep=1.50;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35,          label=<<FONT POINT-SIZE="12" COLOR="#5b6770">任务用数据库租约派发；文件 hash 支撑增量更新</FONT>>];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=13,
+         margin="0.18,0.12", penwidth=1.7, fillcolor="#f5fcf7", color="#2f9e44"];
+  edge  [fontname="TencentSans W7", fontsize=11, color="#3d4652", penwidth=1.6, arrowsize=0.9, labeldistance=1.4];
+
+  users [label=<<B>users</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">id</FONT>>, fillcolor="#eef2ff", color="#4c6ef5"];
+  cw [label=<<B>code_wikis</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">repo_url_norm（去重）· status/progress<BR/>root_page_id · wiki_space_id · model_id</FONT>>];
+  job [label=<<B>code_wiki_jobs</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">mode：generate/update · attempts<BR/>locked_at/locked_by（租约 + 心跳）</FONT>>];
+  cf [label=<<B>code_wiki_files</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">(code_wiki_id, path) · content_hash → page_id</FONT>>];
+  pro [label=<<B>code_wiki_pro_usage</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">reserved → consumed（退配额可回滚）</FONT>>];
+  qr [label=<<B>code_wiki_quota_requests</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">申请额度 · 邮件审批</FONT>>];
+  st [label=<<B>platform_settings</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">默认配额 · Gitee 凭据（SM4）· 各模型上下文窗口</FONT>>, fillcolor="#f8f9fa", color="#868e96"];
+  ac [label=<<B>assignment_collections</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">标题 · 截止时间 · 模板页 · 收集空间</FONT>>];
+  asub [label=<<B>assignment_submissions</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">page_id 唯一 → 一人一份作业文档</FONT>>];
+  arem [label=<<B>assignment_reminders</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">remind_at · channels · status</FONT>>];
+  arole [label=<<B>space_assignment_roles</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">teacher / reviewer</FONT>>];
+  pg [label=<<B>pages</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">见内容域</FONT>>, fillcolor="#f8f9fa", color="#868e96"];
+
+  users -> cw [label="1:N"];
+  users -> qr [label="1:N 申请"];
+  cw -> job [label="1:N 任务"];
+  cw -> cf [label="1:N 文件映射"];
+  cw -> pro [label="1:0..1"];
+  cw -> qr [label="1:N"];
+  cw -> pg [label="1:N 产出页面"];
+  st -> cw [label="配额 / 凭据", style=dashed];
+  ac -> asub [label="1:N"];
+  ac -> arem [label="1:N"];
+  ac -> arole [label="1:N"];
+  asub -> pg [label="1:1 作业文档"];
+}

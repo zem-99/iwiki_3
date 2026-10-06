@@ -1,0 +1,27 @@
+%%{init: {"theme":"base","themeVariables":{"fontSize":"16px","lineColor":"#3d4652"}}}%%
+sequenceDiagram
+  autonumber
+  participant U as 用户浏览器
+  participant C as 前端压缩<br/>compress-image.ts
+  participant API as /api/uploads/*
+  participant V as 校验<br/>upload-validation
+  participant FS as 上传目录<br/>IWIKI_UPLOAD_DIR
+  participant LO as LibreOffice 转换<br/>ppt-convert
+
+  U->>C: 拖入 / 粘贴图片或文件
+  C->>C: 图片按最大边 1024 / 120KB 压缩<br/>（AI 面板另受 150KB 红线约束）
+  C->>API: 分片上传（XHR 带进度）
+  API->>V: 校验：后缀白名单 · 体积 · magic byte<br/>拒绝 SVG 与路径穿越
+  V-->>API: 通过
+  API->>FS: 落盘 uploads/files/（按 id 命名）
+  API-->>U: 返回可引用的相对路径
+
+  Note over U,FS: 读取侧：/iwiki-api/uploads/files/* 由 express.static 直出<br/>（maxAge 7 天，走 Nginx 反代）
+  Note over U,FS: 图片进 AI 上下文：后端 read_image 只认白名单后缀，<br/>远程图走 SSRF 防护抓取，只接受 image/*
+
+  U->>API: 上传 Office 文档（PPT / Word）
+  API->>LO: 转换（服务端 LibreOffice）
+  LO-->>API: PDF / 可预览产物
+  API-->>U: 预览页组件 SlPdfViewer（pdfjs-dist）
+
+  Note over U,FS: 导出方向：<br/>· Markdown / 纯文本：前端直接生成<br/>· 打印 PDF：浏览器打印管线<br/>· 矢量 PDF（简历等）：doc-pdf / resume-pdf 内嵌 CJK 子集字体

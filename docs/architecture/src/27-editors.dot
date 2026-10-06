@@ -1,0 +1,69 @@
+/**
+ * 文档类型与编辑器栈：六种页面类型共用一个「页面 + 版本链 + 权限」底座
+ * 渲染：node docs/architecture/render.mjs 27-editors
+ */
+digraph editors {
+  rankdir=TB;
+  newrank=true;
+  ordering=out;
+  splines=spline;
+  nodesep=0.34;
+  ranksep=1.30;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=14, margin="0.24,0.18", penwidth=1.8, height=0.85];
+  edge  [fontname="TencentSans W7", fontsize=13, color="#3d4652", penwidth=1.7, arrowsize=1.0, labeldistance=1.8];
+
+  subgraph cluster_t {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">① 页面类型 page_type</FONT></B>>; labeljust="l"; fontsize=17; color="#a9cbe8"; style="rounded,filled"; fillcolor="#f4faff"; margin=16;
+
+    T1 [label=<<B>富文档 doc</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Tiptap（ProseMirror）块编辑器</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    T2 [label=<<B>Markdown md</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">所见即所得 + 分栏预览</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    T3 [label=<<B>演示文稿 slides</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">11 种版式 · 6 套模板 · 8 种切换</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    T4 [label=<<B>白板 canvas</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">自由元素 + 撤销栈</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    T5 [label=<<B>流程图 diagram</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">形状 + 连线（与 mermaid 互转）</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    T6 [label=<<B>表格 table / 简历 resume</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">多 sheet · A4 版式导出</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+  }
+
+  subgraph cluster_ed {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">② 编辑器 / 阅读器</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#b3d9c4"; style="rounded,filled"; fillcolor="#f5fcf7"; margin=16;
+    E1 [label=<<B>SlBlockEditor / SlDocViewer</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Tiptap 3 + y-prosemirror</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    E2 [label=<<B>SlMarkdownEditor / SlMarkdownView</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">contenteditable ↔ Markdown · mermaid 渲染</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    E3 [label=<<B>SlidesEditor / Presenter</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">全屏放映 · 页面级评论</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    E4 [label=<<B>CanvasEditor / CanvasViewer</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">元素级编辑</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    E5 [label=<<B>DiagramEditor / Viewer</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">可嵌入正文 · 源码即 mermaid 围栏</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    E6 [label=<<B>TableEditor / ResumeEditor</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">TSV 粘贴 · 矢量 PDF 导出</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  }
+
+  subgraph cluster_d {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">③ 数据结构（pages.page_config 与正文同版本快照）</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#e8cf9c"; style="rounded,filled"; fillcolor="#fffbf2"; margin=16;
+    D1 [label=<<B>正文 + 块 JSON</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">doc.md + Tiptap JSON</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    D2 [label=<<B>纯 Markdown 正文</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">归一化后入库（normalizeMarkdownContent）</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    D3 [label=<<B>幻灯片 JSON</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">页 / 元素 / 切换；元素级 CRDT 协同</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    D4 [label=<<B>元素列表 JSON</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">坐标 / 样式 / 层级</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    D5 [label=<<B>形状 + 边 JSON</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">双向同步 mermaid 源码</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    D6 [label=<<B>表格 / 简历 JSON</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">表格另投影 Markdown 表</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+  }
+
+  subgraph cluster_b {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">④ 共用底座</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#c8bde6"; style="rounded,filled"; fillcolor="#f9f6ff"; margin=16;
+    B1 [label=<<B>版本链与发布</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">每次保存 rev+1，配置随版本快照可回滚</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    B2 [label=<<B>协同与草稿</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Y.Text（md）/ Y.XmlFragment（块）· 冲突页</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    B3 [label=<<B>权限与评论</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">可见性 / 白名单 / 行内批注 / 评论</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    B4 [label=<<B>导出与检索</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">PDF / Markdown → RAG 索引 → AI 可检索</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+  }
+
+  T1 -> E1 [weight=100]; T2 -> E2 [weight=100]; T3 -> E3 [weight=100];
+  T4 -> E4 [weight=100]; T5 -> E5 [weight=100]; T6 -> E6 [weight=100];
+  E1 -> D1 [weight=100]; E2 -> D2 [weight=100]; E3 -> D3 [weight=100];
+  E4 -> D4 [weight=100]; E5 -> D5 [weight=100]; E6 -> D6 [weight=100];
+  D1 -> B1 [weight=60]; D2 -> B1 [weight=60]; D3 -> B2 [weight=60];
+  D4 -> B2 [weight=40]; D5 -> B4 [weight=40]; D6 -> B4 [weight=40];
+  B1 -> B2 [weight=40]; B2 -> B3 [weight=40]; B3 -> B4 [weight=40];
+}

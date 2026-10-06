@@ -1,0 +1,133 @@
+/**
+ * iWiki 总体架构：两条依赖链（内容协作链 / 权限平台链），每条都是「用户 → 前端 → 后端 → 基础服务」
+ * 箭头 = 上层依赖下层，每条线都是真实的调用关系
+ * 渲染：node docs/architecture/render.mjs 01-overview
+ */
+digraph overview {
+  rankdir=TB;
+  newrank=true;
+  compound=true;
+  ordering=out;
+  splines=spline;
+  nodesep=0.45;
+  ranksep=1.30;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=15, margin="0.24,0.18", penwidth=1.8, height=0.90];
+  edge  [fontname="TencentSans W7", fontsize=13, color="#3d4652", penwidth=1.7, arrowsize=1.0, labeldistance=1.8];
+
+  subgraph cluster_u {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">① 用户与外部入口</FONT></B>>; labeljust="l"; fontsize=17; color="#b6c2d9";
+    style="rounded,filled"; fillcolor="#f5f7ff"; margin=16;
+
+    U1 [label=<<B>浏览器用户</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">PC · 移动端</FONT>>, fillcolor="#e7ecff", color="#4c6ef5"];
+    U2 [label=<<B>SSE Market 账号</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">OAuth / SSO（外部系统）</FONT>>, fillcolor="#f8f9fa", color="#868e96", style="rounded,filled,dashed"];
+    U3 [label=<<B>外部 AI 客户端</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Claude Desktop · IDE</FONT>>, fillcolor="#f8f9fa", color="#868e96", style="rounded,filled,dashed"];
+  }
+
+  /* ---------- ② 前端 · 内容与协作链 ---------- */
+  subgraph cluster_f1 {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">② 前端 · 内容与协作链</FONT></B>>; labeljust="l"; fontsize=17; color="#a9cbe8";
+    style="rounded,filled"; fillcolor="#f4faff"; margin=16;
+    F1 [label=<<B>空间与目录树</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">多根知识库 · 拖拽 · 右键</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    F2 [label=<<B>文档编辑与阅读</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Markdown 所见即所得<BR/>PPT · 白板 · 流程图 · 表格 · 简历</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    F3 [label=<<B>实时协作</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Yjs 光标 · 在线状态 · 冲突页</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    F4 [label=<<B>AI 面板</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">RAG 问答 · Agent 工具卡 · 用量</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+  }
+
+  /* ---------- ③ 后端 · 内容与协作链 ---------- */
+  subgraph cluster_b1 {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">③ 后端 · 内容与协作链（Express 单进程）</FONT></B>>; labeljust="l"; fontsize=17; color="#a9cdb1";
+    style="rounded,filled"; fillcolor="#f5fcf6"; margin=16;
+    B1 [label=<<B>空间与文档服务</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">spaces · pages · 目录树 · 配额</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    B2 [label=<<B>文档状态机与版本链</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">草稿 → 发布 · 快照 + 增量 diff</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    B3 [label=<<B>协同服务</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">三路合并 · Yjs 房间 · 串行写队列</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    B4 [label=<<B>AI Agent 服务</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">loop · 工具 · 上下文压缩 · RAG 检索</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  }
+
+  /* ---------- ④ 基础服务 · 存储与模型 ---------- */
+  subgraph cluster_d1 {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">④ 基础服务 · 存储与模型</FONT></B>>; labeljust="l"; fontsize=17; color="#c8bde6";
+    style="rounded,filled"; fillcolor="#f9f6ff"; margin=16;
+    D1 [label=<<B>SQLite iwiki.db</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">WAL · 版本链 · sqlite-vec 向量</FONT>>, shape=cylinder, fillcolor="#efeaff", color="#7048e8"];
+    D2 [label=<<B>上传目录 uploads/</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">静态文件服务</FONT>>, shape=cylinder, fillcolor="#efeaff", color="#7048e8"];
+    D3 [label=<<B>自部署模型网关</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">api.ssemarket.cn · Qwen-3.8 等<BR/>OpenAI / vLLM 兼容</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    D4 [label=<<B>DeepSeek · SiliconFlow</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">对话 · Embedding · Rerank</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+  }
+
+  /* ---------- ⑤ 前端 · 权限与平台链 ---------- */
+  subgraph cluster_f2 {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">⑤ 前端 · 权限与平台链</FONT></B>>; labeljust="l"; fontsize=17; color="#a9cbe8";
+    style="rounded,filled"; fillcolor="#f4faff"; margin=16;
+    F5 [label=<<B>权限 · 用户组 · 评论批注</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">成员面板 · 申请访问 · 分享</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    F6 [label=<<B>通知 · 搜索 · 收藏 · 作业</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">实时提醒 · 全文检索 · 回收站</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    F7 [label=<<B>CodeWiki · 管理后台</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">生成进度 · 平台配置 · 审计</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+  }
+
+  /* ---------- ⑥ 后端 · 权限与平台链 ---------- */
+  subgraph cluster_b2 {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">⑥ 后端 · 权限与平台链（Express 单进程）</FONT></B>>; labeljust="l"; fontsize=17; color="#a9cdb1";
+    style="rounded,filled"; fillcolor="#f5fcf6"; margin=16;
+    B5 [label=<<B>权限状态机</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">可见性 · 申请审批 · 用户组授权</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    B6 [label=<<B>通知 · 评论 · 作业 · 上传</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">WebSocket 推送 · 邮件 · 图片</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    B7 [label=<<B>CodeWiki 流水线</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">队列 · 探索 Agent · 评审 · 发布</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    B8 [label=<<B>平台管理 · MCP 服务面</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">密钥 SM2/SM4 · 审计 · MCP</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  }
+
+  /* ---------- ⑦ 基础服务 · 外部依赖 ---------- */
+  subgraph cluster_d2 {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">⑦ 基础服务 · 外部依赖</FONT></B>>; labeljust="l"; fontsize=17; color="#c8bde6";
+    style="rounded,filled"; fillcolor="#f9f6ff"; margin=16;
+    D5 [label=<<B>Web 搜索 API</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Tavily 兼容 · 免费兜底</FONT>>, fillcolor="#f8f9fa", color="#868e96", style="rounded,filled,dashed"];
+    D6 [label=<<B>SMTP 邮件</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">审批 · 提醒</FONT>>, fillcolor="#f8f9fa", color="#868e96", style="rounded,filled,dashed"];
+    D7 [label=<<B>Git 代码源</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">GitHub · Gitee · GitLab</FONT>>, fillcolor="#f8f9fa", color="#868e96", style="rounded,filled,dashed"];
+  }
+
+  /* 同层阅读顺序 */
+  U2 -> U1 -> U3 [style=invis, constraint=false, weight=200];
+  F1 -> F2 -> F3 -> F4 [style=invis, constraint=false, weight=200];
+  B1 -> B2 -> B3 -> B4 [style=invis, constraint=false, weight=200];
+  D1 -> D2 -> D3 -> D4 [style=invis, constraint=false, weight=200];
+  F5 -> F6 -> F7 [style=invis, constraint=false, weight=200];
+  B5 -> B6 -> B7 -> B8 [style=invis, constraint=false, weight=200];
+  D5 -> D6 -> D7 [style=invis, constraint=false, weight=200];
+
+  /* ① → ② / ⑤ */
+  U1 -> F1 [weight=60]; U1 -> F2 [weight=60]; U1 -> F3 [weight=60]; U1 -> F4 [weight=60];
+  U1 -> F5 [weight=30]; U1 -> F6 [weight=30]; U1 -> F7 [weight=30];
+  U2 -> B5 [label="OAuth 授权码换身份", style=dashed, weight=40];
+  U3 -> B8 [label="MCP over HTTP", style=dashed, weight=40];
+
+  /* ② → ③ 内容协作链 */
+  F1 -> B1 [label="REST /api/spaces", weight=100];
+  F2 -> B2 [label="REST /api/pages", weight=100];
+  F3 -> B3 [label="WS /ws/collab", weight=100];
+  F4 -> B4 [label="SSE /api/ai", weight=100];
+
+  /* ③ → ④ 内容协作链落底座 */
+  B1 -> D1 [weight=80];
+  B2 -> D1 [weight=80];
+  B3 -> D1 [weight=80];
+  B4 -> D3 [label="流式对话 · tool_calls", weight=100];
+  B4 -> D1 [style=dotted, label="向量检索", weight=20];
+  B4 -> D4 [label="Embedding / Rerank", weight=60];
+
+  /* ⑤ → ⑥ 权限平台链 */
+  F5 -> B5 [weight=100];
+  F5 -> B6 [style=dotted, label="评论批注", weight=20];
+  F6 -> B6 [label="WS /ws 通知", weight=100];
+  F7 -> B7 [weight=100];
+  F7 -> B8 [style=dotted, label="管理端", weight=20];
+
+  /* ⑥ → ⑦ 权限平台链落底座 */
+  B5 -> D1 [weight=80];
+  B6 -> D1 [weight=60]; B6 -> D2 [label="图片与文件", weight=80]; B6 -> D6 [style=dotted, label="邮件", weight=20];
+  B7 -> D7 [label="拉取源码", weight=100]; B7 -> D3 [label="探索 / 成文", weight=80];
+  B8 -> D1 [weight=80]; B8 -> D5 [style=dotted, label="联网搜索", weight=15];
+}

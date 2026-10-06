@@ -1,0 +1,66 @@
+/**
+ * RAG 索引：触发 → 分块 → 嵌入 → 落库 → 对账与重建
+ * 渲染：node docs/architecture/render.mjs 12-rag-index
+ */
+digraph ragindex {
+  rankdir=TB;
+  newrank=true;
+  ordering=out;
+  splines=spline;
+  nodesep=0.34;
+  ranksep=1.30;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=14, margin="0.24,0.18", penwidth=1.8, height=0.85];
+  edge  [fontname="TencentSans W7", fontsize=13, color="#3d4652", penwidth=1.7, arrowsize=1.0, labeldistance=1.8];
+
+  subgraph cluster_t {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">① 触发点</FONT></B>>; labeljust="l"; fontsize=17; color="#a9cbe8"; style="rounded,filled"; fillcolor="#f4faff"; margin=16;
+
+    T1 [label=<<B>人工保存 / 发布</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">savePageWithMerge</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    T2 [label=<<B>协同落盘</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Yjs 防抖 2 秒</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    T3 [label=<<B>AI Agent 改动</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">写笔记 / 改文档</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    T4 [label=<<B>CodeWiki 成文</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">批量插入页面</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    T5 [label=<<B>上下文压缩沉淀</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">「AI 对话沉淀」</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+  }
+
+  subgraph cluster_q {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">② 索引队列 indexPageAsync</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#e8cf9c"; style="rounded,filled"; fillcolor="#fffbf2"; margin=16;
+    Q1 [label=<<B>并发 1 · 队列上限 500</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">同一文档新任务覆盖旧任务</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    Q2 [label=<<B>删除竞态保护</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">嵌入期间文档被删则丢弃结果</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+  }
+
+  subgraph cluster_c {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">③ 分块 rag-chunk.ts（分块版本 v2）</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#b3d9c4"; style="rounded,filled"; fillcolor="#f5fcf7"; margin=16;
+    C1 [label=<<B>按标题栈切块</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">正文 ≤800 字；代码块 / 表格整块不拆</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    C2 [label=<<B>长段落按句子边界切</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">重叠 100 字</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    C3 [label=<<B>嵌入文本</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">【标题 › 小节】+ 正文</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    E1 [label=<<B>嵌入 BAAI/bge-m3</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">批量 16 条 · SiliconFlow</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  }
+
+  subgraph cluster_s {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">④ 落库与对账</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#c8bde6"; style="rounded,filled"; fillcolor="#f9f6ff"; margin=16;
+    S1 [label=<<B>page_rag_chunks</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">chunk_index · heading · chunk_version</FONT>>, shape=cylinder, fillcolor="#efeaff", color="#7048e8"];
+    S2 [label=<<B>sqlite-vec 向量表</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">rag_chunks_vec0（维度变了就重建）</FONT>>, shape=cylinder, fillcolor="#efeaff", color="#7048e8"];
+    S3 [label=<<B>每日对账 syncPageIndexes</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">启动 +10 分钟，之后每 24 小时</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    S4 [label=<<B>管理员全量重建</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">单例任务 · 带进度 · 保留最近 5 次</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    RET [label=<<B>检索：search_kb</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">向量 KNN ∪ BM25 → RRF → Rerank top8 → 二次鉴权</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+  }
+
+  T1 -> Q1 [weight=50]; T3 -> Q1 [weight=30]; T5 -> Q1 [weight=30]; T2 -> Q1 [weight=30]; T4 -> Q1 [weight=30];
+  T1 -> T2 -> T3 -> T4 -> T5 [style=invis, constraint=false, weight=200];
+  Q1 -> C1 [weight=50]; Q2 -> C2 [style=dotted, constraint=false, weight=0];
+  C1 -> C2 -> C3 -> E1 [style=invis, constraint=false, weight=200];
+  C3 -> E1 [weight=50];
+  E1 -> S1 [weight=50]; E1 -> S2 [weight=50];
+  S1 -> S3 [weight=50]; S2 -> S3 [weight=40];
+  S3 -> S4 [weight=30];
+  S1 -> RET [constraint=false, style=dashed, label="检索时", weight=30];
+  Q2 -> Q1 [style=invis, constraint=false, weight=0];
+}

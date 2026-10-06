@@ -1,0 +1,42 @@
+%%{init: {"theme":"base","themeVariables":{"fontSize":"16px","lineColor":"#3d4652"}}}%%
+sequenceDiagram
+  autonumber
+  participant A as 用户 A 浏览器
+  participant B as 用户 B 浏览器
+  participant API as iwiki-api<br/>/api/wiki/page/:id
+  participant M as 合并服务<br/>merge-service
+  participant R as 版本链<br/>revision-writer
+  participant WS as WebSocket 广播
+
+  A->>API: GET /:id（打开编辑页）
+  API->>API: assertEditable（canEditPage）
+  API->>R: ensureInitialRevision（首次建 rev 1）
+  API->>API: acquireEditLock（5 分钟编辑锁）
+  API-->>A: { latestRevNo: 15, baseRevNo: 15, content, lock }
+
+  B->>API: GET /:id（同时打开）
+  API-->>B: { latestRevNo: 15, baseRevNo: 15, lock: 已被 A 持有 }
+
+  A->>API: POST /:id/save { baseRevNo: 15, draftContent }
+  API->>R: appendRevision → rev 16
+  API->>WS: broadcastPageContentChange(rev 16)
+  API-->>A: 200 { newRevNo: 16 }
+
+  B->>API: POST /:id/save { baseRevNo: 15, draftContent }
+  Note over API: 所有写操作进串行写队列 enqueueWrite<br/>（SQLite 单写者，杜绝并发写坏版本链）
+  API->>M: threeWayMerge(基线 15, B 的草稿, 线上 16)
+  alt 合并无冲突
+    M-->>API: mergedText
+    API->>R: appendRevision → rev 17
+    API->>WS: broadcastPageContentChange(rev 17)
+    API-->>B: 200 自动合并成功 { newRevNo: 17 }
+  else 有冲突
+    API->>API: saveConflictDraft → wiki_temp_draft（5 分钟过期）
+    API-->>B: 409 { mergedDraft, conflictList }
+    B->>B: 跳转冲突页，逐块选「保留我的 / 对方的 / 都保留」
+    B->>API: POST /:id/resolve-conflict { finalContent }
+    Note over API: 处理期间他人又改动 → 再与最新版做一次三路合并<br/>仍冲突则重新生成冲突草稿再确认
+    API->>R: appendRevision → rev 18
+    API-->>B: 200 { newRevNo: 18 }
+  end
+  Note over API,WS: 每次落库后同步活跃 Yjs 房间，避免房间旧正文回写覆盖

@@ -1,0 +1,41 @@
+/**
+ * 发布流水线 iwiki.py：拉代码 → 构建 release → 部署测试 → 验收 → 部署正式 → 回滚
+ * 渲染：node docs/architecture/render.mjs 23-release
+ */
+digraph release {
+  rankdir=TB;
+  newrank=true;
+  splines=spline;
+  nodesep=0.4;
+  ranksep=1.30;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35,          label=<<FONT POINT-SIZE="12" COLOR="#5b6770">约定：分支改动走 PR，不直接合并 master；.env / data / upload 属环境私有，部署永不覆盖</FONT>>];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=14,
+         margin="0.20,0.14", penwidth=1.8, width=10.0, fixedsize=false];
+  edge  [fontname="TencentSans W7", fontsize=13, color="#3d4652", penwidth=1.8, arrowsize=1.0];
+
+  DEV [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0"><TR><TD ALIGN="LEFT"><B>开发分支 feat/xxx</B>　推送到远端，走 PR 审批（不直接合并 master）</TD></TR></TABLE>>, fillcolor="#fff4e0", color="#e8590c"];
+
+  P [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0">
+      <TR><TD ALIGN="LEFT"><B>python3 iwiki.py pull</B>　拉代码并构建 release</TD></TR>
+      <TR><TD ALIGN="LEFT">· git 拉取指定分支（<FONT FACE="TencentSans W7">-b 分支</FONT>；构建完切回原分支）</TD></TR>
+      <TR><TD ALIGN="LEFT">· 安装依赖 → 构建前端 → 打包后端（npm run pack:split）</TD></TR>
+      <TR><TD ALIGN="LEFT">· 生成 releases/&lt;YYYYMMDD-HHMMSS-短SHA&gt;，并清理旧 release（只保留最近 5 个）</TD></TR>
+    </TABLE>>, fillcolor="#e7f5ff", color="#1c7ed6"];
+
+  TEST [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0">
+      <TR><TD ALIGN="LEFT"><B>python3 iwiki.py test</B>　部署测试站并人工验收</TD></TR>
+      <TR><TD ALIGN="LEFT">· 重建并启动 iwiki-api-test 容器，静态资源指向该 release</TD></TR>
+      <TR><TD ALIGN="LEFT">· 在 https://test.iwiki.ssemarket.cn 验收；发现问题回到开发分支</TD></TR>
+    </TABLE>>, fillcolor="#e7f5ff", color="#1c7ed6"];
+
+  PROD [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0">
+      <TR><TD ALIGN="LEFT"><B>python3 iwiki.py prod</B>　部署正式站</TD></TR>
+      <TR><TD ALIGN="LEFT">· 重建并启动 iwiki-api-api-1 容器；正式数据目录不做任何改动</TD></TR>
+      <TR><TD ALIGN="LEFT">· python3 iwiki.py status / logs 看健康：/iwiki-api/health 含各队列水位</TD></TR>
+    </TABLE>>, fillcolor="#e6f8ea", color="#2f9e44"];
+
+  ROLLBACK [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0"><TR><TD ALIGN="LEFT"><B>python3 iwiki.py rollback prod</B>　回滚到上一个 release（只回滚代码，不回滚数据）</TD></TR></TABLE>>, fillcolor="#f3f0ff", color="#7048e8"];
+
+  DEV -> P; P -> TEST; TEST -> PROD; PROD -> ROLLBACK;
+  TEST -> DEV [label="验收不通过", constraint=false, style=dashed];
+}

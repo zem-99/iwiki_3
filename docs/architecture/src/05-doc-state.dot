@@ -1,0 +1,70 @@
+/**
+ * 文档状态机：草稿两态 → 发布 → 编辑锁与冲突 → 回收站
+ * 渲染：node docs/architecture/render.mjs 05-doc-state
+ */
+digraph docstate {
+  rankdir=LR;
+  newrank=true;
+  ordering=out;
+  splines=spline;
+  nodesep=0.45;
+  ranksep=1.05;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=14,
+         margin="0.22,0.16", penwidth=1.8, fillcolor="#e7f5ff", color="#1c7ed6", height=0.72];
+  edge  [fontname="TencentSans W7", fontsize=12, color="#3d4652", penwidth=1.6, arrowsize=0.9,
+         labeldistance=1.7, labelfontsize=12];
+
+  START [shape=circle, label="", width=0.20, height=0.20, style=filled, fillcolor="#3d4652", color="#3d4652"];
+  D0 [label=<<B>新建草稿</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">published=0 · 仅创建者可见</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+  D1 [label=<<B>本地草稿</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">localStorage 自动存 · 零请求</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+  D2 [label=<<B>云草稿</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">点「暂存」写 page_drafts</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+  PUB [label=<<B>已发布</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">按可见性对授权用户可见</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  EDIT [label=<<B>编辑中</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">持 wiki_edit_lock（5 分钟）</FONT>>, fillcolor="#e7f5ff", color="#1c7ed6"];
+  SAVE [label=<<B>保存中</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">携带基线 baseRevNo</FONT>>, fillcolor="#e7f5ff", color="#1c7ed6"];
+  CONF [label=<<B>冲突待处理</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">wiki_temp_draft 存 5 分钟</FONT>>, fillcolor="#fdecec", color="#e03131"];
+  RES [label=<<B>冲突解决页</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">逐块选保留方案</FONT>>, fillcolor="#fdecec", color="#e03131"];
+  TRASH [label=<<B>回收站</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">软删 deleted_at</FONT>>, fillcolor="#f1f3f5", color="#868e96"];
+  END [shape=doublecircle, label="", width=0.22, height=0.22, style=filled, fillcolor="#f1f3f5", color="#868e96"];
+
+  { rank=same; D1; D2; }          /* 草稿两态并排 */
+  { rank=same; PUB; EDIT; }       /* 发布后进入编辑循环（同一列上下） */
+  { rank=same; TRASH; SAVE; }     /* 回收站与保存中同一列 */
+  { rank=same; END; CONF; RES; }  /* 冲突链路收在末列 */
+
+  PUB -> EDIT [style=invis, weight=200];
+  SAVE -> CONF [style=invis, weight=200];
+  EDIT -> SAVE [style=invis, weight=200];
+  START -> D0 [label="新建文档"];
+  D0 -> D1 [label="输入即存"];
+  D1 -> D2 [label="点「暂存」"];
+  D2 -> D0 [label="恢复后继续编辑", style=dashed, constraint=false];
+  D1 -> D2 [style=invis, constraint=false, weight=200];
+  D0 -> PUB [label="首次保存 / 发布"];
+  D1 -> PUB [label="保存 / 发布"];
+  D2 -> PUB [label="保存 / 发布"];
+
+  PUB -> EDIT [label="打开编辑页", weight=60];
+  EDIT -> SAVE [label="点「保存 / 发布」", weight=60];
+  SAVE -> PUB [label="三路合并无冲突 · rev_no + 1", weight=60];
+  SAVE -> CONF [label="diff3 有冲突", weight=80];
+  CONF -> RES [label="跳转处理"];
+  RES -> PUB [label="提交解决\n（期间有改动会再合并）"];
+
+  PUB -> TRASH [label="删除", weight=30];
+  TRASH -> PUB [label="恢复"];
+  TRASH -> END [label="彻底删除\n级联清版本链"];
+  PUB -> PUB [label="改可见性\npublic / private / restricted"];
+
+  NOTE [shape=note, style=filled, fillcolor="#fff9db", color="#e8cf9c", fontsize=12,
+        label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2">
+          <TR><TD ALIGN="LEFT"><B>协同模式 collab_mode</B></TD></TR>
+          <TR><TD ALIGN="LEFT">· collab：Yjs 房间实时同步，最后发布者胜出</TD></TR>
+          <TR><TD ALIGN="LEFT">· 改可见性只改权限，不产生新版本</TD></TR>
+          <TR><TD ALIGN="LEFT">· normal：离线编辑 + 保存时三路合并</TD></TR>
+          <TR><TD ALIGN="LEFT"><B>版本链 wiki_revision</B></TD></TR>
+          <TR><TD ALIGN="LEFT">· 每次保存 rev_no + 1；快照 + gzip 增量</TD></TR>
+          <TR><TD ALIGN="LEFT">· 发布同时触发 RAG 索引</TD></TR>
+        </TABLE>>];
+  NOTE -> PUB [style=dotted, arrowhead=none, constraint=false];
+}

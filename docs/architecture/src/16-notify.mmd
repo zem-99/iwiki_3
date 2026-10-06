@@ -1,0 +1,28 @@
+%%{init: {"theme":"base","themeVariables":{"fontSize":"16px","lineColor":"#3d4652"}}}%%
+sequenceDiagram
+  autonumber
+  participant E as 业务事件<br/>（评论 · 审批 · 作业 · CodeWiki 完成）
+  participant N as 通知服务<br/>notification-service
+  participant T as 模版引擎<br/>template-engine
+  participant D as notifications 表<br/>（未读 / 状态 / 过期）
+  participant W as WebSocket /ws
+  participant M as 邮件发送队列
+  participant U as 用户浏览器
+
+  E->>N: send(用户, 类型, 标题, 关联对象)
+  N->>T: 选模版 + 填充变量
+  T-->>N: 标题 / 正文 / 优先级 / 过期时间
+  N->>D: 落库（user_id · type · related_id · is_read=0）
+  N->>W: 推送 notification
+  W-->>U: 铃铛未读数 +1（NotificationBell 实时更新）
+
+  alt 需要邮件（审批 / 提醒）
+    N->>M: 入邮件队列（限流）
+    M-->>U: SMTP 发出（含一次性操作链接）
+  end
+
+  U->>W: mark_read(notificationId)
+  W->>D: 置 is_read=1
+  W-->>U: unread_count 最新值
+
+  Note over N,D: 另有一类「变更广播」不走通知表：<br/>catalog_change（目录增删改）· page_meta_change（标题/权限）·<br/>page_content_change（正文新版本）——前端据此刷新缓存与「有新版本」提示

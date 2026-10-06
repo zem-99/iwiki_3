@@ -1,0 +1,47 @@
+/**
+ * 数据模型 · 内容域
+ * 渲染：node docs/architecture/render.mjs 24-er-content
+ */
+digraph er_content {
+  rankdir=LR;
+  newrank=true;
+  splines=spline;
+  nodesep=0.42;
+  ranksep=1.50;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35,          label=<<FONT POINT-SIZE="12" COLOR="#5b6770">1:N 关系；所有正文与配置都随版本链一起快照</FONT>>];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=13,
+         margin="0.18,0.12", penwidth=1.7, fillcolor="#f4faff", color="#1c7ed6"];
+  edge  [fontname="TencentSans W7", fontsize=11, color="#3d4652", penwidth=1.6, arrowsize=0.9, labeldistance=1.4];
+
+  users [label=<<B>users</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">id · name · oauth_id · role</FONT>>, fillcolor="#eef2ff", color="#4c6ef5"];
+  spaces [label=<<B>spaces</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">parent_id（子空间）· is_root（知识库）<BR/>visibility · member_access</FONT>>];
+  pages [label=<<B>pages</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">space_id · parent_id（目录树）<BR/>published · collab_mode · page_type/page_config<BR/>latest_rev_no · deleted_at</FONT>>, fillcolor="#e7f5ff"];
+  rev [label=<<B>wiki_revision</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">rev_no · is_snapshot<BR/>full_content(gzip) · reverse_diff · config_snapshot</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  lock [label=<<B>wiki_edit_lock</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">page_id · user_id · expire_ts（5 分钟）</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  cdraft [label=<<B>wiki_temp_draft</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">冲突草稿（BLOB）· base_rev_no · expire_ts</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  yjs [label=<<B>yjs_docs</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">page_id · ydoc_state · base_rev_no</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  pdraft [label=<<B>page_drafts</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">云草稿：(page_id,user_id) · base_rev_no</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  peditors [label=<<B>page_editors</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">协同编辑者（只增不减）</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  chunks [label=<<B>page_rag_chunks</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">chunk_index · heading · chunk_version<BR/>embedding（+ sqlite-vec 向量表）</FONT>>, fillcolor="#f3f0ff", color="#7048e8"];
+  views [label=<<B>page_views / page_favorites</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">浏览计数 · 收藏与置顶</FONT>>, fillcolor="#f3f0ff", color="#7048e8"];
+  quotas [label=<<B>space_quotas</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">max_pages · max_bytes（覆盖子空间）</FONT>>, fillcolor="#f3f0ff", color="#7048e8"];
+  tmpl [label=<<B>document_templates</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">团队模板 · editor_mode</FONT>>, fillcolor="#f3f0ff", color="#7048e8"];
+
+  users -> spaces [label="1:N 所有者"];
+  users -> pages [label="1:N 创建者"];
+  users -> peditors [label="1:N"];
+  users -> pdraft [label="1:N"];
+  users -> views [label="1:N"];
+  spaces -> spaces [label="1:N 子空间"];
+  spaces -> pages [label="1:N"];
+  spaces -> quotas [label="1:1"];
+  teams_tmpl [label=<<B>teams</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">见权限域</FONT>>, fillcolor="#f8f9fa", color="#868e96"];
+  teams_tmpl -> spaces [label="1:N 归属", style=dashed];
+  teams_tmpl -> tmpl [label="1:N", style=dashed];
+  pages -> rev [label="1:N 版本链"];
+  pages -> lock [label="1:1"];
+  pages -> cdraft [label="1:N"];
+  pages -> yjs [label="1:1"];
+  pages -> chunks [label="1:N 分块"];
+  pages -> pages [label="1:N 目录树"];
+}

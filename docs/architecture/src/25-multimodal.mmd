@@ -1,0 +1,37 @@
+%%{init: {"theme":"base","themeVariables":{"fontSize":"16px","lineColor":"#3d4652"}}}%%
+sequenceDiagram
+  autonumber
+  participant U as 用户（AI 面板）
+  participant F as 前端压缩<br/>AI_IMAGE_UPLOAD_OPTS
+  participant API as /api/ai/agent/stream
+  participant L as Agent loop
+  participant IR as image-resolver
+  participant LLM as 自部署模型网关<br/>（按字节计费的坑）
+
+  Note over U,LLM: 图片问答：上传即压缩，后端只接 150KB 以下的图
+  U->>F: 粘贴 / 拖入图片（最多 4 张）
+  F->>F: 压到最大边 1024 / ≤120KB
+  F->>API: 随问题提交图片地址（只传 URL，不传 data URL）
+  API->>IR: 读取并校验（后缀白名单 · magic byte · 8MB 上限）
+  IR-->>API: 转 data URL（仅内存，绝不进日志 / SSE / 数据库）
+  API->>L: 以「一条 user 多模态消息」喂给模型
+  L->>LLM: 流式请求（带图）
+  alt 超过 150KB 红线
+    LLM-->>L: 400 输入超限（上游对 >190KB 图片退化成按原始字节计 token）
+    L->>L: 去图重发一次，并把上游原话转述给用户
+    L-->>U: 提示「图片过大，已按纯文本继续」+ 换小图建议
+  else 正常
+    LLM-->>L: 看图回答
+  end
+
+  Note over U,LLM: 文档里的图片：read_image 工具
+  L->>IR: read_image（文档内图片 / 远程图）
+  IR->>IR: 远程图走 SSRF 防护，只接受 image/*，拒绝 SVG
+  IR-->>L: 作为「紧跟工具结果的一条多模态消息」回灌
+  L-->>U: 工具卡里显示缩略图（单次运行最多 3 张）
+
+  Note over U,LLM: 用量与状态栏：把「花了多少」摆到台面上
+  LLM-->>L: usage（prompt / completion / cached tokens）
+  L->>L: 归一：OpenAI cached_tokens ↔ DeepSeek 缓存命中/未命中<br/>上下文构成按字符估算再按真实 prompt_tokens 等比缩放
+  L-->>U: SSE usage（累计快照 · 前端覆盖不累加）
+  U->>U: 状态栏展示：TPS · 缓存命中率 · 上下文占比<br/>三个弹层：会话统计 / Token 用量 / 上下文构成

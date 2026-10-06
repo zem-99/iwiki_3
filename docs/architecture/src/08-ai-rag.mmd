@@ -1,0 +1,39 @@
+%%{init: {"theme":"base","themeVariables":{"fontSize":"16px","lineColor":"#3d4652"}}}%%
+sequenceDiagram
+  autonumber
+  participant U as 用户（AI 面板）
+  participant API as /api/ai/agent/stream
+  participant L as Agent loop
+  participant KB as search_kb 工具<br/>ai-rag.ts
+  participant V as 向量库<br/>sqlite-vec + BM25
+  participant RK as Rerank<br/>SiliconFlow
+  participant LLM as 自部署模型网关<br/>Qwen-3.8 等
+
+  U->>API: POST { question, model, ctx, history, images }
+  API->>API: run-store 建 run + creation-token 幂等
+  API-->>U: SSE meta { model, agent, maxTurns }
+  API->>L: 进入循环（MAX_TURNS 10）
+
+  L->>LLM: 第 1 轮：system + 工具表 + 问题
+  LLM-->>L: tool_calls: search_kb { query }
+  L-->>U: SSE tool_call（前端渲染工具卡）
+  L->>KB: 执行工具（同一套权限过滤）
+
+  KB->>KB: 取当前用户可见文档集合<br/>getAccessiblePages（批量鉴权）
+  KB->>V: 向量 KNN（top 24）+ 标题/正文 BM25（top 24）
+  V-->>KB: 候选块
+  KB->>KB: RRF 融合 → 取 24 条
+  KB->>RK: rerank(query, 候选)
+  RK-->>KB: top 8（阈值 0.3，低于阈值丢弃）
+  KB->>KB: 出口二次鉴权 canViewPage（防越权）
+  KB-->>L: 分块 + 引用信息（【来源 n】标题 › 小节）
+  L-->>U: SSE tool_result { kbHits, summary }
+
+  L->>LLM: 第 2 轮：带检索结果续写
+  LLM-->>L: 流式 delta（含 [n] 引用）
+  L-->>U: SSE delta / thinking（分栏展示）
+  L-->>U: SSE usage（本轮与累计 token、上下文占比）
+  LLM-->>L: finish
+  L-->>U: SSE done { kbCitations, webCitations, notes }
+
+  Note over U,L: 上下文超 95% → context-compactor 压缩中段并沉淀到个人空间「AI 对话沉淀」<br/>断线 → Last-Event-ID 从 run-store 续传；停止 → cancel 事件

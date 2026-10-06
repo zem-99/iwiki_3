@@ -1,0 +1,31 @@
+%%{init: {"theme":"base","themeVariables":{"fontSize":"16px","lineColor":"#3d4652"}}}%%
+flowchart TB
+  SUB(["阅读页：鼠标拖选一段正文"]) --> SEL{"选择动作（浮动工具条）"}
+  SEL -->|批注| AN["新建批注 page_annotations<br/>记录 quote + 前后文 + 渲染偏移"]
+  SEL -->|复制 / 剪切| CP["浏览器剪贴板<br/>（非安全上下文回退 execCommand）"]
+  SEL -->|取消批注| RM["删除自己的批注"]
+
+  AN --> VIS{"谁能看见这条批注？"}
+  VIS -->|"发布者 / 创建者写的"| ALL["全员可见"]
+  VIS -->|"其他读者写的"| SELF["仅自己可见"]
+
+  FOOT(["阅读页底部评论区<br/>（仅「已发布 + 公开」文档开放）"]) --> C1["发评论 page_comments<br/>Markdown 正文 · 支持 @ 提及"]
+  C1 --> C2["楼中楼回复（两级）<br/>删顶层评论连带其回复与批注"]
+  C1 --> C3["@ 提及 → 通知 + 邮件<br/>comment-mentions 队列"]
+  C1 --> C4["防刷：同一用户 30 条 / 分钟"]
+  C1 --> C5["上限：默认 500 条评论 / 1000 条批注<br/>作者可在评论区调整（page_comment_settings）"]
+
+  AN -.->|"锚点跟随"| ANCH["锚点两套：<br/>① 文本 quote + 前后文（静态）<br/>② Yjs 相对位置 anchor_json（协同场景）"]
+  C2 -.->|"阅读页与评论合并为一次批注请求"| UI["前端 CommentSidebar + AnnotationNotes"]
+
+  ADMIN(["平台管理员"]) --> AD1["改 / 删任意评论"]
+  ADMIN --> AD2["删除任意批注"]
+
+  classDef u fill:#e7f5ff,stroke:#1c7ed6,stroke-width:1.4px,color:#1f2937
+  classDef a fill:#e6f8ea,stroke:#2f9e44,stroke-width:1.4px,color:#1f2937
+  classDef o fill:#fff4e0,stroke:#e8590c,stroke-width:1.4px,color:#1f2937
+  classDef m fill:#f3f0ff,stroke:#7048e8,stroke-width:1.4px,color:#1f2937
+  class SUB,FOOT,SEL,AN,CP,RM u
+  class ALL,SELF,C1,C2,C5 a
+  class C3,C4,VIS o
+  class ADMIN,AD1,AD2,ANCH,UI m

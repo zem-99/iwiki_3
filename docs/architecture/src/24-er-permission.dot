@@ -1,0 +1,48 @@
+/**
+ * 数据模型 · 权限域
+ * 渲染：node docs/architecture/render.mjs 24-er-permission
+ */
+digraph er_perm {
+  rankdir=LR;
+  newrank=true;
+  splines=spline;
+  nodesep=0.42;
+  ranksep=1.50;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35,          label=<<FONT POINT-SIZE="12" COLOR="#5b6770">用户组授权动态生效：入组即得权、退组即失权</FONT>>];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=13,
+         margin="0.18,0.12", penwidth=1.7, fillcolor="#fffbf2", color="#e8590c"];
+  edge  [fontname="TencentSans W7", fontsize=11, color="#3d4652", penwidth=1.6, arrowsize=0.9, labeldistance=1.4];
+
+  users [label=<<B>users</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">oauth_id 用于对齐平台管理员</FONT>>, fillcolor="#eef2ff", color="#4c6ef5"];
+  teams [label=<<B>teams</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">join_mode：open/approval/closed</FONT>>];
+  tm [label=<<B>team_members</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">role：owner/admin/member</FONT>>];
+  inv [label=<<B>team_invites</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">code · 角色 · 有效期 · 次数</FONT>>];
+  tjr [label=<<B>team_join_requests</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">status：pending/approved/rejected</FONT>>];
+  padm [label=<<B>platform_admins</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">oauth_id 主键（按账号而非用户行）</FONT>>, fillcolor="#f8f9fa", color="#868e96"];
+  sau [label=<<B>space_allowed_users</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">空间白名单</FONT>>];
+  sat [label=<<B>space_allowed_teams</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">access_role：viewer/editor</FONT>>];
+  pau [label=<<B>page_allowed_users</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">文档白名单</FONT>>];
+  pat [label=<<B>page_allowed_teams</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">文档级用户组授权</FONT>>];
+  ar [label=<<B>access_requests</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">申请留言 · 审批状态</FONT>>];
+  ag [label=<<B>access_grants</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">批准后授权（只读）</FONT>>];
+  eat [label=<<B>email_action_tokens</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">邮件里的一次性审批链接</FONT>>, fillcolor="#f8f9fa", color="#868e96"];
+  sp [label=<<B>spaces</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">见内容域</FONT>>, fillcolor="#f8f9fa", color="#868e96"];
+  pg [label=<<B>pages</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">见内容域</FONT>>, fillcolor="#f8f9fa", color="#868e96"];
+
+  users -> tm [label="1:N"];
+  users -> ar [label="1:N 发起"];
+  users -> padm [label="1:0..1"];
+  users -> sau [label="1:N"];
+  users -> pau [label="1:N"];
+  teams -> tm [label="1:N"];
+  teams -> inv [label="1:N"];
+  teams -> tjr [label="1:N"];
+  teams -> sat [label="1:N"];
+  teams -> pat [label="1:N"];
+  ar -> ag [label="1:0..1 批准"];
+  ar -> eat [label="1:N 审批链接"];
+  sp -> sau [label="1:N"];
+  sp -> sat [label="1:N"];
+  pg -> pau [label="1:N"];
+  pg -> pat [label="1:N"];
+}

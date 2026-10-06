@@ -1,0 +1,32 @@
+%%{init: {"theme":"base","themeVariables":{"fontSize":"16px","lineColor":"#3d4652"}}}%%
+sequenceDiagram
+  autonumber
+  participant U as 前端 AiChatPanel
+  participant API as /api/ai/agent/*
+  participant RS as run-store<br/>（单进程内存）
+  participant L as Agent loop
+  participant LLM as 模型
+
+  U->>API: GET /agent/runs/creation-token
+  API-->>U: 一次性票据（HMAC 签名 · 限时）
+  U->>API: POST /agent/stream（问题指纹 + 票据）
+  API->>RS: 幂等建 run（同指纹已存在则复用，不重复开跑）
+  API-->>U: 响应头 X-Agent-Run-ID
+  API->>L: 启动循环
+  L->>LLM: 流式请求
+  L-->>RS: 每个事件写入 journal（带自增 id）
+  RS-->>U: SSE（id 游标）：meta / tool_call / tool_result / delta / usage
+
+  Note over U,LLM: 网络抖动 / 切标签页 → 连接断开
+  U->>API: POST /agent/stream { run_id, resume: true }<br/>+ Last-Event-ID: 42
+  API->>RS: 校验归属与指纹，从游标 42 之后补发
+  RS-->>U: 续传剩余事件（断点前后同一 run，不重复计费）
+  Note over RS: 事件序号不连续 → 报错而非静默跳号；<br/>慢客户端（缓冲 >64KB）先摘掉，等它自己回来续传
+
+  Note over U,LLM: 用户点「停止生成」
+  U->>API: POST /agent/runs/:id/cancel
+  API->>RS: 置取消墓碑 + 终止标记
+  RS-->>U: SSE cancelled
+  Note over RS: 取消幂等：404 / 410 都视为已取消；<br/>只拿到票据还没建 run 时取消 → 记「未建成就取消」墓碑
+
+  Note over RS: 资源上限：单 run 事件 ≤8MB / ≤4 万条，<br/>全量 ≤96MB，单 run 运行 ≤30 分钟，<br/>每个 run 最多 2 个订阅者，终态事件保留 5 分钟

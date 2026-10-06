@@ -1,0 +1,64 @@
+/**
+ * Agent 循环：装配 → 调用 → 工具回灌（循环）→ 终止
+ * 渲染：node docs/architecture/render.mjs 09-agent-loop
+ */
+digraph agentloop {
+  rankdir=TB;
+  newrank=true;
+  ordering=out;
+  splines=spline;
+  nodesep=0.36;
+  ranksep=1.30;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=14, margin="0.24,0.18", penwidth=1.8, height=0.85];
+  edge  [fontname="TencentSans W7", fontsize=13, color="#3d4652", penwidth=1.7, arrowsize=1.0, labeldistance=1.8];
+
+  subgraph cluster_assemble {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">① 上下文装配（每一轮调用前都重新组装）</FONT></B>>; labeljust="l"; fontsize=17; color="#c8bde6"; style="rounded,filled"; fillcolor="#f9f6ff"; margin=16;
+
+    A1 [label=<<B>system prompt</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">＋ 用户长期记忆（最多 30 条）</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    A2 [label=<<B>工具表 19 个</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">allowWeb=false 时摘掉联网工具</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    A3 [label=<<B>挂载 / 本地文档 + 图片</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">图片压到 150KB 红线内</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    A4 [label=<<B>对话历史</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">超 95% 窗口先压缩，保留最近 4 条</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+  }
+
+  subgraph cluster_loop {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">② 调用与工具执行（循环体）</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#a9cbe8"; style="rounded,filled"; fillcolor="#f4faff"; margin=16;
+    CALL [label=<<B>调用模型（流式）</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">首字节 90s · 空闲 120s 超时</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    TOOL [label=<<B>执行工具</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">12s 超时；参数非法 → 同一步修复重试一次</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    GUARD [label=<<B>是写操作吗</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">write_note / append_to_doc / edit_doc</FONT>>, shape=diamond, width=3.4, height=1.5, fillcolor="#fff4e0", color="#e8590c"];
+    RD [label=<<B>只读分支：按权限过滤读取</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">与网页端同一套判定</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    WR [label=<<B>写分支：走三路合并写入</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">无权限 403 · 冲突 409</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    FEED [label=<<B>工具结果回灌</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">超 12000 字符截断</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  }
+
+  subgraph cluster_out {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">③ 输出与收口</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#b3d9c4"; style="rounded,filled"; fillcolor="#f5fcf7"; margin=16;
+    STREAM [label=<<B>SSE 流式输出</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">thinking / delta / interlude</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    FORCE [label=<<B>强制收口</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">第 10 轮后 tool_choice=none，只许成文</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    ASK [label=<<B>反问挂起</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">ask_clarify → 等用户补充</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    DONE [label=<<B>done</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">引用 / 笔记 / 轮数 / 用量</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  }
+
+  Q [label=<<FONT POINT-SIZE="11" COLOR="#5b6770">可挂 0-5 篇本地文档 · 最多 4 张图</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+
+  Q -> A1;
+  A1 -> A2 -> A3 -> A4 [style=invis, constraint=false, weight=200];
+  A3 -> CALL [weight=50]; A1 -> CALL [weight=30]; A2 -> CALL [weight=30]; A4 -> CALL [weight=30];
+  CALL -> TOOL [label="tool_calls", weight=60];
+  CALL -> STREAM [label="纯文本", weight=60];
+  TOOL -> GUARD [weight=60];
+  GUARD -> RD [weight=80]; GUARD -> WR [weight=60];
+  RD -> WR [style=invis, constraint=false, weight=200];
+  RD -> FEED [weight=60]; WR -> FEED [weight=60];
+  FEED -> CALL [label="下一轮", constraint=false, weight=40, style=dashed, minlen=1];
+  STREAM -> FORCE [label="达到轮次上限", weight=50];
+  STREAM -> ASK [label="ask_clarify", weight=40];
+  STREAM -> DONE [label="成文完成", weight=50];
+  FORCE -> DONE [weight=50];
+}

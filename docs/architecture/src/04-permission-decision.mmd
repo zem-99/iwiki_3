@@ -1,0 +1,41 @@
+%%{init: {"theme":"base","themeVariables":{"fontSize":"17px","lineColor":"#3d4652"}}}%%
+flowchart LR
+  START(["请求<br/>用户 U 打开文档 P"]) --> DEL{"文档已进回收站？<br/>deleted_at 非空"}
+  DEL -->|是| NO1(["❌ 看不到"])
+  DEL -->|否| DRAFT{"未发布草稿？<br/>published = false"}
+  DRAFT -->|"是（仅创建者/编辑者可见）"| D1{"U 是创建者<br/>或 page_editors 成员<br/>或用户组 editor？"}
+  D1 -->|否| NO2(["❌ 看不到（平台管理员也看不到别人的草稿）"])
+  D1 -->|是| OK1(["✅ 可见"])
+  DRAFT -->|否| PERS{"文档在个人空间？"}
+  PERS -->|是| P1{"U 是空间所有者<br/>或已获授权 access_grants<br/>或文档显式授权？"}
+  P1 -->|否| NO3(["❌ 看不到（管理员也不行）"])
+  P1 -->|是| OK2(["✅ 可见"])
+  PERS -->|否| ADM{"U 是平台管理员？"}
+  ADM -->|是| OK3(["✅ 可见（非个人空间全放行）"])
+  ADM -->|否| SPACE{"能进该空间？<br/>canViewSpace：public / 同用户组 /<br/>空间白名单 / 用户组授权"}
+  SPACE -->|"否，但被文档显式授权<br/>（白名单或用户组）"| OK4(["✅ 可见（显式授权可穿透空间）"])
+  SPACE -->|否且无显式授权| NO4(["❌ 看不到"])
+  SPACE -->|是| ROLE{"逐条判定"}
+  ROLE --> R1{"创建者 / 协同编辑者<br/>page_editors"}
+  R1 -->|是| OK5(["✅ 可见"])
+  R1 -->|否| R2{"文档级用户组授权<br/>page_allowed_teams"}
+  R2 -->|"editor / viewer"| OK6(["✅ 可见"])
+  R2 -->|否| R3{"访问申请已批准<br/>access_grants"}
+  R3 -->|是| OK7(["✅ 可见"])
+  R3 -->|否| VIS{"文档可见性 visibility"}
+  VIS -->|"public 公开"| OK8(["✅ 可见（空间内全员）"])
+  VIS -->|"private 私密"| V1{"在 page_allowed_users 白名单？"}
+  V1 -->|是| OK9(["✅ 可见"])
+  V1 -->|否| NO5(["❌ 看不到"])
+  VIS -->|"restricted 指定成员"| V2{"白名单 或 已批准授权？"}
+  V2 -->|是| OK10(["✅ 可见"])
+  V2 -->|否| NO6(["❌ 看不到"])
+
+  classDef ok fill:#e6f8ea,stroke:#2f9e44,stroke-width:1.5px,color:#1f2937
+  classDef no fill:#fdecec,stroke:#e03131,stroke-width:1.5px,color:#1f2937
+  classDef q fill:#fff4e0,stroke:#e8590c,stroke-width:1.5px,color:#1f2937
+  classDef s fill:#e7f5ff,stroke:#1c7ed6,stroke-width:1.5px,color:#1f2937
+  class OK1,OK2,OK3,OK4,OK5,OK6,OK7,OK8,OK9,OK10 ok
+  class NO1,NO2,NO3,NO4,NO5,NO6 no
+  class DEL,DRAFT,D1,PERS,P1,ADM,SPACE,ROLE,R1,R2,R3,VIS,V1,V2 q
+  class START s

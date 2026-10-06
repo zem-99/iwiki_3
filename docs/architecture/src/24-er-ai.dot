@@ -1,0 +1,39 @@
+/**
+ * 数据模型 · 用户侧（AI 记忆 / 通知 / 审计 / 评论批注）
+ * 渲染：node docs/architecture/render.mjs 24-er-ai
+ */
+digraph er_ai {
+  rankdir=LR;
+  newrank=true;
+  splines=spline;
+  nodesep=0.42;
+  ranksep=1.50;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35,          label=<<FONT POINT-SIZE="12" COLOR="#5b6770">全部按用户维度隔离；审计与通知都有滚动淘汰策略</FONT>>];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=13,
+         margin="0.18,0.12", penwidth=1.7, fillcolor="#f9f6ff", color="#7048e8"];
+  edge  [fontname="TencentSans W7", fontsize=11, color="#3d4652", penwidth=1.6, arrowsize=0.9, labeldistance=1.4];
+
+  users [label=<<B>users</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">id · name · oauth_id</FONT>>, fillcolor="#eef2ff", color="#4c6ef5"];
+  mem [label=<<B>agent_user_memories</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">kind：preference/fact/habit/goal<BR/>每人上限 200 条，超限淘汰最旧</FONT>>];
+  nt [label=<<B>notifications</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">type · related_id · is_read<BR/>priority · expires_at</FONT>>];
+  au [label=<<B>audit_logs</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">action · target · status · ip · detail<br/>超 20000 条滚动淘汰</FONT>>];
+  tok [label=<<B>api_tokens</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">iwk_ 前缀 · 只存 SHA-256 哈希<BR/>每人最多 10 个</FONT>>];
+  fav [label=<<B>page_favorites</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">收藏与置顶（按用户维度）</FONT>>];
+  pv [label=<<B>page_views</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">浏览计数与最近阅读</FONT>>];
+  pc [label=<<B>page_comments</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">parent_id 楼中楼（两级）<BR/>30 条/分钟防刷</FONT>>];
+  pa [label=<<B>page_annotations</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">quote + 前后文 + 偏移<BR/>comment_id 为空 = 批注正文</FONT>>];
+  pcs [label=<<B>page_comment_settings</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">按文档的评论/批注上限</FONT>>];
+  pg [label=<<B>pages</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">见内容域</FONT>>, fillcolor="#f8f9fa", color="#868e96"];
+
+  users -> mem [label="1:N"];
+  users -> nt [label="1:N"];
+  users -> au [label="1:N"];
+  users -> tok [label="1:N"];
+  users -> fav [label="1:N"];
+  users -> pv [label="1:N"];
+  pg -> pc [label="1:N"];
+  pg -> pa [label="1:N"];
+  pg -> pcs [label="1:0..1"];
+  pc -> pa [label="1:N 批注挂在评论上"];
+  pc -> pc [label="1:N 回复"];
+}

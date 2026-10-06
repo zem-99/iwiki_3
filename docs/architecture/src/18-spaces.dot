@@ -1,0 +1,51 @@
+/**
+ * 空间体系：多根知识库 + 个人空间 + 作业收集空间 + CodeWiki 空间
+ * 渲染：node docs/architecture/render.mjs 18-spaces
+ */
+digraph spaces {
+  rankdir=TB;
+  newrank=true;
+  ordering=out;
+  splines=spline;
+  nodesep=0.36;
+  ranksep=1.30;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=14, margin="0.24,0.18", penwidth=1.8, height=0.85];
+  edge  [fontname="TencentSans W7", fontsize=13, color="#3d4652", penwidth=1.7, arrowsize=1.0, labeldistance=1.8];
+
+  subgraph cluster_root {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">① 根空间（知识库，is_root=1）</FONT></B>>; labeljust="l"; fontsize=17; color="#a9cbe8"; style="rounded,filled"; fillcolor="#f4faff"; margin=16;
+
+    R1 [label=<<B>共享知识库（管理员建）</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">支持「迁移成根空间 / 迁移至空间 / 级联删除」</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    R2 [label=<<B>个人知识库（每人一个）</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">space-personal-&lt;userId&gt; · 仅本人可见</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    R3 [label=<<B>「代码仓库 Wiki」</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">平台级公共空间 · 放全部 CodeWiki 产出</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    R4 [label=<<B>作业收集空间</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">每个作业集合一个 · 学生一人一份文档</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+  }
+
+  subgraph cluster_sub {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">② 子空间（parent_id 自引用，任意层级）</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#b3d9c4"; style="rounded,filled"; fillcolor="#f5fcf7"; margin=16;
+    S1 [label=<<B>团队子空间</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">按项目 / 组划分</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    S2 [label=<<B>CodeWiki 子空间</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">space-cw-* · 一个仓库一个</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    S3 [label=<<B>学生作业子空间</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">老师 / 批改同学有只读查看权</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    S4 [label=<<B>子空间配额</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">文档数上限 + 存储上限（UTF-8 字节）<BR/>覆盖全部后代，超限即拒</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  }
+
+  subgraph cluster_auth {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">③ 授权方式（空间级 / 文档级同语义）</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#e8cf9c"; style="rounded,filled"; fillcolor="#fffbf2"; margin=16;
+    A1 [label=<<B>空间白名单</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">space_allowed_users</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    A2 [label=<<B>空间用户组授权</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">space_allowed_teams（viewer / editor）</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    A3 [label=<<B>文档白名单</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">page_allowed_users</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    A4 [label=<<B>文档用户组授权</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">page_allowed_teams（viewer / editor）</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    A5 [label=<<B>成员写权限</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">spaces.member_access：editor / viewer</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+  }
+
+  R1 -> S1 [weight=100]; R1 -> S2 [weight=80]; R4 -> S3 [weight=100]; R2 -> S4 [style=dotted, weight=10];
+  S1 -> A2 [weight=100]; S1 -> A1 [weight=80]; S2 -> A3 [weight=40]; S3 -> A4 [weight=100];
+  A1 -> A5 [style=dotted, constraint=false, weight=0];
+  A2 -> A4 [style=dotted, constraint=false, weight=0];
+}

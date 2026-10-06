@@ -1,0 +1,37 @@
+%%{init: {"theme":"base","themeVariables":{"fontSize":"17px","lineColor":"#3d4652"}}}%%
+sequenceDiagram
+  autonumber
+  participant B as 浏览器 SPA
+  participant N as Nginx
+  participant G as 并发闸门<br/>api-concurrency
+  participant A as 审计<br/>middleware/audit
+  participant Au as 鉴权<br/>middleware/auth
+  participant R as 路由模块<br/>routes/*
+  participant S as 领域服务<br/>services/*
+  participant DB as SQLite<br/>better-sqlite3
+
+  B->>N: HTTPS /iwiki-api/...
+  Note over N: SSE 接口关闭 proxy_buffering<br/>静态资源直出 index.html
+  N->>G: 反代到 iwiki-api 容器
+  G->>G: 并发 > 上限（默认 32）？
+  alt 队列未满（≤1000）
+    G->>G: 排队等待，最长 15s
+  else 队列满 / 超时
+    G-->>B: 503 queue_full / queue_timeout（Retry-After: 2）
+  end
+  G->>A: 放行
+  A->>A: 只在 POST/PUT/PATCH/DELETE 记录<br/>密钥类字段脱敏、高频接口跳过
+  A->>Au: 继续
+  Au->>Au: Bearer 解析：会话 Token（= users.id）<br/>或 iwk_ API Token（SHA-256 校验）
+  alt Token 无效
+    Au-->>B: 401 未登录 / Token 无效或已吊销
+  end
+  Au->>R: req.user 就位
+  R->>R: 领域校验：canViewPage / canEditPage<br/>空间配额 / 发布态
+  R->>S: 调服务（写操作过串行写队列）
+  S->>DB: 事务（WAL）
+  DB-->>S: 结果
+  S->>S: 广播 WebSocket 事件<br/>catalog_change / page_meta_change / page_content_change
+  S-->>R: 组装响应
+  R-->>B: JSON { code, data }
+  Note over A,B: res.on('finish') 回写审计日志（操作人 / 动作 / 对象 / IP / 结果）

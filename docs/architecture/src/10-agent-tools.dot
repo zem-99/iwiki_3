@@ -1,0 +1,77 @@
+/**
+ * Agent 工具清单：19 个工具按「只读 / 联网 / 写操作 / 记忆」分组 + MCP 服务面
+ * 渲染：node docs/architecture/render.mjs 10-agent-tools
+ */
+digraph tools {
+  rankdir=TB;
+  newrank=true;
+  ordering=out;
+  splines=spline;
+  nodesep=0.30;
+  ranksep=1.30;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=14, margin="0.24,0.18", penwidth=1.8, height=0.85];
+  edge  [fontname="TencentSans W7", fontsize=13, color="#3d4652", penwidth=1.7, arrowsize=1.0, labeldistance=1.8];
+
+  subgraph cluster_r {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">① 只读 · 浏览结构</FONT></B>>; labeljust="l"; fontsize=17; color="#a9cbe8"; style="rounded,filled"; fillcolor="#f4faff"; margin=16;
+
+    R1 [label=<无>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    R2 [label=<无>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    R3 [label=<无>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    R4 [label=<无>, fillcolor="#e3f2fd", color="#1c7ed6"];
+  }
+
+  subgraph cluster_r2 {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">② 只读 · 读内容</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#a9cbe8"; style="rounded,filled"; fillcolor="#f4faff"; margin=16;
+    R6 [label=<无>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    R5 [label=<无>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    R7 [label=<<B>search_kb</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">RAG 检索：向量 + BM25 → Rerank</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    R8 [label=<<B>read_image</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">文档图 / 远程图 → 多模态</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+  }
+
+  subgraph cluster_w {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">③ 联网类 ＋ 记忆与交互</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#e8cf9c"; style="rounded,filled"; fillcolor="#fffbf2"; margin=16;
+    W1 [label=<<B>search_web</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Tavily 兼容 · 免费兜底</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    W2 [label=<<B>fetch_url</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">SSRF 防护</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    W3 [label=<<B>remember_user</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">偏好 / 事实 / 习惯 / 目标</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    W4 [label=<<B>recall_user</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">模糊召回</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    W5 [label=<<B>ask_clarify</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">反问后挂起会话</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+  }
+
+  subgraph cluster_p {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">④ 写操作类</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#b3d9c4"; style="rounded,filled"; fillcolor="#f5fcf7"; margin=16;
+    P1 [label=<<B>write_note</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">默认落个人空间 · 强制私密</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    P2 [label=<无>, fillcolor="#e6f8ea", color="#2f9e44"];
+    P3 [label=<<B>edit_doc</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">拒绝清空正文</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    P4 [label=<<B>get_page_config / edit_page_config</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">PPT / 白板等结构化页</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  }
+
+  subgraph cluster_m {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">⑤ MCP 服务面（把同一批工具开放给外部 AI 客户端）</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#c8bde6"; style="rounded,filled"; fillcolor="#f9f6ff"; margin=16;
+    M1 [label=<<B>HTTP 入口</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">/api/mcp · Bearer 会话或 iwk_ Token</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    M2 [label=<<B>stdio 入口</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">apps/iwiki-mcp · 直连同一 SQLite</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    M3 [label=<<B>资源</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">iwiki://spaces · iwiki://doc/{id}</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    M4 [label=<<B>提示词模版</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">summarize_doc · weekly_report</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    M5 [label=<<B>额外工具 ai_ask</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">RAG 一次性问答（带来源）</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+  }
+
+  LOOP -> R1 [weight=60]; LOOP -> R6 [weight=60]; LOOP -> W1 [weight=60]; LOOP -> P1 [weight=60];
+  /* 隐形约束边：把每个分区压成独立一层 */
+  R1 -> R6 [style=invis, weight=0]; R6 -> W1 [style=invis, weight=0];
+  W1 -> P1 [style=invis, weight=0]; P1 -> M1 [style=invis, weight=0];
+  R1 -> R2 -> R3 -> R4 -> R5 -> R6 -> R7 -> R8 [style=invis, constraint=false, weight=200];
+  W1 -> W2 -> W3 -> W4 -> W5 [style=invis, constraint=false, weight=200];
+  P1 -> P2 -> P3 -> P4 [style=invis, constraint=false, weight=200];
+  M1 -> M2 -> M3 -> M4 -> M5 [style=invis, constraint=false, weight=200];
+  R7 -> M1 [style=dotted, label="同一 executeTool", weight=20, constraint=false];
+}

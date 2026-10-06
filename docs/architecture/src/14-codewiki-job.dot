@@ -1,0 +1,45 @@
+/**
+ * CodeWiki 任务队列：登记 → 排队 → 执行 → 完成 / 失败；回退统一汇到「回到队列」
+ * 渲染：node docs/architecture/render.mjs 14-codewiki-job
+ */
+digraph cwjob {
+  rankdir=LR;
+  newrank=true;
+  ordering=out;
+  splines=spline;
+  nodesep=0.55;
+  ranksep=1.10;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=15,
+         margin="0.28,0.22", penwidth=1.8, height=0.80];
+  edge  [fontname="TencentSans W7", fontsize=12, color="#3d4652", penwidth=1.7, arrowsize=0.9,
+         labeldistance=1.6, labelfontsize=12];
+
+  START [shape=circle, label="", width=0.22, height=0.22, style=filled, fillcolor="#3d4652", color="#3d4652"];
+  QUEUED [label=<<B>排队 queued</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">占 Pro 配额</FONT>>, fillcolor="#e7f5ff", color="#1c7ed6"];
+  RUN [label=<<B>执行 running</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">worker 持租约</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+  READY [label=<<B>完成 ready</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">页面树已落库</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  FAILED [label=<<B>失败 failed</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">保留断点</FONT>>, fillcolor="#fdecec", color="#e03131"];
+  BACK [label=<<B>回到队列</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">退配额 · 断点续跑</FONT>>, fillcolor="#f8f9fa", color="#868e96", style="rounded,filled,dashed"];
+
+  { rank=same; START; }
+  { rank=same; QUEUED; N1; }
+  { rank=same; RUN; N2; }
+  { rank=same; READY; FAILED; BACK; }
+
+  START -> QUEUED [label="登记"];
+  QUEUED -> RUN [label="认领", weight=100];
+  RUN -> READY [label="五阶段跑完", weight=90];
+  RUN -> FAILED [label="致命错误", weight=70];
+  RUN -> BACK [label="可中断", style=dashed, weight=30];
+  FAILED -> BACK [label="重试 / 自愈", style=dashed, weight=40];
+  READY -> BACK [label="更新（增量）", style=dashed, weight=40];
+  BACK -> QUEUED [style=dashed, constraint=false, label=""];
+
+  N1 [shape=note, style=filled, fillcolor="#fff9db", color="#e8cf9c", fontsize=11,
+      label="取消仅限排队中\n有产物则回 ready"];
+  N2 [shape=note, style=filled, fillcolor="#fff9db", color="#e8cf9c", fontsize=11,
+      label="租约 15 分钟无心跳判死锁\n最多尝试 16 次 · 删除则级联清理"];
+  N1 -> QUEUED [style=dotted, arrowhead=none, constraint=false];
+  N2 -> RUN [style=dotted, arrowhead=none, constraint=false];
+}

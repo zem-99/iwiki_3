@@ -1,0 +1,27 @@
+%%{init: {"theme":"base","themeVariables":{"fontSize":"16px","lineColor":"#3d4652"}}}%%
+sequenceDiagram
+  autonumber
+  participant T as 老师 / 助教
+  participant API as /api/spaces/:id/assignments
+  participant SP as 收集空间<br/>collection-space
+  participant S as 学生
+  participant R as 定时提醒<br/>assignment-reminder
+
+  T->>API: 建立作业集合（标题 · 截止时间 · 模板文档）
+  API->>SP: 为集合建独立收集空间（挂在课程空间下）
+  API->>API: 写 assignment_collections（含 space_id · template_page_id）
+  API->>API: 写 space_assignment_roles（老师 / 批改同学）
+  API-->>T: 集合就绪
+
+  S->>API: 打开作业 → 基于模板创建自己的文档
+  API->>SP: 在收集空间建一页（assignment_submissions 限一人一份）
+  S->>API: 编辑并发布（走普通文档链路：草稿 / 发布 / 版本链 / RAG）
+
+  Note over T,S: 权限：老师与批改同学对学生作业有动态只读查看权<br/>（getAssignmentViewerRole，物化进权限判定上下文）
+
+  T->>API: 查看提交情况（谁交了 / 谁没交）
+  API->>API: 汇总 assignment_submissions 与截止时间
+  R->>R: 每 60 秒扫到期提醒（assignment_reminders）<br/>条件更新抢占 pending → sent，避免重复发送
+  R-->>S: 站内通知 + 邮件（可配置渠道）
+  T->>API: 批改：在文档评论区留言 + 行内批注
+  API-->>S: 通知：收到新评论 / 批注

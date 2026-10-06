@@ -1,0 +1,82 @@
+/**
+ * CodeWiki 生成流水线：登记 → 五道工序 → 产出
+ * 配色：统一深墨色标题条 + 左侧一根低饱和色条区分阶段，避免大面积亮色
+ * 渲染：node docs/architecture/render.mjs 13-codewiki
+ */
+digraph codewiki {
+  rankdir=TB;
+  newrank=true;
+  splines=spline;
+  nodesep=0.4;
+  ranksep=0.62;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35];
+  node  [shape=box, style=filled, fontname="TencentSans W7", fontsize=13,
+         margin="0", penwidth=1.5, fillcolor="white", color="#cdd6e0"];
+  edge  [fontname="TencentSans W7", fontsize=12, color="#3d4652", penwidth=1.6, arrowsize=0.95];
+
+  IN [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="9">
+        <TR><TD ROWSPAN="10" WIDTH="7" BGCOLOR="#b0703a"></TD>
+            <TD BGCOLOR="#f0e2d2" ALIGN="LEFT"><FONT COLOR="#2b3440"><B>登记入队</B></FONT></TD>
+            <TD WIDTH="700" BGCOLOR="#f0e2d2" ALIGN="RIGHT"><FONT COLOR="#5a6675">粘贴 Git 地址并选模型 · 先过配额校验</FONT></TD></TR>
+        <TR><TD WIDTH="430" ALIGN="LEFT">· 计数配额：默认每人 10 个仓库（管理员可调）</TD><TD WIDTH="700" ALIGN="LEFT">· Pro 模型单独限 3 次，先记 reserved、开跑才 consumed</TD></TR>
+        <TR><TD ALIGN="LEFT">· 配额不够 → 进度页发申请，管理员邮件审批</TD><TD ALIGN="LEFT">· 管理员不受配额限制</TD></TR>
+      </TABLE>>];
+
+  S1 [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="9">
+        <TR><TD ROWSPAN="10" WIDTH="6" BGCOLOR="#4a6fa5"></TD>
+            <TD BGCOLOR="#f0e2d2" ALIGN="LEFT"><FONT COLOR="#2b3440"><B>① 拉取</B></FONT></TD>
+            <TD WIDTH="700" BGCOLOR="#f0e2d2" ALIGN="RIGHT"><FONT COLOR="#5a6675">不依赖本机 git · 产出一份可读的源码快照</FONT></TD></TR>
+        <TR><TD WIDTH="430" ALIGN="LEFT">· 先解析仓库身份与默认分支（三方开放 API）</TD><TD WIDTH="700" ALIGN="LEFT">· GitHub / GitLab 优先直接下 ZIP 包</TD></TR>
+        <TR><TD ALIGN="LEFT">· Gitee 网页 ZIP 有验证码 → 改走 git 协议</TD><TD ALIGN="LEFT">· 兜底：纯 JS 浅克隆，匿名失败用平台 Gitee 凭据</TD></TR>
+        <TR><TD ALIGN="LEFT">· 扫描过滤：跳过 node_modules / dist 等目录</TD><TD ALIGN="LEFT">· 单文件 ≤500KB · 最多 20000 个 · 只留源码后缀</TD></TR>
+      </TABLE>>];
+
+  S2 [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="9">
+        <TR><TD ROWSPAN="10" WIDTH="6" BGCOLOR="#4a6fa5"></TD>
+            <TD BGCOLOR="#f0e2d2" ALIGN="LEFT"><FONT COLOR="#2b3440"><B>② 探索</B></FONT></TD>
+            <TD WIDTH="700" BGCOLOR="#f0e2d2" ALIGN="RIGHT"><FONT COLOR="#5a6675">tool agent 自主读代码 · 产出结构化结果 + 证据路径</FONT></TD></TR>
+        <TR><TD WIDTH="430" ALIGN="LEFT">· 先读 README / 项目文档做总览</TD><TD WIDTH="700" ALIGN="LEFT">· 判定项目类型、技术栈、是否含 HTTP API</TD></TR>
+        <TR><TD ALIGN="LEFT">· 按批（每批 28 个文件）探索功能并合并去重</TD><TD ALIGN="LEFT">· 梳理架构分层与核心模块（保持已有模块记忆）</TD></TR>
+        <TR><TD ALIGN="LEFT">· 核心模块实现深挖：≤16 个，含关键符号与调用流</TD><TD ALIGN="LEFT">· API：种子发现 → 追读 handler → 顺 DTO 抽请求响应</TD></TR>
+        <TR><TD ALIGN="LEFT">· 工具只有 list_dir / read_file / grep</TD><TD ALIGN="LEFT">· 全部在已扫描文件的内存快照上操作（天然沙箱）</TD></TR>
+      </TABLE>>];
+
+  S3 [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="9">
+        <TR><TD ROWSPAN="10" WIDTH="6" BGCOLOR="#6b5f9e"></TD>
+            <TD BGCOLOR="#f0e2d2" ALIGN="LEFT"><FONT COLOR="#2b3440"><B>③ 评审与补探索</B></FONT></TD>
+            <TD WIDTH="700" BGCOLOR="#f0e2d2" ALIGN="RIGHT"><FONT COLOR="#5a6675">找缺口再补一轮 · 产出评审备忘</FONT></TD></TR>
+        <TR><TD WIDTH="430" ALIGN="LEFT">· 评审覆盖率与缺口，输出 mustFix / gaps</TD><TD WIDTH="700" ALIGN="LEFT">· 每个缺口带 focusPaths（后续写作的证据指引）</TD></TR>
+        <TR><TD ALIGN="LEFT">· 按缺口重跑对应探索并合并（≤8 个缺口）</TD><TD ALIGN="LEFT">· 第二轮评审确认，结论写入 exploration-review.json</TD></TR>
+      </TABLE>>];
+
+  S4 [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="9">
+        <TR><TD ROWSPAN="10" WIDTH="6" BGCOLOR="#4e7f63"></TD>
+            <TD BGCOLOR="#f0e2d2" ALIGN="LEFT"><FONT COLOR="#2b3440"><B>④ 成文</B></FONT></TD>
+            <TD WIDTH="700" BGCOLOR="#f0e2d2" ALIGN="RIGHT"><FONT COLOR="#5a6675">模版 + LLM 双轨 · 产出页面草稿与目录树</FONT></TD></TR>
+        <TR><TD WIDTH="430" ALIGN="LEFT">· 规划目录树：8-16 页、深度 ≤2，核心页强制保留</TD><TD WIDTH="700" ALIGN="LEFT">· 功能 / 架构 / API 页由结构化数据直接渲染，<B>不经过 LLM</B></TD></TR>
+        <TR><TD ALIGN="LEFT">· 通用页由 LLM 写作 + 注入证据文件片段</TD><TD ALIGN="LEFT">· 成文校验 → 文档级评审（最多 3 轮重写）</TD></TR>
+        <TR><TD ALIGN="LEFT">· 页面类型 / 权限沿用知识库同一套</TD><TD ALIGN="LEFT">· 每页插入即触发 RAG 索引</TD></TR>
+      </TABLE>>];
+
+  S5 [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="9">
+        <TR><TD ROWSPAN="10" WIDTH="6" BGCOLOR="#4e7f63"></TD>
+            <TD BGCOLOR="#f0e2d2" ALIGN="LEFT"><FONT COLOR="#2b3440"><B>⑤ 发布</B></FONT></TD>
+            <TD WIDTH="700" BGCOLOR="#f0e2d2" ALIGN="RIGHT"><FONT COLOR="#5a6675">落到「代码仓库 Wiki」· 产出页面树（ready）</FONT></TD></TR>
+        <TR><TD WIDTH="430" ALIGN="LEFT">· 每个仓库一个子空间 space-cw-*</TD><TD WIDTH="700" ALIGN="LEFT">· 父页先行插入 → 生成索引页与 TOC 附录</TD></TR>
+        <TR><TD ALIGN="LEFT">· 记录文件 hash，供下次「更新」做增量</TD><TD ALIGN="LEFT">· 发完成通知 → 清理工作目录</TD></TR>
+      </TABLE>>];
+
+  NOTE [shape=note, style=filled, fillcolor="#f5f7f9", color="#c9d2dc", fontsize=12,
+    label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">
+      <TR><TD ALIGN="LEFT"><B>断点续跑</B>　checkpoint.json 按阶段落盘：clone → scan → survey → classify → features → architecture → impl → api</TD></TR>
+      <TR><TD ALIGN="LEFT">→ review → plan → write → doc_review → publish。可中断即停在当前阶段，队列重新认领后继续；写页从 writeIndex 接续。</TD></TR>
+      <TR><TD ALIGN="LEFT">租约 15 分钟无心跳判死锁回收重排；单进程 worker，最多尝试 16 次；进度 = 13 步加权百分比，前端 2 秒轮询 + 排队位次。</TD></TR>
+    </TABLE>>];
+
+  IN -> S1 [label="①  仓库文件清单"];
+  S1 -> S2 [label="②  探索结果 + 证据路径"];
+  S2 -> S3 [label="③  评审备忘（含缺口）"];
+  S3 -> S4 [label="④  页面草稿 + 目录树"];
+  S4 -> S5 [label="⑤  页面树（ready）"];
+  S5 -> NOTE [style=dotted, weight=100];
+}

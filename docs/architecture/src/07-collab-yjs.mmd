@@ -1,0 +1,32 @@
+%%{init: {"theme":"base","themeVariables":{"fontSize":"16px","lineColor":"#3d4652"}}}%%
+sequenceDiagram
+  autonumber
+  participant A as 用户 A 浏览器<br/>（editor）
+  participant B as 用户 B 浏览器<br/>（viewer）
+  participant Y as yjs-server<br/>房间 /ws/collab/:pageId
+  participant Q as 串行写队列<br/>write-queue
+  participant DB as SQLite<br/>yjs_docs + wiki_revision
+
+  A->>Y: WS 连接 ?token=…（resolveCollabRole）
+  Y->>Y: canEdit → editor（collab 模式）<br/>collab_mode=normal 时降级 viewer
+  Y-->>A: SyncStep1 + awareness（在线成员）
+
+  B->>Y: WS 连接
+  Y->>Y: canView → viewer：只收发 awareness<br/>同步与更新消息一律丢弃
+  Y-->>B: 在线成员 / 光标位置
+
+  A->>Y: Yjs 更新（Y.Text 增量 / 结构块）
+  Y->>Y: 应用到房间 Y.Doc
+  Y->>A: 回声抑制（不回给自己）
+  Y->>B: 广播更新（仅 awareness 对 viewer 可见）
+
+  Note over Y: 每次编辑重置 2 秒防抖计时器（SAVE_DEBOUNCE_MS）
+  Y->>Q: 防抖到期 → persistRoom（入队）
+  Q->>DB: 事务：写 yjs_docs 快照 + base_rev_no
+  Q->>DB: appendRevision → wiki_revision（rev_n+1）
+  Q->>DB: 更新 pages.content / latest_rev_no
+
+  Note over Y,DB: 对账 reconcileRoomWithChain：<br/>无活编辑者时以版本链为准；有分歧走三路合并<br/>安全闸：禁止把非空正文写成空
+  Y->>Y: 房间闲置 30 分钟销毁（重连期间复用）
+
+  Note over A,DB: REST 侧写入（发布 / 冲突解决 / 回滚 / CodeWiki）<br/>经 room-bridge 在同一临界区内同步进活跃房间，<br/>防止「房间旧正文回写」把刚发布的内容静默回退

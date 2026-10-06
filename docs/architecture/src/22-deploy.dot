@@ -1,0 +1,56 @@
+/**
+ * 部署拓扑：宿主机 Docker + 统一 nginx_proxy + release 目录
+ * 渲染：node docs/architecture/render.mjs 22-deploy
+ */
+digraph deploy {
+  rankdir=TB;
+  newrank=true;
+  ordering=out;
+  splines=spline;
+  nodesep=0.38;
+  ranksep=1.30;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=14, margin="0.24,0.18", penwidth=1.8, height=0.85];
+  edge  [fontname="TencentSans W7", fontsize=13, color="#3d4652", penwidth=1.7, arrowsize=1.0, labeldistance=1.8];
+
+  subgraph cluster_u {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">① 访问入口</FONT></B>>; labeljust="l"; fontsize=15; color="#a9cbe8"; style="rounded,filled"; fillcolor="#f4faff"; margin=16;
+
+    N1 [label=<<B>https://iwiki.ssemarket.cn</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">正式站（兼容旧入口 ssemarket.cn/iwiki/）</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+    N2 [label=<<B>https://test.iwiki.ssemarket.cn</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">测试站（所有改动先在这里验收）</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+  }
+
+  subgraph cluster_ng {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">② 统一入口网关 · nginx_proxy 容器</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#e8cf9c"; style="rounded,filled"; fillcolor="#fffbf2"; margin=16;
+    NG1 [label=<<B>反向代理 /iwiki-api → api 容器</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">SSE 接口关闭 proxy_buffering</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    NG2 [label=<<B>静态资源直出</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">web 构建产物 + 上传目录</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    NG3 [label=<<B>TLS 证书</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">按域名匹配证书，改配置后 reload</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+  }
+
+  subgraph cluster_c {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">③ 应用容器（docker compose，测试与正式数据完全隔离）</FONT></B>>;
+    labeljust="l"; fontsize=15; color="#b3d9c4"; style="rounded,filled"; fillcolor="#f5fcf7"; margin=16;
+    C1 [label=<<B>iwiki-api-api-1（正式）</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Express 单进程 · 端口对外只经 Nginx</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    C2 [label=<<B>iwiki-api-test（测试）</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">同一份镜像，独立数据目录</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  }
+
+  subgraph cluster_d {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">④ 持久化与发布产物（环境私有，永不被部署覆盖）</FONT></B>>;
+    labeljust="l"; fontsize=15; color="#c8bde6"; style="rounded,filled"; fillcolor="#f9f6ff"; margin=16;
+    D1 [label=<<B>data/iwiki.db</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">SQLite（WAL）</FONT>>, shape=cylinder, fillcolor="#efeaff", color="#7048e8"];
+    D2 [label=<<B>upload/</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">上传文件</FONT>>, shape=cylinder, fillcolor="#efeaff", color="#7048e8"];
+    D3 [label=<<B>.env</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">OAuth / 路径 / SM4 主密钥</FONT>>, shape=note, fillcolor="#efeaff", color="#7048e8"];
+    D4 [label=<<B>releases/&lt;YYYYMMDD-HHMMSS-sha&gt;/</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">每次构建的产物快照，保留最近 5 个<br/>可 rollback 到上一个</FONT>>, shape=cylinder, fillcolor="#efeaff", color="#7048e8"];
+  }
+
+  N1 -> NG1 [weight=100]; N2 -> NG1 [weight=100];
+  NG1 -> C1 [weight=100]; NG2 -> C1 [style=dotted, constraint=false, weight=0];
+  NG3 -> C2 [style=dotted, constraint=false, weight=0];
+  C1 -> D1 [weight=100]; C2 -> D1 [style=dotted, weight=20];
+  C1 -> D2 [weight=80]; C1 -> D3 [weight=60]; C1 -> D4 [style=dotted, constraint=false, weight=0];
+}

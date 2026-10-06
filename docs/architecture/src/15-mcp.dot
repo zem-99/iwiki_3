@@ -1,0 +1,55 @@
+/**
+ * MCP 双入口：HTTP 多用户 / stdio 单用户，共用同一套工具实现与权限模型
+ * 渲染：node docs/architecture/render.mjs 15-mcp
+ */
+digraph mcp {
+  rankdir=TB;
+  newrank=true;
+  ordering=out;
+  splines=spline;
+  nodesep=0.36;
+  ranksep=1.30;
+  graph [fontname="TencentSans W7", bgcolor="white", pad=0.35];
+  node  [shape=box, style="rounded,filled", fontname="TencentSans W7", fontsize=14, margin="0.24,0.18", penwidth=1.8, height=0.85];
+  edge  [fontname="TencentSans W7", fontsize=13, color="#3d4652", penwidth=1.7, arrowsize=1.0, labeldistance=1.8];
+
+  subgraph cluster_c {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">① 客户端</FONT></B>>; labeljust="l"; fontsize=17; color="#a9cbe8"; style="rounded,filled"; fillcolor="#f4faff"; margin=16;
+
+    M1 [label=<<B>Claude Desktop / IDE / Agent</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">配置 URL 或本地命令即可接入</FONT>>, fillcolor="#e3f2fd", color="#1c7ed6"];
+  }
+
+  subgraph cluster_e {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">② 两种入口</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#b3d9c4"; style="rounded,filled"; fillcolor="#f5fcf7"; margin=16;
+    E1 [label=<<B>HTTP：POST /api/mcp</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">Streamable HTTP · 无状态<br/>每个请求带 Bearer（会话 Token 或 iwk_ Token）</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+    E2 [label=<<B>stdio：apps/iwiki-mcp</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">本地进程 · 固定一个 iwk_ Token<br/>直接打开同一个 SQLite 文件</FONT>>, fillcolor="#e6f8ea", color="#2f9e44"];
+  }
+
+  subgraph cluster_t {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">③ 暴露的能力</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#e8cf9c"; style="rounded,filled"; fillcolor="#fffbf2"; margin=16;
+    T1 [label=<<B>工具 18 个</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">list_spaces · list_docs · read_doc<BR/>search_kb · fetch_url · write_note · edit_doc …</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    T2 [label=<<B>额外工具 ai_ask</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">RAG 检索 + 一次性作答（带来源）</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    T3 [label=<<B>资源</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">iwiki://spaces<BR/>iwiki://space/{id}/docs · /toc<BR/>iwiki://doc/{id}</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+    T4 [label=<<B>提示词模版</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">summarize_doc · find_relevant_docs<BR/>weekly_report</FONT>>, fillcolor="#fff4e0", color="#e8590c"];
+  }
+
+  subgraph cluster_x {
+    rank=same;
+    label=<<B><FONT POINT-SIZE="16">④ 共用底座</FONT></B>>;
+    labeljust="l"; fontsize=17; color="#c8bde6"; style="rounded,filled"; fillcolor="#f9f6ff"; margin=16;
+    X1 [label=<<B>executeTool（services/agent/tools.ts）</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">同一套权限过滤：canViewPage / canEditPage / 空间配额</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    X2 [label=<<B>写操作同样走三路合并</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">write_note 强制落个人空间 + 私密</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+    X3 [label=<<B>read_image 不对外</B><BR/><FONT POINT-SIZE="11" COLOR="#5b6770">MCP 结果统一为文本块</FONT>>, fillcolor="#efeaff", color="#7048e8"];
+  }
+
+  M1 -> E1 [label="MCP over HTTP", weight=100];
+  E1 -> T1 [weight=100]; E2 -> T1 [weight=60];
+  E1 -> T2 [weight=40]; E1 -> T3 [weight=40]; E1 -> T4 [weight=40];
+  T1 -> X1 [weight=100]; T2 -> X1 [weight=60]; T3 -> X1 [weight=40];
+  X1 -> X2 [weight=60]; X1 -> X3 [style=dotted, constraint=false, weight=0];
+}
