@@ -11,6 +11,7 @@ test('topic links reject URLs and malformed or oversized messages', () => {
   for (const value of ['https://evil.example', '#/teacher/wu?url=javascript:alert(1)', '#<img src=x>', null, {}, '#'+ 'a'.repeat(501)]) {
     assert.equal(normalizeTopicHash('research', value), '#/direction/blockchain');
     assert.equal(normalizeTopicHash('postgraduate', value), '#top');
+    assert.equal(normalizeTopicHash('career', value), '#top');
   }
   assert.equal(normalizeTopicHash('postgraduate', '#interview-experiences'), '#interview-experiences');
 });

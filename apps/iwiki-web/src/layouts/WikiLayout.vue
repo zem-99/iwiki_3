@@ -15,6 +15,7 @@ import { useOnboardingStore } from '@/stores/onboarding';
 import { useBuildWatcher } from '@/composables/useBuildWatcher';
 import { api } from '@/services/api';
 import CourseNavigation from '@/components/course-resources/CourseNavigation.vue';
+import ModuleReturnBar from '@/components/ModuleReturnBar.vue';
 import { useCourseNavigationContext } from '@/composables/course-resources/useCourseNavigationContext';
 import '@/styles/course-topic.css';
 
@@ -48,7 +49,7 @@ const showSidebar = computed(() =>
 );
 
 const isDocPage = computed(() => route.name === 'page' || route.name === 'page-edit');
-const isKnowledgeTopic = computed(() => ['research', 'postgraduate'].includes(String(route.name)));
+const isKnowledgeTopic = computed(() => ['research', 'postgraduate', 'career'].includes(String(route.name)));
 
 /**
  * 移动端底部标签栏：只在「浏览型」页面出现。
@@ -59,7 +60,7 @@ const showMobileTabBar = computed(
   () =>
     !showBusinessShell.value &&
     !ui.searchOpen &&
-    !['page', 'page-edit', 'page-conflict', 'research', 'postgraduate'].includes(String(route.name))
+    !['page', 'page-edit', 'page-conflict', 'research', 'postgraduate', 'career'].includes(String(route.name))
 );
 </script>
 
@@ -77,6 +78,7 @@ const showMobileTabBar = computed(
       />
       <div class="iwiki-column">
         <WikiHeader :show-sidebar-toggle="showSidebar || showBusinessShell" :business-shell="showBusinessShell" :course-root-space-id="courseRootSpaceId ?? undefined" />
+        <ModuleReturnBar v-if="route.name !== 'home'" :topic-notice="isKnowledgeTopic" />
         <main
           class="iwiki-main"
           :class="{

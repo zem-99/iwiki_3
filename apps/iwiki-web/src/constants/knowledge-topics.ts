@@ -1,4 +1,4 @@
-export type KnowledgeTopic = 'research' | 'postgraduate';
+export type KnowledgeTopic = 'research' | 'postgraduate' | 'career';
 
 /** Delivered pages can only navigate within their own document anchors. */
 export function normalizeTopicHash(topic: KnowledgeTopic, value: unknown): string {

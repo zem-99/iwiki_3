@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { RouterLink, useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { getAppBasePath } from '@/config/app-base';
 import { normalizeTopicHash, type KnowledgeTopic } from '@/constants/knowledge-topics';
 
@@ -11,8 +11,7 @@ const frame = ref<HTMLIFrameElement>();
 const shareDialog = ref<HTMLDialogElement>();
 const shareUrl = ref('');
 const copyStatus = ref('');
-const title = computed(() => props.topic === 'research' ? '研究方向与导师' : '保研：从准备到去向选择');
-const backPath = computed(() => props.topic === 'research' ? '/home' : '/growth');
+const title = computed(() => ({ research: '研究方向与导师', postgraduate: '保研：从准备到去向选择', career: '实习与求职' })[props.topic]);
 const frameUrl = ref('');
 let frameHash = '';
 
@@ -56,10 +55,6 @@ onBeforeUnmount(() => window.removeEventListener('message', receiveTopicMessage)
 
 <template>
   <section class="knowledge-topic" :aria-label="title">
-    <div class="knowledge-topic__bar">
-      <RouterLink :to="backPath">← {{ topic === 'research' ? '返回首页' : '返回学生成长经验库' }}</RouterLink>
-      <span class="knowledge-topic__notice">评论、编辑与收藏为展示交互，仅本次页面有效</span>
-    </div>
     <iframe
       ref="frame" class="knowledge-topic__frame" :key="topic" :src="frameUrl" :title="title"
       sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox"
@@ -76,10 +71,7 @@ onBeforeUnmount(() => window.removeEventListener('message', receiveTopicMessage)
 </template>
 
 <style scoped>
-.knowledge-topic { height: calc(100dvh - var(--iwiki-header-h)); min-height: 320px; display: flex; flex-direction: column; }
-.knowledge-topic__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 20px; border-bottom: 1px solid var(--iwiki-border-subtle); background: var(--iwiki-card); font-size: 12px; }
-.knowledge-topic__bar a { color: var(--iwiki-primary); text-decoration: none; }
-.knowledge-topic__notice { color: var(--iwiki-fg-secondary); }
+.knowledge-topic { height: calc(100dvh - var(--iwiki-header-h) - 40px); min-height: 320px; display: flex; flex-direction: column; }
 .knowledge-topic__frame { display: block; width: 100%; flex: 1; min-height: 0; border: 0; background: #fff; }
 .knowledge-share { width: min(480px, calc(100% - 40px)); padding: 24px; border: 1px solid var(--iwiki-border); border-radius: 16px; color: var(--iwiki-fg); }
 .knowledge-share::backdrop { background: rgb(31 35 41 / 30%); }
@@ -89,6 +81,5 @@ onBeforeUnmount(() => window.removeEventListener('message', receiveTopicMessage)
 .knowledge-share p { font-size: 13px; min-height: 20px; }
 .knowledge-share div { display: flex; justify-content: flex-end; gap: 12px; }
 .knowledge-share button { padding: 8px 16px; border: 0; border-radius: 6px; background: var(--iwiki-primary); color: white; font: inherit; cursor: pointer; }
-.knowledge-topic a:focus-visible, .knowledge-share button:focus-visible { outline: 3px solid var(--iwiki-primary); outline-offset: 4px; }
-@media (max-width: 600px) { .knowledge-topic__bar { padding: 10px 14px; gap: 6px; } .knowledge-topic__notice { font-size: 11px; } }
+.knowledge-share button:focus-visible { outline: 3px solid var(--iwiki-primary); outline-offset: 4px; }
 </style>
