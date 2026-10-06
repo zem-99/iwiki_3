@@ -13,8 +13,7 @@ export function useCourseNavigationContext(
   const rootSpaceId = computed(() => library.value?.rootSpaceId ?? null);
   const shellActive = computed(() => Boolean(rootSpaceId.value));
   let generation = 0;
-  watch([() => route.value.name, () => route.value.spaceId, () => route.value.pageId], async ([name, spaceId, pageId]) => {
-    const current = { name, spaceId, pageId };
+  watch(route, async current => {
     const request = ++generation;
     context.value = null;
     if (!current.spaceId || !['space', 'page'].includes(current.name)) return;

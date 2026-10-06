@@ -34,7 +34,7 @@ function imageFailed() { preview.error.value = '图片无法预览，可重新�
 .course-original-preview h2 { margin: 0 0 16px; padding: 0; border: 0; font-size: 22px; line-height: 1.4; color: #172b4d; }
 .course-original-preview p { font-size: 14px; line-height: 1.7; }
 .course-original-preview img { display: block; max-width: 100%; max-height: 75vh; object-fit: contain; margin: 0 auto 16px; }
-.course-original-preview pre { overflow: auto; max-height: 70vh; white-space: pre-wrap; overflow-wrap: anywhere; padding: 18px; background: var(--iwiki-muted); border: 1px solid #e2e8f0; border-radius: 8px; font: 14px/1.7 ui-monospace,monospace; }
-.course-original-preview button { cursor: pointer; border: 1px solid #b9d6f3; border-radius: 7px; background: var(--iwiki-card); padding: 7px 12px; color: #246bb2; font: inherit; }
+.course-original-preview pre { overflow: auto; max-height: 70vh; white-space: pre-wrap; overflow-wrap: anywhere; padding: 18px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; font: 14px/1.7 ui-monospace,monospace; }
+.course-original-preview button { cursor: pointer; border: 1px solid #b9d6f3; border-radius: 7px; background: #fff; padding: 7px 12px; color: #246bb2; font: inherit; }
 .course-original-preview__download { margin-top: 12px; }
 </style>

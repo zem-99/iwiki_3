@@ -56,6 +56,7 @@ const isKnowledgeTopic = computed(() => ['research', 'postgraduate'].includes(St
  */
 const showMobileTabBar = computed(
   () =>
+    !showBusinessShell.value &&
     !ui.searchOpen &&
     !['page', 'page-edit', 'page-conflict', 'research', 'postgraduate'].includes(String(route.name))
 );
@@ -64,8 +65,8 @@ const showMobileTabBar = computed(
 <template>
   <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar }">
     <div class="iwiki-shell">
-      <AppRail />
       <CourseNavigation v-if="showBusinessShell" :root-space-id="courseRootSpaceId ?? undefined" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
+      <AppRail v-else />
       <WikiTreeSidebar v-if="showSidebar" />
       <div
         v-if="(showSidebar || showBusinessShell) && ui.sidebarMobileOpen"
@@ -170,8 +171,8 @@ const showMobileTabBar = computed(
   padding: 0;
 }
 .iwiki-main--course :deep(.course-host-actions) {
-  color: var(--iwiki-fg-secondary);
-  font-size: 0.875rem;
+  color: #52688f;
+  font-size: 15px;
   line-height: 1.5;
 }
 .iwiki-main--search {
