@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { useWikiStore, type WikiPage } from '@/stores/wiki';
@@ -7,12 +7,20 @@ import { api } from '@/services/api';
 
 import DocCard from '@/components/DocCard.vue';
 import { PAGE_TYPE_OPTIONS } from '@/types/page-type';
+import CourseLibraryContent from '@/components/course-resources/CourseLibraryContent.vue';
+import type { Course, CourseContext, CourseSearchResult } from '@/types/course-resources';
 
 const route = useRoute();
 const router = useRouter();
 const wiki = useWikiStore();
 
 const query = ref((route.query.q as string) || '');
+const courseMode = computed(() => route.query.mode === 'courses');
+const courseContext = shallowRef<CourseContext | null>(null);
+const courseResults = ref<CourseSearchResult>({ courses: [], resources: [] });
+const courseResourceSpaces = ref<Record<string,string>>({});
+const courseLoading = ref(false), courseError = ref('');
+let contextSeq = 0;
 const results = ref<WikiPage[]>([]);
 /** 作者候选（服务端按「权限 + 空间范围」返回，保证下拉稳定） */
 const authors = ref<{ id: string; name: string }[]>([]);
@@ -74,6 +82,30 @@ function toIsoParam(value: string): string | undefined {
 
 async function runSearch() {
   const text = query.value.trim();
+  const seq = ++requestSeq;
+  if (courseMode.value) {
+    courseResults.value = { courses: [], resources: [] }; courseResourceSpaces.value = {};
+    const library = courseContext.value?.library;
+    if (!library) return;
+    if (!text) {
+      courseLoading.value = false;
+      courseError.value = '';
+      return;
+    }
+    courseLoading.value = true; courseError.value = '';
+    try {
+      const data = await api.searchCourseLibrary(library.id,text);
+      const mappings: Record<string,string> = {};
+      await Promise.all(data.resources.map(async resource => {
+        try { await wiki.ensurePage(resource.pageId); const page = wiki.getPage(resource.pageId); if (page && wiki.canViewPage(page)) mappings[resource.id] = page.spaceId; } catch { /* No admitted native document link. */ }
+        try { await wiki.ensurePage(resource.indexPageId); const page = wiki.getPage(resource.indexPageId); if (page && wiki.canViewPage(page)) mappings[`${resource.id}:course`] = page.spaceId; } catch { /* No admitted course document link. */ }
+      }));
+      if (seq !== requestSeq) return;
+      courseResults.value = data; courseResourceSpaces.value = mappings;
+    } catch { if (seq === requestSeq) courseError.value = '课程资源搜索不可用，请重试。'; }
+    finally { if (seq === requestSeq) courseLoading.value = false; }
+    return;
+  }
   const filter = {
     spaceId: fSpaceId.value || undefined,
     authorId: fAuthorId.value || undefined,
@@ -86,7 +118,6 @@ async function runSearch() {
     authors.value = [];
     return;
   }
-  const seq = ++requestSeq;
   try {
     const data = await api.searchPages(text, filter);
     if (seq !== requestSeq) return;
@@ -98,6 +129,24 @@ async function runSearch() {
     results.value = [];
   }
 }
+
+watch([courseMode,() => route.query.courseSpaceId], async ([enabled,spaceId]) => {
+  const seq = ++contextSeq;
+  requestSeq++; courseContext.value = null; courseResults.value = { courses: [], resources: [] }; courseResourceSpaces.value = {}; courseError.value = ''; courseLoading.value = false;
+  if (!enabled) { void runSearch(); return; }
+  if (typeof spaceId !== 'string' || !spaceId) { courseError.value = '请从已登记的课程资源库进入课程搜索。'; return; }
+  courseLoading.value = true;
+  try {
+    const context = await api.getCourseContext(spaceId);
+    if (seq !== contextSeq) return;
+    if (!context.library) { courseError.value = '资料库不可用或无权访问。'; return; }
+    courseContext.value = context;
+  } catch { if (seq === contextSeq) courseError.value = '资料库不可用或无权访问。'; }
+  finally { if (seq === contextSeq) { courseLoading.value = false; if (courseContext.value?.library) void runSearch(); } }
+}, { immediate: true });
+onBeforeUnmount(() => { contextSeq++; requestSeq++; if (timer) clearTimeout(timer); });
+function openCourse(course: Course) { const spaceId = courseContext.value?.library?.gradeSpaceIds[course.grade]; if (spaceId) void router.push({ name:'page',params:{spaceId,pageId:course.indexPageId} }); }
+function changeSearchMode(mode: 'global' | 'courses') { void router.replace({ name:'search',query:{...route.query,mode:mode === 'courses' ? 'courses' : undefined} }); }
 
 watch(query, () => {
   if (timer) clearTimeout(timer);
@@ -152,6 +201,20 @@ const showResults = computed(
 
 <template>
   <div class="iwiki-container iwiki-container--wide search-page">
+    <div v-if="typeof route.query.courseSpaceId === 'string'" class="search-mode" aria-label="搜索范围">
+      <button type="button" :aria-pressed="!courseMode" @click="changeSearchMode('global')">全站文档</button>
+      <button type="button" :aria-pressed="courseMode" @click="changeSearchMode('courses')">课程资源</button>
+    </div>
+    <template v-if="courseMode">
+      <CourseLibraryContent :courses="courseResults.courses" :query="query" :grade-space-ids="courseContext?.library?.gradeSpaceIds"
+        :loading="courseLoading" :error="courseError" @search="query = $event; search()" @open-course="openCourse"
+        @select-grade="grade => courseContext?.library && router.push({name:'space',params:{spaceId:grade ? courseContext.library.gradeSpaceIds[grade] : courseContext.library.rootSpaceId}})" />
+      <section v-if="query.trim() && !courseError" class="course-search-resources" aria-label="相关资料">
+        <h2>相关资料</h2><p v-if="!courseLoading && !courseResults.resources.length">暂无符合条件的资料。</p>
+        <ul><li v-for="resource in courseResults.resources" :key="resource.id"><button type="button" :disabled="!courseResourceSpaces[resource.id]" @click="go({spaceId:courseResourceSpaces[resource.id],id:resource.pageId})">{{ resource.title }}</button><button type="button" :disabled="!courseResourceSpaces[`${resource.id}:course`]" @click="go({spaceId:courseResourceSpaces[`${resource.id}:course`],id:resource.indexPageId})">所属课程：{{ resource.courseName }}</button></li></ul>
+      </section>
+    </template>
+    <template v-else>
     <h1 class="search-page__title">搜索</h1>
 
     <div class="docs-search">
@@ -228,10 +291,20 @@ const showResults = computed(
     <div v-else class="search-empty">
       <p>输入关键词开始全文搜索，也可按空间 / 作者 / 类型 / 更新时间筛选</p>
     </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
+.search-mode { display:flex; gap:10px; margin:12px 0; }
+.search-mode button,.course-search-resources button { background:#fff; border:1px solid #b7d9ff; border-radius:5px; color:#087bff; padding:8px 14px; cursor:pointer; font:inherit; }
+.search-mode button[aria-pressed=true] { background:#046af8; color:#fff; }
+.course-search-resources { padding:25px 34px; background:#f8fcff; color:#173968; }
+.course-search-resources h2 { font-size:23px; margin:0 0 18px; }
+.course-search-resources ul { list-style:none; padding:0; }
+.course-search-resources li { display:flex; flex-wrap:wrap; align-items:center; gap:16px; padding:12px 0; border-bottom:1px solid #e0effb; }
+.course-search-resources span { color:#7183a7; font-size:14px; }
+.course-search-resources button:disabled { opacity:.5; cursor:default; }
 .search-page { padding-bottom: 3rem; }
 
 .search-page__title { font-size: 1.75rem; font-weight: 700; margin: 0 0 1.5rem; letter-spacing: -0.02em; }

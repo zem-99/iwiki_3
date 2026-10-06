@@ -1,3 +1,4 @@
+import { invalidateAffectedCourseIndexes } from './course-resources/managed-page-policy.js';
 import { db } from '../db/init.js';
 import { broadcastCatalogChange } from '../websocket-server-new.js';
 
@@ -24,7 +25,7 @@ export type ResetStats = {
   teamGrantsCleared: number;
 };
 
-export function resetAllPagePermissions(): ResetStats {
+export function resetAllPagePermissions(actor?: {userId:string}): ResetStats {
   const whitelistBefore = (
     db.prepare('SELECT COUNT(*) c FROM page_allowed_users').get() as { c: number }
   ).c;
@@ -59,6 +60,8 @@ export function resetAllPagePermissions(): ResetStats {
 
     // 3) 页面级组授权全部清空
     db.prepare('DELETE FROM page_allowed_teams').run();
+    const ids=(db.prepare('SELECT id FROM pages').all() as {id:string}[]).map(row=>row.id);
+    invalidateAffectedCourseIndexes(ids,actor);
   });
   run();
 

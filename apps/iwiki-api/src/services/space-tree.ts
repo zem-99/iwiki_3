@@ -1,3 +1,4 @@
+import { assertManagedPagesCanPurge, assertManagedSpacesCanPurge } from './course-resources/managed-page-policy.js';
 import { db } from '../db/init.js';
 import {
   getSpaceRow,
@@ -52,6 +53,8 @@ export function collectSpacePageIds(spaceIds: string[]): string[] {
 export function deleteSpaceCascade(spaceId: string): { spaceIds: string[]; pageIds: string[] } {
   const spaceIds = collectSpaceSubtreeIds(spaceId);
   const pageIds = collectSpacePageIds(spaceIds);
+  assertManagedPagesCanPurge(pageIds);
+  assertManagedSpacesCanPurge(spaceIds);
   const placeholders = spaceIds.map(() => '?').join(',');
   const tx = db.transaction(() => {
     for (const pageId of pageIds) deletePageRagChunks(pageId);

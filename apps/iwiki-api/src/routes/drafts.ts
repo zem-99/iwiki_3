@@ -1,3 +1,4 @@
+import { assertManagedPageMutation } from '../services/course-resources/managed-page-policy.js';
 import { Router } from 'express';
 import { db } from '../db/init.js';
 import { authMiddleware } from '../middleware/auth.js';
@@ -110,6 +111,10 @@ router.put('/:pageId/draft', authMiddleware, (req, res) => {
     res.status(400).json({ error: '无效的页面类型、配置或基线版本' });
     return;
   }
+  try {
+    assertManagedPageMutation(req.params.pageId,'content');
+    if (title !== check.page!.title) assertManagedPageMutation(req.params.pageId,'title');
+  } catch (error) {res.status(409).json({error:(error as Error).message});return;}
   const type = pageType ?? check.page!.pageType ?? 'doc';
   const config = pageConfig === undefined ? check.page!.pageConfig ?? {} : normalizePageConfig(type, pageConfig);
   const now = new Date().toISOString();

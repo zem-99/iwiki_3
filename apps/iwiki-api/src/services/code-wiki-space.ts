@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid';
-import { db } from '../db/init.js';
+import { runHostSpaceAccessMutation } from './course-resources/managed-page-policy.js';
+import { db, assertActorlessCourseAccessRepair } from '../db/init.js';
 import { getDefaultTeamId } from './default-team.js';
 import { getSpaceRow } from './permission.js';
 
@@ -8,11 +9,17 @@ export const CODE_WIKI_SPACE_ID = 'space-code-wiki';
 
 const CODE_WIKI_SUB_SPACE_DESC = '由 CodeWiki 从 Git 仓库自动生成的代码文档；全员可查看，生成者可编辑';
 
-export function ensureCodeWikiSpace() {
+export function ensureCodeWikiSpace(actor?: {userId:string}) {
   getDefaultTeamId();
   const existing = db.prepare('SELECT id FROM spaces WHERE id = ?').get(CODE_WIKI_SPACE_ID);
   const now = new Date().toISOString().slice(0, 10);
   if (existing) {
+    const space=getSpaceRow(CODE_WIKI_SPACE_ID)!;
+    if (!actor && (space.visibility!=='public' || space.is_personal!==0 || space.owner_id!==null)) {
+      const ids=(db.prepare('SELECT id FROM pages WHERE space_id=?').all(CODE_WIKI_SPACE_ID) as {id:string}[]).map(page=>page.id);
+      assertActorlessCourseAccessRepair(ids);
+    }
+    runHostSpaceAccessMutation(actor,CODE_WIKI_SPACE_ID,()=>{
     db.prepare(
       `UPDATE spaces SET name = ?, description = ?, visibility = ?, is_personal = 0, owner_id = NULL
        WHERE id = ?`
@@ -22,6 +29,7 @@ export function ensureCodeWikiSpace() {
       'public',
       CODE_WIKI_SPACE_ID
     );
+    });
     return CODE_WIKI_SPACE_ID;
   }
   db.prepare(

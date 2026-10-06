@@ -55,8 +55,18 @@ import {
 
 import { listTrashedPages, restorePageRecursive } from '../services/page-delete.js';
 
-const router = Router();
+import { assertManagedPageMutation, runHostPageAccessMutation, assertManagedIndexHistoryReadable } from '../services/course-resources/managed-page-policy.js';
 
+const router = Router();
+function allowManagedMutation(res: import('express').Response, pageId: string, operation: Parameters<typeof assertManagedPageMutation>[1]): boolean {
+  try {assertManagedPageMutation(pageId,operation);return true;}
+  catch (error) {res.status(409).json({error:(error as Error).message});return false;}
+}
+
+function applyHostAccessChange(res: import('express').Response,actor: {userId:string},pageIds:string[],mutate:()=>void): boolean {
+  try {runHostPageAccessMutation(actor,pageIds,mutate);return true;}
+  catch (error) {res.status((error as {status?:number}).status??500).json({error:(error as Error).message});return false;}
+}
 router.get('/trash', authMiddleware, (req, res) => {
   res.json({ pages: listTrashedPages(req.user!.id) });
 });
@@ -655,6 +665,8 @@ router.get('/:pageId/history/:revNo/content', authMiddleware, (req, res) => {
     res.status(403).json({ error: '无权查看' });
     return;
   }
+  try {assertManagedIndexHistoryReadable(page.id);}
+  catch (error) {res.status(409).json({error:(error as Error).message});return;}
   const revNo = Number(req.params.revNo);
   if (!Number.isInteger(revNo) || revNo <= 0) {
     res.status(400).json({ error: '无效的版本号' });
@@ -690,6 +702,7 @@ router.post('/:pageId/rollback', authMiddleware, async (req, res) => {
       if (!canEditPage(page, mapSpace(spaceRow), req.user!.id, req.user!.role)) {
         return fail(403, '无权编辑该页面');
       }
+      assertManagedPageMutation(page.id, 'restore');
       const unavailable = historyRollbackUnavailable(page);
       if (unavailable) return fail(409, unavailable);
       const lock = db.prepare('SELECT user_id FROM wiki_edit_lock WHERE page_id = ? AND expire_ts >= ?')
@@ -1259,7 +1272,9 @@ router.put('/:pageId/members', authMiddleware, (req, res) => {
     return;
   }
   const ids = [...new Set([page.editorId, req.user!.id, ...editorUserIds.filter((x): x is string => typeof x === 'string' && Boolean(x))])];
+  if (!applyHostAccessChange(res,{userId:req.user!.id},[page.id],()=>{
   setPageEditors(page.id, ids);
+  })) return;
   const updated = mapPage(
     db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]
   );
@@ -1301,6 +1316,7 @@ router.put('/:pageId/visibility', authMiddleware, (req, res) => {
   }
   // 公开即对空间开放，不再保留成员白名单；私密/指定成员始终保留创建者
   // 允许一次带上白名单：阅读页「分享 → 指定成员」改完可见性就能把人一起加进来
+  if (!applyHostAccessChange(res,{userId:req.user!.id},[page.id],()=>{
   if (visibility === 'public') {
     // 不传即不动：缺省 allowAllEdit 时保留原值
     const allowBody = (req.body as { allowAllEdit?: unknown }).allowAllEdit;
@@ -1327,6 +1343,7 @@ router.put('/:pageId/visibility', authMiddleware, (req, res) => {
   }
   // 手动改过可见性就不再是「跟随空间」的文档
   db.prepare("UPDATE pages SET permission_mode = 'custom' WHERE id = ?").run(page.id);
+  })) return;
   const updated = mapPage(
     db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]
   );
@@ -1404,6 +1421,7 @@ router.put('/:pageId/permissions', authMiddleware, (req, res) => {
   // allowAllEdit 仅对 public 有意义、不传即不动（与 /meta 路由同一套语义）
   const nextAllowAllEdit =
     allowAllEdit === undefined ? Boolean(page.allowAllEdit) : Boolean(allowAllEdit);
+  if (!applyHostAccessChange(res,{userId:req.user!.id},[page.id],()=>{
   db.prepare(
     `UPDATE pages SET visibility = ?, permission_mode = ?,
        allow_all_edit = CASE WHEN ? = 'public' THEN ? ELSE 0 END
@@ -1427,6 +1445,7 @@ router.put('/:pageId/permissions', authMiddleware, (req, res) => {
     page.spaceId
   );
 
+  })) return;
   const updated = mapPage(
     db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]
   );
@@ -1464,7 +1483,9 @@ router.patch('/:pageId/meta', authMiddleware, (req, res) => {
     allowAllEdit?: unknown;
     pageConfig?: Record<string, unknown>;
   };
+  if (pageConfig !== undefined && !allowManagedMutation(res,page.id,'content')) return;
   const nextTitle = typeof title === 'string' && title.trim() ? title.trim() : page.title;
+  if (nextTitle !== page.title && !allowManagedMutation(res,page.id,'title')) return;
   const vis =
     visibility === 'public' || visibility === 'private' || visibility === 'restricted'
       ? visibility
@@ -1472,6 +1493,7 @@ router.patch('/:pageId/meta', authMiddleware, (req, res) => {
   // 不传即不动：缺省时保留原值，避免局部更新把「全部人可编辑」清掉
   const nextAllowAllEdit =
     allowAllEdit === undefined ? Boolean(page.allowAllEdit) : Boolean(allowAllEdit);
+  if (!applyHostAccessChange(res,{userId:req.user!.id},[page.id],()=>{
   db.prepare(
     `UPDATE pages SET title = ?, visibility = ?,
        allow_all_edit = CASE WHEN ? = 'public' THEN ? ELSE 0 END
@@ -1490,6 +1512,7 @@ router.patch('/:pageId/meta', authMiddleware, (req, res) => {
     const current = getAllowedUserIdsByPage().get(page.id) ?? [];
     setAllowedUsers('page', page.id, withCreatorAllowed(page.editorId, current));
   }
+  })) return;
   const updated = mapPage(
     db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]
   );
@@ -1544,6 +1567,8 @@ router.put('/:pageId', authMiddleware, async (req, res) => {
     editorMode?: string;
     allowAllEdit?: boolean;
   };
+  if (!allowManagedMutation(res,page.id,'content')) return;
+  if (title != null && title !== page.title && !allowManagedMutation(res,page.id,'title')) return;
   const vis = visibility ?? page.visibility;
   // 不传即不动：改名等局部更新缺省 allowAllEdit 时保留原值，避免清掉「全部人可编辑」
   const nextAllowAllEdit =
@@ -1570,6 +1595,8 @@ router.put('/:pageId', authMiddleware, async (req, res) => {
    * 否则「PUT 改正文」与「房间按旧正文写版本」可能交错，后者会把这次的改动盖回去。
    */
   await enqueueWrite(() => {
+    let savedRevNo: number | undefined;
+    const accessChanged = applyHostAccessChange(res,{userId:req.user!.id},[page.id],()=>{
     // PUT 是「正式保存」：无论之前是不是未发布草稿，保存即发布（published=1）
     db.prepare(`
       UPDATE pages SET title = ?, content = ?, visibility = ?, updated_at = ?, editor_mode = ?, published = 1,
@@ -1591,12 +1618,8 @@ router.put('/:pageId', authMiddleware, async (req, res) => {
      * 版本链里的旧正文，一保存就把这次的改动无声覆盖回去。
      */
     if (contentChanged) {
-      const { newRevNo } = appendRevision(page.id, req.user!.id, nextContent);
-      // 阅读页「剪切正文」也算外部写入：活跃房间就地收敛，且通知打开端重拉正文
-      syncRoomAfterExternalWrite(page.id, nextContent, newRevNo, 'put-content');
-      broadcastPageContentChange(page.id, newRevNo, 'put-content');
+      savedRevNo = appendRevision(page.id, req.user!.id, nextContent).newRevNo;
     }
-  });
   setAllowedUsers('page', page.id, allowed);
   if (allowedTeams !== undefined) setAllowedPageTeams(page.id, normalizeTeamGrants(allowedTeams));
   recordPageEditors(page.id, page.editorId, req.user!.id, editorUserIds);
@@ -1605,6 +1628,13 @@ router.put('/:pageId', authMiddleware, async (req, res) => {
     req.user!.id
   );
   db.prepare('UPDATE spaces SET updated_at = ? WHERE id = ?').run(now, page.spaceId);
+    });
+    if (accessChanged && savedRevNo !== undefined) {
+      syncRoomAfterExternalWrite(page.id, nextContent, savedRevNo, 'put-content');
+      broadcastPageContentChange(page.id, savedRevNo, 'put-content');
+    }
+  });
+  if (res.headersSent) return;
   const updated = mapPage(
     db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]
   );
@@ -1722,7 +1752,9 @@ router.patch('/:pageId/move', authMiddleware, (req, res) => {
     return;
   }
 
+  if (!allowManagedMutation(res,page.id,'move')) return;
   const now = new Date().toISOString().slice(0, 10);
+  if (!applyHostAccessChange(res,{userId:req.user!.id},[page.id],()=>{
   db.prepare('UPDATE pages SET space_id = ?, parent_id = ?, updated_at = ? WHERE id = ?').run(
     nextSpaceId,
     nextParentId,
@@ -1756,6 +1788,7 @@ router.patch('/:pageId/move', authMiddleware, (req, res) => {
   // 目录结构变了：两边空间的 catalog 缓存都要失效（bump updated_at 让前端刷新）
   db.prepare('UPDATE spaces SET updated_at = ? WHERE id IN (?, ?)').run(now, page.spaceId, nextSpaceId);
 
+  })) return;
   const updated = mapPage(
     db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]
   );

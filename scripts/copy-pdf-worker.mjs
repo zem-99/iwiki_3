@@ -18,9 +18,11 @@ const destDir = resolve(root, 'apps/iwiki-web/public');
 const dest = resolve(destDir, 'pdf.worker.min.mjs');
 
 if (!existsSync(src)) {
-  console.warn('[pdf-worker] 未找到 pdfjs worker，跳过复制：', src);
-  process.exit(0);
+  console.error('[pdf-worker] 未找到必需的 pdfjs worker，不能生成完整预览包：', src);
+  process.exit(1);
 }
 mkdirSync(destDir, { recursive: true });
 copyFileSync(src, dest);
+// Standard .js MIME works with older static hosts; module-worker content is identical.
+copyFileSync(src, resolve(destDir, 'pdf.worker.min.js'));
 console.log('[pdf-worker] 已复制到 public/pdf.worker.min.mjs');

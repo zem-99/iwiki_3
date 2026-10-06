@@ -1,6 +1,8 @@
+import { assertManagedPagesCanPurge, assertManagedSpacesCanPurge } from './course-resources/managed-page-policy.js';
+import { collectSpaceSubtreeIds, collectSpacePageIds } from './space-tree.js';
 import { createHash } from 'crypto';
 import { nanoid } from 'nanoid';
-import { db } from '../db/init.js';
+import { db, assertActorlessCourseAccessRepair } from '../db/init.js';
 import { deletePageRecursive, collectPageSubtreeIds } from './page-delete.js';
 import { getSpaceRow } from './permission.js';
 import { assertCanCreateCodeWiki } from './code-wiki-settings.js';
@@ -190,7 +192,7 @@ export function registerCodeWiki(
   if (!parsed) {
     throw Object.assign(new Error('无法识别为有效的 Git 仓库地址'), { status: 400 });
   }
-  ensureCodeWikiSpace();
+  ensureCodeWikiSpace({userId});
   const resolvedModel = resolveCodeWikiModelId(modelId, { isAdmin: isPlatformAdmin(userId) });
 
   const existing = db
@@ -284,6 +286,12 @@ export function deleteCodeWiki(userId: string, id: string, asAdmin = false) {
       : [];
   const deletedSpaceIds: string[] = [];
 
+  assertManagedPagesCanPurge(deletedPageIds);
+  if (wikiSpaceId) {
+    const ids=collectSpaceSubtreeIds(wikiSpaceId);
+    assertManagedPagesCanPurge(collectSpacePageIds(ids));
+    assertManagedSpacesCanPurge(ids);
+  }
   const workDir = getCodeWikiWorkDir(id);
 
   const tx = db.transaction(() => {
@@ -322,23 +330,33 @@ export function deleteCodeWiki(userId: string, id: string, asAdmin = false) {
  * 幂等：已迁移（wiki_space_id 存在且空间仍在）的跳过；根文档已丢失的跳过。
  */
 export function backfillCodeWikiSubSpaces() {
-  ensureCodeWikiSpace();
   const rows = db
     .prepare(
-      `SELECT id, repo_name, repo_url, root_page_id, wiki_space_id FROM code_wikis WHERE root_page_id IS NOT NULL`
+      `SELECT id, user_id, repo_name, repo_url, root_page_id, wiki_space_id FROM code_wikis WHERE root_page_id IS NOT NULL`
     )
     .all() as {
     id: string;
+    user_id: string;
     repo_name: string;
     repo_url: string;
     root_page_id: string;
     wiki_space_id: string | null;
   }[];
 
+  const migrations: { row: typeof rows[number]; pageIds: string[] }[] = [];
+  // Startup has no operation actor. Check every moving tree before any destination writes.
   for (const row of rows) {
     if (row.wiki_space_id && getSpaceRow(row.wiki_space_id)) continue;
     const pageIds = collectPageSubtreeIds(row.root_page_id);
     if (!pageIds.length) continue;
+    try { assertActorlessCourseAccessRepair(pageIds); }
+    catch (error) {console.warn('[course-resources] CodeWiki 迁移已保留受管理文档:',(error as Error).message);continue;}
+    migrations.push({ row, pageIds });
+  }
+  if (!migrations.length) return;
+  // The startup caller already repairs an existing root; only create a missing root here.
+  if (!getSpaceRow(CODE_WIKI_SPACE_ID)) ensureCodeWikiSpace();
+  for (const { row, pageIds } of migrations) {
     const titleRow = db.prepare('SELECT title FROM pages WHERE id = ?').get(row.root_page_id) as
       | { title: string }
       | undefined;
@@ -363,7 +381,7 @@ export function backfillCodeWikiSubSpaces() {
           return t ? `/space/${t.space_id}/page/${tpid}` : whole;
         }
       );
-      if (fixed !== c.content) updContent.run(fixed, pid);
+      if (fixed !== c.content) updContent.run(fixed,pid);
     }
     db.prepare('UPDATE code_wikis SET wiki_space_id = ? WHERE id = ?').run(subId, row.id);
   }

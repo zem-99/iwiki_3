@@ -19,7 +19,7 @@ const router = Router();
 /** 进站只返回空间列表（目录骨架），不返回文档正文/全文目录 */
 router.get('/bootstrap', authMiddleware, (req, res) => {
   const userId = req.user!.id;
-  repairPersonalSpaces();
+  repairPersonalSpaces({userId});
   ensurePersonalSpace(userId, req.user!.name);
   const grantedPageIds = getGrantedPageIds(userId);
 
