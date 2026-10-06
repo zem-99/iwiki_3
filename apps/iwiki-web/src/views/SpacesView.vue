@@ -10,6 +10,8 @@ import WikiTreeContextMenu from '@/components/WikiTreeContextMenu.vue';
 import type { TreeContextMenuItem } from '@/composables/wiki/tree-context-types';
 import { useFavoriteStore } from '@/stores/wiki/useFavoriteStore';
 import { useRecentReadStore } from '@/stores/wiki/useRecentReadStore';
+import GrowthExperienceView from '@/views/GrowthExperienceView.vue';
+import { isGrowthExperienceSpace } from '@/constants/growth-experience';
 
 type TabKey = 'recent' | 'owned' | 'shared';
 
@@ -21,6 +23,9 @@ const { showModal: showCreate, name: newName, openModal, closeModal, submit: cre
 const { startNewDocument, starting } = useStartNewDocument();
 const favoriteStore = useFavoriteStore();
 const recentReadStore = useRecentReadStore();
+const growthExperienceSpace = computed(() =>
+  wiki.getRootSharedSpaces().find((space) => isGrowthExperienceSpace(space))
+);
 
 const tab = ref<TabKey>('recent');
 const RECENT_PAGE_SIZE = 8;
@@ -230,7 +235,12 @@ const greetingHint = computed(() => {
 </script>
 
 <template>
-  <div class="home iwiki-animate-in">
+  <GrowthExperienceView
+    v-if="growthExperienceSpace"
+    :space-id-override="growthExperienceSpace.id"
+    embedded
+  />
+  <div v-else class="home iwiki-animate-in">
     <div class="home__inner">
       <header class="home__head">
         <div class="home__head-main">

@@ -11,6 +11,10 @@ import SpaceQuotaDialog from '@/components/SpaceQuotaDialog.vue';
 import { useWikiTreeContextMenu } from '@/composables/wiki/useWikiTreeContextMenu';
 import type { PageCreateAction } from '@/composables/wiki/usePageTypeChoice';
 import type { TreeContextTarget } from '@/composables/wiki/tree-context-types';
+import {
+  EXPERIENCE_GUIDE_CONFIG_KEY,
+  isGrowthExperienceSpace,
+} from '@/constants/growth-experience';
 
 const route = useRoute();
 const router = useRouter();
@@ -100,6 +104,14 @@ watch(
 );
 
 const activePageId = computed(() => route.params.pageId as string | undefined);
+const activeExperienceGuidePage = computed(() => {
+  const pageId = activePageId.value;
+  if (!pageId) return undefined;
+  const page = wiki.getPage(pageId);
+  const space = page ? wiki.getSpace(page.spaceId) : undefined;
+  const guideKey = page?.pageConfig?.[EXPERIENCE_GUIDE_CONFIG_KEY];
+  return isGrowthExperienceSpace(space) && typeof guideKey === 'string' ? page : undefined;
+});
 const activeSpaceId = computed(() => {
   const fromParams = route.params.spaceId as string | undefined;
   if (fromParams) return fromParams;
@@ -362,6 +374,10 @@ function moreNode(spaceId: string, parentPageId: string | null, isPersonal: bool
 const scopedTreeNodes = computed((): BranchNode[] => {
   const space = scopedRoot.value;
   if (!space) return [];
+  const guidePage = activeExperienceGuidePage.value;
+  if (guidePage) {
+    return [toPageNode(guidePage.spaceId, Boolean(space.isPersonal), guidePage)];
+  }
   const childSpaceNodes = wiki
     .getChildSpaces(space.id)
     .sort((a, b) => a.name.localeCompare(b.name, 'zh'))
@@ -408,13 +424,21 @@ async function onSelect(node: BranchNode) {
   }
 
   if (node.kind === 'space' && node.spaceId) {
-    router.push({ name: 'space', params: { spaceId: node.spaceId } });
+    const target = wiki.getSpace(node.spaceId);
+    router.push({
+      name: isGrowthExperienceSpace(target) ? 'growth-experience' : 'space',
+      params: { spaceId: node.spaceId },
+    });
   }
 }
 
 function openKnowledgeBase(spaceId: string) {
   ui.closeSidebarMobile();
-  router.push({ name: 'space', params: { spaceId } });
+  const target = wiki.getSpace(spaceId);
+  router.push({
+    name: isGrowthExperienceSpace(target) ? 'growth-experience' : 'space',
+    params: { spaceId },
+  });
 }
 
 function nodeToTarget(node: BranchNode): TreeContextTarget {
