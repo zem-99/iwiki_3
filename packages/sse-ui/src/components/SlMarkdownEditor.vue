@@ -760,33 +760,66 @@ function selectionCoversElement(range: Range, el: HTMLElement): boolean {
   }
 }
 
-/** 当前选区覆盖的图片 / 表格（没有则 null） */
+function captionKindOf(el: HTMLElement): 'image' | 'table' {
+  return el.tagName.toLowerCase() === 'img' ? 'image' : 'table';
+}
+
+/**
+ * 从某个元素往上找一个「可加注的图片 / 表格」。
+ * 除了元素本身就是 img/table，也接受「只装着一张图 / 一个表格」的段落或 figure——
+ * 用户点选图片时浏览器给的选区常常是「整段被选中」（选区两端落在段落外面）。
+ */
+function captionNodeWithin(el: HTMLElement | null, host: HTMLElement): HTMLElement | null {
+  if (!el || !host.contains(el)) return null;
+  const direct = el.closest('img, table') as HTMLElement | null;
+  if (direct) return direct;
+  const box = el.closest('p, figure, li') as HTMLElement | null;
+  if (!box || !host.contains(box) || box.textContent?.trim()) return null;
+  const imgs = box.querySelectorAll('img');
+  const tables = box.querySelectorAll('table');
+  if (imgs.length === 1 && !tables.length) return imgs[0] as HTMLElement;
+  if (tables.length === 1 && !imgs.length) return tables[0] as HTMLElement;
+  return null;
+}
+
+/** 选区某一端所在的元素（元素节点取对应偏移的子节点，文本节点取父元素） */
+function elementAtBoundary(node: Node, offset: number, isEnd: boolean): HTMLElement | null {
+  if (node.nodeType === Node.ELEMENT_NODE) {
+    const list = (node as HTMLElement).childNodes;
+    const idx = isEnd ? Math.max(0, offset - 1) : Math.min(offset, Math.max(0, list.length - 1));
+    const child: Node | undefined = list[idx];
+    if (!child) return node as HTMLElement;
+    return child instanceof HTMLElement ? child : (child.parentElement ?? (node as HTMLElement));
+  }
+  return node.parentElement;
+}
+
+/** 当前选区对应的图片 / 表格（没有则 null） */
 function captionTargetFromSelection(): { el: HTMLElement; kind: 'image' | 'table' } | null {
   const host = editorEl.value;
   const sel = window.getSelection();
   if (!host || !sel || sel.rangeCount === 0) return null;
   const range = sel.getRangeAt(0);
   if (!host.contains(range.commonAncestorContainer)) return null;
-  const container = range.commonAncestorContainer;
-  let el: HTMLElement | null =
-    container.nodeType === Node.ELEMENT_NODE
-      ? (container as HTMLElement)
-      : container.parentElement;
-  if (!el || !host.contains(el)) return null;
 
-  // ① 选区就在图片/表格里（点击图片、拖过单元格）
-  const direct = el.closest('img, table') as HTMLElement | null;
-  if (direct && selectionCoversElement(range, direct)) {
-    return { el: direct, kind: direct.tagName.toLowerCase() === 'img' ? 'image' : 'table' };
+  // ① 选区完整覆盖图片 / 表格（点选图片、拖选整表）：两端解析出的注块必须是同一个
+  const atStart = captionNodeWithin(elementAtBoundary(range.startContainer, range.startOffset, false), host);
+  const atEnd = captionNodeWithin(elementAtBoundary(range.endContainer, range.endOffset, true), host);
+  if (atStart && atStart === atEnd && selectionCoversElement(range, atStart)) {
+    return { el: atStart, kind: captionKindOf(atStart) };
   }
-  // ② 选区覆盖的是「只装着一张图 / 一个表格」的块（浏览器把整段选中时的形态）
-  const block = el.closest('p, div, figure, li') as HTMLElement | null;
-  if (block && host.contains(block) && !block.textContent?.trim()) {
-    const imgs = block.querySelectorAll('img');
-    const tables = block.querySelectorAll('table');
-    if (imgs.length === 1 && !tables.length) return { el: imgs[0] as HTMLElement, kind: 'image' };
-    if (tables.length === 1 && !imgs.length && selectionCoversElement(range, tables[0] as HTMLElement)) {
-      return { el: tables[0] as HTMLElement, kind: 'table' };
+
+  // ② 光标落在「只装着一张图」的段落里（点一下图片最常见的形态）：图片给图注，
+  //    表格不在此列——点进单元格是要改单元格文字，不是写表注
+  const anchorEl =
+    sel.anchorNode?.nodeType === Node.ELEMENT_NODE
+      ? (sel.anchorNode as HTMLElement)
+      : (sel.anchorNode?.parentElement ?? null);
+  const box = anchorEl?.closest('p, figure, li') as HTMLElement | null;
+  if (box && host.contains(box) && !box.textContent?.trim()) {
+    const imgs = box.querySelectorAll('img');
+    if (imgs.length === 1 && !box.querySelector('table, pre')) {
+      return { el: imgs[0] as HTMLElement, kind: 'image' };
     }
   }
   return null;
