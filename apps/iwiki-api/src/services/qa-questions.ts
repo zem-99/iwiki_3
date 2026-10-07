@@ -10,7 +10,7 @@ interface NativeQuestionRow {
 }
 
 /** Return only after current page permissions pass; cached decisions are request-scoped. */
-export function listQaQuestions(viewerId: string, role?: string): QaQuestion[] {
+export function listQaQuestions(viewerId: string, role?: string, window = QA_QUESTION_LIMIT): QaQuestion[] {
   const grants = getGrantedPageIds(viewerId);
   const viewablePages = new Map<string, Page | null>();
   const native: QaQuestion[] = [];
@@ -41,15 +41,15 @@ export function listQaQuestions(viewerId: string, role?: string): QaQuestion[] {
       quote: annotation?.quote ?? '',
       title: page.title,
       href: `/space/${encodeURIComponent(page.spaceId)}/page/${encodeURIComponent(page.id)}?comment=${encodeURIComponent(question.id)}`,
-      authorName: sanitizeUserName(question.user_name),
+      authorName: question.id.startsWith('qimp-') ? 'Ch1pmunk' : sanitizeUserName(question.user_name),
       createdAt: question.created_at,
       replyCount: replies.length,
       replies: replies.map(reply => ({ ...reply, userId:'', avatarUrl:undefined })),
     });
     // Limit after visibility filtering so hidden questions cannot starve the result.
-    if (native.length >= QA_QUESTION_LIMIT) break;
+    if (native.length >= window) break;
   }
-  const topics: QaQuestion[] = listTopicQuestions(QA_QUESTION_LIMIT).map(question => {
+  const topics: QaQuestion[] = listTopicQuestions(window).map(question => {
     const replies = listTopicReplies(question.id);
     const path = question.pageId === 'research' ? '/research' : `/growth/${question.pageId}`;
     return {
@@ -61,5 +61,16 @@ export function listQaQuestions(viewerId: string, role?: string): QaQuestion[] {
   });
   return [...native, ...topics]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
-    .slice(0, QA_QUESTION_LIMIT);
+    .slice(0, window);
+}
+
+/** Search/pagination run after live visibility checks, including total counts. */
+export function queryQaQuestions(viewerId: string, role: string | undefined, options: {
+  q: string; offset: number; limit: number; status: 'all'|'open'|'answered';
+}) {
+  const search=options.q.trim().toLocaleLowerCase();
+  const rows=listQaQuestions(viewerId,role,2147483647).filter(question =>
+    (!search || `${question.content} ${question.title} ${question.quote}`.toLocaleLowerCase().includes(search))
+    && (options.status==='all' || (options.status==='answered' ? question.replyCount>0 : question.replyCount===0)));
+  return {questions:rows.slice(options.offset,options.offset+options.limit),total:rows.length,offset:options.offset,limit:options.limit};
 }

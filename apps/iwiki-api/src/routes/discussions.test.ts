@@ -235,6 +235,18 @@ test('QA sorts newest first and bounds results after visibility filtering', asyn
   assert.equal(questions[99].id, 'bounded-public-5');
 });
 
+test('QA pagination and search reach older records and never count private questions', async () => {
+ const insert=db.prepare(`INSERT INTO page_comments(id,page_id,user_id,parent_id,content,created_at,updated_at,comment_type) VALUES (?,?,?,NULL,?,?,?,'question')`);
+ for(let n=0;n<125;n++)insert.run('intake-visible-'+n,'public','reader','归档问题 '+n,'2025-04-21','2025-04-21');
+ insert.run('intake-hidden','private','owner','私有归档关键词','2027-01-01','2027-01-01');
+ const first=await call('/qa/questions?q='+encodeURIComponent('归档问题')+'&limit=20&offset=0','other');
+ assert.equal(first.json.total,125);assert.equal(first.json.questions.length,20);
+ const last=await call('/qa/questions?q='+encodeURIComponent('归档问题')+'&limit=20&offset=120','other');
+ assert.equal(last.json.questions.length,5);
+ assert.equal((await call('/qa/questions?q='+encodeURIComponent('私有归档关键词')+'&limit=20','other')).json.total,0);
+ assert.equal((await call('/qa/questions?limit=5000','other')).status,400);
+});
+
 test('topic lists bound records and topic writes share the native anti-spam limit', async () => {
   // Different topic hashes still belong to the same authenticated write window.
   for (let i = 0; i < 30; i++) {
