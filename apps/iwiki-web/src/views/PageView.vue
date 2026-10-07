@@ -308,9 +308,23 @@ const commentsSidebarRef = ref<InstanceType<typeof CommentSidebar> | null>(null)
 /** 页面/文档级评论栏（演示文稿/流程图/协同表格）：收起把手上显示评论数用 */
 const pageLevelCommentsRef = ref<{ count: number } | null>(null);
 
+let focusedQaLink = '';
+function focusQaLink() {
+  const id = route.query.comment;
+  if(typeof id !== 'string' || !/^cmt-[a-zA-Z0-9_-]+$/.test(id)) return;
+  const key = `${page.value?.id}:${id}`;
+  if(focusedQaLink === key || !commentsSidebarRef.value) return;
+  focusedQaLink = key;
+  ensureCommentsPanelOpen();
+  const annotation = docAnnotations.value.find(item => item.commentId === id);
+  if(annotation) focusAnchorComment(annotation);
+  else commentsSidebarRef.value.focusComment(id);
+}
 function onCommentsAnnotationsLoaded(list: PageAnnotation[]) {
   docAnnotations.value = list;
+  void nextTick(focusQaLink);
 }
+watch(() => route.query.comment, () => { void nextTick(focusQaLink); });
 
 async function refreshAnnotations() {
   if (commentsVisible.value && commentsSidebarRef.value) {
@@ -1234,12 +1248,12 @@ function onEditorComment(payload: { text: string; anchorJson: string }) {
 }
 
 /** 输入卡 ✅：创建评论 + 锚点批注（body 为空，只记位置） */
-async function submitPendingAnchor(content: string) {
+async function submitPendingAnchor(content: string, commentType: 'comment' | 'question' = 'comment') {
   const pending = pendingAnchor.value;
   const current = page.value;
   if (!pending || !current) return;
   try {
-    const { comment } = await api.createPageComment(current.id, content);
+    const { comment } = await api.createPageComment(current.id, content, null, commentType);
     const draft = pending.draft;
     await api.createPageAnnotation(current.id, {
       quote: draft.text,

@@ -319,6 +319,7 @@ export function initSchema() {
   ensureUserOnboardingColumns();
   ensurePlatformAdminsTable();
   ensureCommentParentColumn();
+  ensureDiscussionSchema();
   ensurePlatformSettingsTable();
   ensureSpacePersonalColumns();
   ensureTeamAccessTables();
@@ -360,6 +361,35 @@ function ensureCommentParentColumn() {
     );
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_page_comments_parent ON page_comments(parent_id)');
+}
+
+/** Additive migration: legacy comments remain ordinary comments. */
+function ensureDiscussionSchema() {
+  const cols = db.prepare('PRAGMA table_info(page_comments)').all() as { name: string }[];
+  if (!cols.some((column) => column.name === 'comment_type')) {
+    db.exec("ALTER TABLE page_comments ADD COLUMN comment_type TEXT NOT NULL DEFAULT 'comment' CHECK (comment_type IN ('comment', 'question'))");
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_page_comments_questions ON page_comments(comment_type, created_at DESC);
+    CREATE TABLE IF NOT EXISTS topic_discussions (
+      id TEXT PRIMARY KEY,
+      topic TEXT NOT NULL CHECK (topic IN ('research', 'postgraduate', 'career')),
+      hash TEXT NOT NULL,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      quote TEXT NOT NULL DEFAULT '',
+      anchor_json TEXT NOT NULL DEFAULT '',
+      resolved INTEGER NOT NULL DEFAULT 0 CHECK (resolved IN (0, 1)),
+      comment_type TEXT NOT NULL DEFAULT 'comment' CHECK (comment_type IN ('comment', 'question')),
+      parent_id TEXT REFERENCES topic_discussions(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_topic_discussions_topic ON topic_discussions(topic, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_topic_discussions_parent ON topic_discussions(parent_id);
+    CREATE INDEX IF NOT EXISTS idx_topic_discussions_questions ON topic_discussions(comment_type, created_at DESC);
+  `);
 }
 
 /**

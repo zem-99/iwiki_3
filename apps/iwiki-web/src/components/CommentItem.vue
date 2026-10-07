@@ -95,6 +95,7 @@ function formatTime(iso: string) {
         size="sm"
       />
       <div class="comment-item__meta">
+        <span v-if="comment.commentType === 'question'" class="comment-item__question">提问</span>
         <span class="comment-item__name">{{ comment.userName || '匿名' }}</span>
         <span class="comment-item__time">
           {{ formatTime(comment.createdAt) }}
@@ -164,6 +165,7 @@ function formatTime(iso: string) {
 </template>
 
 <style scoped>
+.comment-item__question { background:#edf2ff; color:#4265c4; border-radius:4px; padding:2px 5px; font-size:11px; }
 .comment-item {
   padding: 0.5rem 0.4rem;
   border-radius: 6px;

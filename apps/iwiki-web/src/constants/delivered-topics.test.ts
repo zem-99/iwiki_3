@@ -75,7 +75,7 @@ for (const topic of ['research', 'postgraduate', 'career']) {
       browser.HTMLElement.prototype.scrollTo = function () {};
       browser.scrollTo = function () {};
       Object.defineProperty(browser, 'parent', { value: host });
-      browser.eval(readFileSync(new URL('../embedded.js', base), 'utf8'));
+      // Standalone delivered guide retains its illustrative discussions; embedded persistence is tested separately.
       const files = topic === 'research'
         ? ['data.js', 'official.js', 'catalogue.js', 'migration.js', 'directions.js', 'guides.js', 'reading.js', 'app.js']
         : topic === 'postgraduate'

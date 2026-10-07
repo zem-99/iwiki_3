@@ -5,12 +5,14 @@ const d=window.IWIKI,sources=window.IWIKI_SOURCES,$=id=>document.getElementById(
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const http=v=>/^https?:\/\//i.test(v||'')?esc(v):'#';
 const items=new Map([...d.articles,...d.faqs].map(a=>[a.id,a])), sourceMap=new Map(sources.map(p=>[p.id,p]));
-const comments=d.comments.map(c=>({...c}));
+const discussionBridge=window.iwikiDiscussion;
+let comments=discussionBridge?[]:d.comments.map(c=>({...c,id:String(c.id)})),serverReplies=[];
+let submitting=false;
 let active='',all=false,draft=null,toastTimer;
 const related=ids=>ids?.length?`<div class="related-reading">${ids.map(id=>`<button class="related-link" data-jump="${esc(id)}">延伸阅读：${esc(items.get(id).title)} ↗</button>`).join('')}</div>`:'';
 const refs=rs=>`<div class="source-links"><span>来源</span>${rs.map(r=>`<button data-source="${esc(r.loc)}" data-post="${r.postId}" title="${esc(r.author)} · ${esc(r.date)}">${esc(r.loc)} · ${esc(r.kind)}</button>`).join('')}</div>`;
 const paras=a=>a.paragraphs.map((p,n)=>`<p id="${a.id}-p${n+1}" data-anchor="${a.id}-p${n+1}" data-item="${a.id}">${esc(p)}</p>`).join('');
-function article(a){return `<article class="article-card" id="${a.id}"><button class="article-trigger" aria-expanded="false" aria-controls="${a.id}-body" aria-label="展开：${esc(a.title)}"><span class="article-title">${esc(a.title)}</span><span class="article-meta">${esc(a.authors.length>2?'多位作者':a.authors.join('、'))} · ${esc(a.refs[0].date)}${a.tags.length?' · '+a.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join(''):''}</span><span class="article-preview">${esc(a.paragraphs[0])}</span><span class="expand-label">阅读全文 ↗</span></button><button class="article-source-preview" data-source="${esc(a.refs[0].loc)}" data-post="${a.refs[0].postId}">原帖与评论 · ${new Set(a.refs.map(r=>r.postId)).size} 篇来源 ↗</button><div class="article-content" id="${a.id}-body" hidden>${a.background?`<div class="article-background">${esc(a.background)}</div>`:''}${paras(a)}${a.note?`<div class="editor-note">${esc(a.note)}</div>`:''}${a.links.length?`<div class="external-reading">${a.links.map(l=>`<a href="${http(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.title)} ↗</a>`).join(' · ')}<small>站外资料，未纳入本页内容核验。</small></div>`:''}${related(a.related)}${refs(a.refs)}</div></article>`;}
+function article(a){return `<article class="article-card" id="${a.id}"><button class="article-trigger" aria-expanded="false" aria-controls="${a.id}-body" aria-label="展开：${esc(a.title)}"><span class="article-title">${esc(a.title)}</span><span class="article-meta">${esc(a.authors.length>2?'多位作者':a.authors.join('、'))} · ${esc(a.refs[0].date)}${a.tags.length?' · '+a.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join(''):''}</span><span class="article-preview">${esc(a.paragraphs[0])}</span><span class="expand-label">阅读全文 ↗</span></button><button class="article-source-preview" data-source="${esc(a.refs[0].loc)}" data-post="${a.refs[0].postId}">原帖与评论 · ${new Set(a.refs.map(r=>r.postId)).size} 篇来源 ↗</button><div class="article-content" id="${a.id}-body" hidden>${a.background?`<div class="article-background">${esc(a.background)}</div>`:''}${paras(a)}${a.note?`<div class="editor-note">${esc(a.note)}</div>`:''}${a.links.length?`<div class="external-reading">${a.links.map(l=>`<a href="${http(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.title)} ↗</a>`).join(' · ')}</div>`:''}${related(a.related)}${refs(a.refs)}</div></article>`;}
 const faq=q=>`<details class="faq" id="${q.id}"><summary>${esc(q.title)}</summary><div class="faq-answer">${paras(q)}${related(q.related)}${refs(q.refs)}</div></details>`;
 $('routes').innerHTML=d.routes.map((r,i)=>`<div class="route"><span class="route-step">READING ${String(i+1).padStart(2,'0')}</span><strong>${esc(r.title)}</strong><div class="route-path">${r.steps.map(([id,name])=>`<a href="#${id}" data-jump="${id}">${esc(name)}</a>`).join(' → ')}</div></div>`).join('');
 $('outline-links').innerHTML='<a href="#top" data-jump="top" class="active">专题概览</a><a href="#routes" data-jump="routes">阅读路线</a>'+d.sections.map((s,i)=>`<a href="#${s.id}" data-jump="${s.id}"><span class="nav-number">${String(i+1).padStart(2,'0')}</span>${esc(s.title)}</a><a class="nav-sub" href="#${s.id}-articles" data-jump="${s.id}-articles">经验文章 · ${d.articles.filter(a=>a.section===s.id).length}</a><a class="nav-sub" href="#${s.id}-faq" data-jump="${s.id}-faq">常见问题 · ${d.faqs.filter(q=>q.section===s.id).length}</a>`).join('');
@@ -45,12 +47,12 @@ $('source-dialog').addEventListener('click',e=>{if(e.target===$('source-dialog')
 $('source-body').addEventListener('click',e=>{if(e.target.closest('[data-back]'))directory();const t=e.target.closest('[data-directory]');if(t){directoryTab=t.dataset.directory;directory();}const p=e.target.closest('[data-post-open]');if(p)showSource(Number(p.dataset.postOpen));});
 function showSource(id,loc=''){
  const p=sourceMap.get(id);if(!p)return;$('source-title').textContent=p.title||`P${id}`;
- const body=p.restricted?`<div class="editor-note">${esc(p.restricted)}</div>`:`<h3 id="src-P${id}">主帖 · P${id}</h3>${sourceText(p.text,'P'+id)}${p.attachments.length?`<div class="editor-note">原帖附件（内容尚未逐张核验）：${p.attachments.map((u,i)=>`<a href="${http(u)}" target="_blank" rel="noopener noreferrer">图片 ${i+1} ↗</a>`).join(' · ')}${id===337?'<br>图片顺序请结合作者在评论 C469 中的纠正说明。':''}</div>`:''}<h3>原帖讨论 · ${p.commentCount} 条评论 / ${p.replyCount} 条回复</h3>${p.comments.map(c=>`<section class="source-comment" id="src-C${c.id}"><div class="source-meta">评论 C${c.id} · ${esc(c.display_author)} · ${esc(c.date.slice(0,19))}</div>${sourceText(c.text,'C'+c.id)}${c.replies.map(r=>`<div class="source-reply" id="src-R${r.id}"><div class="source-meta">回复 R${r.id} → C${c.id} · ${esc(r.display_author)}${r.target_name?' → '+esc(r.target_name):''} · ${esc(r.date.slice(0,19))}</div>${sourceText(r.text,'R'+r.id)}</div>`).join('')}</section>`).join('')||'<p class="source-meta">原帖没有评论。</p>'}`;
+ const body=p.restricted?`<div class="editor-note">${esc(p.restricted)}</div>`:`<h3 id="src-P${id}">主帖 · P${id}</h3>${sourceText(p.text,'P'+id)}${p.attachments.length?`<div class="editor-note">原帖附件：${p.attachments.map((u,i)=>`<a href="${http(u)}" target="_blank" rel="noopener noreferrer">图片 ${i+1} ↗</a>`).join(' · ')}${id===337?'<br>图片顺序请结合作者在评论 C469 中的纠正说明。':''}</div>`:''}<h3>原帖讨论 · ${p.commentCount} 条评论 / ${p.replyCount} 条回复</h3>${p.comments.map(c=>`<section class="source-comment" id="src-C${c.id}"><div class="source-meta">评论 C${c.id} · ${esc(c.display_author)} · ${esc(c.date.slice(0,19))}</div>${sourceText(c.text,'C'+c.id)}${c.replies.map(r=>`<div class="source-reply" id="src-R${r.id}"><div class="source-meta">回复 R${r.id} → C${c.id} · ${esc(r.display_author)}${r.target_name?' → '+esc(r.target_name):''} · ${esc(r.date.slice(0,19))}</div>${sourceText(r.text,'R'+r.id)}</div>`).join('')}</section>`).join('')||'<p class="source-meta">原帖没有评论。</p>'}`;
  $('source-body').innerHTML=`<button class="source-back" data-back>← 返回来源目录</button><div class="source-meta">P${id} · ${esc(p.display_author)} · ${esc(p.date.slice(0,19))}${p.anonymous?' · 匿名主帖':''}</div><a href="${http(p.url)}" target="_blank" rel="noopener noreferrer">在论坛打开原帖 ↗</a><div class="source-related">${p.usedBy.map(a=>`<button data-jump="${a}">${d.faqs.some(q=>q.id===a)?'FAQ':'经验'} · ${esc(items.get(a).title)}</button>`).join('')}</div>${body}`;
  openDialog();$('source-body').scrollTop=0;if(loc)requestAnimationFrame(()=>{const target=$('src-'+loc)||$('src-'+loc+'-L1');if(target){target.scrollIntoView({block:'start'});flash(target);}});
 }
 
-// Selection comments are local to this page session; no persistence is implied.
+// Embedded discussion writes go through the authenticated host bridge.
 function toast(text){clearTimeout(toastTimer);$('selection-status').textContent=text;$('selection-status').hidden=false;toastTimer=setTimeout(()=>$('selection-status').hidden=true,3600);}
 const anchorOf=node=>(node?.nodeType===Node.ELEMENT_NODE?node:node?.parentElement)?.closest('[data-anchor]');
 function captureSelection(){
@@ -65,15 +67,54 @@ document.addEventListener('touchend',()=>setTimeout(captureSelection,90),{passiv
 window.addEventListener('scroll',()=>{$('selection-button').hidden=true;},{passive:true});
 $('selection-button').onmousedown=e=>e.preventDefault();
 $('selection-button').onclick=()=>{if(!draft)return;$('selected-quote').textContent=draft.quote;$('composer').hidden=false;$('selection-button').hidden=true;discussion(true);$('comment-input').focus();};
-$('comment-cancel').onclick=()=>{$('composer').hidden=true;$('comment-input').value='';draft=null;};
-$('comment-submit').onclick=()=>{const text=$('comment-input').value.trim();if(!text){$('comment-input').focus();toast('写下你的补充或疑问。');return;}if(!draft)return;const c={...draft,id:'local-'+Date.now(),author:'Ch1pmunk',text,time:new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}),simulated:false,resolved:false};comments.unshift(c);active=c.id;all=false;$('composer').hidden=true;$('comment-input').value='';draft=null;window.getSelection()?.removeAllRanges();renderComments();highlights();$('comment-'+c.id).scrollIntoView({block:'nearest'});toast('已添加到本页讨论；刷新后会消失。');};
+$('comment-cancel').onclick=()=>{if(submitting)return;$('composer').hidden=true;$('comment-input').value='';draft=null;};
+$('comment-submit').onclick=async()=>{
+ const text=$('comment-input').value.trim();if(!text){$('comment-input').focus();toast('写下你的补充或疑问。');return;}if(!draft||submitting)return;
+ const selection={...draft},type=$('comment-type').value==='question'?'question':'comment';
+ submitting=true;$('comment-submit').disabled=true;$('comment-cancel').disabled=true;
+ try{
+  let c;
+  if(discussionBridge){
+   if(!/^[a-z][a-z0-9-]*$/.test(selection.articleId)||!items.has(selection.articleId))throw new Error('请选择正文中的文字。');
+   const result=await discussionBridge.create({hash:'#'+selection.articleId,title:items.get(selection.articleId).title,quote:selection.quote,content:text,commentType:type,anchorJson:JSON.stringify(selection)});
+   if(!result.comment)throw new Error('发布未成功，请重试。');c=mapComment(result.comment);
+  }else c={...selection,id:'local-'+Date.now(),author:'Ch1pmunk',text,time:new Date().toLocaleString('zh-CN'),type,simulated:false,resolved:false};
+  comments.unshift(c);active=c.id;all=false;$('composer').hidden=true;$('comment-input').value='';draft=null;window.getSelection()?.removeAllRanges();renderComments();highlights();
+  if(discussionBridge)try{await loadDiscussion();}catch{toast('已发布，讨论列表暂时无法刷新。');return;}
+  $('comment-'+c.id)?.scrollIntoView({block:'nearest'});toast(type==='question'?'提问已发布到 QA 广场。':'评论已发布。');
+ }catch(error){toast(error.message||'发布失败，请重试。');}
+ finally{submitting=false;$('comment-submit').disabled=false;$('comment-cancel').disabled=false;}
+};
 const commentAuthor=()=> 'Ch1pmunk';
+function mapComment(c){
+ let a={};try{const value=JSON.parse(c.anchorJson||'{}');if(value&&typeof value==='object'&&!Array.isArray(value))a=value;}catch{}
+ const articleId=typeof a.articleId==='string'&&items.has(a.articleId)?a.articleId:String(c.hash||'').replace(/^#/,'');
+ let anchor=typeof a.anchor==='string'?$(a.anchor):null;
+ if(!anchor?.matches('[data-anchor]')||anchor.dataset.item!==articleId)anchor=null;
+ if(!anchor&&items.has(articleId))anchor=[...$(articleId).querySelectorAll('[data-anchor]')].find(n=>c.quote&&n.textContent.includes(c.quote));
+ const quote=String(c.quote||''),start=Number.isInteger(a.start)&&a.start>=0?a.start:anchor?.textContent.indexOf(quote)??0;
+ return {id:String(c.id),articleId,anchor:anchor?.id||'',quote,start,end:start+quote.length,text:c.content,time:c.createdAt?new Date(c.createdAt).toLocaleString('zh-CN'):'',type:c.commentType,resolved:!!c.resolved};
+}
+let discussionLoad=0;
+async function loadDiscussion(){
+ const version=++discussionLoad,data=await discussionBridge.list();if(version!==discussionLoad)return;const rows=Array.isArray(data.comments)?data.comments:[];
+ serverReplies=rows.filter(c=>c.parentId!=null&&c.parentId!=='');comments=rows.filter(c=>c.parentId==null||c.parentId==='').map(mapComment);renderComments();highlights();
+}
+function repliesFor(id,seen=new Set()){
+ if(seen.has(id))return '';seen.add(id);
+ return serverReplies.filter(r=>String(r.parentId)===id).map(r=>`<div class="source-reply"><div class="source-meta">Ch1pmunk · ${esc(r.createdAt?new Date(r.createdAt).toLocaleString('zh-CN'):'')}</div><p class="comment-text">${esc(r.content)}</p>${repliesFor(String(r.id),new Set(seen))}</div>`).join('');
+}
 function renderComments(){
  $('discussion-count').textContent=comments.length;$('pending-tab').textContent='待讨论 · '+comments.filter(c=>!c.resolved).length;$('all-tab').textContent='全部 · '+comments.length;$('pending-tab').classList.toggle('active',!all);$('all-tab').classList.toggle('active',all);
- $('comment-list').innerHTML=comments.filter(c=>all||!c.resolved).map(c=>`<article class="comment-card ${c.id===active?'active':''}" id="comment-${esc(c.id)}"><div class="comment-byline"><span class="comment-avatar">${esc(commentAuthor(c).slice(-1))}</span><span>${esc(commentAuthor(c))}</span><span class="simulated">${c.simulated?'模拟':'本页新增'}</span></div><button class="comment-quote" data-comment-jump="${esc(c.id)}" aria-label="定位引用文字：${esc(c.quote)}">${esc(c.quote)}</button><p class="comment-text">${esc(c.text)}</p>${c.time?`<span class="comment-time">${esc(c.time)}</span> · `: ''}<button class="comment-state" data-resolve="${esc(c.id)}">${c.resolved?'✓ 已解决 · 重新打开':'标记解决'}</button></article>`).join('')||'<div class="empty-discussion">当前没有待讨论内容。<br>选择正文中的文字可以补充。</div>';
+ $('comment-list').innerHTML=comments.filter(c=>all||!c.resolved).map(c=>`<article class="comment-card ${c.id===active?'active':''}" id="comment-${esc(c.id)}"><div class="comment-byline"><span class="comment-avatar">${esc(commentAuthor(c).slice(-1))}</span><span>${esc(commentAuthor(c))}</span></div><button class="comment-quote" data-comment-jump="${esc(c.id)}" aria-label="定位引用文字：${esc(c.quote)}">${esc(c.quote)}</button>${c.type==='question'?'<span class="tag">提问</span>':''}<p class="comment-text">${esc(c.text)}</p>${repliesFor(c.id)}${c.time?`<span class="comment-time">${esc(c.time)}</span> · `: ''}<button class="comment-state" data-resolve="${esc(c.id)}">${c.resolved?'✓ 已解决 · 重新打开':'标记解决'}</button></article>`).join('')||'<div class="empty-discussion">当前没有待讨论内容。<br>选择正文中的文字可以补充。</div>';
 }
 $('pending-tab').onclick=()=>{all=false;renderComments();};$('all-tab').onclick=()=>{all=true;renderComments();};
-$('comment-list').addEventListener('click',e=>{const j=e.target.closest('[data-comment-jump]');if(j){const c=comments.find(c=>c.id===j.dataset.commentJump);openItem(c.articleId);active=c.id;renderComments();highlights();const p=$(c.anchor);p.scrollIntoView({block:'center',behavior:'smooth'});flash(p);if(matchMedia('(max-width:1020px)').matches)discussion(false);}const r=e.target.closest('[data-resolve]');if(r){const c=comments.find(c=>c.id===r.dataset.resolve);c.resolved=!c.resolved;renderComments();highlights();}});
+$('comment-list').addEventListener('click',async e=>{
+ const j=e.target.closest('[data-comment-jump]');if(j){const c=comments.find(c=>c.id===j.dataset.commentJump);if(!c)return;openItem(c.articleId);active=c.id;renderComments();highlights();const p=$(c.anchor)||$(c.articleId);if(p){p.scrollIntoView({block:'center',behavior:'smooth'});flash(p);}if(matchMedia('(max-width:1020px)').matches)discussion(false);}
+ const r=e.target.closest('[data-resolve]');if(r){const c=comments.find(c=>c.id===r.dataset.resolve);if(!c||r.disabled)return;r.disabled=true;
+  try{if(discussionBridge){await discussionBridge.resolve(c.id,!c.resolved);await loadDiscussion();}else{c.resolved=!c.resolved;renderComments();highlights();}}catch(error){toast(error.message||'暂时无法更新讨论状态。');}finally{r.disabled=false;}
+ }
+});
 function rangeFor(c){
  const p=$(c.anchor);if(!p||!p.getClientRects().length||p.textContent.slice(c.start,c.end)!==c.quote)return null;const walker=document.createTreeWalker(p,NodeFilter.SHOW_TEXT);let pos=0,node,first,last,so,eo;
  while((node=walker.nextNode())){const next=pos+node.textContent.length;if(!first&&c.start>=pos&&c.start<next){first=node;so=c.start-pos;}if(c.end>pos&&c.end<=next){last=node;eo=c.end-pos;break;}pos=next;}if(!first||!last)return null;const range=document.createRange();range.setStart(first,so);range.setEnd(last,eo);return range;
@@ -84,5 +125,5 @@ $('sections').addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('outline').classList.remove('open');$('outline-toggle').setAttribute('aria-expanded','false');$('selection-button').hidden=true;if(matchMedia('(max-width:1020px)').matches)discussion(false);}});
 window.addEventListener('hashchange',()=>jump(decodeURIComponent(location.hash.slice(1)),false));
-renderComments();if(location.hash)requestAnimationFrame(()=>jump(decodeURIComponent(location.hash.slice(1)),false));
+renderComments();if(discussionBridge)loadDiscussion().catch(error=>toast(error.message||'讨论暂时无法加载。'));if(location.hash)requestAnimationFrame(()=>jump(decodeURIComponent(location.hash.slice(1)),false));
 })();

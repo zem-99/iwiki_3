@@ -68,18 +68,40 @@ function updateOutline(){let current='top';for(const section of observedSections
 window.addEventListener('scroll',updateOutline,{passive:true});
 
 // Presentation comments are fictional and stay separate from the source archive.
-function makeDemoComments(){return (window.WIKI_DEMO_COMMENTS||[]).map((seed,i)=>{const anchor=$(`[data-anchor="${seed.anchor}"]`),start=anchor?.textContent.indexOf(seed.quote)??-1;if(start<0)return null;return {...seed,id:i+1,start,end:start+seed.quote.length,simulated:true};}).filter(Boolean);}
-let comments=makeDemoComments(),activeComment=null,filter='open',candidateSelection=null,pendingSelection=null,highlightRanges=[];
+function makeDemoComments(){return (window.WIKI_DEMO_COMMENTS||[]).map((seed,i)=>{const anchor=$(`[data-anchor="${seed.anchor}"]`),start=anchor?.textContent.indexOf(seed.quote)??-1;if(start<0)return null;return {...seed,id:String(i+1),start,end:start+seed.quote.length,simulated:true};}).filter(Boolean);}
+const discussionBridge=window.iwikiDiscussion;
+let serverReplies=[],submitting=false;
+let comments=discussionBridge?[]:makeDemoComments(),activeComment=null,filter='open',candidateSelection=null,pendingSelection=null,highlightRanges=[];
 const commentAuthor=()=> 'Ch1pmunk';
+function commentAnchor(id){return $$('[data-anchor]').find(n=>n.dataset.anchor===id);}
+function mapComment(c){
+ let a={};try{const value=JSON.parse(c.anchorJson||'{}');if(value&&typeof value==='object'&&!Array.isArray(value))a=value;}catch{}
+ const articleId=typeof a.articleId==='string'?a.articleId:String(c.hash||'').replace(/^#/,'');
+ let anchor=typeof a.anchor==='string'?commentAnchor(a.anchor):null;
+ const target=/^[a-z][a-z0-9-]*$/.test(articleId)?document.getElementById(articleId):null;
+ if(!target||!target.matches('.experience-card,.faq-item,.topic-section')||anchor&&!target.contains(anchor))anchor=null;
+ if(!anchor&&target)anchor=[...target.querySelectorAll('[data-anchor]')].find(n=>c.quote&&n.textContent.includes(c.quote));
+ const quote=String(c.quote||''),start=Number.isInteger(a.start)&&a.start>=0?a.start:anchor?.textContent.indexOf(quote)??0;
+ return {id:String(c.id),articleId,anchor:anchor?.dataset.anchor||'',quote,start,end:start+quote.length,message:c.content,date:c.createdAt?new Date(c.createdAt).toLocaleString('zh-CN'):'',type:c.commentType,resolved:!!c.resolved};
+}
+let discussionLoad=0;
+async function loadDiscussion(){
+ const version=++discussionLoad,data=await discussionBridge.list();if(version!==discussionLoad)return;const rows=Array.isArray(data.comments)?data.comments:[];
+ serverReplies=rows.filter(c=>c.parentId!=null&&c.parentId!=='');comments=rows.filter(c=>c.parentId==null||c.parentId==='').map(mapComment);renderComments();updateHighlights();
+}
+function repliesFor(id,seen=new Set()){
+ if(seen.has(id))return '';seen.add(id);
+ return serverReplies.filter(r=>String(r.parentId)===id).map(r=>`<div class="comment-message"><div class="comment-date">Ch1pmunk · ${escapeHTML(r.createdAt?new Date(r.createdAt).toLocaleString('zh-CN'):'')}</div><p>${escapeHTML(r.content)}</p>${repliesFor(String(r.id),new Set(seen))}</div>`).join('');
+}
 function renderComments(){
   const visible=comments.filter(c=>filter==='all'||!c.resolved);
-  $('#comment-list').innerHTML=visible.length?visible.map(c=>`<article class="comment-card ${c.id===activeComment?'active':''} ${c.resolved?'resolved':''}" data-comment="${c.id}" tabindex="0" aria-label="定位评论：${escapeHTML(c.quote)}"><blockquote class="comment-quote">${escapeHTML(c.quote)}</blockquote><div class="comment-author-row"><span class="comment-avatar">${escapeHTML([...commentAuthor(c)][0])}</span><div><div class="comment-author">${escapeHTML(commentAuthor(c))}${c.simulated?'<span class="demo-comment-badge">模拟</span>':''}</div><div class="comment-date">${escapeHTML(c.date)}</div></div>${c.resolved?'<span class="resolved-badge">已解决</span>':''}</div><p class="comment-message">${escapeHTML(c.message)}</p><div class="comment-actions"><span>点击定位到正文</span><button class="resolve-comment" data-resolve="${c.id}">${c.resolved?'重新打开':'标记解决'}</button></div></article>`).join(''):'<div class="comments-empty">暂无待讨论评论。<br>可以划选正文，留下补充或疑问。</div>';
+  $('#comment-list').innerHTML=visible.length?visible.map(c=>`<article class="comment-card ${c.id===activeComment?'active':''} ${c.resolved?'resolved':''}" data-comment="${escapeHTML(c.id)}" tabindex="0" aria-label="定位评论：${escapeHTML(c.quote)}"><blockquote class="comment-quote">${escapeHTML(c.quote)}</blockquote><div class="comment-author-row"><span class="comment-avatar">${escapeHTML([...commentAuthor(c)][0])}</span><div><div class="comment-author">${escapeHTML(commentAuthor(c))}</div><div class="comment-date">${escapeHTML(c.date)}</div></div>${c.resolved?'<span class="resolved-badge">已解决</span>':''}</div>${c.type==='question'?'<span class="demo-comment-badge">提问</span>':''}<p class="comment-message">${escapeHTML(c.message)}</p>${repliesFor(c.id)}<div class="comment-actions"><span>点击定位到正文</span><button class="resolve-comment" data-resolve="${escapeHTML(c.id)}">${c.resolved?'重新打开':'标记解决'}</button></div></article>`).join(''):'<div class="comments-empty">暂无待讨论评论。<br>可以划选正文，留下补充或疑问。</div>';
   $$('.comment-count').forEach(el=>el.textContent=comments.length);$('#open-count').textContent=comments.filter(c=>!c.resolved).length;
-  $$('[data-comment]').forEach(card=>{card.addEventListener('click',e=>{if(!e.target.closest('[data-resolve]'))focusComment(Number(card.dataset.comment),true);});card.addEventListener('keydown',e=>{if(e.target===card&&(e.key==='Enter'||e.key===' ')){e.preventDefault();focusComment(Number(card.dataset.comment),true);}});});
-  $$('[data-resolve]').forEach(button=>button.addEventListener('click',e=>{e.stopPropagation();const c=comments.find(c=>c.id===Number(button.dataset.resolve));c.resolved=!c.resolved;renderComments();updateHighlights();}));
+  $$('[data-comment]').forEach(card=>{card.addEventListener('click',e=>{if(!e.target.closest('[data-resolve]'))focusComment(card.dataset.comment,true);});card.addEventListener('keydown',e=>{if(e.target===card&&(e.key==='Enter'||e.key===' ')){e.preventDefault();focusComment(card.dataset.comment,true);}});});
+  $$('[data-resolve]').forEach(button=>button.addEventListener('click',async e=>{e.stopPropagation();const c=comments.find(c=>c.id===button.dataset.resolve);if(!c||button.disabled)return;button.disabled=true;try{if(discussionBridge){await discussionBridge.resolve(c.id,!c.resolved);await loadDiscussion();}else{c.resolved=!c.resolved;renderComments();updateHighlights();}}catch(error){toast(error.message||'暂时无法更新讨论状态。');}finally{button.disabled=false;}}));
 }
 function rangeForComment(c){
-  const anchor=$(`[data-anchor="${c.anchor}"]`);if(!anchor)return null;
+  const anchor=commentAnchor(c.anchor);if(!anchor)return null;
   const walker=document.createTreeWalker(anchor,NodeFilter.SHOW_TEXT);let node,offset=0,startNode,endNode,startOffset,endOffset;
   while(node=walker.nextNode()){const next=offset+node.textContent.length;if(!startNode&&c.start>=offset&&c.start<=next){startNode=node;startOffset=c.start-offset;}if(c.end>=offset&&c.end<=next){endNode=node;endOffset=c.end-offset;break;}offset=next;}
   if(!startNode||!endNode)return null;const range=document.createRange();range.setStart(startNode,startOffset);range.setEnd(endNode,endOffset);return range.toString()===c.quote?range:null;
@@ -91,9 +113,9 @@ function updateHighlights(){
 }
 function focusComment(id,scrollDocument){
   const c=comments.find(c=>c.id===id);if(!c)return;activeComment=id;if(c.resolved&&filter==='open')setFilter('all');commentsOpen(true);renderComments();
-  const anchor=$(`[data-anchor="${c.anchor}"]`),article=anchor?.closest('.experience-card'),details=anchor?.closest('details');if(article)toggleArticle(article.id,true);if(details)details.open=true;
+  const anchor=commentAnchor(c.anchor),article=anchor?.closest('.experience-card'),details=anchor?.closest('details');if(article)toggleArticle(article.id,true);if(details)details.open=true;
   if(scrollDocument&&anchor){anchor.scrollIntoView({behavior:'smooth',block:'center'});anchor.classList.add('anchor-focus');setTimeout(()=>anchor.classList.remove('anchor-focus'),1900);}
-  updateHighlights();const card=$(`[data-comment="${id}"]`);if(card){const scroll=$('.comments-scroll');scroll.scrollTo({top:scroll.scrollTop+card.getBoundingClientRect().top-scroll.getBoundingClientRect().top-8,behavior:'smooth'});}
+  updateHighlights();const card=$$('[data-comment]').find(n=>n.dataset.comment===id);if(card){const scroll=$('.comments-scroll');scroll.scrollTo({top:scroll.scrollTop+card.getBoundingClientRect().top-scroll.getBoundingClientRect().top-8,behavior:'smooth'});}
 }
 function setFilter(value){filter=value;$$('[data-filter]').forEach(b=>{const active=b.dataset.filter===value;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});renderComments();}
 $$('[data-filter]').forEach(b=>b.addEventListener('click',()=>setFilter(b.dataset.filter)));
@@ -104,7 +126,7 @@ function inspectSelection(){
   const startAnchor=startElement.closest('[data-anchor]'),endAnchor=endElement.closest('[data-anchor]');
   if(!startAnchor||startAnchor!==endAnchor||!startAnchor.closest('.document')){hideSelectionToolbar();if(startAnchor&&endAnchor&&startAnchor!==endAnchor)toast('请在同一段正文内划选文字。');return;}
   const before=range.cloneRange();before.selectNodeContents(startAnchor);before.setEnd(range.startContainer,range.startOffset);const raw=range.toString();if(!raw.trim()){hideSelectionToolbar();return;}
-  candidateSelection={anchor:startAnchor.dataset.anchor,start:before.toString().length,end:before.toString().length+raw.length,quote:raw};
+  candidateSelection={articleId:startAnchor.closest('.experience-card,.faq-item,.topic-section')?.id,anchor:startAnchor.dataset.anchor,start:before.toString().length,end:before.toString().length+raw.length,quote:raw};
   const rect=range.getBoundingClientRect(),toolbar=$('#selection-toolbar');toolbar.hidden=false;toolbar.style.left=`${Math.min(Math.max(8,rect.left+rect.width/2-toolbar.offsetWidth/2),innerWidth-toolbar.offsetWidth-8)}px`;toolbar.style.top=`${Math.max(64,rect.top-toolbar.offsetHeight-9)}px`;
 }
 $('.document').addEventListener('mouseup',()=>setTimeout(inspectSelection,0));
@@ -115,14 +137,32 @@ document.addEventListener('pointerdown',e=>{if(!e.target.closest('.selection-too
 window.addEventListener('scroll',hideSelectionToolbar,{passive:true});
 $('#selection-comment').addEventListener('mousedown',e=>e.preventDefault());
 $('#selection-comment').addEventListener('click',()=>{if(!candidateSelection)return;pendingSelection={...candidateSelection};commentsOpen(true);$('#selected-quote').textContent=pendingSelection.quote;$('#comment-composer').hidden=false;$('#submit-comment').disabled=!$('#comment-input').value.trim();hideSelectionToolbar();getSelection()?.removeAllRanges();$('#comment-composer').scrollIntoView({block:'nearest',behavior:'smooth'});$('#comment-input').focus({preventScroll:true});});
-$('#comment-input').addEventListener('input',()=>$('#submit-comment').disabled=!$('#comment-input').value.trim());
-function cancelComment(){$('#comment-composer').hidden=true;$('#comment-input').value='';pendingSelection=null;hideSelectionToolbar();}
+$('#comment-input').addEventListener('input',()=>$('#submit-comment').disabled=submitting||!$('#comment-input').value.trim());
+function cancelComment(){if(submitting)return;$('#comment-composer').hidden=true;$('#comment-input').value='';pendingSelection=null;hideSelectionToolbar();}
 $('#cancel-comment').addEventListener('click',cancelComment);
-$('#submit-comment').addEventListener('click',()=>{const message=$('#comment-input').value.trim();if(!message||!pendingSelection)return;const id=Math.max(0,...comments.map(c=>c.id))+1;comments.push({id,...pendingSelection,author:'Ch1pmunk',date:'刚刚 · 本次页面',message,resolved:false});activeComment=id;cancelComment();setFilter('open');updateHighlights();focusComment(id,false);toast('评论已添加。');});
+$('#submit-comment').addEventListener('click',async()=>{
+ const message=$('#comment-input').value.trim();if(!message||!pendingSelection||submitting)return;
+ const selection={...pendingSelection},type=$('#comment-type').value==='question'?'question':'comment';
+ submitting=true;$('#submit-comment').disabled=true;$('#cancel-comment').disabled=true;
+ try{
+  let c;
+  if(discussionBridge){
+   const target=document.getElementById(selection.articleId);if(!/^[a-z][a-z0-9-]*$/.test(selection.articleId)||!target)throw new Error('请选择正文中的文字。');
+   const title=target.querySelector('h2,h3')?.textContent||document.title;
+   const result=await discussionBridge.create({hash:'#'+selection.articleId,title,quote:selection.quote,content:message,commentType:type,anchorJson:JSON.stringify(selection)});
+   if(!result.comment)throw new Error('发布未成功，请重试。');c=mapComment(result.comment);
+  }else c={id:'local-'+Date.now(),...selection,author:'Ch1pmunk',date:new Date().toLocaleString('zh-CN'),message,type,resolved:false};
+  comments.push(c);activeComment=c.id;submitting=false;cancelComment();setFilter('open');updateHighlights();
+  if(discussionBridge)try{await loadDiscussion();}catch{toast('已发布，讨论列表暂时无法刷新。');return;}
+  focusComment(c.id,false);toast(type==='question'?'提问已发布到 QA 广场。':'评论已发布。');
+ }catch(error){toast(error.message||'发布失败，请重试。');}
+ finally{submitting=false;$('#submit-comment').disabled=!$('#comment-input').value.trim();$('#cancel-comment').disabled=false;}
+});
 $('.document').addEventListener('click',e=>{if(getSelection()?.toString()||e.target.closest('button,a'))return;for(const item of highlightRanges)if([...item.range.getClientRects()].some(r=>e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)){focusComment(item.c.id,false);break;}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sourceDialog.open){hideSelectionToolbar();cancelComment();document.body.classList.remove('outline-mobile-open');$('.mobile-outline-toggle').setAttribute('aria-expanded','false');if(responsiveComments.matches)commentsOpen(false);}});
 window.addEventListener('resize',()=>{hideSelectionToolbar();updateHighlights();});
 renderComments();updateHighlights();updateOutline();
+if(discussionBridge)loadDiscussion().catch(error=>toast(error.message||'讨论暂时无法加载。'));
 // A shared link to an article opens its full text; a FAQ link opens its answer.
 function activateHashTarget(){if(!location.hash)return;let id;try{id=decodeURIComponent(location.hash.slice(1));}catch{return;}const target=document.getElementById(id);if(target?.classList.contains('experience-card'))toggleArticle(target.id,true);if(target?.classList.contains('faq-item'))target.open=true;requestAnimationFrame(()=>target?.scrollIntoView({block:'start'}));}
 window.addEventListener('hashchange',activateHashTarget);

@@ -45,6 +45,7 @@ const router = createRouter({
       path: '/',
       component: () => import('@/layouts/WikiLayout.vue'),
       children: [
+        { path: 'qa', name: 'qa', component: () => import('@/views/QaView.vue') },
         { path: 'home', name: 'home', component: () => import('@/views/HomeView.vue') },
         { path: 'research', name: 'research', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'research' } },
         { path: 'growth', name: 'growth', component: () => import('@/views/GrowthView.vue') },

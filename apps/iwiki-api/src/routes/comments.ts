@@ -33,29 +33,15 @@ import {
   updateComment,
 } from '../services/page-comments.js';
 import type { Page } from '../types.js';
+import { parseCommentType } from '../services/discussion-input.js';
+import { allowDiscussionWrite as allowWrite } from '../services/discussion-rate-limit.js';
+import topicRoutes from './topics.js';
 
 const router = Router();
 
 const MAX_COMMENT_LENGTH = 8000;
 const MAX_ANNOTATION_BODY = 4000;
 const MAX_QUOTE_LENGTH = 2000;
-
-/** 简易防刷：同一用户 60 秒内最多 30 条评论/批注（内存滑动窗口，挡住误触与脚本刷屏） */
-const WRITE_LIMIT = 30;
-const WRITE_WINDOW_MS = 60_000;
-const recentWrites = new Map<string, number[]>();
-
-function allowWrite(userId: string): boolean {
-  const now = Date.now();
-  const list = (recentWrites.get(userId) ?? []).filter((time) => now - time < WRITE_WINDOW_MS);
-  if (list.length >= WRITE_LIMIT) {
-    recentWrites.set(userId, list);
-    return false;
-  }
-  list.push(now);
-  recentWrites.set(userId, list);
-  return true;
-}
 
 function tooManyWrites(res: Response) {
   res.status(429).json({ error: '操作过于频繁，请稍后再试' });
@@ -212,7 +198,12 @@ router.post('/pages/:pageId/comments', authMiddleware, (req, res) => {
     }
     parentId = parent.id;
   }
-  const comment = createComment(page.id, req.user!.id, content, parentId);
+  const commentType = parseCommentType((req.body as { commentType?: unknown })?.commentType);
+  if (!commentType) {
+    res.status(400).json({ error: '评论类型无效' });
+    return;
+  }
+  const comment = createComment(page.id, req.user!.id, content, parentId, commentType);
   // 被 @ 的人收邮件：发信失败不影响评论本身
   notifyCommentMentionsInBackground({
     page,
@@ -407,5 +398,7 @@ router.delete('/annotations/:annotationId', authMiddleware, (req, res) => {
   deleteAnnotation(annotation.id);
   res.json({ ok: true });
 });
+
+router.use(topicRoutes);
 
 export default router;

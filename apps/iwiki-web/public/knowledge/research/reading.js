@@ -86,7 +86,7 @@
       conclusion:'出版社登记摘要报告，相比所比较的方法，更新准确性与候选召回有所改善，对较难的非直接代码指示型更新也有帮助。研究支持结构信息的价值，但没有保证每次改动都能自动写出正确注释，特别是需要业务知识的时候。'
     },
     'transaction-replay':{
-      url:'https://huangyuan-hy.github.io/',label:'作者主页 · EthReplayer 公开介绍',basis:'依据作者公开介绍整理工具用途与结论概要；未复核全文实验，不转述未核实的速度数字。',
+      url:'https://huangyuan-hy.github.io/',label:'作者主页 · EthReplayer 公开介绍',basis:'作者公开介绍',
       problem:'修复或优化智能合约之后，怎样判断它面对真实交易还会按预期执行？随手构造的测试交易不一定覆盖用户曾经遇到的情况，而历史交易依赖执行当时的账户状态，不能只把交易参数再发送一次。',
       approach:'EthReplayer 面向以太坊历史交易重放，利用执行所需的状态输入恢复交易环境，并支持为测试目的修改交易。可以把它理解为让历史输入在可控环境里再跑一次，以比较修改前后的合约行为，而不是重新在主网上操作资产。',
       conclusion:'作者介绍该平台能较快且忠实地重放历史交易，并用于合约修复验证、gas 优化验证等任务。这里不填未经原始摘要进一步复核的加速比例，也不将“测试通过”当成合约不存在其他漏洞的证明。'
@@ -157,21 +157,21 @@
     const t=D.teachers[teacher];
     if(ids.some(id=>!t.papers.includes(id)))throw new Error(`入选成果不在官网清单：${teacher}`);
     t.selectedPapers=ids;t.previewPapers=ids.slice(0,3);
-    t.selectionBasis='优先覆盖不同研究问题，综合官网刊会标注、成果贡献与新手阅读价值；是编辑选读，不是客观排名。近期探索与预印本单独标明。';
+    t.selectionBasis='优先覆盖不同研究问题，综合官网刊会标注、成果贡献与新手阅读价值。近期探索与预印本单独标明。';
   }
   for(const [id,p] of Object.entries(D.papers)){
     const a=abstracts[id],g=p.guide;
     // 学院清单未入选的成果，不再生成题名猜测式长导读。
     const isBackground=!p.citations?.length&&g?.status==='verified';
     p.readingMode=selected.has(id)||isBackground?'digest':'title';
-    if(p.readingMode==='title'){p.digest=null;p.summary='仅保留中文题名与完整著录；本轮不作论文拆解。';p.basis='题名翻译与官网完整著录，不据题名推测方法或结果。';continue;}
+    if(p.readingMode==='title'){p.digest=null;p.summary='中文题名与完整著录。';p.basis='题名翻译与官网完整著录';continue;}
     if(a){
       const sourceId=`digest-${id}`;D.sources[sourceId]={url:a.url,label:a.label};p.source=sourceId;
       p.digest={problem:a.problem,approach:a.approach,conclusion:a.conclusion};
-      p.basis=a.basis||'仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。';
+      p.basis=a.basis||'公开摘要中的问题、方法概要和作者结论';
     }else if(g?.status==='verified'){
       p.digest={problem:`${g.background} ${g.problem}`,approach:g.method,conclusion:`${g.result} ${g.limit}`};
-      p.basis='依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。';
+      p.basis='公开摘要 / 作者资料';
     }else throw new Error(`入选论文缺少摘要依据：${id}`);
     p.summary=p.digest.problem;
     p.problem=p.digest.problem;p.method=p.digest.approach;p.limit=p.digest.conclusion;

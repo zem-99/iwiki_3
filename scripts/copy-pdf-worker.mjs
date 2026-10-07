@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
-const src = resolve(root, 'node_modules/pdfjs-dist/build/pdf.worker.min.mjs');
+// Match the app legacy build so workers also support browsers without Iterator.
+const src = resolve(root, 'node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs');
 const destDir = resolve(root, 'apps/iwiki-web/public');
 const dest = resolve(destDir, 'pdf.worker.min.mjs');
 

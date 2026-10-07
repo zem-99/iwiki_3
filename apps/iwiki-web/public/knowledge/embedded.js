@@ -1,4 +1,4 @@
-/* Only document anchors and explicit share requests cross the sandbox boundary. */
+/* Vetted document and discussion messages cross the sandbox; credentials stay in the host. */
 (() => {
   if (!window.parent || window.parent === window) return;
   const research = location.pathname.includes('/research/');
@@ -19,11 +19,33 @@
     clear: () => records.clear(),
   } });
 
-  window.addEventListener('hashchange', () => publish('iwiki-topic-hash'));
+  const pending = new Map();
+  let sequence = 0;
+  function request(action, extra = {}) {
+    return new Promise((resolve, reject) => {
+      const requestId = `discussion-${++sequence}`;
+      const timer = setTimeout(() => { pending.delete(requestId); reject(new Error('请求超时，请重试')); }, 20000);
+      pending.set(requestId, { resolve, reject, timer });
+      parent.postMessage({ type:'iwiki-discussion-request', requestId, action, ...extra }, location.origin);
+    });
+  }
+  window.iwikiDiscussion = {
+    list: () => request('list'), create: input => request('create', {input}),
+    resolve: (id, resolved) => request('resolve', {id, resolved}),
+    openQa: () => parent.postMessage({type:'iwiki-discussion-request',requestId:`discussion-${++sequence}`,action:'qa'},location.origin),
+  };
+  window.addEventListener('hashchange' , () => publish('iwiki-topic-hash'));
   window.addEventListener('message', event => {
     if (event.source !== parent || event.origin !== location.origin) return;
     const data = event.data;
-    if (data?.type !== 'iwiki-topic-navigate' || typeof data.hash !== 'string' || data.hash.length > 500 || !pattern.test(data.hash)) return;
+    if(data?.type === 'iwiki-discussion-response') {
+      const entry = pending.get(data.requestId);
+      if(!entry) return;
+      clearTimeout(entry.timer); pending.delete(data.requestId);
+      if(data.error) entry.reject(new Error(String(data.error))); else entry.resolve(data.result);
+      return;
+    }
+    if (data?.type !== 'iwiki-topic-navigate'  || typeof data.hash !== 'string' || data.hash.length > 500 || !pattern.test(data.hash)) return;
     if (location.hash !== data.hash) location.hash = data.hash;
   });
   document.addEventListener('click', event => {

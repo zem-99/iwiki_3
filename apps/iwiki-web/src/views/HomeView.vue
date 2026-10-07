@@ -23,6 +23,9 @@ function openSection(section: HomeSection) {
 <template>
   <section class="home" aria-label="iWiki 四大知识板块">
     <h1 class="home__sr-only">iWiki 首页</h1>
+    <button class="home__qa" type="button" @click="router.push('/qa')" aria-label="进入 QA 广场">
+      <span class="home__qa-icon" aria-hidden="true">Q<span>↗</span></span><span><strong>QA 广场</strong><small>从阅读中的疑问开始，一起找到答案</small></span><span class="home__qa-arrow" aria-hidden="true">→</span>
+    </button>
     <div class="home__grid">
       <button
         v-for="section in HOME_SECTIONS"
@@ -57,6 +60,16 @@ function openSection(section: HomeSection) {
 </template>
 
 <style scoped>
+.home__qa { width: min(100%,1040px); margin: 0 auto 24px; min-height: 106px; padding: 20px 30px; display:flex; align-items:center; gap:22px; text-align:left; border:1px solid #dbe3fb; border-radius:22px; background:linear-gradient(110deg,#f1f4ff,#f6f9ff 65%,#eef8fb); color:var(--iwiki-fg); cursor:pointer; transition:transform .18s,box-shadow .18s; }
+.home__qa:hover { transform:translateY(-2px); box-shadow:0 8px 22px #415ca112; }
+.home__qa:focus-visible { outline:3px solid var(--iwiki-primary); outline-offset:4px; }
+.home__qa strong { display:block; font-size:22px; margin-bottom:6px; }
+.home__qa small { color:var(--iwiki-muted); font-size:14px; }
+.home__qa-icon { width:58px; height:58px; border-radius:18px; background:#e1e8ff; color:#4464c8; display:grid; place-content:center; font-size:32px; font-weight:700; position:relative; }
+.home__qa-icon span { position:absolute; right:6px; bottom:5px; font-size:17px; }
+.home__qa-arrow { margin-left:auto; color:#4464c8; font-size:24px; }
+@media(max-width:600px){ .home__qa{padding:18px;gap:14px;min-height:100px}.home__qa small{font-size:12px}.home__qa strong{font-size:20px} }
+
 .home {
   flex: 1;
   display: grid;

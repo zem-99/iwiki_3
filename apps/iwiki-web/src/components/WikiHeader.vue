@@ -109,6 +109,7 @@ const ROUTE_TITLES: Record<string, string> = {
   postgraduate: '保研专题',
   career: '实习与求职',
   home: '首页',
+  qa: 'QA 广场',
   spaces: '知识库',
   'my-documents': '我的文档',
   teams: '用户组',

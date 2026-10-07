@@ -40,6 +40,7 @@ const loading = ref(false);
 const error = ref('');
 const sending = ref(false);
 const draft = ref('');
+const commentType = ref<'comment' | 'question'>('comment');
 
 async function load() {
   if (!props.pageId) return;
@@ -106,7 +107,7 @@ async function send() {
   sending.value = true;
   error.value = '';
   try {
-    const { comment } = await api.createPageComment(props.pageId, content);
+    const { comment } = await api.createPageComment(props.pageId, content, null, commentType.value);
     // 用标注把评论挂到当前归属（quote = marker）
     await api.createPageAnnotation(props.pageId, {
       quote: props.marker,
@@ -188,7 +189,7 @@ defineExpose({ count: computed(() => visibleList.value.length) });
         <img class="sl-comments__avatar" :src="entry.comment.avatarUrl" :alt="''" loading="lazy" />
         <div class="sl-comments__bubble">
           <div class="sl-comments__meta">
-            <span class="sl-comments__name">{{ entry.comment.userName || '匿名用户' }}</span>
+            <span v-if="entry.comment.commentType === 'question'">提问 · </span><span class="sl-comments__name">{{ entry.comment.userName || '匿名用户' }}</span>
             <time class="sl-comments__time">{{ formatTime(entry.comment.createdAt) }}</time>
             <button
               v-if="canDelete(entry.comment)"
@@ -204,6 +205,7 @@ defineExpose({ count: computed(() => visibleList.value.length) });
     </div>
 
     <footer class="sl-comments__composer">
+      <label>评论类型 <select v-model="commentType"><option value="comment">普通评论</option><option value="question">提问 · 加入 QA 广场</option></select></label>
       <textarea
         v-model="draft"
         class="sl-comments__input"

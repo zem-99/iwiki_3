@@ -27,7 +27,7 @@
   Object.entries(topics).forEach(([id,[name,definition,exampleText,intro,papers,entry,related]])=>{
     const existing=D.directions[id];
     D.directions[id]={...existing,name,english:'RESEARCH DIRECTION',color:['systems','cloud','logs','wasm'].includes(id)?'green':'violet',icon:'network',subtitle:definition,definition,intro,
-      example:{title:exampleText,text:intro,steps:['现实问题','可观察的证据','可验证的判断'],caption:'编辑提供的教学例子，不是论文实验或导师承诺。'},
+      example:{title:exampleText,text:intro,steps:['现实问题','可观察的证据','可验证的判断'],caption:''},
       questions:[{title:exampleText,term:'任务与问题定义',text:'先把想得到的结果说清楚，再区分输入数据、需要预测或分析的对象，以及结果如何判断。'+intro,paper:papers[0]},{title:'已有方法在哪些条件下会不够用？',term:'假设、数据与适用范围',text:'研究通常从现有方法的一个限制出发。读论文时检查数据是否完整、标签是否可靠、环境是否变化，并区分作者解决的具体困难和仍未解决的部分。',paper:papers[1]},{title:'怎样检查结果确实有用，而不是看起来合理？',term:'评价、基线与复现',text:'把提出的方法与简单基线放在相同任务中比较。除了模型分数，还要看错误案例、实验数据来源、运行成本和对真实使用条件的要求。教学例子只能帮助理解，不能替代实验。',related}],
       papers:papers.filter(p=>D.papers[p]),
       prerequisites:[{name:'程序设计与数据处理',why:'能读取输入、检查数据并实现一个小型例子。',level:'先有基础'},{name:'相关领域的基本概念',why:entry,level:'先有基础',related},{name:'统计与实验评价',why:'理解训练和测试的区别，以及指标在衡量什么。',level:'边做边补'},{name:'论文使用的专门工具',why:'按选读工作补充工具，不要求先学完全部领域。',level:'按需深入'}],

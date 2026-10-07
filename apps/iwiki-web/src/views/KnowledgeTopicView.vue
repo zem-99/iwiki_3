@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { api } from '@/services/api';
+import type { TopicCommentInput } from '@/types/qa';
 import { getAppBasePath } from '@/config/app-base';
 import { normalizeTopicHash, type KnowledgeTopic } from '@/constants/knowledge-topics';
 
@@ -28,10 +30,34 @@ watch(() => route.hash, (hash) => {
   }
 });
 
-function receiveTopicMessage(event: MessageEvent) {
+async function receiveTopicMessage(event: MessageEvent) {
   if (event.source !== frame.value?.contentWindow || event.origin !== 'null') return;
   const data = event.data;
-  if (!data || typeof data !== 'object' || !['iwiki-topic-hash', 'iwiki-topic-share'].includes(data.type)) return;
+  if (!data || typeof data !== 'object') return;
+  if (data.type === 'iwiki-discussion-request') {
+    if (typeof data.requestId !== 'string' || data.requestId.length > 80 || !['list','create','resolve','qa'].includes(data.action)) return;
+    const target = event.source as Window;
+    const topic = props.topic;
+    try {
+      let result: unknown;
+      if (data.action === 'qa') { await router.push('/qa'); return; }
+      if (data.action === 'list') result = await api.getTopicDiscussions(topic);
+      else if (data.action === 'resolve') {
+        if(typeof data.id !== 'string' || data.id.length > 100 || typeof data.resolved !== 'boolean') throw new Error('无效讨论');
+        result = await api.resolveTopicDiscussion(topic,data.id,data.resolved);
+      } else {
+        const input = data.input;
+        if (!input || typeof input.hash !== 'string' || normalizeTopicHash(topic,input.hash) !== input.hash || typeof input.content !== 'string' || input.content.length > 8000 || typeof input.title !== 'string' || input.title.length > 200 || typeof input.quote !== 'string' || input.quote.length > 2000 || !['comment','question'].includes(input.commentType)) throw new Error('评论格式不正确');
+        const payload: TopicCommentInput = { hash:input.hash,title:input.title,quote:input.quote,content:input.content,commentType:input.commentType };
+        if(typeof input.parentId === 'string' && input.parentId.length < 100) payload.parentId = input.parentId;
+        if(typeof input.anchorJson === 'string' && input.anchorJson.length <= 4000) payload.anchorJson = input.anchorJson;
+        result = await api.createTopicDiscussion(topic,payload);
+      }
+      target.postMessage({type:'iwiki-discussion-response',requestId:data.requestId,result},'*');
+    } catch(e) { target.postMessage({type:'iwiki-discussion-response',requestId:data.requestId,error:e instanceof Error ? e.message : '操作失败，请重试'},'*'); }
+    return;
+  }
+  if (!['iwiki-topic-hash', 'iwiki-topic-share'].includes(data.type)) return;
   const hash = normalizeTopicHash(props.topic, data.hash);
   if (hash !== data.hash) return;
   if (data.type === 'iwiki-topic-hash') {
