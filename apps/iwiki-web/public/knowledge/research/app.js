@@ -267,7 +267,8 @@
     discussions = comments.filter(c=>!c.parentId).map(c=>{
       let anchor = {}; try { const parsed=JSON.parse(c.anchorJson||'{}'); if(parsed && typeof parsed==='object' && !Array.isArray(parsed)) anchor=parsed; } catch {}
       const route = c.hash.match(/^#\/(direction|teacher|paper|course)\/([^?]+)/);
-      return { ...anchor, id:c.id, page:route ? `${route[1]}:${decodeURIComponent(route[2])}` : '', hash:c.hash, title:c.title, quote:c.quote, type:c.commentType, text:c.content, author:'Ch1pmunk', sample:false, date:new Date(c.createdAt).toLocaleDateString('zh-CN'), resolved:c.resolved, answer:comments.filter(r=>r.parentId===c.id).map(r=>r.content).join('\n\n') };
+      let page=''; try { if(route)page=`${route[1]}:${decodeURIComponent(route[2])}`; } catch {}
+      return { ...anchor, id:c.id, page, hash:c.hash, title:c.title, quote:c.quote, type:c.commentType, text:c.content, author:'Ch1pmunk', sample:false, date:new Date(c.createdAt).toLocaleDateString('zh-CN'), resolved:c.resolved, answer:comments.filter(r=>r.parentId===c.id).map(r=>r.content).join('\n\n') };
     });
     renderContext(); renderNavigation(); applyHighlights();
   }

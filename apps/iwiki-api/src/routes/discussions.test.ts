@@ -114,7 +114,7 @@ test('topic routes require auth and reject unsupported topics, hashes and invali
   assert.equal((await call('/topics/research/discussions', '', 'POST', topicBody())).status, 401);
   assert.equal((await call('/topics/other/discussions', 'owner', 'POST', topicBody())).status, 400);
   for (const extra of [
-    { hash: 'https://bad.example' }, { hash: '#/teacher/wu?url=x' }, { hash: '#' + 'a'.repeat(501) },
+    { hash: 'https://bad.example' }, {hash:'#/teacher/%'}, {hash:'#/teacher/%E0%A4'}, { hash: '#/teacher/wu?url=x' }, { hash: '#' + 'a'.repeat(501) },
     { content: 'x'.repeat(8001) }, { content: '' }, { content: {} },
     { quote: 'x'.repeat(2001) }, { title: 'x'.repeat(201) }, { commentType: 'poll' },
     { parentId: 123 }, { anchorJson: '[]' }, { anchorJson: 'not json' }, { anchorJson: 'x'.repeat(4001) },

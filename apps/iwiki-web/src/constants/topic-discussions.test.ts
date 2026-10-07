@@ -13,7 +13,7 @@ function fixture(bridge: object) {
   return w;
 }
 test('embedded research loads only persisted questions and includes answers from QA',async()=>{
-  const w=fixture({list:async()=>({comments:[{id:'real-1',hash:'#/direction/blockchain',title:'区块链',quote:'研究如何发现区块链系统中的漏洞',content:'真实问题',commentType:'question',parentId:null,createdAt:'2026-10-07',anchorJson:'{}',resolved:false},{id:'reply-1',parentId:'real-1',content:'来自广场的真实回答'}]})});
+  const w=fixture({list:async()=>({comments:[{id:'real-1',hash:'#/direction/blockchain',title:'区块链',quote:'研究如何发现区块链系统中的漏洞',content:'真实问题',commentType:'question',parentId:null,createdAt:'2026-10-07',anchorJson:'{}',resolved:false},{id:'reply-1',parentId:'real-1',content:'来自广场的真实回答'},{id:'invalid-hash',hash:'#/teacher/%',title:'错误定位',content:'坏定位不应影响其他讨论',commentType:'question',parentId:null,createdAt:'2026-10-07',anchorJson:'{}'}]})});
   try {await tick();assert.equal(w.document.querySelectorAll('.discussion-card').length,1);assert.equal(w.document.querySelector('.discussion-text')?.textContent,'真实问题');assert.equal(w.document.querySelector('.discussion-reply')?.textContent,'回答：来自广场的真实回答');} finally {await w.happyDOM.abort();}
 });
 test('research question is persisted before display and remains after a fresh load',async()=>{

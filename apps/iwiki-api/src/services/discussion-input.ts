@@ -12,6 +12,7 @@ export function isKnowledgeTopic(value: string): value is KnowledgeTopic {
 /** Same anchor grammar as the frontend; writes reject rather than silently redirect. */
 export function isTopicHash(topic: KnowledgeTopic, value: unknown): value is string {
   if (typeof value !== 'string' || value.length > 500) return false;
+  if(topic === 'research') { try { decodeURIComponent(value); } catch { return false; } }
   return (topic === 'research'
     ? /^#\/(direction|teacher|paper|course)\/[a-zA-Z0-9_.%~-]+(?:\?comment=[a-zA-Z0-9_.%~-]+)?$/
     : /^#[a-zA-Z][a-zA-Z0-9_-]*$/).test(value);
