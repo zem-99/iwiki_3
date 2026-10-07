@@ -3,6 +3,7 @@
  * 分开部署打包
  *   npm run pack:split           # 默认包含 apps/iwiki-api/data（若存在）
  *   npm run pack:split -- --no-data  # 不含数据库
+ *   npm run pack:split -- --no-data --skip-build  # CI 已单独构建后仅组装发布包
  */
 import { cpSync, mkdirSync, rmSync, existsSync, writeFileSync, readFileSync } from 'fs';
 import { join, dirname } from 'path';
@@ -11,6 +12,7 @@ import { execSync } from 'child_process';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const withData = !process.argv.includes('--no-data');
+const skipBuild = process.argv.includes('--skip-build');
 const apiOut = join(root, 'deploy', 'split-out', 'api');
 const webOut = join(root, 'deploy', 'split-out', 'web');
 
@@ -20,14 +22,36 @@ function run(cmd) {
 }
 
 console.log('=== 编译 ===');
-run('npm run build -w iwiki-web');
-run('npm run build -w iwiki-api');
+if (skipBuild) {
+  for (const output of [join(root, 'apps', 'iwiki-web', 'dist'), join(root, 'apps', 'iwiki-api', 'dist')]) {
+    if (!existsSync(output)) throw new Error(`--skip-build requires an existing build output: ${output}`);
+  }
+  console.log('已使用现有 dist（--skip-build）');
+} else {
+  run('npm run build -w iwiki-web');
+  run('npm run build -w iwiki-api');
+}
 
 console.log('=== 后端包 ===');
 if (existsSync(apiOut)) rmSync(apiOut, { recursive: true, force: true });
 mkdirSync(join(apiOut, 'data'), { recursive: true });
 
 cpSync(join(root, 'apps', 'iwiki-api', 'dist'), join(apiOut, 'dist'), { recursive: true });
+mkdirSync(join(apiOut, 'scripts'), { recursive: true });
+cpSync(
+  join(root, 'apps', 'iwiki-api', 'src', 'scripts', 'research-space-snapshot.py'),
+  join(apiOut, 'scripts', 'research-space-snapshot.py')
+);
+mkdirSync(join(apiOut, 'seed'), { recursive: true });
+cpSync(
+  join(root, 'docs', 'research-space', 'data', 'c16-test-site-snapshot.json'),
+  join(apiOut, 'seed', 'c16-test-site-snapshot.json')
+);
+cpSync(
+  join(root, 'docs', 'research-space', 'data'),
+  join(apiOut, 'research-data'),
+  { recursive: true }
+);
 
 const runtimeBase = JSON.parse(
   readFileSync(join(root, 'deploy', 'package.runtime.json'), 'utf8')

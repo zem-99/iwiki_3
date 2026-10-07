@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const workbookPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../docs/research-space/data/学生竞赛列表_2025_补充上一届举办时间.xlsx');
+const repositoryDataRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../docs/research-space/data');
+const researchDataRoot = process.env.RESEARCH_DATA_DIR?.trim() || repositoryDataRoot;
+const workbookPath = resolve(researchDataRoot, '学生竞赛列表_2025_补充上一届举办时间.xlsx');
 
 function decodeXml(value: string) {
   return value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')

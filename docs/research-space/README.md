@@ -61,6 +61,7 @@ Schema 由 `initSchema()` 幂等初始化；不得手工删表或绕过既有 Pa
 | `RESEARCH_BOOTSTRAP_OAUTH_ID` | 首次初始化可选 | 允许指定 OAuth 身份执行一次 `research_admin` bootstrap；完成后移除 |
 | `IWIKI_DATA_DIR` | 部署必需 | SQLite 持久化目录 |
 | `IWIKI_UPLOAD_DIR` | 部署必需 | 附件持久化目录 |
+| `RESEARCH_DATA_DIR` | release 自动配置 | 随 API 镜像发布的只读科研内容源；容器内为 `/app/research-data` |
 
 示例已写入 `apps/iwiki-api/.env.example` 与 `deploy/split/api/.env.example`。真实 ID、Token 和密钥不得提交。
 
@@ -73,13 +74,56 @@ Schema 由 `initSchema()` 幂等初始化；不得手工删表或绕过既有 Pa
 - `GET /api/research-space/admin/imports/:runId`：查看路径错误和导入摘要。
 - CSV 导入需设置 `Content-Type: text/csv`，并提供 `X-Research-Source-System` 或 query `sourceSystem`。
 
-C16 内容补全脚本：
+C16 测试站完整业务快照由 `research-space-snapshot.py` 管理。它只 upsert 科研业务记录、Universal Document 页面与 binding，并按内容哈希同步 14 个实际使用的上传资源；不会复制用户、权限、密钥、审计记录或整个数据库。部署包必须使用 `--no-data`，避免把本地 `iwiki.db` 带到服务器：
 
 ```powershell
-python apps/iwiki-api/src/scripts/c16-content-completion-db.py --db <目标 iwiki.db>
+npm.cmd run pack:split -- --no-data
 ```
 
-脚本只应对明确的目标数据库执行；先备份并运行 dry-run/测试环境验证。`c16-final-frontend.ts` 依赖真实 Space 与同步账号，仅用于一次性 C16 数据迁移，不是常驻服务。
+测试站的独立 API 目录是 `/root/SSE_Market/iWiki-test/api`，所以测试数据库宿主机路径是 `/root/SSE_Market/iWiki-test/api/data/iwiki.db`，容器路径固定为 `/app/data/iwiki.db`。先核对正在使用的测试容器挂载；输出必须是 `/root/SSE_Market/iWiki-test/api/data`，否则停止操作：
+
+```bash
+export TEST_API_DIR=/root/SSE_Market/iWiki-test/api
+export TEST_IMAGE="$(docker inspect --format '{{.Image}}' iwiki-api-test)"
+docker inspect --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}' iwiki-api-test
+test "$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}' iwiki-api-test)" = "$TEST_API_DIR/data"
+```
+
+先停止 API 并用 SQLite backup API 创建一致性备份，不替换原库：
+
+```bash
+docker stop iwiki-api-test
+docker run --rm -v "$TEST_API_DIR/data:/app/data" "$TEST_IMAGE" python3 -c 'import sqlite3,datetime; s=sqlite3.connect("/app/data/iwiki.db"); p="/app/data/iwiki.db.before-c16-"+datetime.datetime.now().strftime("%Y%m%d-%H%M%S")+".bak"; d=sqlite3.connect(p); s.backup(d); d.close(); s.close(); print(p)'
+```
+
+若新 release 尚未成功启动，先单独执行幂等 schema 初始化：
+
+```bash
+docker run --rm --env-file "$TEST_API_DIR/.env" -e IWIKI_DATA_DIR=/app/data -v "$TEST_API_DIR/data:/app/data" "$TEST_IMAGE" node -e "import('./dist/db/init.js').then(m => m.initSchema())"
+```
+
+必须先 dry-run；`Space` 与同步账号从容器 `.env` 读取，并且必须已存在于测试数据库：
+
+```bash
+docker run --rm --env-file "$TEST_API_DIR/.env" -e IWIKI_DATA_DIR=/app/data -e IWIKI_UPLOAD_DIR=/app/upload -v "$TEST_API_DIR/data:/app/data" -v "$TEST_API_DIR/upload:/app/upload" "$TEST_IMAGE" sh -lc 'python3 scripts/research-space-snapshot.py dry-run --db /app/data/iwiki.db --snapshot /app/seed/c16-test-site-snapshot.json --space-id "$RESEARCH_PROFESSOR_SPACE_ID" --actor-user-id "$RESEARCH_SYNC_ACTOR_USER_ID" --asset-dir /app/research-data/c16-test-site-assets --upload-dir /app/upload'
+```
+
+确认 dry-run 无错误后正式 apply，再执行 verify：
+
+```bash
+docker run --rm --env-file "$TEST_API_DIR/.env" -e IWIKI_DATA_DIR=/app/data -e IWIKI_UPLOAD_DIR=/app/upload -v "$TEST_API_DIR/data:/app/data" -v "$TEST_API_DIR/upload:/app/upload" "$TEST_IMAGE" sh -lc 'python3 scripts/research-space-snapshot.py apply --db /app/data/iwiki.db --snapshot /app/seed/c16-test-site-snapshot.json --space-id "$RESEARCH_PROFESSOR_SPACE_ID" --actor-user-id "$RESEARCH_SYNC_ACTOR_USER_ID" --asset-dir /app/research-data/c16-test-site-assets --upload-dir /app/upload'
+docker run --rm --env-file "$TEST_API_DIR/.env" -e IWIKI_DATA_DIR=/app/data -e IWIKI_UPLOAD_DIR=/app/upload -v "$TEST_API_DIR/data:/app/data" -v "$TEST_API_DIR/upload:/app/upload" "$TEST_IMAGE" sh -lc 'python3 scripts/research-space-snapshot.py verify --db /app/data/iwiki.db --snapshot /app/seed/c16-test-site-snapshot.json --space-id "$RESEARCH_PROFESSOR_SPACE_ID" --actor-user-id "$RESEARCH_SYNC_ACTOR_USER_ID" --asset-dir /app/research-data/c16-test-site-assets --upload-dir /app/upload'
+docker start iwiki-api-test
+curl --fail http://127.0.0.1:3011/api/health
+```
+
+`verify` 必须返回 `verified: true`、数据库 `create=0/update=0/unchanged=499`、资源 `create=0/update=0/unchanged=14`。同一快照重复 apply 也应得到相同的零变更结果。
+
+导师 Universal Document binding 验证（应输出 10 行，且每行最后两列都是目标 Space ID 与 `active`）：
+
+```bash
+docker run --rm --env-file "$TEST_API_DIR/.env" -v "$TEST_API_DIR/data:/app/data" "$TEST_IMAGE" python3 -c 'import sqlite3; c=sqlite3.connect("/app/data/iwiki.db"); q="SELECT rp.name,b.document_id,p.title,p.space_id,b.status FROM research_professor_document_bindings b JOIN research_professors rp ON rp.id=b.professor_id JOIN pages p ON p.id=b.document_id WHERE rp.status=\"active\" AND b.status=\"active\" ORDER BY rp.name"; r=c.execute(q).fetchall(); print("bindings",len(r)); [print(*x,sep="\t") for x in r]'
+```
 
 ## 5. 本地启动、构建与测试
 

@@ -25,5 +25,6 @@ services:
       PORT: 3001
       IWIKI_DATA_DIR: /app/data
       IWIKI_UPLOAD_DIR: /app/upload
+      RESEARCH_DATA_DIR: /app/research-data
       IWIKI_ENV_FILE: /app/.env
     restart: unless-stopped

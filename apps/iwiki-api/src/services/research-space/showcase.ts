@@ -21,12 +21,14 @@ const teachingCoursesByProfessor: Record<string, TeachingCourseBinding[]> = {
 };
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
+const researchDataRoot = process.env.RESEARCH_DATA_DIR?.trim()
+  || path.join(repoRoot, 'docs', 'research-space', 'data');
 // The original VK demo is preserved verbatim in the tracked docs tree so the
 // showcase projection keeps working in deployed environments (.tmp is local-only).
-const demoRoot = path.join(repoRoot, 'docs', 'research-space', 'data', 'c16-reference-original', 'iwiki-research-demo');
-const goldRoot = path.join(repoRoot, 'docs', 'research-space', 'data', 'mentor-golden-sample-4', '导师黄金样本_4人_2026-10-05');
-const batchRoot = path.join(repoRoot, 'docs', 'research-space', 'data', 'c16-phase2-source', 'professors', '正教授批量准备包_7人_2026-10-05');
-const completionRoot = path.join(repoRoot, 'docs', 'research-space', 'data', 'C16_其他6位教授正文补全包_2026-10-06');
+const demoRoot = path.join(researchDataRoot, 'c16-reference-original', 'iwiki-research-demo');
+const goldRoot = path.join(researchDataRoot, 'mentor-golden-sample-4', '导师黄金样本_4人_2026-10-05');
+const batchRoot = path.join(researchDataRoot, 'c16-phase2-source', 'professors', '正教授批量准备包_7人_2026-10-05');
+const completionRoot = path.join(researchDataRoot, 'C16_其他6位教授正文补全包_2026-10-06');
 
 const demoTeacherNames = new Set(['吴嘉婧', '黄袁', '李丹', '苏玉鑫']);
 let cached: ReturnType<typeof loadSourceData> | null = null;

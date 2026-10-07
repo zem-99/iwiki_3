@@ -23,11 +23,15 @@ COPY package.json ./
 RUN npm install --omit=dev && npm cache clean --force
 
 COPY dist ./dist
+COPY scripts ./scripts
+COPY seed ./seed
+COPY research-data ./research-data
 
 ENV NODE_ENV=production
 ENV PORT=3001
 ENV IWIKI_DATA_DIR=/app/data
 ENV IWIKI_UPLOAD_DIR=/app/upload
+ENV RESEARCH_DATA_DIR=/app/research-data
 
 EXPOSE 3001
 

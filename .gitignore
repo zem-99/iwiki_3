@@ -26,3 +26,5 @@ apps/iwiki-api/.env.c16-backup
 
 # 已被正式内容导入替代的一次性恢复脚本；会重新生成 source-pending 占位活动。
 apps/iwiki-api/src/scripts/c16-final-frontend.ts
+__pycache__/
+*.pyc

@@ -58,7 +58,9 @@ export type SmartBedContent = {
 type ContentFile = { smartBed: SmartBedContent; activities: ActivityContent[] };
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../..');
-const contentFile = path.join(repoRoot, 'docs', 'research-space', 'data', 'c16-content-completion-2026-10-06', 'content.json');
+const researchDataRoot = process.env.RESEARCH_DATA_DIR?.trim()
+  || path.join(repoRoot, 'docs', 'research-space', 'data');
+const contentFile = path.join(researchDataRoot, 'c16-content-completion-2026-10-06', 'content.json');
 let cached: ContentFile | null = null;
 
 function content(): ContentFile {
