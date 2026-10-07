@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { getAppBasePath } from '@/config/app-base';
 import { getToken } from '@/services/api';
+import { HOME_PATH } from '@/constants/home-sections';
 import {
   isOAuthPending,
   isPublicPath,
@@ -37,13 +38,19 @@ const router = createRouter({
             query: { code: to.query.code, state: to.query.state },
           };
         }
-        return '/spaces';
+        return HOME_PATH;
       },
     },
     {
       path: '/',
       component: () => import('@/layouts/WikiLayout.vue'),
       children: [
+        { path: 'qa', name: 'qa', component: () => import('@/views/QaView.vue') },
+        { path: 'home', name: 'home', component: () => import('@/views/HomeView.vue') },
+        { path: 'research', name: 'research', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'research' } },
+        { path: 'growth', name: 'growth', component: () => import('@/views/GrowthView.vue') },
+        { path: 'growth/postgraduate', name: 'postgraduate', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'postgraduate' } },
+        { path: 'growth/career', name: 'career', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'career' } },
         { path: 'spaces', name: 'spaces', component: () => import('@/views/SpacesView.vue') },
         { path: 'my-docs', name: 'my-documents', component: () => import('@/views/MyDocumentsView.vue') },
         { path: 'search', name: 'search', component: () => import('@/views/SearchView.vue') },

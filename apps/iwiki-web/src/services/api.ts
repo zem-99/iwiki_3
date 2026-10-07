@@ -1,3 +1,8 @@
+import type { TopicComment, TopicCommentInput, QaQuestion, ResearchModuleId, ResearchModuleResponse } from '../types/qa';
+import type { CommentType } from '../types/comment';
+import type { PlazaQuery, PlazaResult } from '../types/course-resources';
+import type { Course, Grade, Teacher, CourseDetail, CourseContext, LibraryDto, LibraryConfig, CourseSearchResult, ResourceInput, Resource, RegisterInput, RegisterResult, CoursePatch, ResourcePatch, ModuleError, ResourceReport, HistorySummary } from '../types/course-resources';
+import type { CourseFileResponse, CourseUploadReceipt } from '../types/course-resources';
 import { apiUrl } from '@/config/api-base';
 import { setFileBasePath } from '@sse/ui';
 
@@ -30,6 +35,92 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
+
+export class CourseApiError extends Error {
+  constructor(public readonly status: number, public readonly detail: ModuleError) {
+    super(detail.message);
+    this.name = 'CourseApiError';
+  }
+}
+async function courseRequest(path: string, options: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(options.headers);
+  if (options.body) headers.set('Content-Type', 'application/json');
+  const token = getToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(apiUrl(`/course-resources${path}`), { ...options, headers });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null) as { error?: ModuleError } | null;
+    const detail = data?.error && typeof data.error === 'object' && typeof data.error.code === 'string' && typeof data.error.message === 'string'
+      ? data.error : { code: 'INTERNAL' as const, message: `课程资料请求失败 (${response.status})` };
+    throw new CourseApiError(response.status, detail);
+  }
+  return response;
+}
+async function requestCourseJson<T>(path: string, options: RequestInit = {}): Promise<T> {
+  return (await courseRequest(path, options)).json() as Promise<T>;
+}
+function courseDownloadName(header: string | null): string {
+  const encoded = header?.match(/filename\*\s*=\s*UTF-8'[^']*'([^;]+)/i)?.[1];
+  const plain = header?.match(/filename\s*=\s*(?:"([^"\r\n]+)"|([^;\r\n]+))/i);
+  let name = plain?.[1] ?? plain?.[2]?.trim() ?? 'download';
+  if (encoded) try { name = decodeURIComponent(encoded.trim()); } catch { /* Use quoted fallback. */ }
+  return name.replace(/[\\/\u0000-\u001f\u007f]/g, '_').replace(/^\.+$/, '_') || 'download';
+}
+async function requestCourseBinary(path: string, options: RequestInit): Promise<CourseFileResponse> {
+  const response = await courseRequest(path, options);
+  const blob = await response.blob();
+  return { blob, downloadName: courseDownloadName(response.headers.get('Content-Disposition')) };
+}
+const cid = encodeURIComponent;
+const courseApi = {
+  async uploadCourseFile(courseId: string, file: File, onProgress?: (percent: number) => void): Promise<CourseUploadReceipt> {
+    const token = getToken();
+    const headers: Record<string, string> = {
+      'Content-Type': file.type || 'application/octet-stream',
+      'X-Filename': encodeURIComponent(file.name || 'file.bin'),
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const {status, data} = await uploadWithProgress(`/course-resources/courses/${cid(courseId)}/uploads`, file, headers, onProgress);
+    if (status < 200 || status >= 300) {
+      const error = data.error as ModuleError | undefined;
+      throw new CourseApiError(status, error && typeof error === 'object' && typeof error.code === 'string' && typeof error.message === 'string'
+        ? error : {code:'INTERNAL', message:`课程上传失败 (${status})`});
+    }
+    if (typeof data.filename !== 'string' || !data.filename || typeof data.name !== 'string' || !data.name || typeof data.type !== 'string' || !data.type
+      || !Number.isSafeInteger(data.size) || Number(data.size) < 1 || Number(data.size) > 50 * 1024 * 1024) {
+      throw new CourseApiError(502, {code:'INTERNAL',message:'课程上传返回无效，无法登记'});
+    }
+    onProgress?.(100);
+    return {filename:data.filename, name:data.name, type:data.type, size:Number(data.size)};
+  },
+  getCourseContext: (spaceId: string, pageId?: string) => requestCourseJson<CourseContext>(`/context?spaceId=${cid(spaceId)}${pageId ? `&pageId=${cid(pageId)}` : ''}`),
+  getCourseLibrary: (libraryId: string) => requestCourseJson<LibraryDto>(`/libraries/${cid(libraryId)}`),
+  updateCourseLibrary: (libraryId: string, input: Pick<LibraryConfig, 'rootSpaceId' | 'gradeSpaceIds' | 'enabled' | 'maintainerIds'> & { expectedVersion: number; attachmentMode?: LibraryConfig['attachmentMode'] }) => requestCourseJson<LibraryDto>(`/libraries/${cid(libraryId)}`, { method: 'PUT', body: JSON.stringify(input) }),
+  listCourses: (libraryId: string, grade?: Grade) => requestCourseJson<Course[]>(`/libraries/${cid(libraryId)}/courses${grade ? `?grade=${cid(grade)}` : ''}`),
+  createCourse: (libraryId: string, input: { grade: Grade; name: string; introduction?: string; coverUrl?: string | null }) => requestCourseJson<Course>(`/libraries/${cid(libraryId)}/courses`, { method: 'POST', body: JSON.stringify(input) }),
+  updateCourse: (courseId: string, input: CoursePatch & { expectedVersion: number }) => requestCourseJson<Course & { indexSync: 'synced' | 'pending' }>(`/courses/${cid(courseId)}`, { method: 'PATCH', body: JSON.stringify(input) }),
+  getCourse: (courseId: string) => requestCourseJson<CourseDetail>(`/courses/${cid(courseId)}`),
+  listCourseTeachers: (libraryId: string, q?: string) => requestCourseJson<Teacher[]>(`/libraries/${cid(libraryId)}/teachers${q ? `?q=${cid(q)}` : ''}`),
+  createCourseTeacher: (libraryId: string, input: { name: string; pageId?: string | null }) => requestCourseJson<Teacher>(`/libraries/${cid(libraryId)}/teachers`, { method: 'POST', body: JSON.stringify(input) }),
+  listCourseResources: (libraryId: string, options: PlazaQuery = {}) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(options)) if (value !== undefined && value !== '') params.set(key, String(value));
+    return requestCourseJson<PlazaResult>(`/libraries/${cid(libraryId)}/resources?${params}`);
+  },
+  searchCourseLibrary: (libraryId: string, q: string) => requestCourseJson<CourseSearchResult>(`/libraries/${cid(libraryId)}/search?q=${cid(q)}`),
+  precheckCourseResource: (input: ResourceInput) => requestCourseJson<{ duplicates: Resource[] }>('/resources/precheck', { method: 'POST', body: JSON.stringify(input) }),
+  registerCourseResource: (input: RegisterInput) => requestCourseJson<RegisterResult>('/resources', { method: 'POST', body: JSON.stringify(input) }),
+  updateCourseResource: (resourceId: string, input: ResourcePatch & { expectedVersion: number }) => requestCourseJson<Resource & { indexSync: 'synced' | 'pending' }>(`/resources/${cid(resourceId)}`, { method: 'PATCH', body: JSON.stringify(input) }),
+  reportCourseResource: (resourceId: string, reason: string) => requestCourseJson<{ reportId: string; status: 'open' }>(`/resources/${cid(resourceId)}/reports`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  getCourseReports: (resourceId: string) => requestCourseJson<ResourceReport[]>(`/resources/${cid(resourceId)}/reports`),
+  processCourseReport: (reportId: string, status: 'resolved' | 'dismissed') => requestCourseJson<ResourceReport>(`/reports/${cid(reportId)}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  removeCourseResource: (resourceId: string, input: { expectedVersion: number; reason: string }) => requestCourseJson<{ status: 'removed'; indexSync: 'synced' | 'pending' }>(`/resources/${cid(resourceId)}`, { method: 'DELETE', body: JSON.stringify(input) }),
+  getCourseHistory: (entityType: 'course' | 'resource', entityId: string) => requestCourseJson<HistorySummary[]>(`/history/${entityType}/${cid(entityId)}`),
+  restoreCourseMetadata: (entityType: 'course' | 'resource', entityId: string, input: { targetVersion: number; expectedVersion: number }) => requestCourseJson<(Course | Resource) & { indexSync: 'synced' | 'pending' }>(`/history/${entityType}/${cid(entityId)}/restore`, { method: 'POST', body: JSON.stringify(input) }),
+  retryCourseSync: (courseId: string) => requestCourseJson<{ indexSync: 'synced' | 'pending' }>(`/courses/${cid(courseId)}/sync`, { method: 'POST', body: '{}' }),
+  requestCourseFile: (resourceId: string, signal: AbortSignal) => requestCourseBinary(`/resources/${cid(resourceId)}/file`, { signal }),
+  requestCourseZip: (resourceIds: string[], signal: AbortSignal) => requestCourseBinary('/downloads/zip', { method: 'POST', body: JSON.stringify({ resourceIds }), signal }),
+};
 
 /**
  * 二进制上传（POST + 进度回调）。
@@ -217,6 +308,15 @@ async function wikiCollabFetch<T>(path: string, options: RequestInit = {}): Prom
 }
 
 export const api = {
+  ...courseApi,
+  // Compatibility with the already published T1 injection contract.
+  listTeachers: courseApi.listCourseTeachers,
+  createTeacher: courseApi.createCourseTeacher,
+  precheckResource: courseApi.precheckCourseResource,
+  registerResource: courseApi.registerCourseResource,
+  updateResource: courseApi.updateCourseResource,
+  reportResource: courseApi.reportCourseResource,
+  syncCourse: courseApi.retryCourseSync,
   getOAuthConfig() {
     return request<{ appName?: string; appIcon?: string; description?: string; provider?: string }>(
       '/auth/oauth/config'
@@ -591,10 +691,15 @@ export const api = {
     );
   },
 
-  createPageComment(pageId: string, content: string, parentId?: string | null) {
+  getQaQuestions() { return request<{ questions: QaQuestion[] }>('/qa/questions'); },
+  getTopicDiscussions(topic: string) { return request<{ comments: TopicComment[] }>(`/topics/${encodeURIComponent(topic)}/discussions`); },
+  getResearchModule(module: ResearchModuleId) { return request<ResearchModuleResponse>(`/topics/research/modules/${encodeURIComponent(module)}`); },
+  createTopicDiscussion(topic: string, input: TopicCommentInput) { return request<{ comment: TopicComment }>(`/topics/${encodeURIComponent(topic)}/discussions`, { method: 'POST', body: JSON.stringify(input) }); },
+  resolveTopicDiscussion(topic: string, id: string, resolved: boolean) { return request<{ comment: TopicComment }>(`/topics/${encodeURIComponent(topic)}/discussions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ resolved }) }); },
+  createPageComment(pageId: string, content: string, parentId?: string | null, commentType: CommentType = 'comment') {
     return request<{ comment: import('@/types/comment').PageComment }>(
       `/pages/${encodeURIComponent(pageId)}/comments`,
-      { method: 'POST', body: JSON.stringify({ content, parentId: parentId ?? null }) }
+      { method: 'POST', body: JSON.stringify({ content, parentId: parentId ?? null, commentType }) }
     );
   },
 

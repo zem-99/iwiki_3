@@ -55,7 +55,7 @@ const emit = defineEmits<{
   /** 点击卡片顶部的原文引用：父级滚动正文到锚点位置 */
   'locate-anchor': [commentId: string];
   /** 输入卡 ✅：提交锚点评论 */
-  'pending-submit': [content: string];
+  'pending-submit': [content: string, commentType: 'comment' | 'question'];
   /** 输入卡 ❌：放弃本次锚点评论 */
   'pending-cancel': [];
 }>();
@@ -435,6 +435,7 @@ watch(
 /** 输入卡打开后聚焦输入框 */
 const pendingBoxRef = ref<HTMLElement | null>(null);
 const pendingText = ref('');
+const pendingType = ref<'comment' | 'question'>('comment');
 watch(
   () => props.pendingTop,
   (top, prev) => {
@@ -463,8 +464,7 @@ function onPendingKeydown(event: KeyboardEvent) {
 function submitPending() {
   const content = pendingText.value.trim();
   if (!content) return;
-  emit('pending-submit', content);
-  pendingText.value = '';
+  emit('pending-submit', content, pendingType.value);
 }
 
 function cancelPending() {
@@ -548,6 +548,7 @@ defineExpose({ reload: load, focusComment, count });
             data-float-card="__pending"
             :style="{ top: `${pendingCardTop ?? 0}px` }"
           >
+            <label class="cmt-side__type">评论类型 <select v-model="pendingType" aria-label="评论类型"><option value="comment">普通评论</option><option value="question">提问 · 加入 QA 广场</option></select></label>
             <p class="cmt-side__pending-quote" :title="pendingQuote">{{ pendingQuote }}</p>
             <div ref="pendingBoxRef" class="cmt-side__pending-box" @keydown="onPendingKeydown">
               <MentionTextarea
@@ -658,6 +659,8 @@ defineExpose({ reload: load, focusComment, count });
 </template>
 
 <style scoped>
+.cmt-side__type { display:flex; align-items:center; gap:8px; font-size:12px; margin-bottom:10px; color:var(--iwiki-fg-secondary); }
+.cmt-side__type select { min-width:0; flex:1; padding:6px; border:1px solid var(--iwiki-border); border-radius:6px; color:var(--iwiki-fg); background:var(--iwiki-card); font:inherit; }
 .cmt-side {
   display: flex;
   flex-direction: column;

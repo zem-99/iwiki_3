@@ -13,10 +13,17 @@ import PageCreateMenu from '@/components/PageCreateMenu.vue';
 import DraftResumeModal from '@/components/DraftResumeModal.vue';
 import { useOnboardingStore } from '@/stores/onboarding';
 import { useBuildWatcher } from '@/composables/useBuildWatcher';
+import { api } from '@/services/api';
+import CourseNavigation from '@/components/course-resources/CourseNavigation.vue';
+import ModuleReturnBar from '@/components/ModuleReturnBar.vue';
+import { useCourseNavigationContext } from '@/composables/course-resources/useCourseNavigationContext';
+import '@/styles/course-topic.css';
 
 const route = useRoute();
 const ui = useWikiUiStore();
 const onboarding = useOnboardingStore();
+const navigationRoute = computed(() => ({ name: String(route.name), spaceId: route.params.spaceId as string | undefined, pageId: route.params.pageId as string | undefined }));
+const { rootSpaceId: courseRootSpaceId, shellActive: showBusinessShell } = useCourseNavigationContext(navigationRoute, api.getCourseContext);
 /** 部署了新版本时提示刷新，避免用户一直跑着旧代码以为改动没生效 */
 const { outdated: buildOutdated, reload: reloadBuild } = useBuildWatcher();
 const showOnboardingAi = computed(
@@ -35,12 +42,14 @@ watch(
 
 /** 文档场景才带上下文侧栏；设置类页面用整幅画布 */
 const showSidebar = computed(() =>
+  !showBusinessShell.value &&
   ['spaces', 'my-documents', 'team-templates', 'page', 'page-edit', 'space', 'space-catalog', 'growth-experience'].includes(
     String(route.name)
   )
 );
 
 const isDocPage = computed(() => route.name === 'page' || route.name === 'page-edit');
+const isKnowledgeTopic = computed(() => ['research', 'postgraduate', 'career'].includes(String(route.name)));
 
 /**
  * 移动端底部标签栏：只在「浏览型」页面出现。
@@ -49,29 +58,35 @@ const isDocPage = computed(() => route.name === 'page' || route.name === 'page-e
  */
 const showMobileTabBar = computed(
   () =>
+    !showBusinessShell.value &&
     !ui.searchOpen &&
-    !['page', 'page-edit', 'page-conflict'].includes(String(route.name))
+    !['page', 'page-edit', 'page-conflict', 'research', 'postgraduate', 'career'].includes(String(route.name))
 );
 </script>
 
 <template>
-  <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar }">
+  <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar, 'iwiki-app--course': showBusinessShell }">
     <div class="iwiki-shell">
-      <AppRail />
+      <CourseNavigation v-if="showBusinessShell" :root-space-id="courseRootSpaceId ?? undefined" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
+      <AppRail v-else />
       <WikiTreeSidebar v-if="showSidebar" />
       <div
-        v-if="showSidebar && ui.sidebarMobileOpen"
+        v-if="(showSidebar || showBusinessShell) && ui.sidebarMobileOpen"
         class="iwiki-sidebar-backdrop"
         aria-hidden="true"
         @click="ui.closeSidebarMobile()"
       />
       <div class="iwiki-column">
-        <WikiHeader :show-sidebar-toggle="showSidebar" />
+        <WikiHeader :show-sidebar-toggle="showSidebar || showBusinessShell" :business-shell="showBusinessShell" :course-root-space-id="courseRootSpaceId ?? undefined" />
+        <ModuleReturnBar v-if="route.name !== 'home'" />
         <main
           class="iwiki-main"
           :class="{
+            'iwiki-main--home': route.name === 'home',
+            'iwiki-main--topic': isKnowledgeTopic,
             'iwiki-main--doc': isDocPage,
-            'iwiki-main--with-sidebar': showSidebar,
+            'iwiki-main--with-sidebar': showSidebar || showBusinessShell,
+            'iwiki-main--course': showBusinessShell,
             'iwiki-main--search': ui.searchOpen,
             'iwiki-main--tabbar': showMobileTabBar,
           }"
@@ -89,7 +104,7 @@ const showMobileTabBar = computed(
       <button type="button" @click="reloadBuild">立即刷新</button>
     </div>
 
-    <AiChatPanel v-if="ui.aiFloating || showOnboardingAi" placement="float" />
+    <AiChatPanel v-if="!isKnowledgeTopic && (ui.aiFloating || showOnboardingAi)" placement="float" />
     <MobileTabBar v-if="showMobileTabBar" />
     <OnboardingGuide />
     <PageCreateMenu />
@@ -129,6 +144,7 @@ const showMobileTabBar = computed(
   font-size: .75rem;
   cursor: pointer;
 }
+.iwiki-app--course { font-family: var(--course-topic-font); background: #fff; }
 .iwiki-shell {
   display: flex;
   min-height: 100vh;
@@ -150,8 +166,18 @@ const showMobileTabBar = computed(
   padding: 0;
   background: var(--iwiki-card);
 }
+.iwiki-main--home {
+  padding: 0;
+  background: var(--iwiki-card);
+}
+.iwiki-main--topic { padding: 0; background: var(--iwiki-card); }
 .iwiki-main--doc {
   padding: 0;
+}
+.iwiki-main--course :deep(.course-host-actions) {
+  color: #718198;
+  font-size: 13px;
+  line-height: 1.8;
 }
 .iwiki-main--search {
   padding: 0;

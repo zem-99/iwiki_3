@@ -1,3 +1,4 @@
+import { runHostSpaceAccessMutation } from '../services/course-resources/managed-page-policy.js';
 import { Router } from 'express';
 import { nanoid } from 'nanoid';
 import { db } from '../db/init.js';
@@ -623,6 +624,8 @@ router.put('/:spaceId', authMiddleware, (req, res) => {
     res.status(400).json({ error: '缺少要更新的字段' });
     return;
   }
+  if (isRoot && space.parentId) {res.status(400).json({error:'该空间已有父空间，请先迁移为顶级空间再设为根空间'});return;}
+  try {runHostSpaceAccessMutation({userId},space.id,()=>{
   if (name?.trim()) {
     db.prepare('UPDATE spaces SET name = ? WHERE id = ?').run(name.trim(), space.id);
   }
@@ -643,10 +646,6 @@ router.put('/:spaceId', authMiddleware, (req, res) => {
   }
   if (isRoot !== undefined) {
     // 手动配置是否为根空间（管理员/创建者）。设为根时不能同时有父级。
-    if (isRoot && space.parentId) {
-      res.status(400).json({ error: '该空间已有父空间，请先迁移为顶级空间再设为根空间' });
-      return;
-    }
     db.prepare('UPDATE spaces SET is_root = ? WHERE id = ?').run(isRoot ? 1 : 0, space.id);
   }
   if (memberAccess !== undefined) {
@@ -660,6 +659,7 @@ router.put('/:spaceId', authMiddleware, (req, res) => {
     new Date().toISOString().slice(0, 10),
     space.id
   );
+  });} catch (error) {res.status((error as {status?:number}).status??500).json({error:(error as Error).message});return;}
   // 权限相关字段变化 → 其他端目录/列表实时刷新（可见范围变了，列表内容会变）
   if (
     visibility !== undefined ||
@@ -690,7 +690,12 @@ router.delete('/:spaceId', authMiddleware, (req, res) => {
 
   // 级联删除：空间本身 + 全部后代子空间 + 各空间内全部文档（含子文档）。
   // 外键已开启 ON DELETE CASCADE，删 space 行会连带清掉 page 相关子表数据。
-  const result = deleteSpaceCascade(space.id);
+  let result: ReturnType<typeof deleteSpaceCascade>;
+  try {result=deleteSpaceCascade(space.id);}
+  catch (error) {
+    if ((error as {status?:number}).status !== 409) throw error;
+    res.status(409).json({error:(error as Error).message});return;
+  }
   // 通知其他在线客户端刷新：被删空间本身与父级空间的目录
   broadcastCatalogChange(space.id, null);
   if (space.parentId) broadcastCatalogChange(space.parentId, null);
@@ -720,10 +725,12 @@ router.post('/:spaceId/make-root', authMiddleware, (req, res) => {
   }
 
   const oldRoot = rootOfSpace(space);
+  try {runHostSpaceAccessMutation({userId},space.id,()=>{
   db.prepare('UPDATE spaces SET parent_id = NULL, is_root = 1, updated_at = ? WHERE id = ?').run(
     new Date().toISOString().slice(0, 10),
     space.id
   );
+  });} catch (error) {res.status((error as {status?:number}).status??500).json({error:(error as Error).message});return;}
   invalidateCatalogAfterMove(space.id);
   res.json({ space: mapSpace(getSpaceRow(space.id) as Parameters<typeof mapSpace>[0]), detachedFrom: oldRoot?.id ?? null });
 });
@@ -771,11 +778,13 @@ router.post('/:spaceId/move', authMiddleware, (req, res) => {
   }
 
   const wasRoot = Boolean(space.isRoot);
+  try {runHostSpaceAccessMutation({userId},space.id,()=>{
   db.prepare('UPDATE spaces SET parent_id = ?, is_root = 0, updated_at = ? WHERE id = ?').run(
     targetParentId,
     new Date().toISOString().slice(0, 10),
     space.id
   );
+  });} catch (error) {res.status((error as {status?:number}).status??500).json({error:(error as Error).message});return;}
   invalidateCatalogAfterMove(space.id);
   res.json({
     space: mapSpace(getSpaceRow(space.id) as Parameters<typeof mapSpace>[0]),

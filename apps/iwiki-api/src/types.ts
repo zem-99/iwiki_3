@@ -194,8 +194,37 @@ export interface PageComment {
   /** 楼中楼：回复的顶层评论 id；顶层评论为 null */
   parentId: string | null;
   content: string;
+  commentType: 'comment' | 'question';
   createdAt: string;
   updatedAt: string;
+}
+
+export type KnowledgeTopic = 'research' | 'postgraduate' | 'career';
+
+/** Static topic discussions keep real ownership; the alias is display-only. */
+export interface TopicComment extends PageComment {
+  pageId: KnowledgeTopic;
+  hash: string;
+  title: string;
+  quote: string;
+  anchorJson: string;
+  resolved: boolean;
+}
+
+export interface QaQuestion {
+  id: string;
+  source: 'page' | 'topic';
+  content: string;
+  quote: string;
+  title: string;
+  href: string;
+  authorName: string;
+  createdAt: string;
+  replyCount: number;
+  replies: PageComment[];
+  pageId?: string;
+  topic?: KnowledgeTopic;
+  hash?: string;
 }
 
 /**

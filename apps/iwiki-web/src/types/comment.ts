@@ -1,5 +1,7 @@
 /** 文档评论（Markdown 正文） */
+export type CommentType = 'comment' | 'question';
 export interface PageComment {
+  commentType?: CommentType;
   id: string;
   pageId: string;
   userId: string;

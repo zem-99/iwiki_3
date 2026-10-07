@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth';
 import { saveOAuthRedirect } from './oauth-redirect';
 import { isOAuthPending } from './oauth-guard';
 import { getToken } from '@/services/api';
+import { HOME_PATH } from '@/constants/home-sections';
 
 export function useLoginFlow() {
   const auth = useAuthStore();
@@ -25,7 +26,7 @@ export function useLoginFlow() {
   onMounted(async () => {
     if (isOAuthPending()) return;
 
-    const redirect = (route.query.redirect as string | undefined) || '/spaces';
+    const redirect = (route.query.redirect as string | undefined) || HOME_PATH;
 
     if (getToken()) {
       await router.replace(redirect);

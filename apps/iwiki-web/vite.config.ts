@@ -31,6 +31,9 @@ export default defineConfig(({ mode }) => {
     plugins: [vue(), dynamicBasePlugin(subdomainHosts, '/iwiki')],
     resolve: {
       alias: {
+        // PDF.js modern builds require Iterator at module evaluation (Safari 18.3 lacks it).
+        // Use the maintained legacy build with its bundled browser polyfills.
+        "pdfjs-dist": resolve(__dirname, "../../node_modules/pdfjs-dist/legacy/build/pdf.mjs"),
         '@': resolve(__dirname, 'src'),
         '@sse/ui': resolve(__dirname, '../../packages/sse-ui/src/index.ts'),
       },

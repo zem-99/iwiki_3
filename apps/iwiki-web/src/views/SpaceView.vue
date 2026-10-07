@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
 import ResourceNotFound from '@/components/ResourceNotFound.vue';
@@ -9,6 +9,8 @@ import SpaceDocumentList from '@/components/SpaceDocumentList.vue';
 import SpaceQuotaDialog from '@/components/SpaceQuotaDialog.vue';
 import { onCatalogChange } from '@/services/websocket-client';
 import type { TreeContextMenuItem } from '@/composables/wiki/tree-context-types';
+import { api } from '@/services/api';
+import type { CourseContext } from '@/types/course-resources';
 import { isGrowthExperienceSpace } from '@/constants/growth-experience';
 
 const route = useRoute();
@@ -20,6 +22,18 @@ const spaceId = computed(() => route.params.spaceId as string);
 const space = computed(() => wiki.getSpace(spaceId.value));
 const loading = ref(false);
 const notFound = ref(false);
+const courseContext = shallowRef<CourseContext | null>(null);
+const contextLoading = ref(true);
+const contextError = ref(false);
+let contextGeneration = 0;
+watch(spaceId, async id => {
+  const generation = ++contextGeneration;
+  courseContext.value = null; contextLoading.value = true; contextError.value = false;
+  try { const context = await api.getCourseContext(id); if (generation === contextGeneration) courseContext.value = context; }
+  catch { if (generation === contextGeneration) contextError.value = true; }
+  finally { if (generation === contextGeneration) contextLoading.value = false; }
+}, { immediate: true });
+const isCourseLibrary = computed(() => courseContext.value?.kind === 'library' && Boolean(courseContext.value.library));
 
 watch(
   space,
@@ -86,6 +100,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', onVisibilityChange);
 });
 onBeforeUnmount(() => {
+  contextGeneration++;
   unsubCatalog?.();
   document.removeEventListener('visibilitychange', onVisibilityChange);
   if (refreshTimer) clearTimeout(refreshTimer);
@@ -246,9 +261,11 @@ async function submitSubSpace() {
       <SlButton @click="goSpaces">返回知识库</SlButton>
     </ResourceNotFound>
   </div>
-  <div v-else-if="space" class="space-view" @contextmenu="onContentContextMenu">
-    <div class="space-view__inner">
-      <header class="space-view__header">
+  <div v-else-if="space" class="space-view" :class="{ 'space-view--course': isCourseLibrary }" @contextmenu="!isCourseLibrary && onContentContextMenu($event)">
+    <p v-if="contextLoading" class="space-view__hint" role="status">正在确认空间内容…</p>
+    <p v-else-if="contextError" class="space-view__hint" role="alert">空间内容加载失败，请刷新重试。</p>
+    <div v-else class="space-view__inner">
+      <header v-if="!isCourseLibrary" class="space-view__header">
         <div class="space-view__heading">
           <p class="iwiki-eyebrow">知识库</p>
           <h1 class="iwiki-page-title">{{ space.name }}</h1>
@@ -276,7 +293,7 @@ async function submitSubSpace() {
 
       <p v-if="loading" class="space-view__hint">目录加载中…</p>
 
-      <section v-if="childSpaces.length" class="space-view__section">
+      <section v-if="!isCourseLibrary && childSpaces.length" class="space-view__section">
         <h2 class="space-view__section-title">子空间</h2>
         <ul class="space-view__list">
           <li v-for="child in childSpaces" :key="child.id">
@@ -302,14 +319,14 @@ async function submitSubSpace() {
       </section>
 
       <section v-if="!loading" class="space-view__section">
-        <div class="space-view__section-head">
+        <div v-if="!isCourseLibrary" class="space-view__section-head">
           <h2 class="space-view__section-title">文档</h2>
           <span class="space-view__section-count">含子空间文档</span>
         </div>
-        <SpaceDocumentList :space-id="spaceId" />
+        <SpaceDocumentList :space-id="spaceId" :course-context="courseContext" />
       </section>
 
-      <div v-if="!loading && !hasEntries" class="space-view__empty">
+      <div v-if="!isCourseLibrary && !loading && !hasEntries" class="space-view__empty">
         <p>此空间下暂无子空间或文档</p>
         <SlButton size="sm" @click="createPage">创建第一篇文档</SlButton>
       </div>
@@ -360,6 +377,8 @@ async function submitSubSpace() {
   margin: 0 auto;
   padding: 1.5rem 1.75rem 3rem;
 }
+.space-view--course .space-view__inner { max-width: none; padding: 0; }
+.space-view--course .space-view__section { margin: 0; }
 .space-view__header {
   display: flex;
   align-items: flex-start;

@@ -13,14 +13,17 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
-const src = resolve(root, 'node_modules/pdfjs-dist/build/pdf.worker.min.mjs');
+// Match the app legacy build so workers also support browsers without Iterator.
+const src = resolve(root, 'node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs');
 const destDir = resolve(root, 'apps/iwiki-web/public');
 const dest = resolve(destDir, 'pdf.worker.min.mjs');
 
 if (!existsSync(src)) {
-  console.warn('[pdf-worker] 未找到 pdfjs worker，跳过复制：', src);
-  process.exit(0);
+  console.error('[pdf-worker] 未找到必需的 pdfjs worker，不能生成完整预览包：', src);
+  process.exit(1);
 }
 mkdirSync(destDir, { recursive: true });
 copyFileSync(src, dest);
+// Standard .js MIME works with older static hosts; module-worker content is identical.
+copyFileSync(src, resolve(destDir, 'pdf.worker.min.js'));
 console.log('[pdf-worker] 已复制到 public/pdf.worker.min.mjs');

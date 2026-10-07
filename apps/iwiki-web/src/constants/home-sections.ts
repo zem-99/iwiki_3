@@ -1,0 +1,65 @@
+import type { NavIcon } from './nav-icons';
+
+export const HOME_PATH = '/home';
+export type HomeSectionKey = 'research' | 'courses' | 'growth' | 'student-work';
+
+export interface HomeSection {
+  key: HomeSectionKey;
+  title: string;
+  description: string;
+  spaceNames: readonly string[];
+  icon: NavIcon;
+}
+
+export const HOME_SECTIONS: readonly HomeSection[] = [
+  {
+    key: 'research',
+    title: '科研与项目',
+    description: '教师、课题组与科研方向',
+    spaceNames: ['科研与项目知识空间', '科研与项目'],
+    icon: { paths: ['M9 3h6', 'M10 3v6l-5.2 8.5A2.3 2.3 0 0 0 6.8 21h10.4a2.3 2.3 0 0 0 2-3.5L14 9V3', 'M7 15h10'], circles: [{ cx: 10, cy: 18, r: .5 }, { cx: 13, cy: 12, r: .5 }] },
+  },
+  {
+    key: 'courses',
+    title: '课程教学资源库',
+    description: '课件、实验资料与历年真题',
+    spaceNames: ['课程教学资源库', '课程资料库'],
+    icon: { paths: ['M12 5v16', 'M12 5C9 3 5 3 3 4v15c3-1 6-1 9 2 3-3 6-3 9-2V4c-2-1-6-1-9 1', 'M6 8h3', 'M15 8h3', 'M6 12h3', 'M15 12h3'] },
+  },
+  {
+    key: 'growth',
+    title: '学生成长经验库',
+    description: '升学、就业与同学们的经验',
+    spaceNames: ['学生成长经验库'],
+    icon: { paths: ['M12 21v-8', 'M12 16C6 16 3 12 3 7c6 0 9 3 9 9', 'M12 13c0-6 3-10 9-10 0 6-3 10-9 10', 'M8 21h8'] },
+  },
+  {
+    key: 'student-work',
+    title: '学生工作知识空间',
+    description: '活动策划、工作流程与组织传承',
+    spaceNames: ['学生工作知识空间', '学生工作 / 组织工作知识空间', '学生组织知识空间'],
+    icon: { paths: ['M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2', 'M5 7h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z', 'M3 12c5 3 13 3 18 0', 'M10 13v3h4v-3'] },
+  },
+];
+
+interface HomeSpace {
+  id: string;
+  name: string;
+  visibility: string;
+  isPersonal?: boolean;
+  isRoot?: boolean;
+  parentId?: string | null;
+}
+
+/** Only use a unique public root already visible to the current user. Never guess between libraries. */
+export function resolveHomeDestination(key: HomeSectionKey, visibleSpaces: readonly HomeSpace[]): string | null {
+  if (key === 'research') return '/research';
+  if (key === 'growth') return '/growth';
+  const section = HOME_SECTIONS.find((item) => item.key === key);
+  if (!section) return null;
+  const matches = visibleSpaces.filter((space) =>
+    !space.isPersonal && space.visibility === 'public' &&
+    (space.isRoot ?? !space.parentId) && section.spaceNames.includes(space.name)
+  );
+  return matches.length === 1 ? `/space/${encodeURIComponent(matches[0].id)}` : null;
+}

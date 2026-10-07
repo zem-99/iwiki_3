@@ -9,6 +9,7 @@ interface CommentRow {
   user_id: string;
   parent_id: string | null;
   content: string;
+  comment_type: 'comment' | 'question';
   created_at: string;
   updated_at: string;
 }
@@ -129,6 +130,7 @@ function mapComment(
     avatarUrl: row.avatar_url?.trim() || undefined,
     parentId: row.parent_id ?? null,
     content: row.content,
+    commentType: !row.parent_id && row.comment_type === 'question' ? 'question' : 'comment',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -222,14 +224,15 @@ export function createComment(
   pageId: string,
   userId: string,
   content: string,
-  parentId: string | null = null
+  parentId: string | null = null,
+  commentType: PageComment['commentType'] = 'comment'
 ): PageComment {
   const now = new Date().toISOString();
   const id = `cmt-${nanoid(10)}`;
   db.prepare(
-    `INSERT INTO page_comments (id, page_id, user_id, parent_id, content, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, pageId, userId, parentId, content, now, now);
+    `INSERT INTO page_comments (id, page_id, user_id, parent_id, content, created_at, updated_at, comment_type)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, pageId, userId, parentId, content, now, now, parentId ? 'comment' : commentType);
   const created = db
     .prepare(
       `SELECT c.*, u.name AS user_name, u.avatar_url AS avatar_url
@@ -238,6 +241,15 @@ export function createComment(
     )
     .get(id) as CommentListRow;
   return mapComment(created, getUserNameMap());
+}
+
+/** Persisted direct replies; the comment write path already enforces two levels. */
+export function listCommentReplies(commentId: string): PageComment[] {
+  const rows = db.prepare(`SELECT c.*, u.name AS user_name, u.avatar_url AS avatar_url
+    FROM page_comments c LEFT JOIN users u ON u.id = c.user_id
+    WHERE c.parent_id = ? ORDER BY c.created_at ASC, c.id ASC`).all(commentId) as CommentListRow[];
+  const names = getUserNameMap();
+  return rows.map(row => mapComment(row, names));
 }
 
 export function updateComment(commentId: string, content: string): PageComment {

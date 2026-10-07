@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <script src="../embedded.js" defer></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>保研：从准备到去向选择 · iWiki</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="content-styles.css">
+  <script src="source-data.js" defer></script>
+  <script src="content-core.js" defer></script>
+  <script src="content-trial.js" defer></script>
+  <script src="content-experiences.js" defer></script>
+  <script src="content-faq.js" defer></script>
+  <script src="demo-comments.js" defer></script>
+  <script src="wiki-app.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <a class="brand" href="#top" aria-label="iWiki 首页"><span class="brand-mark">iW</span><span>iWiki</span></a>
+    <div class="breadcrumb"><span>学习与成长</span><span class="crumb-slash">/</span><span>升学经验</span><span class="crumb-slash">/</span><strong>保研</strong></div>
+    <span class="prototype-label"><i></i>保研专题</span>
+    <button class="icon-button mobile-outline-toggle" aria-label="打开大纲" aria-expanded="false">☰</button>
+    <button class="header-comment-button" id="toggle-comments" aria-label="显示或隐藏评论栏" aria-expanded="true"><span class="bubble-icon"></span><span>评论</span><span class="comment-count">0</span></button>
+  </header>
+
+  <div class="workspace">
+    <aside class="outline" aria-label="文档大纲">
+      <div class="outline-heading">文档大纲<span>保研专题</span></div>
+      <nav aria-label="专题章节"></nav>
+    </aside>
+
+    <main class="document" id="top">
+      <div class="document-topline"><span class="document-type"><span>▤</span>专题文档</span><div class="document-actions"><button id="source-directory">原帖目录</button><button id="save-button" aria-pressed="false"><span>☆</span>收藏</button><button id="copy-link"><span>↗</span>分享</button><button id="expand-all" aria-pressed="false">展开全部</button></div></div>
+      <header class="document-header">
+        <div class="eyebrow">学习与成长 <span>/</span> 保研经验专题</div>
+        <h1>保研：从准备到去向选择</h1>
+        <div class="document-meta"><span class="editor-avatar">编</span><span>专题整理</span><span class="meta-dot">·</span><span>资料截至 2026.10.05</span><span class="meta-dot">·</span><span id="content-count">30 篇原帖 · 376 条评论与回复</span></div>
+      </header>
+
+      <section class="reading-guide" id="reading-guide" data-section aria-label="阅读指引">
+        <div class="guide-label">从哪里开始读？</div>
+        <div class="guide-links" id="reading-routes"></div>
+        <div class="guide-special"><span>走工程硕博或港澳台通道？</span><a href="#special">先看对应路径的条件与经历 <span>↗</span></a></div>
+      </section>
+
+      <div id="opening-section"></div>
+
+      <div id="content-sections"></div>
+    </main>
+
+    <aside class="comments-panel" id="comments-panel" aria-label="文档评论">
+      <div class="comments-heading"><h2>评论 <span class="comment-count">0</span></h2><button class="icon-button" id="close-comments" aria-label="收起评论栏">›</button></div>
+      <div class="comments-tabs"><button class="active" data-filter="open" aria-pressed="true">待讨论 <span id="open-count">0</span></button><button data-filter="all" aria-pressed="false">全部</button></div>
+      <div class="comment-tip"><span class="selection-icon">﹏</span><p>划选正文中的文字，<br>就可以留下针对这一段的评论。</p></div>
+      <div class="comments-scroll"><div id="comment-list"></div><div class="comment-composer" id="comment-composer" hidden><div class="composer-heading">添加评论<button class="icon-button" id="cancel-comment" aria-label="取消评论">×</button></div><blockquote id="selected-quote"></blockquote><label class="sr-only" for="comment-input">评论内容</label><textarea id="comment-input" placeholder="写下你的补充、疑问或修改建议…" maxlength="2000"></textarea><label class="sr-only" for="comment-type">发布类型</label><select id="comment-type" aria-label="发布类型" style="display:block;width:100%;margin:10px 0;padding:7px 8px;font:inherit;font-size:12px;color:inherit;background:#fff;border:1px solid var(--line);border-radius:4px"><option value="comment">普通评论</option><option value="question">提问 · 加入QA广场</option></select><div class="composer-footer"><button class="primary-button" id="submit-comment">发布评论</button></div></div></div>
+      <div class="comments-bottom"><span class="status-dot"></span>点击引用定位正文</div>
+    </aside>
+  </div>
+  <div class="selection-toolbar" id="selection-toolbar" hidden><button id="selection-comment"><span class="bubble-icon"></span>评论这段文字</button></div>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <dialog class="source-dialog" id="source-dialog" aria-labelledby="source-dialog-title"><div class="source-dialog-top"><h2 id="source-dialog-title">原帖与完整评论</h2><button class="icon-button" id="close-source" aria-label="关闭原帖">×</button></div><div id="source-content"></div></dialog>
+</body>
+</html>

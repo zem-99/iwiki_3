@@ -1,3 +1,4 @@
+import { assertManagedPagesCanPurge, invalidateAffectedCourseIndexes } from './course-resources/managed-page-policy.js';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db/init.js';
 import { discardCollabRoom } from '../collab/yjs-server.js';
@@ -27,6 +28,7 @@ export function collectPageSubtreeIds(pageId: string): string[] {
 /** 仅供删除空间等显式销毁操作使用，普通文档删除必须走回收站。 */
 export function deletePageRecursive(pageId: string) {
   const ids = collectPageSubtreeIds(pageId);
+  assertManagedPagesCanPurge(ids);
   const delDraft = db.prepare('DELETE FROM wiki_temp_draft WHERE page_id = ?');
   const delPage = db.prepare('DELETE FROM pages WHERE id = ?');
   db.transaction(() => {
@@ -70,6 +72,7 @@ export function trashPageRecursive(pageId: string, userId?: string): string[] {
     const batch = randomUUID();
     const mark = db.prepare('UPDATE pages SET deleted_at = ?, deletion_batch_id = ? WHERE id = ? AND deleted_at IS NULL');
     for (const row of rows) mark.run(now, batch, row.id);
+    invalidateAffectedCourseIndexes(rows.map(row=>row.id),userId?{userId}:undefined);
     return rows.map((row) => row.id);
   })();
   for (const id of deletedIds) discardCollabRoom(id);
@@ -108,7 +111,7 @@ export function listTrashedPages(userId: string) {
 }
 
 export function restorePageRecursive(pageId: string, userId: string) {
-  return db.transaction(() => {
+  const result = db.transaction(() => {
     const root = getRow(pageId);
     if (!root?.deleted_at) throw new Error('回收站文档不存在');
     if (!canManageTrashedRow(root, userId)) throw new Error('无权恢复该文档');
@@ -120,8 +123,10 @@ export function restorePageRecursive(pageId: string, userId: string) {
     if (rows.some((row) => !canManageTrashedRow(row, userId))) throw new Error('无权恢复该文档');
     const restore = db.prepare('UPDATE pages SET deleted_at = NULL, deletion_batch_id = NULL WHERE id = ?');
     for (const row of rows) restore.run(row.id);
+    invalidateAffectedCourseIndexes(rows.map(row=>row.id),{userId});
     return { page: mapPage(getRow(pageId)!), restoredIds: rows.map((row) => row.id) };
   })();
+  return result;
 }
 
 export function getPageAdminInfo(pageId: string) {

@@ -1,3 +1,4 @@
+import { assertManagedPageMutation, runHostPageAccessMutation } from '../course-resources/managed-page-policy.js';
 import { db } from '../../db/init.js';
 import {
   addPageEditor,
@@ -50,6 +51,7 @@ function assertLineLimit(text: string) {
 
 export function getPageEditInfo(pageId: string, userId: string, userRole?: string) {
   const page = assertEditable(pageId, userId, userRole);
+  assertManagedPageMutation(pageId,'collab');
   ensureInitialRevision(pageId, userId);
   const latestRevNo = getLatestRevNo(pageId);
   const content = getLatestPageText(pageId);
@@ -108,7 +110,10 @@ export type SavePageResult =
 
 export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult> {
   return enqueueWrite(() => {
+    const result = runHostPageAccessMutation<SavePageResult>({userId:input.userId},[input.pageId],() => {
     const page = assertEditable(input.pageId, input.userId, input.userRole);
+    assertManagedPageMutation(input.pageId,'content');
+    if (input.title != null && input.title !== page.title) assertManagedPageMutation(input.pageId,'title');
     assertLineLimit(input.draftContent);
     ensureInitialRevision(input.pageId, input.userId);
     refreshEditLock(input.pageId, input.userId);
@@ -233,7 +238,7 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
      * 否则房间会把它的旧正文当成新版本写回版本链，静默回退刚发布的内容（线上事故根因）。
      * 只在写队列临界区内同步调用，见 room-bridge 的契约。
      */
-    syncRoomAfterExternalWrite(input.pageId, normalizeMarkdownContent(finalText), newRevNo, 'rest-publish');
+
 
     if (input.title !== undefined || input.visibility !== undefined || input.allowedUserIds) {
       const title = input.title ?? page.title;
@@ -298,6 +303,11 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
     }
 
     return { code: 0, msg: '保存成功', newRevNo, page: updated };
+    });
+    if ('newRevNo' in result && result.newRevNo !== undefined && result.page) {
+      syncRoomAfterExternalWrite(input.pageId, result.page.content, result.newRevNo, 'rest-publish');
+    }
+    return result;
   });
 }
 
@@ -314,79 +324,88 @@ export function resolveConflictSave(
   }
 ): Promise<{ code: 0; msg: string; newRevNo: number; page: ReturnType<typeof mapPage> }> {
   return enqueueWrite(() => {
-    assertEditable(pageId, userId, userRole);
-    assertLineLimit(finalContent);
-    if (hasConflictMarkers(finalContent)) {
-      throw Object.assign(new Error('仍存在冲突标记，请处理完所有冲突后再提交'), { status: 400 });
-    }
+    const outcome = runHostPageAccessMutation({userId},[pageId],() => {
+      const authorizedPage = assertEditable(pageId, userId, userRole);
+      assertManagedPageMutation(pageId,'content');
+      if (meta?.title != null && meta.title !== authorizedPage.title) assertManagedPageMutation(pageId,'title');
+      assertLineLimit(finalContent);
+      if (hasConflictMarkers(finalContent)) {
+        throw Object.assign(new Error('仍存在冲突标记，请处理完所有冲突后再提交'), { status: 400 });
+      }
 
-    const page = assertEditable(pageId, userId, userRole);
-    const latestRevNo = getLatestRevNo(pageId);
-    const draft = getConflictDraft(pageId, userId);
-    let finalText = normalizeMarkdownContent(finalContent);
+      const page = assertEditable(pageId, userId, userRole);
+      const latestRevNo = getLatestRevNo(pageId);
+      const draft = getConflictDraft(pageId, userId);
+      let finalText = normalizeMarkdownContent(finalContent);
 
-    /*
-     * 原先要求 draft.baseRevNo 严格等于最新版本号：只要用户逐块处理冲突期间
-     * 服务端又多了一个版本（别人保存 / 自己另一个标签页 / 在线协同落盘），
-     * 就直接 409——挑了半天的成果全部作废，回去重新保存，很可能再撞一次冲突。
-     *
-     * 用户在冲突页看到的「对方内容」就是 draft.baseRevNo 那一版，他的处理结果
-     * 已经吸收过它，所以这里拿这份结果跟服务端最新内容再做一次三路合并：
-     * 没冲突就直接通过，有冲突才重新生成冲突草稿让他再确认一遍。
-     */
-    if (draft && draft.baseRevNo !== latestRevNo) {
-      const baseText = tryLoadRevisionText(pageId, draft.baseRevNo);
-      const theirsText = tryLoadRevisionText(pageId, latestRevNo);
-      // 版本链读不出来（增量被清理等）就退化为「以用户处理的结果为准」，
-      // 总好过把人卡在这个页面上反复重来
-      if (baseText !== null && theirsText !== null) {
-        const merge = threeWayMerge(baseText, finalText, theirsText);
-        if (merge.hasConflict) {
-          saveConflictDraft(pageId, userId, latestRevNo, merge.mergedText, merge.conflictList);
-          throw Object.assign(
-            new Error('处理期间文档又有新改动，已重新生成冲突，请再确认一遍后提交'),
-            { status: 409 }
-          );
+      /*
+       * 原先要求 draft.baseRevNo 严格等于最新版本号：只要用户逐块处理冲突期间
+       * 服务端又多了一个版本（别人保存 / 自己另一个标签页 / 在线协同落盘），
+       * 就直接 409——挑了半天的成果全部作废，回去重新保存，很可能再撞一次冲突。
+       *
+       * 用户在冲突页看到的「对方内容」就是 draft.baseRevNo 那一版，他的处理结果
+       * 已经吸收过它，所以这里拿这份结果跟服务端最新内容再做一次三路合并：
+       * 没冲突就直接通过，有冲突才重新生成冲突草稿让他再确认一遍。
+       */
+      if (draft && draft.baseRevNo !== latestRevNo) {
+        const baseText = tryLoadRevisionText(pageId, draft.baseRevNo);
+        const theirsText = tryLoadRevisionText(pageId, latestRevNo);
+        // 版本链读不出来（增量被清理等）就退化为「以用户处理的结果为准」，
+        // 总好过把人卡在这个页面上反复重来
+        if (baseText !== null && theirsText !== null) {
+          const merge = threeWayMerge(baseText, finalText, theirsText);
+          if (merge.hasConflict) {
+            saveConflictDraft(pageId, userId, latestRevNo, merge.mergedText, merge.conflictList);
+            // This replacement draft is intentional recovery state; commit it before the public 409.
+            return { kind: 'new-conflict' as const };
+          }
+          finalText = merge.mergedText;
         }
-        finalText = merge.mergedText;
       }
-    }
-    // draft 不存在（5 分钟过期等）：用户已经逐块处理完，直接以他的结果保存
-    const { newRevNo } = appendRevision(pageId, userId, finalText);
-    syncRoomAfterExternalWrite(pageId, normalizeMarkdownContent(finalText), newRevNo, 'conflict-resolve');
-    deleteConflictDraft(pageId, userId);
+      // draft 不存在（5 分钟过期等）：用户已经逐块处理完，直接以他的结果保存
+      const { newRevNo } = appendRevision(pageId, userId, finalText);
+      deleteConflictDraft(pageId, userId);
 
-    if (meta?.title !== undefined || meta?.visibility !== undefined || meta?.allowedUserIds) {
-      const title = meta.title ?? page.title;
-      const vis = meta.visibility ?? page.visibility;
-      const allowed =
-        vis === 'public'
-          ? []
-          : withCreatorAllowed(page.editorId, meta.allowedUserIds ?? page.allowedUserIds);
-      db.prepare('UPDATE pages SET title = ?, visibility = ? WHERE id = ?').run(title, vis, pageId);
-      setAllowedUsers('page', pageId, allowed);
-    }
-
-    if (meta?.allowedTeams !== undefined) {
-      setAllowedPageTeams(pageId, normalizeTeamGrants(meta.allowedTeams));
-    }
-
-    recordPageEditors(pageId, page.editorId, userId);
-    broadcastPageMetaChange(pageId);
-    db.prepare('DELETE FROM page_drafts WHERE page_id = ? AND user_id = ?').run(pageId, userId);
-    setPublished(pageId, true);
-
-    const updated = mapPage(
-      db.prepare('SELECT * FROM pages WHERE id = ?').get(pageId) as Parameters<typeof mapPage>[0]
-    );
-    indexPageAsync(updated.id, updated.title, updated.content);
-    // 冲突处理可能改标题/可见性 → 目录实时刷新
-    if (meta?.title !== undefined || meta?.visibility !== undefined || meta?.allowedUserIds) {
-      if (updated.title !== page.title || updated.visibility !== page.visibility) {
-        broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
+      if (meta?.title !== undefined || meta?.visibility !== undefined || meta?.allowedUserIds) {
+        const title = meta.title ?? page.title;
+        const vis = meta.visibility ?? page.visibility;
+        const allowed =
+          vis === 'public'
+            ? []
+            : withCreatorAllowed(page.editorId, meta.allowedUserIds ?? page.allowedUserIds);
+        db.prepare('UPDATE pages SET title = ?, visibility = ? WHERE id = ?').run(title, vis, pageId);
+        setAllowedUsers('page', pageId, allowed);
       }
+
+      if (meta?.allowedTeams !== undefined) {
+        setAllowedPageTeams(pageId, normalizeTeamGrants(meta.allowedTeams));
+      }
+
+      recordPageEditors(pageId, page.editorId, userId);
+      broadcastPageMetaChange(pageId);
+      db.prepare('DELETE FROM page_drafts WHERE page_id = ? AND user_id = ?').run(pageId, userId);
+      setPublished(pageId, true);
+
+      const updated = mapPage(
+        db.prepare('SELECT * FROM pages WHERE id = ?').get(pageId) as Parameters<typeof mapPage>[0]
+      );
+      indexPageAsync(updated.id, updated.title, updated.content);
+      // 冲突处理可能改标题/可见性 → 目录实时刷新
+      if (meta?.title !== undefined || meta?.visibility !== undefined || meta?.allowedUserIds) {
+        if (updated.title !== page.title || updated.visibility !== page.visibility) {
+          broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
+        }
+      }
+      return { kind: 'saved' as const, result: { code: 0 as const, msg: '冲突处理完成，保存成功', newRevNo, page: updated } };
+    });
+    if (outcome.kind === 'new-conflict') {
+      throw Object.assign(
+        new Error('处理期间文档又有新改动，已重新生成冲突，请再确认一遍后提交'),
+        { status: 409 }
+      );
     }
-    return { code: 0, msg: '冲突处理完成，保存成功', newRevNo, page: updated };
+    syncRoomAfterExternalWrite(pageId, outcome.result.page.content, outcome.result.newRevNo, 'conflict-resolve');
+    return outcome.result;
   });
 }
 

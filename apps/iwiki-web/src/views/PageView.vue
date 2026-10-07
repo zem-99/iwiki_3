@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useCourseResourceRoute } from '@/composables/course-resources/useCourseResourceRoute';
+import { useCourseReadingPanels } from '@/composables/course-resources/useCourseReadingPanels';
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { onPageContentChange } from '@/services/websocket-client';
 import { useRoute, useRouter } from 'vue-router';
 import { applyGlossaryHighlight, clearGlossaryHighlight, type GlossaryHighlightTerm } from '@sse/ui';
@@ -46,6 +48,14 @@ import PageExportMenu from '@/components/PageExportMenu.vue';
 import { useDiagramGrid } from '@/composables/wiki/useDiagramGrid';
 import { PAGE_TYPE_OPTIONS } from '@/types/page-type';
 import { parseEmbedPageAnchor, buildEmbedPageAnchorJson } from '@/utils/embed-page-anchor';
+import type { Course, CourseContext, Grade, RegisterResult, Resource, Teacher } from '@/types/course-resources';
+import { useCourseLibrary } from '@/composables/course-resources/useCourseLibrary';
+import { createCourseDownloadController } from '@/services/course-resources-download';
+import CourseDocumentContent from '@/components/course-resources/CourseDocumentContent.vue';
+import CourseOriginalPreview from '@/components/course-resources/CourseOriginalPreview.vue';
+import CourseContributionModal from '@/components/course-resources/CourseContributionModal.vue';
+import CourseMaintenanceModal from '@/components/course-resources/CourseMaintenanceModal.vue';
+import ResourceReportModal from '@/components/course-resources/ResourceReportModal.vue';
 import {
   EXPERIENCE_FEATURED_CONFIG_KEY,
   EXPERIENCE_GUIDES,
@@ -77,6 +87,130 @@ const {
   goSpaces,
 } = usePageReader();
 
+const courseContext = shallowRef<CourseContext | null>(null);
+const courseContextLoading = ref(true), courseContextError = ref(false);
+const courseLibraryId = computed(() => courseContext.value?.library?.id ?? '');
+const courseState = useCourseLibrary(courseLibraryId, api);
+const isRegisteredCourse = computed(() => courseContext.value?.kind === 'course');
+const registeredResource = computed(() => courseState.allResources.value.find(resource => resource.id === courseContext.value?.resourceId) ?? null);
+const courseSpaceId = computed(() => courseState.currentCourse.value ? courseContext.value?.library?.gradeSpaceIds[courseState.currentCourse.value.grade] : undefined);
+const teacherSpaceIds = ref<Record<string,string>>({});
+const courseNotice = ref(''), contributionOpen = ref(false), maintenanceOpen = ref(false), reportOpen = ref(false);
+const contributionCourses = ref<Course[]>([]), contributionTeachers = ref<Teacher[]>([]), reportResource = shallowRef<Resource | null>(null);
+const maintenanceSession = ref(0), downloadLoading = ref(false);
+const maintenanceCourse = shallowRef<Course | null>(null), maintenanceResource = shallowRef<Resource | null>(null);
+const maintenanceTeachers = ref<Teacher[]>([]);
+const downloadController = createCourseDownloadController(api);
+let downloadSignal = new AbortController(), courseContextGeneration = 0, teacherGeneration = 0, contributionGeneration = 0;
+const courseResourceRoute = useCourseResourceRoute(route, router, () => {
+  courseState.clearSelection(); reportOpen.value = false; reportResource.value = null;
+  downloadSignal.abort(); downloadController.cancel(); downloadSignal = new AbortController();
+  scheduleToc();
+});
+async function loadCourseContext() {
+  const generation = ++courseContextGeneration, spaceId = String(route.params.spaceId), pageId = String(route.params.pageId);
+  courseContext.value = null; courseContextLoading.value = true; courseContextError.value = false;
+  try { const context = await api.getCourseContext(spaceId, pageId); if (generation === courseContextGeneration) courseContext.value = context; }
+  catch { if (generation === courseContextGeneration) courseContextError.value = true; }
+  finally { if (generation === courseContextGeneration) courseContextLoading.value = false; }
+}
+watch([() => route.params.spaceId, () => route.params.pageId], () => {
+  downloadSignal.abort(); downloadController.cancel(); downloadSignal = new AbortController();
+  contributionGeneration++; contributionOpen.value = false; maintenanceOpen.value = false; reportOpen.value = false;
+  reportResource.value = null; courseNotice.value = ''; contributionCourses.value = []; contributionTeachers.value = []; teacherSpaceIds.value = {};
+  maintenanceCourse.value = null; maintenanceResource.value = null; maintenanceTeachers.value = [];
+  void loadCourseContext();
+}, { immediate: true });
+watch([() => courseContext.value?.courseId, () => courseState.library.value?.id], ([id, libraryId]) => {
+  if (id && libraryId && libraryId === courseLibraryId.value) void courseState.loadCourse(id);
+});
+watch(() => courseState.teachers.value, async teachers => {
+  const generation = ++teacherGeneration, context = courseLibraryId.value;
+  const mappings: Record<string,string> = {};
+  await Promise.all(teachers.map(async teacher => {
+    if (!teacher.pageId) return;
+    try { await wiki.ensurePage(teacher.pageId); const target = wiki.getPage(teacher.pageId); if (target && wiki.canViewPage(target)) mappings[teacher.id] = target.spaceId; } catch { /* An optional document has no admitted link. */ }
+  }));
+  if (generation === teacherGeneration && context === courseLibraryId.value) teacherSpaceIds.value = mappings;
+});
+watch(() => [courseState.currentCourse.value?.id, courseState.filters.value.teacherId, courseState.filters.value.year, courseState.filters.value.semester], () => { reportOpen.value = false; reportResource.value = null; });
+watch(() => courseState.allResources.value, resources => { if (reportResource.value && !resources.some(resource => resource.id === reportResource.value?.id)) { reportOpen.value = false; reportResource.value = null; } });
+async function refreshCourse() { const id = courseContext.value?.courseId; if (id) await courseState.loadCourse(id); await retryLoad(); }
+async function openCourseContribution() {
+  const id = courseLibraryId.value, generation = ++contributionGeneration;
+  if (!id) return;
+  try {
+    const [courses, teachers] = await Promise.all([Promise.all((['大一','大二','大三','大四','其他'] as Grade[]).map(grade => api.listCourses(id,grade))), api.listTeachers(id)]);
+    if (generation !== contributionGeneration || id !== courseLibraryId.value) return;
+    contributionCourses.value = courses.flat();
+    const current = courseState.currentCourse.value;
+    if (current && !contributionCourses.value.some(course => course.id === current.id)) contributionCourses.value.push(current);
+    contributionTeachers.value = teachers; contributionOpen.value = true;
+  } catch { if (generation === contributionGeneration) courseNotice.value = '贡献信息不可用，请重试。'; }
+}
+function openCourseResource(resource: Resource) { const course = contributionCourses.value.find(c => c.id === resource.courseId) ?? courseState.currentCourse.value; const id = course && courseContext.value?.library?.gradeSpaceIds[course.grade]; if (id) void router.push({ name: 'page', params: { spaceId: id, pageId: resource.pageId } }); }
+function onCourseCreated(course: Course) { if (course.libraryId === courseLibraryId.value) contributionCourses.value = [...contributionCourses.value.filter(c => c.id !== course.id),course]; }
+function onTeacherCreated(teacher: Teacher) { if (teacher.libraryId === courseLibraryId.value) contributionTeachers.value = [...contributionTeachers.value.filter(t => t.id !== teacher.id),teacher]; }
+async function onCourseRegistered(result: RegisterResult) {
+  if (!contributionCourses.value.some(course => course.id === result.resource.courseId)) return;
+  courseNotice.value = result.indexSync === 'pending' ? '资料已登记，课程索引待同步。' : '资料已登记。';
+  if (result.resource.courseId === courseContext.value?.courseId) await refreshCourse();
+}
+async function onCourseSaved(entity: (Course | Resource) & { indexSync: 'synced' | 'pending' }) {
+  courseNotice.value = entity.indexSync === 'pending' ? '元数据已保存，课程索引待同步。' : '元数据已保存。';
+  if ('grade' in entity) {
+    const target = courseContext.value?.library?.gradeSpaceIds[entity.grade];
+    if (target && target !== route.params.spaceId) { await router.replace({ name: 'page', params: { spaceId: target, pageId: entity.indexPageId } }); return; }
+  }
+  await refreshCourse();
+}
+function beginReport(resource: Resource) { if (courseState.allResources.value.some(r => r.id === resource.id)) { reportResource.value = resource; reportOpen.value = true; } }
+const canMaintainCurrent = computed(() => Boolean(courseContext.value?.canMaintain || (registeredResource.value && registeredResource.value.contributorId === wiki.currentUser.id)));
+function openMaintenance(fresh = false) {
+  if (!courseState.currentCourse.value || !canMaintainCurrent.value) return;
+  if (fresh || !maintenanceCourse.value) {
+    maintenanceCourse.value = courseState.currentCourse.value;
+    maintenanceResource.value = registeredResource.value;
+    maintenanceTeachers.value = [...courseState.libraryTeachers.value, ...courseState.teachers.value, ...contributionTeachers.value]
+      .filter((teacher,index,all) => teacher.libraryId === courseLibraryId.value && all.findIndex(item => item.id === teacher.id) === index);
+  }
+  maintenanceOpen.value = true;
+}
+async function freshMaintenanceSession() { maintenanceOpen.value = false; await refreshCourse(); maintenanceSession.value++; openMaintenance(true); }
+watch([() => route.query.courseMaintain, () => courseState.currentCourse.value?.id], ([request,id]) => {
+  if (request === '1' && id && courseContext.value?.canMaintain) { openMaintenance(); void router.replace({ query: { ...route.query,courseMaintain: undefined } }); }
+});
+async function downloadCourseResources(ids: string[]) {
+  if (downloadLoading.value) return;
+  const selected = [...new Set(ids)];
+  const admitted = courseState.allResources.value.filter(resource => selected.includes(resource.id));
+  if (!selected.length) return;
+  if (selected.length > 20) { courseNotice.value = '每批最多选择 20 项资料。'; return; }
+  if (!courseState.library.value?.enabled || courseState.library.value.attachmentMode !== 'verified') { courseNotice.value = '附件平台授权尚未验证，暂不可下载原文件。'; return; }
+  if (admitted.length !== selected.length) { courseNotice.value = '资料不可用或无权访问。'; return; }
+  if (admitted.reduce((total,resource) => total+resource.sizeBytes,0) > 100*1024*1024) { courseNotice.value = '所选原文件总量超过 100 MiB，请减少选择。'; return; }
+  downloadLoading.value = true; courseNotice.value = '';
+  try { await downloadController.save(selected,downloadSignal.signal); courseNotice.value = '完整文件已交给浏览器保存。'; }
+  catch (error) { if ((error as Error).name !== 'AbortError') { courseNotice.value = (error as { status?:number }).status === 404 ? '资料不可用或无权访问，未保存文件。' : '下载失败，未保存文件，请重试。'; await courseState.loadCourse(courseContext.value?.courseId ?? ''); } }
+  finally { downloadLoading.value = false; }
+}
+async function removeRegisteredResource() {
+  const resource = registeredResource.value;
+  if (!resource || !wiki.isPlatformAdmin) return;
+  const generation = courseContextGeneration, originRoute = route.fullPath;
+  const destination = { spaceId: courseSpaceId.value, pageId: courseState.currentCourse.value?.indexPageId };
+  if (!destination.spaceId || !destination.pageId) return;
+  const isCurrent = () => generation === courseContextGeneration && originRoute === route.fullPath;
+  const reason = window.prompt('移除此登记资料的原因（保留原文件及登记历史）'); if (!reason?.trim()) return;
+  try {
+    await api.removeCourseResource(resource.id,{ expectedVersion:resource.version,reason:reason.trim() });
+    if (!isCurrent()) return;
+    courseNotice.value = '登记已移除，原文件和历史保留。';
+    await router.replace({ name:'page',params:destination });
+  } catch { if (isCurrent()) courseNotice.value = '移除失败，请刷新后重试。'; }
+}
+onBeforeUnmount(() => { courseContextGeneration++; teacherGeneration++; contributionGeneration++; downloadSignal.abort(); downloadController.cancel(); });
+
 /* ---------- 编辑/查看合一：有权限时直接在当前页编辑（对标腾讯文档） ---------- */
 const pageEditor = usePageEditor();
 const {
@@ -103,10 +237,12 @@ const isCollabDoc = computed(() => page.value?.collabMode !== 'normal');
 /** 个人空间文档：只有我可编辑查看，不显示协作类入口 */
 const isPersonalDoc = computed(() => (space.value ? isPersonalSpace(space.value) : false));
 const pageIdForPresence = computed(() => page.value?.id ?? '');
+const pagePresenceEnabled = computed(() => !courseContextLoading.value && !courseContextError.value && !isRegisteredCourse.value
+  && Boolean(page.value?.id) && canView.value && isSharedPage.value && isCollabDoc.value);
 const pagePresence = usePagePresence({
   pageId: pageIdForPresence,
   // 仅共享在线文档（collab）建立在线通道；普通（normal）文档/私密/指定人文档不暴露在线状态
-  enabled: computed(() => Boolean(page.value?.id) && canView.value && isSharedPage.value && isCollabDoc.value),
+  enabled: pagePresenceEnabled,
   user: () => ({
     id: wiki.currentUser.id,
     name: wiki.currentUser.name,
@@ -114,9 +250,9 @@ const pagePresence = usePagePresence({
   }),
 });
 watch(
-  [() => page.value?.id, isSharedPage, isCollabDoc],
-  ([id]) => {
-    if (id && isSharedPage.value && isCollabDoc.value) pagePresence.start();
+  [pageIdForPresence, pagePresenceEnabled],
+  ([id, enabled]) => {
+    if (id && enabled) pagePresence.start();
     else pagePresence.stop();
   },
   { immediate: true }
@@ -270,9 +406,23 @@ const commentsSidebarRef = ref<InstanceType<typeof CommentSidebar> | null>(null)
 /** 页面/文档级评论栏（演示文稿/流程图/协同表格）：收起把手上显示评论数用 */
 const pageLevelCommentsRef = ref<{ count: number } | null>(null);
 
+let focusedQaLink = '';
+function focusQaLink() {
+  const id = route.query.comment;
+  if(typeof id !== 'string' || !/^cmt-[a-zA-Z0-9_-]+$/.test(id)) return;
+  const key = `${page.value?.id}:${id}`;
+  if(focusedQaLink === key || !commentsSidebarRef.value) return;
+  focusedQaLink = key;
+  ensureCommentsPanelOpen();
+  const annotation = docAnnotations.value.find(item => item.commentId === id);
+  if(annotation) focusAnchorComment(annotation);
+  else commentsSidebarRef.value.focusComment(id);
+}
 function onCommentsAnnotationsLoaded(list: PageAnnotation[]) {
   docAnnotations.value = list;
+  void nextTick(focusQaLink);
 }
+watch(() => route.query.comment, () => { void nextTick(focusQaLink); });
 
 async function refreshAnnotations() {
   if (commentsVisible.value && commentsSidebarRef.value) {
@@ -738,7 +888,7 @@ const outlineColRef = ref<HTMLElement | null>(null);
 const commentsColRef = ref<HTMLElement | null>(null);
 
 /** 共享在线文档的查看页 = 编辑态（Tiptap 协同编辑器） */
-const isEditorHost = computed(() => Boolean(canEdit.value && isCollabDoc.value));
+const isEditorHost = computed(() => Boolean(canEdit.value && isCollabDoc.value && !isRegisteredCourse.value && !courseContextLoading.value && !courseContextError.value));
 const slidesEditorMode = computed(() => isEditorHost.value && page.value?.pageType === 'slides');
 /** 全部幻灯片页 id（页面级评论的页码反查与兜底展示用） */
 /**
@@ -855,11 +1005,13 @@ function readTocCollapsed(): boolean {
   try { return localStorage.getItem('iwiki-toc-collapsed') === '1'; } catch { return false; }
 }
 function toggleToc() {
-  tocCollapsed.value = !tocCollapsed.value;
+  coursePanels.outline.value = !coursePanels.outline.value;
+  if (isRegisteredCourse.value) return;
   try { localStorage.setItem('iwiki-toc-collapsed', tocCollapsed.value ? '1' : '0'); } catch { /* ignore */ }
 }
 
 const commentsCollapsed = ref(readCommentsCollapsed());
+const coursePanels = useCourseReadingPanels(isRegisteredCourse, tocCollapsed, commentsCollapsed);
 function readCommentsCollapsed(): boolean {
   try { return localStorage.getItem('iwiki-comments-collapsed') === '1'; } catch { return false; }
 }
@@ -890,11 +1042,12 @@ const commentsFabVisible = computed(
  * 窄屏（≤900px）两栏退化为「大纲横条 + 评论覆盖式抽屉」，收起状态没有意义，
  * 因此在窄屏下一律按展开处理，避免桌面端遗留的收起状态把内容藏掉。
  */
-const outlineCollapsed = computed(() => tocCollapsed.value && !narrowViewport.value);
-const commentsCollapsedEffective = computed(() => commentsCollapsed.value && !narrowViewport.value);
+const outlineCollapsed = computed(() => coursePanels.outline.value && !narrowViewport.value);
+const commentsCollapsedEffective = computed(() => coursePanels.comments.value && !narrowViewport.value);
 
 function setCommentsCollapsed(next: boolean) {
-  commentsCollapsed.value = next;
+  coursePanels.comments.value = next;
+  if (isRegisteredCourse.value) return;
   try { localStorage.setItem('iwiki-comments-collapsed', next ? '1' : '0'); } catch { /* ignore */ }
 }
 
@@ -1197,12 +1350,12 @@ function onEditorComment(payload: { text: string; anchorJson: string }) {
 }
 
 /** 输入卡 ✅：创建评论 + 锚点批注（body 为空，只记位置） */
-async function submitPendingAnchor(content: string) {
+async function submitPendingAnchor(content: string, commentType: 'comment' | 'question' = 'comment') {
   const pending = pendingAnchor.value;
   const current = page.value;
   if (!pending || !current) return;
   try {
-    const { comment } = await api.createPageComment(current.id, content);
+    const { comment } = await api.createPageComment(current.id, content, null, commentType);
     const draft = pending.draft;
     await api.createPageAnnotation(current.id, {
       quote: draft.text,
@@ -1226,7 +1379,7 @@ async function submitPendingAnchor(content: string) {
 /** 评论栏收起/移动端抽屉关闭时，先展开再定位，保证用户看得到结果 */
 function ensureCommentsPanelOpen() {
   if (narrowViewport.value) mobileCommentsOpen.value = true;
-  else if (commentsCollapsed.value) setCommentsCollapsed(false);
+  else if (commentsCollapsedEffective.value) setCommentsCollapsed(false);
 }
 
 /** 点正文红虚线 / 评论卡引用：滚动正文到锚点 + 短暂强调 + 评论栏定位 */
@@ -1489,6 +1642,11 @@ function openChild(child: { spaceId: string; id: string }) {
 
 function onMarkdownNavigate(path: string) {
   const clean = path.split('?')[0].split('#')[0];
+  const controlledFile = clean.match(/^\/(?:api|iwiki-api)\/course-resources\/resources\/([^/]+)\/file\/?$/);
+  if (controlledFile && courseContext.value?.library) {
+    try { void downloadCourseResources([decodeURIComponent(controlledFile[1])]); } catch { courseNotice.value = '文件链接无效。'; }
+    return;
+  }
   // 附件/上传文件下载链接：直接走浏览器下载，不走 SPA 路由
   // （生产环境路径带 /iwiki-api 前缀，故按 /uploads/files/ 片段识别）
   if (clean.startsWith('/api/uploads/') || clean.includes('/uploads/files/')) {
@@ -1773,12 +1931,12 @@ function formatReadTime(readAt: string): string {
       </aside>
 
       <!-- 中栏：正文（阅读渲染 / 协同编辑器） -->
-      <div class="doc-page__main" :class="{ 'doc-page__main--wide': page.pageType === 'slides' }">
+      <div class="doc-page__main" :class="{ 'doc-page__main--wide': page.pageType === 'slides', 'doc-page__main--course': isRegisteredCourse }">
         <PermissionGate v-if="!canView" :page="page" />
         <article
           v-else-if="space"
           class="doc-article iwiki-animate-in"
-          :class="{ 'doc-article--nocopy': disableCopyOn, 'doc-article--wide': page.pageType === 'slides' }"
+          :class="{ 'doc-article--nocopy': disableCopyOn, 'doc-article--wide': page.pageType === 'slides', 'doc-article--course': isRegisteredCourse }"
         >
         <!-- 演示文稿编辑态：整行隐藏（标题以首页为准，操作按钮传送到 PPT 工具栏右侧） -->
         <header
@@ -1800,7 +1958,7 @@ function formatReadTime(readAt: string): string {
             <!-- 标题：协同文档编辑态由编辑器区统一展示；阅读态显示 h1。
                  普通（normal）文档没有内嵌编辑器，即使可编辑也始终显示 h1，避免标题凭空消失。
                  标题与正文同用文档字体（含 default 档）：标题是文档内容，两端呈现必须一致 -->
-            <h1 v-if="!canEdit || !isCollabDoc" class="doc-article__title" :data-doc-font="docFont || undefined">{{ page.title }}</h1>
+            <h1 v-if="!isRegisteredCourse && (!canEdit || !isCollabDoc)" class="doc-article__title" :data-doc-font="docFont || undefined">{{ page.title }}</h1>
             <!-- 演示文稿：标题以首页标题为准，且要把标题区空间让给画布 -->
             <div v-if="!(isEditorHost && page.pageType === 'slides')" class="doc-article__meta">
               <PageTypeBadge :type="page.pageType" />
@@ -1967,9 +2125,19 @@ function formatReadTime(readAt: string): string {
           <span v-for="n in 24" :key="n" class="doc-article__watermark-line">{{ watermarkText }}</span>
         </div>
 
+        <div v-if="courseContext?.library && courseState.currentCourse.value" class="course-host-actions">
+          <button type="button" @click="openCourseContribution">贡献资料</button>
+          <button v-if="canMaintainCurrent" type="button" @click="openMaintenance()">{{ registeredResource ? '维护资料信息' : '维护课程信息' }}</button>
+          <button v-if="canMaintainCurrent" type="button" @click="freshMaintenanceSession">刷新后新建编辑会话</button>
+          <template v-if="isRegisteredCourse"><button type="button" :disabled="!courseState.selectedCount.value || downloadLoading" @click="downloadCourseResources([...courseState.selection.value.selectedIds])">{{ downloadLoading ? '正在生成完整文件…' : `下载所选（${courseState.selectedCount.value}）` }}</button><button v-if="downloadLoading" type="button" @click="downloadController.cancel">取消下载</button><span>每批最多 20 项，原文件及 ZIP 各不超过 100 MiB</span></template>
+          <template v-if="registeredResource"><button type="button" :disabled="downloadLoading || courseState.library.value?.attachmentMode !== 'verified'" @click="downloadCourseResources([registeredResource.id])">下载原文件</button><button type="button" @click="beginReport(registeredResource)">举报资料</button><button v-if="wiki.isPlatformAdmin" type="button" @click="removeRegisteredResource">移除登记</button><span>使用原生文档阅读；未提供兼容预览的格式可下载原文件。</span></template>
+        </div>
+        <p v-if="courseContext?.library && courseNotice" class="course-host-notice" role="status">{{ courseNotice }}</p>
+        <p v-if="courseContext?.kind === 'resource' && courseState.downloadNotice.value" class="course-host-notice" role="status">{{ courseState.downloadNotice.value }}</p>
+        <CourseOriginalPreview v-if="registeredResource && !courseContextLoading && !courseContextError && !isEditorHost" :key="registeredResource.id + ':' + registeredResource.version" :resource="registeredResource" :client="api" :enabled="Boolean(courseState.library.value?.enabled && courseState.library.value.attachmentMode === 'verified')" @download="downloadCourseResources([$event])" />
         <!-- 共享在线文档（collab）：有权限时正文即编辑器；普通文档走独立编辑页 -->
         <div
-          v-if="canEdit && isCollabDoc"
+          v-if="isEditorHost"
           ref="editorHostRef"
           class="doc-article__editor-host"
           @mouseover="onDocBodyMouseOver"
@@ -1999,7 +2167,11 @@ function formatReadTime(readAt: string): string {
             @mouseout="onDocBodyMouseOut"
             @mouseleave="scheduleGlossaryHide()"
           >
-          <p v-if="resolving && !page.content" class="doc-article__loading">正在加载文档…</p>
+          <p v-if="courseContextLoading" class="doc-article__loading" role="status">正在确认文档内容…</p>
+          <p v-else-if="courseContextError" class="doc-article__loading" role="alert">文档内容加载失败，请刷新重试。</p>
+          <CourseDocumentContent v-else-if="isRegisteredCourse && courseState.currentCourse.value" :course="courseState.currentCourse.value" :focused-kind="courseResourceRoute.focusedKind.value" :root-space-id="courseContext?.library?.rootSpaceId" @focus-kind-changed="courseResourceRoute.setFocusedKind" @view-changed="scheduleToc" :teachers="courseState.teachers.value" :resources="courseState.resources.value" :space-id="courseSpaceId" :teacher-space-ids="teacherSpaceIds" :selected-ids="courseState.selection.value.selectedIds" :downloadable-ids="courseState.downloadableIds.value" :year-options="courseState.yearOptions.value" :filters="courseState.filters.value" :notice="courseState.selection.value.notice || courseState.downloadNotice.value || undefined" :index-sync="courseState.indexSync.value ?? undefined" @filters-changed="courseState.setFilters" @toggle-resource="courseState.toggleResource" @clear-selection="courseState.clearSelection" @download="downloadCourseResources" @report="beginReport" @open-document="openCourseResource" />
+          <p v-else-if="isRegisteredCourse" class="doc-article__loading" :role="!courseContext?.library || courseState.error.value ? 'alert' : 'status'">{{ !courseContext?.library ? '课程资源库不可用，课程索引保持只读。' : courseState.error.value || '正在加载课程资料…' }}</p>
+          <p v-else-if="resolving && !page.content" class="doc-article__loading">正在加载文档…</p>
           <CanvasViewer v-else-if="page.pageType === 'canvas'" :config="page.pageConfig" />
           <DiagramViewer v-else-if="page.pageType === 'diagram'" :config="page.pageConfig" />
           <TableViewer v-else-if="page.pageType === 'table'" :config="page.pageConfig" :content="page.content" />
@@ -2061,7 +2233,7 @@ function formatReadTime(readAt: string): string {
 
         <!-- 子文档：飞书式「本页目录」，按需加载、可续拉，不整屏罗列 -->
         <section
-          v-if="childPages.length || loadingChildren || hasMoreChildren"
+          v-if="!isRegisteredCourse && (childPages.length || loadingChildren || hasMoreChildren)"
           class="doc-children"
         >
           <header class="doc-children__head">
@@ -2363,9 +2535,25 @@ function formatReadTime(readAt: string): string {
     @copy="annotationLayer.copySelection"
     @cut="annotationLayer.cutSelection"
   />
+  <CourseContributionModal v-model:open="contributionOpen" :client="api" :library="courseContext?.library ?? null"
+    :courses="contributionCourses" :teachers="contributionTeachers" :initial-course-id="courseContext?.courseId ?? undefined"
+    @course-created="onCourseCreated" @teacher-created="onTeacherCreated" @registered="onCourseRegistered" @open-resource="openCourseResource" />
+  <CourseMaintenanceModal v-if="maintenanceCourse && canView" :key="maintenanceSession" v-model:open="maintenanceOpen" :client="api"
+    :library="courseContext?.library ?? null" :course="maintenanceCourse" :resource="maintenanceResource" :teachers="maintenanceTeachers" @saved="onCourseSaved" />
+  <ResourceReportModal v-model:open="reportOpen" :client="api" :resource="reportResource" @reported="courseNotice = '举报已提交，资料不会因此自动隐藏。'" />
 </template>
 
 <style scoped>
+.doc-page__main.doc-page__main--course { padding: 1rem 1.5rem 3rem; }
+.doc-article.doc-article--course, .doc-article--course .doc-article__body { max-width: 100%; }
+.doc-article--course .doc-article__header { margin-bottom: .75rem; padding-bottom: .5rem; }
+.doc-article--course .doc-article__fav { margin: 0 0 .75rem; }
+.doc-article--course .course-host-actions { margin: .75rem 0; }
+.course-host-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:16px 0; color:#7183a7; font-size:13px; }
+.course-host-actions button { padding:8px 13px; border:1px solid #b7d9ff; border-radius:6px; background:#fff; color:#087bff; font:inherit; cursor:pointer; }
+.course-host-actions button:disabled { opacity:.5; cursor:default; }
+.course-host-actions button:focus-visible { outline:3px solid #087bff; outline-offset:3px; }
+.course-host-notice { color:#526f9b; padding:12px; background:#eff7fd; overflow-wrap:anywhere; }
 .doc-page {
   position: relative;
   min-height: calc(100vh - var(--iwiki-header-h));

@@ -3,6 +3,7 @@ import { mkdirSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import * as sqliteVec from 'sqlite-vec';
+import { initCourseSchema } from '../services/course-resources/schema.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.IWIKI_DATA_DIR ?? join(__dirname, '../../data');
@@ -318,6 +319,7 @@ export function initSchema() {
   ensureUserOnboardingColumns();
   ensurePlatformAdminsTable();
   ensureCommentParentColumn();
+  ensureDiscussionSchema();
   ensurePlatformSettingsTable();
   ensureSpacePersonalColumns();
   ensureTeamAccessTables();
@@ -344,6 +346,7 @@ export function initSchema() {
   ensureCodeWikiProUsageTable();
   ensureTeamJoinTables();
   ensureGlossaryTermsTable();
+  initCourseSchema(db);
 }
 
 /**
@@ -358,6 +361,35 @@ function ensureCommentParentColumn() {
     );
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_page_comments_parent ON page_comments(parent_id)');
+}
+
+/** Additive migration: legacy comments remain ordinary comments. */
+function ensureDiscussionSchema() {
+  const cols = db.prepare('PRAGMA table_info(page_comments)').all() as { name: string }[];
+  if (!cols.some((column) => column.name === 'comment_type')) {
+    db.exec("ALTER TABLE page_comments ADD COLUMN comment_type TEXT NOT NULL DEFAULT 'comment' CHECK (comment_type IN ('comment', 'question'))");
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_page_comments_questions ON page_comments(comment_type, created_at DESC);
+    CREATE TABLE IF NOT EXISTS topic_discussions (
+      id TEXT PRIMARY KEY,
+      topic TEXT NOT NULL CHECK (topic IN ('research', 'postgraduate', 'career')),
+      hash TEXT NOT NULL,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      quote TEXT NOT NULL DEFAULT '',
+      anchor_json TEXT NOT NULL DEFAULT '',
+      resolved INTEGER NOT NULL DEFAULT 0 CHECK (resolved IN (0, 1)),
+      comment_type TEXT NOT NULL DEFAULT 'comment' CHECK (comment_type IN ('comment', 'question')),
+      parent_id TEXT REFERENCES topic_discussions(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_topic_discussions_topic ON topic_discussions(topic, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_topic_discussions_parent ON topic_discussions(parent_id);
+    CREATE INDEX IF NOT EXISTS idx_topic_discussions_questions ON topic_discussions(comment_type, created_at DESC);
+  `);
 }
 
 /**
@@ -512,7 +544,17 @@ function ensureAssignmentColumns() {
  * - 白名单收敛为创建者本人（清掉历史遗留的其他人白名单，防白名单污染）。
  * 幂等：仅处理仍为 public 的 Agent 笔记；用户手动公开的非 Agent 文档不受影响。
  */
-export function ensureAgentNotesPrivate(): number {
+/** Actorless migrations must preserve registered source access until an authenticated repair. */
+export function assertActorlessCourseAccessRepair(pageIds: string[]): void {
+  if (!pageIds.length || !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='course_courses'").get()) return;
+  const referenced=db.prepare(`SELECT 1 FROM course_courses WHERE index_page_id=?
+    UNION ALL SELECT 1 FROM course_resources WHERE page_id=?
+    UNION ALL SELECT 1 FROM course_teachers WHERE page_id=? LIMIT 1`);
+  if (pageIds.some(id=>referenced.get(id,id,id))) {
+    throw Object.assign(new Error('自动权限修复涉及课程登记或教师引用，请由真实操作账号执行安全修复或迁移；修改未保存'),{status:409,code:'CONFLICT'});
+  }
+}
+export function ensureAgentNotesPrivate(onAccessChanged?: (pageIds:string[])=>void): number {
   // 识别所有 Agent 笔记（按固定署名头，不限可见性——private+白名单污染同样处理）
   const notes = db
     .prepare(
@@ -524,6 +566,13 @@ export function ensureAgentNotesPrivate(): number {
   if (!notes.length) return 0;
 
   const ids = notes.map((n) => n.id);
+  const changedIds=notes.filter(note=>Boolean(db.prepare(`SELECT 1 FROM pages p JOIN spaces s ON s.id=p.space_id
+    WHERE p.id=? AND (p.visibility != CASE WHEN s.is_personal=1 THEN 'private' ELSE 'public' END
+      OR EXISTS(SELECT 1 FROM page_allowed_users a WHERE a.page_id=p.id AND (s.is_personal!=1 OR a.user_id!=p.editor_id))
+      OR (s.is_personal=1 AND NOT EXISTS(SELECT 1 FROM page_allowed_users a WHERE a.page_id=p.id AND a.user_id=p.editor_id))
+      OR EXISTS(SELECT 1 FROM page_allowed_teams a WHERE a.page_id=p.id)
+      OR EXISTS(SELECT 1 FROM access_grants a WHERE a.page_id=p.id))`).get(note.id))).map(note=>note.id);
+  if (!onAccessChanged) assertActorlessCourseAccessRepair(changedIds);
   const inClauses = ids.map(() => '?').join(',');
   const args = [...ids];
 
@@ -555,6 +604,7 @@ export function ensureAgentNotesPrivate(): number {
       setVis.run(note.id);
       restoreOwner.run(note.id);
     }
+    onAccessChanged?.(changedIds);
   });
   run();
   console.log(`[migrate] ${notes.length} 篇 Agent 笔记已按空间语义收敛：页面级例外授权清空，个人空间笔记仅创建者可见`);
@@ -942,6 +992,13 @@ function ensureSpaceIsRootColumn() {
 
 /** 旧版本创建个人子空间时没有继承个人空间标记，启动时自动修正整棵子树。 */
 function backfillPersonalSubSpaces() {
+  // This repair has no operation actor. Reject only real access changes to module references.
+  const changedSpaces=db.prepare(`WITH RECURSIVE personal_tree(id,owner_id) AS (
+    SELECT id,owner_id FROM spaces WHERE is_personal=1 AND parent_id IS NULL AND owner_id IS NOT NULL
+    UNION ALL SELECT child.id,personal_tree.owner_id FROM spaces child JOIN personal_tree ON child.parent_id=personal_tree.id
+  ) SELECT s.id FROM spaces s JOIN personal_tree t ON t.id=s.id WHERE s.parent_id IS NOT NULL
+    AND (s.is_personal!=1 OR s.visibility!='private' OR s.owner_id IS NOT t.owner_id)`).all() as {id:string}[];
+  assertActorlessCourseAccessRepair(changedSpaces.flatMap(space=>(db.prepare('SELECT id FROM pages WHERE space_id=?').all(space.id) as {id:string}[]).map(page=>page.id)));
   db.exec(`
     WITH RECURSIVE personal_tree(id, owner_id) AS (
       SELECT id, owner_id

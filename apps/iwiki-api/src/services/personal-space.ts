@@ -1,4 +1,5 @@
-import { db } from '../db/init.js';
+import { runHostSpaceAccessMutation } from './course-resources/managed-page-policy.js';
+import { db, assertActorlessCourseAccessRepair } from '../db/init.js';
 import { getDefaultTeamId } from './default-team.js';
 import { getAllowedUserIds, setAllowedUsers } from './permission.js';
 
@@ -14,12 +15,14 @@ export function ensurePersonalSpace(userId: string, userName: string) {
   const now = new Date().toISOString().slice(0, 10);
 
   if (existing) {
+    runHostSpaceAccessMutation({userId},id,()=>{
     db.prepare('UPDATE spaces SET name = ?, owner_id = ?, is_personal = 1 WHERE id = ?').run(
       displayName,
       userId,
       id
     );
     setAllowedUsers('space', id, [userId]);
+    });
     return id;
   }
 
@@ -36,7 +39,7 @@ export function isPersonalSpaceRow(row: { is_personal?: number | null; owner_id?
 }
 
 /** 修复历史数据中个人空间标记与 owner */
-export function repairPersonalSpaces() {
+export function repairPersonalSpaces(actor?: {userId:string}) {
   const rows = db
     .prepare(
       `SELECT id, owner_id FROM spaces
@@ -50,6 +53,13 @@ export function repairPersonalSpaces() {
       : null;
     const ownerId = row.owner_id ?? ownerFromId;
     if (!ownerId) continue;
+    const currentSpace=db.prepare('SELECT is_personal,owner_id,visibility FROM spaces WHERE id=?').get(row.id) as {is_personal:number;owner_id:string|null;visibility:string};
+    const current = getAllowedUserIds('space', row.id);
+    if (!actor && (currentSpace.is_personal!==1 || currentSpace.owner_id!==ownerId || currentSpace.visibility!=='private' || !current.includes(ownerId))) {
+      const ids=(db.prepare('SELECT id FROM pages WHERE space_id=?').all(row.id) as {id:string}[]).map(page=>page.id);
+      assertActorlessCourseAccessRepair(ids);
+    }
+    runHostSpaceAccessMutation(actor,row.id,()=>{
     db.prepare(
       'UPDATE spaces SET is_personal = 1, owner_id = ?, visibility = ?, description = ? WHERE id = ?'
     ).run(ownerId, 'private', '个人私密文稿', row.id);
@@ -58,7 +68,7 @@ export function repairPersonalSpaces() {
      * 这个修复每次进站都会跑一遍，原先等于定期把 owner 授权出去的人全部清掉；
      * 现在个人空间里的文档也要能分享给别人看，空间白名单必须留住这些人。
      */
-    const current = getAllowedUserIds('space', row.id);
     if (!current.includes(ownerId)) setAllowedUsers('space', row.id, [...current, ownerId]);
+    });
   }
 }

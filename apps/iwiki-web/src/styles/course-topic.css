@@ -1,0 +1,10 @@
+/* Shared visual language of the delivered research and postgraduate topics. */
+:root {
+  --course-topic-blue: #3567d5;
+  --course-topic-ink: #25334b;
+  --course-topic-muted: #8490a3;
+  --course-topic-line: #e8edf3;
+  --course-topic-wash: #f7f9fc;
+  --course-topic-soft: #eaf1ff;
+  --course-topic-font: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
