@@ -64,7 +64,7 @@ function openSection(section: HomeSection) {
 .home__qa:hover { transform:translateY(-2px); box-shadow:0 8px 22px #415ca112; }
 .home__qa:focus-visible { outline:3px solid var(--iwiki-primary); outline-offset:4px; }
 .home__qa strong { display:block; font-size:22px; margin-bottom:6px; }
-.home__qa small { color:var(--iwiki-muted); font-size:14px; }
+.home__qa small { color:var(--iwiki-fg-secondary); font-size:14px; }
 .home__qa-icon { width:58px; height:58px; border-radius:18px; background:#e1e8ff; color:#4464c8; display:grid; place-content:center; font-size:32px; font-weight:700; position:relative; }
 .home__qa-icon span { position:absolute; right:6px; bottom:5px; font-size:17px; }
 .home__qa-arrow { margin-left:auto; color:#4464c8; font-size:24px; }
@@ -173,6 +173,16 @@ function openSection(section: HomeSection) {
 .home-notice p { margin: 0 0 24px; color: var(--iwiki-fg-secondary); font-size: 14px; line-height: 1.7; }
 .home-notice form { display: flex; justify-content: flex-end; }
 .home-notice__close { padding: 8px 16px; border: 0; border-radius: 7px; background: var(--iwiki-primary); color: #fff; font: inherit; cursor: pointer; }
+@media (min-width: 601px) and (max-height: 850px) {
+  .home { padding: 24px; }
+  .home__qa { min-height: 88px; padding: 15px 24px; margin-bottom: 18px; }
+  .home__qa-icon { width: 52px; height: 52px; }
+  .home__grid { gap: 18px; }
+  .home-card { min-height: 185px; padding: 24px; }
+  .home-card__icon { width: 48px; height: 48px; margin-bottom: 14px; }
+  .home-card__icon svg { width: 28px; height: 28px; }
+  .home-card__title { font-size: 23px; }
+}
 @media (max-width: 600px) {
   .home { padding: 20px 18px 72px; align-content: start; }
   .home__grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }

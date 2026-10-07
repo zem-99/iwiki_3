@@ -28,7 +28,7 @@
     const existing=D.directions[id];
     D.directions[id]={...existing,name,english:'RESEARCH DIRECTION',color:['systems','cloud','logs','wasm'].includes(id)?'green':'violet',icon:'network',subtitle:definition,definition,intro,
       example:{title:exampleText,text:intro,steps:['现实问题','可观察的证据','可验证的判断'],caption:''},
-      questions:[{title:exampleText,term:'任务与问题定义',text:'先把想得到的结果说清楚，再区分输入数据、需要预测或分析的对象，以及结果如何判断。'+intro,paper:papers[0]},{title:'已有方法在哪些条件下会不够用？',term:'假设、数据与适用范围',text:'研究通常从现有方法的一个限制出发。读论文时检查数据是否完整、标签是否可靠、环境是否变化，并区分作者解决的具体困难和仍未解决的部分。',paper:papers[1]},{title:'怎样检查结果确实有用，而不是看起来合理？',term:'评价、基线与复现',text:'把提出的方法与简单基线放在相同任务中比较。除了模型分数，还要看错误案例、实验数据来源、运行成本和对真实使用条件的要求。教学例子只能帮助理解，不能替代实验。',related}],
+      questions:[{title:exampleText,term:'任务与问题定义',text:'先把想得到的结果说清楚，再区分输入数据、需要预测或分析的对象，以及结果如何判断。'+intro,paper:papers[0]},{title:'已有方法在哪些条件下会不够用？',term:'假设、数据与适用范围',text:'研究通常从现有方法的一个限制出发。读论文时检查数据是否完整、标签是否可靠、环境是否变化，并区分作者解决的具体困难和仍未解决的部分。',paper:papers[1]},{title:'怎样检查结果确实有用，而不是看起来合理？',term:'评价、基线与复现',text:'把提出的方法与简单基线放在相同任务中比较。除了模型分数，还要看错误案例、实验数据来源、运行成本和对真实使用条件的要求。',related}],
       papers:papers.filter(p=>D.papers[p]),
       prerequisites:[{name:'程序设计与数据处理',why:'能读取输入、检查数据并实现一个小型例子。',level:'先有基础'},{name:'相关领域的基本概念',why:entry,level:'先有基础',related},{name:'统计与实验评价',why:'理解训练和测试的区别，以及指标在衡量什么。',level:'边做边补'},{name:'论文使用的专门工具',why:'按选读工作补充工具，不要求先学完全部领域。',level:'按需深入'}],
       learning:[{name:'先说清一个问题',type:'教学入口',description:entry+'。先用例子描述希望解决的问题，而不是从模型名开始。',related,paper:papers[0]},{name:'带着输入和输出读一篇工作',type:'论文导读',description:'对照中文问题解释、术语和教学例子，再读原文摘要与方法图；标记自己不能理解的步骤。',paper:papers[1]||papers[0]},{name:'从一个小实验建立直觉',type:'阅读与验证',description:'检查第三篇工作提出的评价方法，尝试建立简单基线。尚无可读原文的条目不编造实验结论。',paper:papers[2]||papers[0]}],

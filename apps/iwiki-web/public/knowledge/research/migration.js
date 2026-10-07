@@ -59,7 +59,7 @@
     p.citations||=[];p.citations.push({teacher,block:sourceBlock});p.workType=id==='blockchain-book'?'学术著作':'论文';
     p.catalogueTitle=original;
   }));
-  D.migration={scope:'首版四位导师在学院官网的个人资料页：全部正文、论著清单、链接、图片及基本资料；外链保留，不代表递归采集外站内容。',captured:'2026-10-05',groupCounts:Object.fromEntries(Object.entries(P).map(([k,p])=>[k,p.blocks.length]))};
+  D.migration={scope:'首版四位导师在学院官网的个人资料页：全部正文、论著清单、链接、图片及基本资料；保留外链。',captured:'2026-10-05',groupCounts:Object.fromEntries(Object.entries(P).map(([k,p])=>[k,p.blocks.length]))};
   D.sources['hai-guidelines']={label:'Microsoft Research · Guidelines for Human-AI Interaction',url:'https://www.microsoft.com/en-us/research/publication/guidelines-for-human-ai-interaction/'};
   D.papers['hai-guidelines']={name:'人机协作设计指南',title:'人机协作设计指南：怎样让 AI 的能力、错误和控制方式更容易理解',original:'Guidelines for Human-AI Interaction',year:2019,venue:'CHI',category:'classic',teachers:[],directions:['hci'],topic:'hci',facet:'人机协作设计',source:'hai-guidelines',basis:'Microsoft Research 作者页面与原始论文摘要；教学例子为编辑补充',reason:'提供人机协作的经典设计视角。'};
 })();

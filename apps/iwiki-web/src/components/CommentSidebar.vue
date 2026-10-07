@@ -659,7 +659,7 @@ defineExpose({ reload: load, focusComment, count });
 </template>
 
 <style scoped>
-.cmt-side__type { display:flex; align-items:center; gap:8px; font-size:12px; margin-bottom:10px; color:var(--iwiki-muted); }
+.cmt-side__type { display:flex; align-items:center; gap:8px; font-size:12px; margin-bottom:10px; color:var(--iwiki-fg-secondary); }
 .cmt-side__type select { min-width:0; flex:1; padding:6px; border:1px solid var(--iwiki-border); border-radius:6px; color:var(--iwiki-fg); background:var(--iwiki-card); font:inherit; }
 .cmt-side {
   display: flex;

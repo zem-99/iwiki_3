@@ -25,7 +25,7 @@ function toggleArticle(id,force){const card=document.getElementById(id);if(!card
 function showRelated(id){toggleArticle(id,true);const card=document.getElementById(id);card.scrollIntoView({behavior:'smooth',block:'start'});card.classList.add('anchor-focus');setTimeout(()=>card.classList.remove('anchor-focus'),1900);}
 document.addEventListener('click',e=>{const expand=e.target.closest('[data-expand]'),related=e.target.closest('[data-related]'),source=e.target.closest('[data-source]');if(expand)toggleArticle(expand.dataset.expand);if(related)showRelated(related.dataset.related);if(source)openSource(source.dataset.source,source.dataset.block);});
 $('#expand-all').addEventListener('click',()=>{const expanded=$('#expand-all').getAttribute('aria-pressed')!=='true';articles.forEach(a=>toggleArticle(a.id,expanded));});
-$('#save-button').addEventListener('click',()=>{const saved=$('#save-button').getAttribute('aria-pressed')!=='true';$('#save-button').setAttribute('aria-pressed',String(saved));$('#save-button').innerHTML=saved?'<span>★</span>已收藏':'<span>☆</span>收藏';toast(saved?'已收藏（本次页面有效）':'已取消收藏');});
+$('#save-button').addEventListener('click',()=>{const saved=$('#save-button').getAttribute('aria-pressed')!=='true';$('#save-button').setAttribute('aria-pressed',String(saved));$('#save-button').innerHTML=saved?'<span>★</span>已收藏':'<span>☆</span>收藏';toast(saved?'已收藏':'已取消收藏');});
 $('#copy-link').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(location.href);toast('页面链接已复制，此地址可在本机打开。');}catch{toast('请复制地址栏中的页面链接。');}});
 
 // Complete source snapshots retain author, dates, all comments, links and images.
