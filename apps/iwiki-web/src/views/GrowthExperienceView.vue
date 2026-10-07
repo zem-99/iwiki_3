@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useWikiStore, type WikiPage } from '@/stores/wiki';
-import ResourceNotFound from '@/components/ResourceNotFound.vue';
 import {
   EXPERIENCE_FEATURED_CONFIG_KEY,
   EXPERIENCE_GUIDE_CONFIG_KEY,
@@ -76,6 +75,7 @@ async function loadExperience() {
   notFound.value = false;
   try {
     await wiki.ensureInitialized();
+    if (!spaceId.value) return;
     await wiki.loadSpaceTree(spaceId.value, { force: true });
     if (!wiki.getSpace(spaceId.value)) notFound.value = true;
   } catch {
@@ -136,10 +136,7 @@ function topicLabel(page: WikiPage) {
 </script>
 
 <template>
-  <div v-if="notFound" class="experience-view experience-view--state">
-    <ResourceNotFound title="成长经验库不存在或无权访问" />
-  </div>
-  <div v-else class="experience-view" :class="{ 'experience-view--embedded': props.embedded }">
+  <div class="experience-view" :class="{ 'experience-view--embedded': props.embedded }">
     <div class="experience-view__inner">
       <header class="experience-hero">
         <div>

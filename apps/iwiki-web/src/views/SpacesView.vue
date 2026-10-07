@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
 import { useWikiUiStore } from '@/stores/wiki-ui';
 import { useSpacesHome } from '@/composables/wiki/useSpacesHome';
@@ -16,6 +16,7 @@ import { isGrowthExperienceSpace } from '@/constants/growth-experience';
 type TabKey = 'recent' | 'owned' | 'shared';
 
 const ui = useWikiUiStore();
+const route = useRoute();
 const router = useRouter();
 const { wiki, recentRead, formatReadTime, openPage } = useSpacesHome();
 const { showModal: showCreate, name: newName, openModal, closeModal, submit: createSpace } =
@@ -25,6 +26,9 @@ const favoriteStore = useFavoriteStore();
 const recentReadStore = useRecentReadStore();
 const growthExperienceSpace = computed(() =>
   wiki.getRootSharedSpaces().find((space) => isGrowthExperienceSpace(space))
+);
+const showGrowthExperience = computed(
+  () => route.query.view === 'growth-experience' || Boolean(growthExperienceSpace.value)
 );
 
 const tab = ref<TabKey>('recent');
@@ -236,8 +240,8 @@ const greetingHint = computed(() => {
 
 <template>
   <GrowthExperienceView
-    v-if="growthExperienceSpace"
-    :space-id-override="growthExperienceSpace.id"
+    v-if="showGrowthExperience"
+    :space-id-override="growthExperienceSpace?.id"
     embedded
   />
   <div v-else class="home iwiki-animate-in">
