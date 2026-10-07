@@ -39,12 +39,10 @@ export function growthGuideLocation(key: ExperienceGuideKey, pages: readonly Wik
 interface GrowthRepository {
   ensureInitialized(): Promise<unknown>;
   getRootSharedSpaces(): { id: string; name: string }[];
-  loadSpaceTree(id: string, options: { force: boolean }): Promise<boolean>;
-  getPagesBySpaceRecursive(id: string): WikiPage[];
-  canViewPage(page: WikiPage): boolean;
+  getSpaceTree(id: string): Promise<{ pages: WikiPage[] }>;
 }
 
-/** Merge only permitted roots; failed loads must never expose previously cached documents. */
+/** The tree endpoint filters current permissions. Use its snapshot, never the upsert-only wiki cache. */
 export async function loadGrowthExperience(wiki: GrowthRepository, requestedSpace: unknown = ''): Promise<{ pages: WikiPage[]; error: string }> {
   await wiki.ensureInitialized();
   let roots = wiki.getRootSharedSpaces().filter(isGrowthExperienceSpace);
@@ -55,8 +53,8 @@ export async function loadGrowthExperience(wiki: GrowthRepository, requestedSpac
     roots = roots.filter(s => s.id === requestedSpace);
   }
   const results = await Promise.allSettled(roots.map(async root => {
-    if (!await wiki.loadSpaceTree(root.id, { force: true })) throw new Error('目录加载失败');
-    return wiki.getPagesBySpaceRecursive(root.id).filter(page => wiki.canViewPage(page));
+    const snapshot = await wiki.getSpaceTree(root.id);
+    return snapshot.pages;
   }));
   const pages = new Map<string, WikiPage>();
   for (const result of results) if (result.status === 'fulfilled') {

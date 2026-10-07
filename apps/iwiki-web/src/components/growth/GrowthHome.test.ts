@@ -116,11 +116,12 @@ function repository() {
   const loaded: string[] = [];
   return { loaded, ensureInitialized: async () => {},
     getRootSharedSpaces: () => [{ id: 'one', name: '成长经验' }, { id: 'two', name: '学生成长经验库' }, { id: 'other', name: '技术部' }],
-    loadSpaceTree: async (id: string) => { loaded.push(id); return true; },
-    getPagesBySpaceRecursive: (id: string) => [page(`${id}-visible`, 'study', { spaceId: id }), page(`${id}-hidden`, 'study', { visibility: 'private', spaceId: id })],
-    canViewPage: (p: WikiPage) => p.visibility === 'public' };
+    getSpaceTree: async (id: string) => {
+      loaded.push(id);
+      return { space: { id, name: '成长经验', description: '', updatedAt: '2026-10-07', visibility: 'public', allowedUserIds: [], isRoot: true }, childSpaces: [], pages: [page(`${id}-visible`, 'study', { spaceId: id })] };
+    } };
 }
-test('growth loading merges all permitted matching roots and filters private pages without touching unrelated libraries', async () => {
+test('growth loading merges current server-filtered snapshots without touching unrelated libraries', async () => {
   const repo = repository();
   const result = await module.loadGrowthExperience(repo);
   assert.deepEqual(repo.loaded, ['one', 'two']);
@@ -136,7 +137,8 @@ test('unknown or inaccessible explicit roots never fetch a tree or reuse cached 
 });
 test('a failed root load returns only successful roots with a visible retry error', async () => {
   const repo = repository();
-  repo.loadSpaceTree = async id => { if (id === 'two') throw new Error('denied'); return true; };
+  const getTree = repo.getSpaceTree;
+  repo.getSpaceTree = async id => { if (id === 'two') throw new Error('denied'); return getTree(id); };
   const result = await module.loadGrowthExperience(repo);
   assert.deepEqual(result.pages.map((p: WikiPage) => p.id), ['one-visible']);
   assert.ok(result.error);
