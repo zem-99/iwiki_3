@@ -98,6 +98,9 @@ export interface KnowledgeTargetDto {
 export interface ResearchDirectionDto {
   id: string;
   name: string;
+  definition: string;
+  summary: string;
+  href: string | null;
   plainDescription: string;
   undergraduateWork: string;
   prerequisites: string;
@@ -173,6 +176,16 @@ export interface ActivityDto {
   startsAt: string | null;
   endsAt: string | null;
   status: ActivityStatus;
+  cancelledFromStatus: Exclude<ActivityStatus, 'cancelled'> | null;
+  englishTitle: string;
+  subtitle: string;
+  organizer: string;
+  tags: string[];
+  facts: string[];
+  officialUrl: string | null;
+  deadline: string;
+  period: string;
+  statusLabel: string;
   createdByUserId: string;
   canEdit: boolean;
   version: number;
@@ -190,6 +203,8 @@ export interface ProjectDto {
   href: string;
   pageId: string | null;
   documentUrl: string | null;
+  tags: string[];
+  roles: Array<{ name: string; count: number }>;
   createdByUserId: string;
   canEdit: boolean;
   version: number;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { MeetingScheduleDto } from '@/types/research-space';
-import { copyMeetingCode, isPublicMeetingCurrent, meetingAccessLabel, meetingCalendarFilename, meetingCalendarIcs, meetingModeLabel, meetingOccursToday, meetingTimeLabel } from './meetings-view-model';
+import { copyMeetingCode, isMeetingUpcoming, isPublicMeetingCurrent, isPublicMeetingVisible, meetingAccessLabel, meetingCalendarFilename, meetingCalendarIcs, meetingModeLabel, meetingOccursToday, meetingTimeLabel } from './meetings-view-model';
 
 const meeting = (overrides: Partial<MeetingScheduleDto> = {}): MeetingScheduleDto => ({
   id: 'meeting-fixture',
@@ -36,6 +36,15 @@ test('keeps only active, public meetings inside their validity range', () => {
   assert.equal(isPublicMeetingCurrent(meeting({ validFrom: '2026-10-06' }), '2026-10-05'), false);
   assert.equal(isPublicMeetingCurrent(meeting({ validUntil: '2026-10-04' }), '2026-10-05'), false);
   assert.equal(isPublicMeetingCurrent(meeting({ validFrom: '2026-10-05', validUntil: '2026-10-05' }), '2026-10-05'), true);
+});
+
+test('showcase keeps unended public meetings, including upcoming schedules', () => {
+  assert.equal(isPublicMeetingVisible(meeting({ validFrom: '2026-10-09', validUntil: '2026-10-09' }), '2026-10-06'), true);
+  assert.equal(isMeetingUpcoming(meeting({ validFrom: '2026-10-09', validUntil: '2026-10-09' }), '2026-10-06'), true);
+  assert.equal(isPublicMeetingVisible(meeting({ validUntil: '2026-10-04' }), '2026-10-06'), false);
+  assert.equal(isPublicMeetingVisible(meeting({ status: 'inactive' }), '2026-10-06'), false);
+  assert.equal(isPublicMeetingVisible(meeting({ isPublic: false }), '2026-10-06'), false);
+  assert.equal(isMeetingUpcoming(meeting({ validFrom: '2026-10-05' }), '2026-10-06'), false);
 });
 
 test('formats weekly time, meeting mode, and public audience label', () => {

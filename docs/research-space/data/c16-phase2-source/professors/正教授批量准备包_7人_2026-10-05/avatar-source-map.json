@@ -1,0 +1,51 @@
+[
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "name": "陈武辉",
+    "officialRemoteUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/%E9%99%88%E6%AD%A6%E8%BE%892_0.jpg?itok=WMVafkgR",
+    "localFile": "assets/avatars/159.jpg",
+    "note": "C15 avatarUrl 使用 http/https 官方远程地址；本地图片仅作后续上传/失效兜底。"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "name": "黄翰",
+    "officialRemoteUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/%E9%BB%84%E7%BF%B0.jpg?itok=-a0JiJLS",
+    "localFile": "assets/avatars/1052.jpg",
+    "note": "C15 avatarUrl 使用 http/https 官方远程地址；本地图片仅作后续上传/失效兜底。"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "name": "黄华威",
+    "officialRemoteUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/TTT07479.jpg?itok=hRTe5A7C",
+    "localFile": "assets/avatars/161.jpg",
+    "note": "C15 avatarUrl 使用 http/https 官方远程地址；本地图片仅作后续上传/失效兜底。"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "name": "吴嘉婧",
+    "officialRemoteUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/2769e108-9ff3-431a-8e04-8a53b7a55abe_1.jpg?itok=VIZdKWGq",
+    "localFile": "assets/avatars/162.jpg",
+    "note": "C15 avatarUrl 使用 http/https 官方远程地址；本地图片仅作后续上传/失效兜底。"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "name": "余阳",
+    "officialRemoteUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/%E4%BD%99%E9%98%B33.jpg?itok=pMaiveiN",
+    "localFile": "assets/avatars/163.jpg",
+    "note": "C15 avatarUrl 使用 http/https 官方远程地址；本地图片仅作后续上传/失效兜底。"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-100",
+    "name": "郑子彬",
+    "officialRemoteUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/%E9%83%91%E5%AD%90%E5%BD%AC_0.jpg?itok=IFxeXGlr",
+    "localFile": "assets/avatars/100.jpg",
+    "note": "C15 avatarUrl 使用 http/https 官方远程地址；本地图片仅作后续上传/失效兜底。"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-696",
+    "name": "周育人",
+    "officialRemoteUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/%E5%91%A8%E8%82%B2%E4%BA%BA.jpg?itok=Nj2dnpGl",
+    "localFile": "assets/avatars/696.jpg",
+    "note": "C15 avatarUrl 使用 http/https 官方远程地址；本地图片仅作后续上传/失效兜底。"
+  }
+]

@@ -25,6 +25,7 @@ import {
   withCreatorAllowed,
 } from '../services/permission.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
+import { isResearchSpaceAdmin } from '../services/research-space/universal-document-adapter.js';
 import {
   collectSpaceSubtreeIds,
   countVisiblePagesByRoot,
@@ -532,7 +533,7 @@ router.post('/', authMiddleware, (req, res) => {
       effectiveAllowed = withCreatorAllowed(userId, parent.allowedUserIds);
       effectiveAllowedTeams = [];
     }
-  } else if (!isPlatformAdmin(userId)) {
+  } else if (!isPlatformAdmin(userId) && !isResearchSpaceAdmin(userId)) {
     // 多根空间模式：普通用户可创建自己的「私密知识库」（根空间）。
     // 创建共享公开知识库仍需管理员/用户组管理员权限。
     const wantsPersonal =
@@ -597,7 +598,7 @@ router.put('/:spaceId', authMiddleware, (req, res) => {
   }
   const space = mapSpace(row);
   const userId = req.user!.id;
-  if (!canManageSpace(space, userId)) {
+  if (!canManageSpace(space, userId) && !(isResearchSpaceAdmin(userId) && !space.isPersonal && !space.parentId)) {
     res.status(403).json({ error: '无权编辑该空间' });
     return;
   }

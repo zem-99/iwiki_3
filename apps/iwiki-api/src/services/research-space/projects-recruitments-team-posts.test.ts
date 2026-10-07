@@ -11,27 +11,31 @@ const service = await import('./projects-recruitments-team-posts.js');
 const publicCatalog = await import('./competitions-activities.js');
 const now = '2026-10-04T00:00:00.000Z';
 initSchema();
-db.prepare('INSERT INTO users (id,name) VALUES (?,?),(?,?),(?,?)').run('admin-c06','Admin','prof-c06','Professor','student-c06','Student');
+db.prepare('INSERT INTO users (id,name) VALUES (?,?),(?,?),(?,?),(?,?)').run('admin-c06','Admin','prof-c06','Professor','student-c06','Student','publisher-c06','Publisher');
 db.prepare('INSERT INTO research_space_admins (user_id,created_at) VALUES (?,?)').run('admin-c06', now);
+db.prepare("INSERT INTO research_space_role_memberships (user_id,role,added_by,created_at) VALUES (?,'content_publisher',?,?)").run('publisher-c06', 'admin-c06', now);
 db.prepare(`INSERT INTO research_professors (id,user_id,name,created_at,updated_at) VALUES (?,?,?,?,?),(?,?,?,?,?)`)
   .run('professor-c06','prof-c06','Professor',now,now,'professor-other-c06',null,'Other Professor',now,now);
+db.prepare('INSERT INTO teams (id,name) VALUES (?,?)').run('team-c06','Research');
+db.prepare('INSERT INTO spaces (id,team_id,name,updated_at) VALUES (?,?,?,?)').run('space-c06','team-c06','Research',now);
+db.prepare('INSERT INTO pages (id,space_id,title,editor_id,updated_at,page_type,visibility) VALUES (?,?,?,?,?,?,?)').run('activity-page-c06','space-c06','Activity','admin-c06',now,'universal','public');
 
 after(() => { db.close(); rmSync(dataDir, { recursive: true, force: true }); });
 
-test('professor can create only their own planned project and project updates emit transactional events', () => {
-  assert.throws(() => service.createProject({ title: 'Forbidden', professorId: 'professor-other-c06' }, 'prof-c06'), (error: unknown) => error instanceof Error && error.message.includes('lead'));
-  const created = service.createProject({ title: 'Project One', professorId: 'professor-c06' }, 'prof-c06');
+test('project ACL and project updates emit transactional events', () => {
+  assert.throws(() => service.createProject({ title: 'Forbidden', professorId: 'professor-other-c06' }, 'prof-c06'), (error: unknown) => (error as { code?: string }).code === 'FORBIDDEN');
+  const created = service.createProject({ title: 'Project One', professorId: 'professor-c06' }, 'admin-c06');
   assert.equal(created.status, 'planned');
   assert.equal(created.href, `/research/projects/${created.id}`);
   assert.throws(() => service.getProject(created.id, 'student-c06'), (error: unknown) => error instanceof Error && error.message.includes('无权'));
-  const active = service.updateProject(created.id, { expectedVersion: 1, status: 'active' }, 'prof-c06');
+  const active = service.updateProject(created.id, { expectedVersion: 1, status: 'active' }, 'admin-c06');
   assert.equal(active.version, 2);
   const event = db.prepare('SELECT event_type,aggregate_version,professor_id,payload_json FROM research_domain_events WHERE aggregate_id=?').get(created.id) as { event_type: string; aggregate_version: number; professor_id: string; payload_json: string };
   assert.equal(event.event_type, 'project.activated');
   assert.equal(event.aggregate_version, 2);
   assert.equal(event.professor_id, 'professor-c06');
   assert.equal(JSON.parse(event.payload_json).operation, 'update');
-  assert.throws(() => service.updateProject(created.id, { status: 'planned' }, 'prof-c06'), (error: unknown) => error instanceof Error && error.message.includes('不能从 active'));
+  assert.throws(() => service.updateProject(created.id, { status: 'planned' }, 'admin-c06'), (error: unknown) => error instanceof Error && error.message.includes('不能从 active'));
 });
 
 test('recruitment transitions are idempotent and each lifecycle event matches the business version', () => {
@@ -81,7 +85,9 @@ test('team posts validate target, author permissions, extensible roles, and stat
   const closed = service.updateTeamPost(post.id, { expectedVersion: 1, status: 'closed' }, 'student-c06');
   assert.equal(closed.status, 'closed');
   assert.throws(() => service.updateTeamPost(post.id, { status: 'open' }, 'student-c06'), (error: unknown) => error instanceof Error && error.message.includes('不能从 closed'));
-  assert.throws(() => service.createTeamPost({ title: 'Broken target', targetType: 'project', projectId: 'missing', neededRoles: [] }, 'student-c06'), /project target/);
+  const standalone = service.createTeamPost({ title: 'Standalone post', targetType: 'project', projectId: 'missing', neededRoles: [] }, 'student-c06');
+  assert.equal(standalone.targetType, 'other');
+  assert.equal(standalone.target, null);
 });
 
 test('competitions and activities expose authenticated catalog CRUD with frozen status rules', () => {
@@ -90,7 +96,7 @@ test('competitions and activities expose authenticated catalog CRUD with frozen 
   assert.equal(competition.status, 'active');
   assert.equal(publicCatalog.listCompetitions({ pagination }, 'student-c06').items[0]?.id, competition.id);
   assert.throws(() => publicCatalog.createCompetition({ name: 'No permission' }, 'student-c06'), /管理员/);
-  const activity = publicCatalog.createActivity({ title: 'Open Day', activityType: 'activity', sourceName: 'Lab', startsAt: '2026-11-01T00:00:00Z' }, 'admin-c06');
+  const activity = publicCatalog.createActivity({ title: 'Open Day', activityType: 'activity', sourceName: 'Lab', pageId: 'activity-page-c06', startsAt: '2026-11-01T00:00:00Z' }, 'admin-c06');
   assert.equal(activity.status, 'draft');
   assert.equal(publicCatalog.listActivities({ pagination }, 'student-c06').items.some((item) => item.id === activity.id), false);
   const published = publicCatalog.updateActivity(activity.id, { expectedVersion: 1, status: 'published' }, 'admin-c06');
@@ -100,6 +106,78 @@ test('competitions and activities expose authenticated catalog CRUD with frozen 
   assert.throws(() => publicCatalog.updateActivity(activity.id, { status: 'draft' }, 'admin-c06'), /不能从 published 变为 draft/);
   assert.equal(publicCatalog.updateActivity(activity.id, { status: 'ended' }, 'admin-c06').status, 'ended');
   assert.equal((db.prepare('SELECT published_at FROM research_activities WHERE id=?').get(activity.id) as { published_at: string }).published_at, publishedAt);
+
+  const sourcePending = publicCatalog.createActivity({
+    title: '微信竞赛来源（标题待同步）· 图灵',
+    activityType: 'competition',
+    sourceName: '图灵',
+    pageId: 'activity-page-c06',
+    sourceSystem: 'c16-wechat-source-pending',
+    externalKey: 'wechat-turing-pending',
+  }, 'admin-c06');
+  publicCatalog.updateActivity(sourcePending.id, { expectedVersion: 1, status: 'published' }, 'admin-c06');
+  const formalFeed = publicCatalog.listActivities({ pagination }, 'student-c06');
+  assert.equal(formalFeed.items.some((item) => item.id === sourcePending.id), false);
+  assert.equal(formalFeed.items.some((item) => item.id === activity.id), true);
+});
+
+test('one-step recruitment publishing creates the project relation and supports optional universal documents', () => {
+  const withoutDocument = service.createPublishedProjectRecruitment({
+    professorId: 'professor-c06',
+    title: 'Project without document',
+    requirements: 'TypeScript',
+    deadlineAt: '2026-12-31',
+  }, 'admin-c06');
+  assert.equal(withoutDocument.project.status, 'active');
+  assert.equal(withoutDocument.project.pageId, null);
+  assert.equal(withoutDocument.recruitment.status, 'published');
+  assert.equal(withoutDocument.recruitment.project?.id, withoutDocument.project.id);
+  assert.deepEqual(withoutDocument.project.professors.map((item) => item.id), ['professor-c06']);
+
+  const withDocument = service.createPublishedProjectRecruitment({
+    professorId: 'professor-c06',
+    title: 'Project with document',
+    pageId: 'activity-page-c06',
+  }, 'admin-c06');
+  assert.equal(withDocument.project.documentUrl, '/space/space-c06/page/activity-page-c06');
+});
+
+test('expired published recruitment is ended and removed from the open-project projection inputs', () => {
+  const created = service.createPublishedProjectRecruitment({
+    professorId: 'professor-c06',
+    title: 'Expired recruitment',
+    deadlineAt: '2026-09-30',
+  }, 'admin-c06');
+  assert.equal(service.endExpiredRecruitments(db, now), 1);
+  assert.equal(service.getRecruitment(created.recruitment.id, 'admin-c06').status, 'ended');
+  const event = db.prepare("SELECT payload_json FROM research_domain_events WHERE aggregate_id=? AND event_type='project.updated' ORDER BY created_at DESC LIMIT 1").get(created.recruitment.id) as { payload_json: string };
+  assert.equal(JSON.parse(event.payload_json).operation, 'recruitment.expired');
+});
+
+test('editing a published project recruitment updates and removes its optional document binding atomically', () => {
+  const created = service.createPublishedProjectRecruitment({
+    professorId: 'professor-c06', title: 'Editable recruitment', pageId: 'activity-page-c06',
+  }, 'admin-c06');
+  const updated = service.updatePublishedProjectRecruitment(created.recruitment.id, {
+    title: 'Editable recruitment updated', pageId: null, expectedVersion: created.recruitment.version,
+  }, 'admin-c06');
+  assert.equal(updated.project.title, 'Editable recruitment updated');
+  assert.equal(updated.project.pageId, null);
+  assert.equal(updated.recruitment.title, 'Editable recruitment updated');
+});
+
+test('the content publisher can edit and withdraw a published project recruitment from its card', () => {
+  const created = service.createPublishedProjectRecruitment({
+    professorId: 'professor-c06', title: 'Publisher-owned recruitment', pageId: 'activity-page-c06',
+  }, 'publisher-c06');
+  assert.equal(created.recruitment.canEdit, true);
+  const updated = service.updatePublishedProjectRecruitment(created.recruitment.id, {
+    title: 'Publisher-owned recruitment updated', expectedVersion: created.recruitment.version,
+  }, 'publisher-c06');
+  assert.equal(updated.recruitment.title, 'Publisher-owned recruitment updated');
+  const withdrawn = service.withdrawRecruitment(updated.recruitment.id, 'publisher-c06');
+  assert.equal(withdrawn.status, 'withdrawn');
+  assert.equal(service.getProject(created.project.id, 'publisher-c06').status, 'cancelled');
 });
 
 test('expired open team posts read as closed and have a persistence maintenance hook', () => {

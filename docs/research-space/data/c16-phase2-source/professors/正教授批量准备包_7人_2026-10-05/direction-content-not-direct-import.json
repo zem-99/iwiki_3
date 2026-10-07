@@ -1,0 +1,92 @@
+[
+  {
+    "externalKey": "direction:llm-agents",
+    "name": "大模型与智能体",
+    "definition": "",
+    "intro": "",
+    "prerequisites": [],
+    "sortOrderSuggested": 10,
+    "note": "来源于导师结构化资料的方向标签。正式导入必须先按名称查询当前方向表：存在则复用，不存在才新增。"
+  },
+  {
+    "externalKey": "direction:software-code",
+    "name": "软件工程与代码分析",
+    "definition": "",
+    "intro": "",
+    "prerequisites": [],
+    "sortOrderSuggested": 20,
+    "note": "来源于导师结构化资料的方向标签。正式导入必须先按名称查询当前方向表：存在则复用，不存在才新增。"
+  },
+  {
+    "externalKey": "direction:blockchain-web3",
+    "name": "区块链与Web3",
+    "definition": "",
+    "intro": "",
+    "prerequisites": [],
+    "sortOrderSuggested": 30,
+    "note": "来源于导师结构化资料的方向标签。正式导入必须先按名称查询当前方向表：存在则复用，不存在才新增。"
+  },
+  {
+    "externalKey": "direction:computer-vision",
+    "name": "计算机视觉",
+    "definition": "",
+    "intro": "",
+    "prerequisites": [],
+    "sortOrderSuggested": 40,
+    "note": "来源于导师结构化资料的方向标签。正式导入必须先按名称查询当前方向表：存在则复用，不存在才新增。"
+  },
+  {
+    "externalKey": "direction:ai-health",
+    "name": "智能医疗",
+    "definition": "",
+    "intro": "",
+    "prerequisites": [],
+    "sortOrderSuggested": 50,
+    "note": "来源于导师结构化资料的方向标签。正式导入必须先按名称查询当前方向表：存在则复用，不存在才新增。"
+  },
+  {
+    "externalKey": "direction:ai-optimization",
+    "name": "智能算法优化",
+    "definition": "",
+    "intro": "",
+    "prerequisites": [],
+    "sortOrderSuggested": 60,
+    "note": "来源于导师结构化资料的方向标签。正式导入必须先按名称查询当前方向表：存在则复用，不存在才新增。"
+  },
+  {
+    "externalKey": "direction:systems-cloud-edge",
+    "name": "系统/云边端计算",
+    "definition": "",
+    "intro": "",
+    "prerequisites": [],
+    "sortOrderSuggested": 70,
+    "note": "来源于导师结构化资料的方向标签。正式导入必须先按名称查询当前方向表：存在则复用，不存在才新增。"
+  },
+  {
+    "externalKey": "direction:system-security",
+    "name": "系统网络安全",
+    "definition": "",
+    "intro": "",
+    "prerequisites": [],
+    "sortOrderSuggested": 80,
+    "note": "来源于导师结构化资料的方向标签。正式导入必须先按名称查询当前方向表：存在则复用，不存在才新增。"
+  },
+  {
+    "externalKey": "direction:algorithm-design-analysis",
+    "name": "算法设计与分析",
+    "definition": "",
+    "intro": "",
+    "prerequisites": [],
+    "sortOrderSuggested": 90,
+    "note": "来源于导师结构化资料的方向标签。正式导入必须先按名称查询当前方向表：存在则复用，不存在才新增。"
+  },
+  {
+    "externalKey": "direction:evolutionary-algorithms",
+    "name": "演化算法",
+    "definition": "",
+    "intro": "",
+    "prerequisites": [],
+    "sortOrderSuggested": 100,
+    "note": "来源于导师结构化资料的方向标签。正式导入必须先按名称查询当前方向表：存在则复用，不存在才新增。"
+  }
+]

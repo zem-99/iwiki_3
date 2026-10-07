@@ -21,6 +21,7 @@ import type {
   ResearchApiErrorBody,
   ResearchCapabilitiesDto,
   ResearchDirectionDto,
+  ResearchGroupDto,
   ResearchPermissionUserDto,
   ResearchRole,
   TeamPostDto,
@@ -91,7 +92,11 @@ function write<T>(path: string, method: 'POST' | 'PATCH', payload: Record<string
 }
 
 export const researchSpaceApi = {
+  getShowcasePage(pageId: string) {
+    return request<Record<string, unknown>>(`${BASE}/showcase/pages/${encodeURIComponent(pageId)}`);
+  },
   getCompetitionCatalog() { return get<{ technology: import('@/types/research-space').CatalogCompetition[]; nonTechnology: import('@/types/research-space').CatalogCompetition[]; notices: import('@/types/research-space').CatalogNotice }>('/competition-catalog'); },
+  getCompetitionTimeline() { return get<import('@/types/research-space').CompetitionTimelineItem[]>('/competition-timeline'); },
   getCapabilities() { return get<ResearchCapabilitiesDto>('/capabilities'); },
   searchPermissionUsers(q: string) {
     return get<ResearchPermissionUserDto[]>('/permissions/users', { q });
@@ -148,8 +153,20 @@ export const researchSpaceApi = {
   getMeetings(query: MeetingListQuery = {}) {
     return get<PageResult<MeetingScheduleDto>>('/meetings', query);
   },
+  getResearchGroups(query: { page?: number; pageSize?: number; status?: 'active' | 'inactive' } = {}) {
+    return get<PageResult<ResearchGroupDto>>('/groups', query);
+  },
   getMeeting(meetingId: string) {
     return get<MeetingScheduleDto>(`/meetings/${encodeURIComponent(meetingId)}`);
+  },
+  createMeeting(payload: Record<string, unknown>) {
+    return write<MeetingScheduleDto>('/meetings', 'POST', payload);
+  },
+  updateMeeting(meetingId: string, payload: Record<string, unknown>) {
+    return write<MeetingScheduleDto>(`/meetings/${encodeURIComponent(meetingId)}`, 'PATCH', payload);
+  },
+  deactivateMeeting(meetingId: string, expectedVersion: number) {
+    return write<MeetingScheduleDto>(`/meetings/${encodeURIComponent(meetingId)}/disable`, 'POST', { expectedVersion });
   },
   getCompetitions(query: CompetitionListQuery = {}) {
     return get<PageResult<CompetitionDto>>('/competitions', query);
@@ -167,7 +184,8 @@ export const researchSpaceApi = {
   },
   createActivity(payload: Record<string, unknown>) { return write<ActivityDto>('/activities', 'POST', payload); },
   updateActivity(id: string, payload: Record<string, unknown>) { return write<ActivityDto>(`/activities/${encodeURIComponent(id)}`, 'PATCH', payload); },
-  setActivityStatus(id: string, status: ActivityDto['status'], expectedVersion: number) { return write<ActivityDto>(`/activities/${encodeURIComponent(id)}`, 'PATCH', { status, expectedVersion }); },
+  withdrawActivity(id: string, expectedVersion: number) { return write<ActivityDto>(`/activities/${encodeURIComponent(id)}/withdraw`, 'POST', { expectedVersion }); },
+  restoreActivity(id: string, expectedVersion: number) { return write<ActivityDto>(`/activities/${encodeURIComponent(id)}/restore`, 'POST', { expectedVersion }); },
   getProjects(query: ProjectListQuery = {}) {
     return get<PageResult<ProjectDto>>('/projects', query);
   },
@@ -183,6 +201,8 @@ export const researchSpaceApi = {
     return get<RecruitmentDto>(`/recruitments/${encodeURIComponent(recruitmentId)}`);
   },
   createRecruitment(payload: Record<string, unknown>) { return write<RecruitmentDto>('/recruitments', 'POST', payload); },
+  createPublishedProjectRecruitment(payload: Record<string, unknown>) { return write<{ project: ProjectDto; recruitment: RecruitmentDto }>('/project-recruitments', 'POST', payload); },
+  updatePublishedProjectRecruitment(id: string, payload: Record<string, unknown>) { return write<{ project: ProjectDto; recruitment: RecruitmentDto }>(`/project-recruitments/${encodeURIComponent(id)}`, 'PATCH', payload); },
   updateRecruitment(id: string, payload: Record<string, unknown>) { return write<RecruitmentDto>(`/recruitments/${encodeURIComponent(id)}`, 'PATCH', payload); },
   transitionRecruitment(id: string, action: 'publish' | 'end' | 'withdraw') { return request<RecruitmentDto>(`${BASE}/recruitments/${encodeURIComponent(id)}/${action}`, { method: 'POST' }); },
   getTeamPosts(query: TeamPostListQuery = {}) {

@@ -182,7 +182,7 @@ async function loadAdminList() {
   adminError.value = '';
   try {
     const [professorResult, directionResult, userResult] = await Promise.all([
-      researchSpaceApi.getProfessors({ page: 1, pageSize: 200, sort: 'name' }),
+      researchSpaceApi.getProfessors({ page: 1, pageSize: 200, sort: 'name', includeInactive: true }),
       researchSpaceApi.getDirections({ enabled: true, page: 1, pageSize: 200 }),
       researchSpaceApi.searchProfessorBindingUsers(''),
     ]);
@@ -210,7 +210,7 @@ function openCreateForm() {
   adminForm.value = { ...emptyAdminForm };
 }
 
-async function openEditForm(professor: ProfessorDto) {
+async function openEditForm(professor: Pick<ProfessorDto, 'id'>) {
   adminError.value = '';
   adminNotice.value = '';
   manualMarkdown.value = '';
@@ -236,6 +236,31 @@ async function openEditForm(professor: ProfessorDto) {
   } catch (error) {
     adminError.value = error instanceof Error ? error.message : '导师详情加载失败。';
   }
+}
+
+async function openProfessorEditorFromCard(event: Event, professor: ProfessorCardDto) {
+  event.stopPropagation();
+  if (!canManageProfessors.value) return;
+  showAdmin.value = true;
+  await Promise.all([loadAdminList(), openEditForm(professor)]);
+}
+
+function openWebsiteDocumentGeneration() {
+  adminError.value = '';
+  adminNotice.value = '';
+  if (!editingId.value) {
+    adminError.value = '请先保存导师基本信息，再从官网生成万能文档。';
+    return;
+  }
+  const homepage = adminForm.value.homepageUrl.trim();
+  try {
+    const url = new URL(homepage);
+    if (!['http:', 'https:'].includes(url.protocol)) throw new Error('unsupported protocol');
+  } catch {
+    adminError.value = '请先填写有效的官网链接（http:// 或 https://）。';
+    return;
+  }
+  adminNotice.value = '官网链接已就绪。官网读取、内容提取与标准万能文档生成将在下一步能力接入后执行；当前不会修改现有万能文档。';
 }
 
 function searchBindingUsers(value: string) {
@@ -307,6 +332,32 @@ async function saveProfessor() {
     adminError.value = error instanceof Error ? error.message : '导师保存失败，请稍后重试。';
   } finally {
     savingProfessor.value = false;
+  }
+}
+
+async function setProfessorStatus(professor: ProfessorDto, status: 'active' | 'inactive') {
+  if (status === 'inactive' && !window.confirm(`确认撤销“${professor.name}”吗？撤销后将不再在公开导师库展示。`)) return;
+  adminError.value = '';
+  adminNotice.value = '';
+  try {
+    await researchSpaceApi.updateProfessor(professor.id, { status, expectedVersion: professor.version });
+    adminNotice.value = status === 'inactive' ? `导师“${professor.name}”已撤销。` : `导师“${professor.name}”已恢复展示。`;
+    if (editingId.value === professor.id) openCreateForm();
+    await loadAdminList();
+    await loadProfessors();
+  } catch (error) {
+    adminError.value = error instanceof Error ? error.message : '导师状态更新失败，请稍后重试。';
+  }
+}
+
+async function revokeProfessorFromCard(event: Event, professor: ProfessorCardDto) {
+  event.stopPropagation();
+  if (!canManageProfessors.value) return;
+  try {
+    const detail = await researchSpaceApi.getProfessor(professor.id);
+    await setProfessorStatus(detail, 'inactive');
+  } catch (error) {
+    createError.value = error instanceof Error ? error.message : '导师撤销失败，请稍后重试。';
   }
 }
 
@@ -420,6 +471,10 @@ async function initializeManualBody(professor: ProfessorDto) {
               </datalist>
             </label>
             <label class="professor-admin__wide"><span>绑定现有万能文档 ID（可选；留空后可用下方按钮创建）</span><input v-model="adminForm.documentId" type="text" maxlength="200" placeholder="现有 universal page ID" /></label>
+            <section class="professor-admin__website-generator professor-admin__wide" aria-label="从官网生成万能文档">
+              <div><strong>从官网生成万能文档</strong><p>粘贴个人官网链接即可使用未来的自动生成流程。当前为入口预留，不会读取网页或修改现有文档。</p></div>
+              <button class="secondary-button" type="button" @click="openWebsiteDocumentGeneration">使用官网链接生成 →</button>
+            </section>
           </div>
           <fieldset v-if="adminDirections.length" class="professor-admin__directions">
             <legend>研究方向关联（勾选关联；单选主要方向）</legend>
@@ -469,6 +524,9 @@ async function initializeManualBody(professor: ProfessorDto) {
             </div>
             <div class="professor-admin__row-actions">
               <button type="button" class="text-action" @click="openEditForm(professor)">编辑</button>
+              <button type="button" class="text-action" :class="{ 'text-action--danger': professor.status === 'active' }" @click="setProfessorStatus(professor, professor.status === 'active' ? 'inactive' : 'active')">
+                {{ professor.status === 'active' ? '撤销' : '恢复展示' }}
+              </button>
               <button type="button" class="text-action" :disabled="docBusyId === professor.id" @click="ensureProfessorDocument(professor)">
                 {{ docBusyId === professor.id ? '处理中…' : (professor.document.state === 'missing' ? '创建万能文档' : '确认万能文档') }}
               </button>
@@ -559,6 +617,11 @@ async function initializeManualBody(professor: ProfessorDto) {
           <button v-if="professor.contactSummary" class="text-action" type="button" @click.stop="copyContact($event, professor)">{{ copiedId === professor.id ? '已复制' : '复制联络' }}</button>
         </div>
 
+        <div v-if="adminReady && canManageProfessors" class="professor-card__manage" @click.stop>
+          <button type="button" @click="openProfessorEditorFromCard($event, professor)">编辑导师</button>
+          <button type="button" class="professor-card__withdraw" @click="revokeProfessorFromCard($event, professor)">撤销导师</button>
+        </div>
+
         <div v-if="!professor.document.clickable" class="document-fallback" @click.stop>
           <span>{{ documentMessage(professor) }}</span>
           <button
@@ -626,9 +689,10 @@ async function initializeManualBody(professor: ProfessorDto) {
 .professor-card__opportunity > span:last-child { display: -webkit-box; overflow: hidden; color: var(--iwiki-fg-secondary); font-size: 0.8rem; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .professor-card__summary { display: -webkit-box; overflow: hidden; margin: 0; color: var(--iwiki-fg-secondary); font-size: 0.87rem; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .professor-card__footer { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: auto; padding-top: 0.75rem; border-top: 1px solid var(--iwiki-border); }
+.professor-card__manage { display: flex; flex-wrap: wrap; gap: .35rem; order: 41; margin-top: .55rem; }.professor-card__manage button { min-height: 1.8rem; padding: .15rem .46rem; border: 1px solid #bfd1eb; border-radius: .35rem; background: #f7faff; color: #3567b7; font: inherit; font-size: .7rem; line-height: 1.2; cursor: pointer; }.professor-card__manage button:hover { border-color: #749bd2; background: #edf4ff; }.professor-card__manage .professor-card__withdraw { border-color: #e5c4c4; background: #fffafb; color: #a24747; }
 .professor-card__contact { overflow: hidden; color: var(--iwiki-fg); font-size: 0.82rem; text-overflow: ellipsis; white-space: nowrap; }
 .professor-card__contact--muted { color: var(--iwiki-fg-secondary); }
-.text-action, .professor-card__homepage { flex: 0 0 auto; border: 0; background: transparent; color: var(--iwiki-primary); font: inherit; font-size: 0.8rem; text-decoration: none; cursor: pointer; }
+.text-action, .professor-card__homepage { flex: 0 0 auto; border: 0; background: transparent; color: var(--iwiki-primary); font: inherit; font-size: 0.8rem; text-decoration: none; cursor: pointer; }.professor-card__homepage { order: 40; }
 .text-action:hover, .professor-card__homepage:hover { text-decoration: underline; }
 .document-fallback { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.75rem; padding: 0.65rem 0.75rem; border-radius: var(--iwiki-radius); background: #fff8e8; color: #765414; font-size: 0.8rem; }
 .document-fallback__action { padding: 0; border: 0; background: transparent; color: var(--iwiki-primary); font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; }
@@ -649,6 +713,10 @@ async function initializeManualBody(professor: ProfessorDto) {
 }
 .professor-admin__grid textarea, .professor-admin__manual textarea { min-height: 4.4rem; resize: vertical; }
 .professor-admin__wide { grid-column: 1 / -1; }
+.professor-admin__website-generator { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .8rem .9rem; border: 1px dashed #9bb9df; border-radius: var(--iwiki-radius); background: #f7faff; }
+.professor-admin__website-generator strong { color: #285dab; font-size: .88rem; }
+.professor-admin__website-generator p { margin: .28rem 0 0; color: var(--iwiki-fg-secondary); font-size: .78rem; line-height: 1.5; }
+.professor-admin__website-generator .secondary-button { flex: 0 0 auto; min-height: 2.15rem; padding: .35rem .65rem; font-size: .78rem; }
 .professor-admin__directions { margin: 0.85rem 0 0; padding: 0.75rem 0.9rem; border: 1px solid var(--iwiki-border); border-radius: var(--iwiki-radius); }
 .professor-admin__directions legend { padding: 0 0.35rem; color: var(--iwiki-fg-secondary); font-size: 0.8rem; }
 .professor-admin__direction-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.2rem 0; }
@@ -667,6 +735,8 @@ async function initializeManualBody(professor: ProfessorDto) {
 .professor-admin__row-info > span { color: var(--iwiki-fg-secondary); font-size: 0.83rem; }
 .professor-admin__row-meta { font-size: 0.76rem !important; }
 .professor-admin__row-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.professor-admin__row-actions .text-action { min-height: 1.85rem; padding: .16rem .48rem; font-size: .72rem; line-height: 1.2; }
+.professor-admin__row-actions .text-action--danger { color: #ad4343; }
 .professor-admin__manual { border: 1px dashed var(--iwiki-border); border-radius: var(--iwiki-radius); padding: 0.75rem 0.9rem; }
 .professor-admin__manual summary { color: var(--iwiki-primary); font-size: 0.87rem; cursor: pointer; }
 .professor-admin__manual textarea { width: 100%; margin-top: 0.6rem; font-family: var(--iwiki-font-mono, monospace); }
@@ -674,11 +744,18 @@ async function initializeManualBody(professor: ProfessorDto) {
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 @media (max-width: 1050px) { .professor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 720px) {
-  .professors-toolbar { position: sticky; z-index: 2; top: 0; flex-direction: column; align-items: stretch; gap: 0.25rem; padding-top: 0.3rem; background: var(--iwiki-bg, var(--iwiki-card)); }
+  .professors-toolbar { position: sticky; z-index: 2; top: var(--iwiki-header-h, 3.25rem); flex-direction: column; align-items: stretch; gap: 0.25rem; padding-top: 0.3rem; background: var(--iwiki-bg, var(--iwiki-card)); }
   .professors-search { min-height: 2.9rem; }
   .opportunity-filter { min-height: 2.4rem; }
   .direction-filters { margin-top: 0.55rem; }
   .professor-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .professor-card { transition: none; } }
+/* PRD content surface: compact three-column library, shared with the VK document palette. */
+.research-page{width:min(100%,1020px);color:#25334b}.research-page__header{margin-bottom:22px}.research-page__header h1{color:#25334b;font-size:24px;letter-spacing:-.4px}.research-page__header p{color:#8490a3;font-size:13px}
+.professors-toolbar{padding:12px;border:1px solid #e8edf3;border-radius:9px;background:#f7f9fc}.professors-search{min-height:48px;border-color:#dfe6ef;border-radius:8px;box-shadow:0 2px 8px rgba(37,51,75,.025)}.professors-search input{font-size:13px}.opportunity-filter{padding:0 10px;color:#586a83;font-size:12px}
+.direction-filters{margin:13px 0 18px;gap:7px}.direction-filters button{min-height:34px;padding:7px 12px;border-color:#e3e9f1;border-radius:7px;color:#718198;font-size:11px}.direction-filters button.is-active{border-color:#3567d5;background:#3567d5}
+.professor-grid{gap:12px}.professor-card{gap:13px;padding:16px;border-color:#e4eaf3;border-radius:8px;box-shadow:0 3px 12px rgba(50,82,126,.045)}.professor-card--clickable:hover{transform:translateY(-2px);border-color:#9eb8df;box-shadow:0 10px 24px rgba(50,82,126,.12)}
+.professor-card__top{align-items:flex-start;gap:12px}.professor-card__avatar{width:58px;height:68px;border-radius:8px}.professor-card__name{color:#324c70;font-size:16px}.professor-card__title{margin-top:2px;color:#8490a3;font-size:10px;line-height:1.5;white-space:normal}.opportunity-badge{background:#eaf7ef;color:#277445;font-size:9px}.professor-card__directions{gap:5px}.professor-card__label{font-size:9px}.direction-tag{padding:4px 7px;border-radius:4px;background:#eef4fd;color:#5275a8;font-size:9px}.professor-card__opportunity{min-height:56px;padding:9px 10px;border-left-color:#7e9fd0;border-radius:0 6px 6px 0;background:#f8faff}.professor-card__opportunity strong{color:#4b6282;font-size:11px}.professor-card__opportunity>span:last-child,.professor-card__summary{color:#718198;font-size:10px;line-height:1.65}.professor-card__footer{padding-top:11px;border-top-color:#edf1f6}.professor-card__contact,.text-action,.professor-card__homepage{font-size:10px}
+@media(max-width:720px){.research-page{width:100%}.professors-toolbar{padding:9px}.professor-card__avatar{width:54px;height:64px}}
 </style>

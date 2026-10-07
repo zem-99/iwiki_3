@@ -277,6 +277,7 @@ export function ensureResearchSpaceSchema(database: Database.Database): void {
       starts_at TEXT,
       ends_at TEXT,
       status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'ended', 'cancelled')),
+      cancelled_from_status TEXT CHECK (cancelled_from_status IN ('draft', 'published', 'ended')),
       published_at TEXT,
       sort_order INTEGER NOT NULL DEFAULT 0,
       source_system TEXT NOT NULL DEFAULT 'manual',
@@ -547,6 +548,7 @@ export function ensureResearchSpaceSchema(database: Database.Database): void {
   const hasColumn = (table: string, column: string) =>
     (database.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some((item) => item.name === column);
   if (!hasColumn('research_activities', 'page_id')) database.exec('ALTER TABLE research_activities ADD COLUMN page_id TEXT REFERENCES pages(id) ON DELETE SET NULL');
+  if (!hasColumn('research_activities', 'cancelled_from_status')) database.exec("ALTER TABLE research_activities ADD COLUMN cancelled_from_status TEXT CHECK (cancelled_from_status IN ('draft', 'published', 'ended'))");
   if (!hasColumn('research_projects', 'page_id')) database.exec('ALTER TABLE research_projects ADD COLUMN page_id TEXT REFERENCES pages(id) ON DELETE SET NULL');
   if (!hasColumn('research_team_posts', 'target_id')) database.exec('ALTER TABLE research_team_posts ADD COLUMN target_id TEXT');
   if (!hasColumn('research_team_posts', 'association_type')) database.exec("ALTER TABLE research_team_posts ADD COLUMN association_type TEXT CHECK (association_type IN ('CATALOG_COMPETITION','ACTIVITY_POST'))");

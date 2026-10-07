@@ -72,7 +72,8 @@ test('professor and direction services validate CRUD, relations, filtering, visi
   assert.equal(publicList.items[0].document.state, 'missing');
   assert.equal(getProfessor(secondProfessor.id, 'admin-c04', db).status, 'inactive');
   assert.equal(getProfessor(secondProfessor.id, 'manager-c16', db).status, 'inactive');
-  assert.equal(listProfessors({ ...pagination }, 'manager-c16', db).items.some((item) => item.id === secondProfessor.id), true);
+  assert.equal(listProfessors({ ...pagination }, 'manager-c16', db).items.some((item) => item.id === secondProfessor.id), false);
+  assert.equal(listProfessors({ ...pagination, includeInactive: true }, 'manager-c16', db).items.some((item) => item.id === secondProfessor.id), true);
   assert.equal(searchProfessorBindingUsers('Professor Two', db)[0]?.boundProfessor, null);
 
   const changed = updateDirection(direction.id, { name: 'Systems & Biology', expectedVersion: direction.version }, 'admin-c04', db);
@@ -81,6 +82,15 @@ test('professor and direction services validate CRUD, relations, filtering, visi
   const changedProfessor = updateProfessor(professor.id, { name: 'Dr. Lin Updated', expectedVersion: linked.version }, 'admin-c04', db);
   assert.equal(changedProfessor.name, 'Dr. Lin Updated');
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM research_domain_events WHERE event_type = 'professor.renamed'").get() && (db.prepare("SELECT COUNT(*) AS count FROM research_domain_events WHERE event_type = 'professor.renamed'").get() as { count: number }).count, 1);
+
+  const withdrawnProfessor = updateProfessor(professor.id, { status: 'inactive', expectedVersion: changedProfessor.version }, 'admin-c04', db);
+  assert.equal(withdrawnProfessor.status, 'inactive');
+  assert.equal((db.prepare('SELECT status FROM research_professors WHERE id=?').get(professor.id) as { status: string }).status, 'inactive');
+  assert.equal(listProfessors({ ...pagination }, 'admin-c04', db).items.some((item) => item.id === professor.id), false);
+  assert.equal(listProfessors({ ...pagination, includeInactive: true }, 'admin-c04', db).items.some((item) => item.id === professor.id), true);
+  const restoredProfessor = updateProfessor(professor.id, { status: 'active', expectedVersion: withdrawnProfessor.version }, 'admin-c04', db);
+  assert.equal(restoredProfessor.status, 'active');
+  assert.equal(listProfessors({ ...pagination }, 'admin-c04', db).items.some((item) => item.id === professor.id), true);
 });
 
 test('professor and direction routes enforce authentication/admin access and return contract DTOs', async () => {

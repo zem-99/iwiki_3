@@ -35,7 +35,7 @@ const RESEARCH_TABS: TabItem[] = [
   { key: 'research-professors', label: '导师库', to: 'research-professors', icon: NAV_ICON_RESEARCH_PROFESSORS },
   { key: 'research-directions', label: '研究方向', to: 'research-directions', icon: NAV_ICON_RESEARCH_DIRECTIONS },
   { key: 'research-meetings', label: '组会橱窗', to: 'research-meetings', icon: NAV_ICON_RESEARCH_MEETINGS },
-  { key: 'research-projects', label: '项目与竞赛', to: 'research-projects', icon: NAV_ICON_RESEARCH_PROJECTS },
+  { key: 'research-projects', label: '竞赛与项目', to: 'research-projects', icon: NAV_ICON_RESEARCH_PROJECTS },
 ];
 
 const RESEARCH_ROUTE_NAMES = new Set(RESEARCH_TABS.map((item) => item.to));

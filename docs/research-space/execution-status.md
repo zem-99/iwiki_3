@@ -21,8 +21,8 @@
 | C14 | Professor document managed-section sync/template structure | C06 + C07; preferably Gate C; frontend design spec | no | codex/research-c14-document-sync | MERGED | 2026-10-05 15:02 +08:00 | final review passed; post-merge Node 18 managed-sync 3/3, C15 importer regression 6/6, and API build passed | bedfc95 / merge c07c46d |
 | C15 | Seed/import/admin completion | C03-C08 stable | limited | codex/research-c15-seed-import | MERGED | 2026-10-05 10:12 +08:00 | reviewed after idempotency fix; Node 18 importer tests 6/6 and API build passed | e3b58f7 / fix c8cafaf / merge f4c1179 |
 | C13R | Projects Hub Revision + final research permission backend | C14 + C15 on latest master; final UI reference and competition Excel | no | codex/research-c13r-projects-hub | MERGED | 2026-10-05 19:23 +08:00 | independent review fix verified; focused backend+view-model 30/30, API/web builds, and full product acceptance passed | 6716245 / 3b79160 / f4791ce / merge 7426537 |
-| C16 | Integration/E2E/regression fixes | Gate D after C13R | no | codex/research-c16-integration | READY | 2026-10-05 19:23 +08:00 | P0: research_admin permission-management UI over C13R permission/capabilities APIs; frontend must not hardcode user identity | - |
-| C17 | Release preparation/acceptance docs | Gate E | no | codex/research-c17-release | WAITING | 2026-10-04 01:01 +08:00 | Gate E | - |
+| C16 | Integration/E2E/regression fixes | Gate D after C13R | no | codex/research-c16-integration | IN_PROGRESS | 2026-10-07 | Mobile back-route control implemented; real 375×812 / 320×568 browser acceptance remains | pending checkpoint |
+| C17 | Release preparation/acceptance docs | Gate E | no | codex/research-c16-integration | REVIEW_READY | 2026-10-07 | Documentation is prepared; final Gate E mobile evidence and shared test-site coordination remain | pending checkpoint |
 
 ## Gate Status
 
@@ -32,7 +32,7 @@
 | B | PASSED | 2026-10-04 14:09 +08:00 | C03 merged; 20-table schema, shared types/errors/pagination, idempotence, empty DB, regression and API smoke verified |
 | C | PASSED | 2026-10-05 00:28 +08:00 | C04-C09 merged; central routes, KnowledgeRef DTO, professor-document ACL reconciliation integrated at 6e94017; Node 18 build, 37/37 regression and 2/2 integration smoke passed |
 | D | PASSED | 2026-10-05 19:23 +08:00 | C10-C15 and C13R all MERGED on master (C10 c4cbfc3, C11 d2827e9, C12 9fcbaf3, C13 ceab8a4, C14 c07c46d, C15 f4c1179, C13R merge 7426537 from base 515238b that already contained C14/C15); four module pages load, professor card enters universal document, permission chain (bootstrap/grant/revoke/capabilities/ownership 403) verified, managed-section sync triggers with idempotent re-sync, KnowledgeRef without target degrades without 404; final Excel 7d0c0a8 and UI reference 87b7ca6 on master |
-| E | WAITING | 2026-10-04 01:01 +08:00 | Waiting for C16 |
+| E | FAILED | 2026-10-07 | 新增 Mobile back-route control 已实现并通过 web typecheck；Computer Use 当前未暴露浏览器 tab，须完成 375×812 / 320×568 的真实路由回退验收后才能恢复 PASS。`build:web` 按用户指令不执行。 |
 
 ## Frontend Design Input Gate
 

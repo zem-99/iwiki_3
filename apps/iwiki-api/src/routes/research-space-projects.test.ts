@@ -69,6 +69,7 @@ test('publisher capability, required activity document, republish and project op
   assert.equal((await request('/activities', 'student-route-c06', 'POST', { title: 'Denied', activityType: 'activity' })).status, 403);
   const missingDocument = await request('/activities', 'publisher-route-c13r', 'POST', { title: 'Missing page', activityType: 'activity' });
   assert.equal(missingDocument.status, 400);
+  assert.equal((await request('/activities', 'publisher-route-c13r', 'POST', { title: 'Implicit type is invalid', activityType: 'other', pageId: 'page-route-c13r' })).status, 400);
   const activity = await request('/activities', 'publisher-route-c13r', 'POST', { title: 'Bound activity', activityType: 'activity', pageId: 'page-route-c13r', summary: 'A concise promo', status: 'published' });
   assert.equal(activity.status, 201,JSON.stringify(activity.json));
   assert.equal((activity.json as { pageId: string }).pageId, 'page-route-c13r');
@@ -79,22 +80,37 @@ test('publisher capability, required activity document, republish and project op
   const idB=(activityB.json as {id:string}).id;
   assert.equal((await request(`/activities/${idB}`, 'publisher-route-c13r', 'PATCH', { summary:'Not mine', expectedVersion:1 })).status,403);
   assert.equal((await request(`/activities/${idB}`, 'admin-route-c06', 'PATCH', { summary:'Admin manages B', expectedVersion:1 })).status,200);
-  assert.equal((await request(`/activities/${id}`, 'publisher-route-c13r', 'PATCH', { status: 'cancelled', expectedVersion: 2 })).status, 200);
-  assert.equal((await request(`/activities/${id}`, 'publisher-route-c13r', 'PATCH', { status: 'published', expectedVersion: 3 })).status, 200);
+  const withdrawn = await request(`/activities/${id}/withdraw`, 'publisher-route-c13r', 'POST', { expectedVersion: 2 });
+  assert.equal(withdrawn.status, 200, JSON.stringify(withdrawn.json));
+  assert.equal((withdrawn.json as { status: string }).status, 'cancelled');
+  assert.equal((withdrawn.json as { cancelledFromStatus: string }).cancelledFromStatus, 'published');
+  const restored = await request(`/activities/${id}/restore`, 'publisher-route-c13r', 'POST', { expectedVersion: 3 });
+  assert.equal(restored.status, 200, JSON.stringify(restored.json));
+  assert.equal((restored.json as { status: string }).status, 'published');
   const team = await request('/team-posts', 'student-route-c06', 'POST', { title: 'Activity teammates', targetType: 'ACTIVITY_POST', targetId: id, neededRoles: [] });
   assert.equal(team.status, 201);
-  assert.equal((team.json as { targetType: string }).targetType, 'ACTIVITY_POST');
-  assert.equal((team.json as { targetId: string }).targetId, id);
-  assert.equal((team.json as { target: { href: string } }).target.href, '/space/space-route-c13r/page/page-route-c13r');
+  assert.equal((team.json as { targetType: string }).targetType, 'other');
+  assert.equal((team.json as { targetId: string | null }).targetId, null);
+  assert.equal((team.json as { target: unknown }).target, null);
   assert.equal((await request(`/team-posts/${(team.json as {id:string}).id}`,'student-b-route-c13r','PATCH',{title:'Not own',expectedVersion:1})).status,403);
   assert.equal((await request(`/team-posts/${(team.json as {id:string}).id}`,'student-route-c06','PATCH',{title:'Owner edit',expectedVersion:1})).status,200);
   assert.equal((await request(`/team-posts/${(team.json as {id:string}).id}`,'admin-route-c06','PATCH',{title:'Admin edit',expectedVersion:2})).status,200);
 });
 
 test('team association integrity and complete workbook catalog preserve grouped rows and special dates', async () => {
-  const bad = await request('/team-posts', 'student-route-c06', 'POST', { title: 'Bad', targetType: 'ACTIVITY_POST', targetId: 'missing', neededRoles: [] });
-  assert.equal(bad.status, 400);
+  const standalone = await request('/team-posts', 'student-route-c06', 'POST', { title: 'Standalone', targetType: 'ACTIVITY_POST', targetId: 'missing', neededRoles: [] });
+  assert.equal(standalone.status, 201);
   const catalog = await request('/competition-catalog', 'student-route-c06');
+  const timeline = await request('/competition-timeline', 'student-route-c06');
+  const timelineItems = timeline.json as unknown as Array<{ category: string; competitionName: string; previousEventDate: string }>;
+  assert.equal(timeline.status, 200);
+  // 32 workbook rows + C16 content nodes for 银发经济 and Virtual Embryo.
+  assert.equal(timelineItems.length, 34);
+  assert.equal(new Set(timelineItems.map((item) => `${item.category}\u0000${item.competitionName}`)).size, 34);
+  assert.equal(timelineItems.find((item) => item.competitionName === '中山大学人工智能新手赛')?.previousEventDate, '2026-04-18');
+  assert.equal(timelineItems.find((item) => item.competitionName.includes('创青春'))?.previousEventDate, '');
+  assert.equal(timelineItems.find((item) => item.competitionName === '第二届银发经济创意创业大赛')?.previousEventDate, '2026-09-30');
+  assert.equal(timelineItems.find((item) => item.competitionName === 'Virtual Embryo Challenge')?.previousEventDate, '2026-12-02');
   const data = catalog.json as { technology: Array<{ competitionName: string; previousEventDate: string; awards: unknown[] }>; nonTechnology: Array<{ competitionName: string; previousEventDate: string; awards: unknown[] }>; notices: { '科技类': string[]; '非科技类': string[] } };
   assert.equal(data.technology.length, 25);
   assert.equal(data.nonTechnology.length, 7);
@@ -123,8 +139,8 @@ test('team association integrity and complete workbook catalog preserve grouped 
   assert.equal((db.prepare('SELECT COUNT(*) AS count FROM research_competition_catalog').get() as { count: number }).count, rowCount);
   const team = await request('/team-posts', 'student-route-c06', 'POST', { title: 'Catalog teammates', targetType: 'CATALOG_COMPETITION', targetId: stableTarget.group_key, neededRoles: [] });
   assert.equal(team.status, 201);
-  assert.equal((team.json as { targetType: string }).targetType, 'CATALOG_COMPETITION');
-  assert.equal((team.json as { targetId: string }).targetId, stableTarget.group_key);
+  assert.equal((team.json as { targetType: string }).targetType, 'other');
+  assert.equal((team.json as { targetId: string | null }).targetId, null);
 });
 
 test('recruitment publish route is idempotent and commits its domain event', async () => {
@@ -136,6 +152,29 @@ test('recruitment publish route is idempotent and commits its domain event', asy
   assert.equal(published.status, 200);
   assert.equal((published.json as { status: string }).status, 'published');
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM research_domain_events WHERE aggregate_id=?').get(id) as { n: number }).n, 1);
+});
+
+test('project recruitment publishing is atomic and accepts an optional universal document', async () => {
+  const withoutPage = await request('/project-recruitments', 'admin-route-c06', 'POST', {
+    professorId: 'professor-route-c06', title: 'Atomic project recruitment', summary: 'One form',
+  });
+  assert.equal(withoutPage.status, 201, JSON.stringify(withoutPage.json));
+  assert.equal((withoutPage.json as { project: { status: string; pageId: string | null } }).project.status, 'active');
+  assert.equal((withoutPage.json as { project: { pageId: string | null } }).project.pageId, null);
+  assert.equal((withoutPage.json as { recruitment: { status: string } }).recruitment.status, 'published');
+
+  const withPage = await request('/project-recruitments', 'admin-route-c06', 'POST', {
+    professorId: 'professor-route-c06', title: 'Document project recruitment', pageId: 'page-route-c13r',
+  });
+  assert.equal(withPage.status, 201, JSON.stringify(withPage.json));
+  assert.equal((withPage.json as { project: { documentUrl: string } }).project.documentUrl, '/space/space-route-c13r/page/page-route-c13r');
+  const recruitmentId = (withPage.json as { recruitment: { id: string; version: number } }).recruitment.id;
+  const recruitmentVersion = (withPage.json as { recruitment: { id: string; version: number } }).recruitment.version;
+  const updated = await request(`/project-recruitments/${recruitmentId}`, 'admin-route-c06', 'PATCH', {
+    title: 'Document binding removed', pageId: null, expectedVersion: recruitmentVersion,
+  });
+  assert.equal(updated.status, 200, JSON.stringify(updated.json));
+  assert.equal((updated.json as { project: { pageId: string | null } }).project.pageId, null);
 });
 
 test('capabilities and research-admin role management are server-backed',async()=>{

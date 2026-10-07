@@ -1,0 +1,226 @@
+[
+  {
+    "professor": "sysu-sse-teacher-159",
+    "directionName": "大模型与智能体",
+    "directionExternalKey": "direction:llm-agents",
+    "isPrimary": true,
+    "sortOrder": 0,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-159",
+    "directionName": "软件工程与代码分析",
+    "directionExternalKey": "direction:software-code",
+    "isPrimary": false,
+    "sortOrder": 10,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-159",
+    "directionName": "区块链与Web3",
+    "directionExternalKey": "direction:blockchain-web3",
+    "isPrimary": false,
+    "sortOrder": 20,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-1052",
+    "directionName": "大模型与智能体",
+    "directionExternalKey": "direction:llm-agents",
+    "isPrimary": true,
+    "sortOrder": 0,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-1052",
+    "directionName": "软件工程与代码分析",
+    "directionExternalKey": "direction:software-code",
+    "isPrimary": false,
+    "sortOrder": 10,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-1052",
+    "directionName": "计算机视觉",
+    "directionExternalKey": "direction:computer-vision",
+    "isPrimary": false,
+    "sortOrder": 20,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-1052",
+    "directionName": "智能医疗",
+    "directionExternalKey": "direction:ai-health",
+    "isPrimary": false,
+    "sortOrder": 30,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-1052",
+    "directionName": "智能算法优化",
+    "directionExternalKey": "direction:ai-optimization",
+    "isPrimary": false,
+    "sortOrder": 40,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-161",
+    "directionName": "大模型与智能体",
+    "directionExternalKey": "direction:llm-agents",
+    "isPrimary": true,
+    "sortOrder": 0,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-161",
+    "directionName": "软件工程与代码分析",
+    "directionExternalKey": "direction:software-code",
+    "isPrimary": false,
+    "sortOrder": 10,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-161",
+    "directionName": "区块链与Web3",
+    "directionExternalKey": "direction:blockchain-web3",
+    "isPrimary": false,
+    "sortOrder": 20,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-161",
+    "directionName": "系统/云边端计算",
+    "directionExternalKey": "direction:systems-cloud-edge",
+    "isPrimary": false,
+    "sortOrder": 30,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-162",
+    "directionName": "大模型与智能体",
+    "directionExternalKey": "direction:llm-agents",
+    "isPrimary": true,
+    "sortOrder": 0,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-162",
+    "directionName": "软件工程与代码分析",
+    "directionExternalKey": "direction:software-code",
+    "isPrimary": false,
+    "sortOrder": 10,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-162",
+    "directionName": "系统网络安全",
+    "directionExternalKey": "direction:system-security",
+    "isPrimary": false,
+    "sortOrder": 20,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-162",
+    "directionName": "区块链与Web3",
+    "directionExternalKey": "direction:blockchain-web3",
+    "isPrimary": false,
+    "sortOrder": 30,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-162",
+    "directionName": "智能算法优化",
+    "directionExternalKey": "direction:ai-optimization",
+    "isPrimary": false,
+    "sortOrder": 40,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-162",
+    "directionName": "系统/云边端计算",
+    "directionExternalKey": "direction:systems-cloud-edge",
+    "isPrimary": false,
+    "sortOrder": 50,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-163",
+    "directionName": "软件工程与代码分析",
+    "directionExternalKey": "direction:software-code",
+    "isPrimary": true,
+    "sortOrder": 0,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-163",
+    "directionName": "区块链与Web3",
+    "directionExternalKey": "direction:blockchain-web3",
+    "isPrimary": false,
+    "sortOrder": 10,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-163",
+    "directionName": "智能算法优化",
+    "directionExternalKey": "direction:ai-optimization",
+    "isPrimary": false,
+    "sortOrder": 20,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-163",
+    "directionName": "系统/云边端计算",
+    "directionExternalKey": "direction:systems-cloud-edge",
+    "isPrimary": false,
+    "sortOrder": 30,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-100",
+    "directionName": "大模型与智能体",
+    "directionExternalKey": "direction:llm-agents",
+    "isPrimary": true,
+    "sortOrder": 0,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-100",
+    "directionName": "软件工程与代码分析",
+    "directionExternalKey": "direction:software-code",
+    "isPrimary": false,
+    "sortOrder": 10,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-100",
+    "directionName": "区块链与Web3",
+    "directionExternalKey": "direction:blockchain-web3",
+    "isPrimary": false,
+    "sortOrder": 20,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-100",
+    "directionName": "系统/云边端计算",
+    "directionExternalKey": "direction:systems-cloud-edge",
+    "isPrimary": false,
+    "sortOrder": 30,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-696",
+    "directionName": "算法设计与分析",
+    "directionExternalKey": "direction:algorithm-design-analysis",
+    "isPrimary": true,
+    "sortOrder": 0,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  },
+  {
+    "professor": "sysu-sse-teacher-696",
+    "directionName": "演化算法",
+    "directionExternalKey": "direction:evolutionary-algorithms",
+    "isPrimary": false,
+    "sortOrder": 10,
+    "note": "名称来自现有导师汇总；正式导入前由 Codex 映射/复用当前 research_directions，禁止重复造近义方向。"
+  }
+]

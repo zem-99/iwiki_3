@@ -5,17 +5,18 @@ import { ResearchSpaceError, toResearchApiError } from '../services/research-spa
 import { parsePagination } from '../services/research-space/pagination.js';
 import {
   createActivity, createCompetition, getActivity, getCompetition, listActivities, listCompetitions,
-  updateActivity, updateCompetition,
+  restoreActivity, updateActivity, updateCompetition, withdrawActivity,
 } from '../services/research-space/competitions-activities.js';
 import {
-  createProject, createRecruitment, createTeamPost, endRecruitment, getProject, getRecruitment,
+  createProject, createPublishedProjectRecruitment, createRecruitment, createTeamPost, endRecruitment, getProject, getRecruitment,
   getTeamPost, listProjects, listRecruitments, listTeamPosts, publishRecruitment, updateProject,
-  updateRecruitment, updateTeamPost, withdrawRecruitment,
+  updatePublishedProjectRecruitment, updateRecruitment, updateTeamPost, withdrawRecruitment,
 } from '../services/research-space/projects-recruitments-team-posts.js';
 import { notifyResearchDocumentSyncWorker } from '../services/research-space/managed-section-sync.js';
 import { hasResearchRole, isMeetingPublisher, isResearchAdministrator, isResearchPublisher, requireResearchAdministrator, researchDb, nowIso, type ResearchRole } from '../services/research-space/projects-competitions-common.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
 import { listCompetitionCatalog } from '../services/research-space/catalog.js';
+import { listCompetitionTimeline } from '../services/research-space/competition-timeline.js';
 import { addResearchSpaceAdmin, bootstrapResearchSpaceAdmin, removeResearchSpaceAdmin } from '../services/research-space/universal-document-adapter.js';
 
 const router = Router();
@@ -37,6 +38,7 @@ const pagination = (req: Request) => parsePagination({ page: req.query.page as s
 const body = (req: Request) => (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>;
 
 router.get('/competition-catalog', (_req, res) => run(res, () => listCompetitionCatalog()));
+router.get('/competition-timeline', (_req, res) => run(res, () => listCompetitionTimeline()));
 router.get('/capabilities', (req, res) => {
   const id=userId(req), admin=isResearchAdministrator(id);
   res.json({ isResearchAdmin:admin, canManageProfessors:admin||hasResearchRole(id,'professor_manager'), canPublishMeeting:isMeetingPublisher(id), canPublishActivity:isResearchPublisher(id), canPublishMentorProject:isResearchPublisher(id), canPublishTeamPost:true });
@@ -47,7 +49,9 @@ router.post('/permissions/bootstrap', (req,res)=>run(res,()=>{
   const actor=userId(req);
   const assigned=(researchDb.prepare("SELECT 1 FROM research_space_role_memberships WHERE role='research_admin' UNION SELECT 1 FROM research_space_admins LIMIT 1").get());
   if(assigned) throw new ResearchSpaceError('VALIDATION_ERROR','科研管理员已初始化');
-  if(!isPlatformAdmin(actor)) throw new ResearchSpaceError('FORBIDDEN','首次科研管理员必须由已认证的平台管理员初始化');
+  const bootstrapOAuthId=process.env.RESEARCH_BOOTSTRAP_OAUTH_ID?.trim();
+  const authorizedBootstrap=isPlatformAdmin(actor)||(Boolean(bootstrapOAuthId)&&req.user?.oauthId===bootstrapOAuthId);
+  if(!authorizedBootstrap) throw new ResearchSpaceError('FORBIDDEN','首次科研管理员必须由平台管理员或服务端配置的本地首启账号初始化');
   // Adapter performs the one-time role assignment and bound-page ACL reconciliation together.
   bootstrapResearchSpaceAdmin(actor);
   return {userId:actor,role:'research_admin'};
@@ -98,6 +102,8 @@ router.get('/activities', (req, res) => run(res, () => listActivities({ q: req.q
 router.get('/activities/:id', (req, res) => run(res, () => getActivity(req.params.id, userId(req))));
 router.post('/activities', (req, res) => run(res, () => createActivity(body(req), userId(req)), 201));
 router.patch('/activities/:id', (req, res) => run(res, () => updateActivity(req.params.id, body(req), userId(req))));
+router.post('/activities/:id/withdraw', (req, res) => run(res, () => withdrawActivity(req.params.id, body(req).expectedVersion, userId(req))));
+router.post('/activities/:id/restore', (req, res) => run(res, () => restoreActivity(req.params.id, body(req).expectedVersion, userId(req))));
 
 router.get('/projects', (req, res) => run(res, () => listProjects({ professorId: req.query.professorId, status: req.query.status, q: req.query.q, pagination: pagination(req) }, userId(req))));
 router.get('/projects/:id', (req, res) => run(res, () => getProject(req.params.id, userId(req))));
@@ -107,6 +113,8 @@ router.patch('/projects/:id', (req, res) => run(res, () => updateProject(req.par
 router.get('/recruitments', (req, res) => run(res, () => listRecruitments({ professorId: req.query.professorId, projectId: req.query.projectId, competitionId: req.query.competitionId, status: req.query.status, q: req.query.q, deadlineFrom: req.query.deadlineFrom, deadlineTo: req.query.deadlineTo, sort: req.query.sort, pagination: pagination(req) }, userId(req))));
 router.get('/recruitments/:id', (req, res) => run(res, () => getRecruitment(req.params.id, userId(req))));
 router.post('/recruitments', (req, res) => run(res, () => createRecruitment(body(req), userId(req)), 201));
+router.post('/project-recruitments', (req, res) => run(res, () => createPublishedProjectRecruitment(body(req), userId(req)), 201, true));
+router.patch('/project-recruitments/:id', (req, res) => run(res, () => updatePublishedProjectRecruitment(req.params.id, body(req), userId(req)), 200, true));
 router.patch('/recruitments/:id', (req, res) => run(res, () => updateRecruitment(req.params.id, body(req), userId(req)), 200, true));
 router.post('/recruitments/:id/publish', (req, res) => run(res, () => publishRecruitment(req.params.id, userId(req)), 200, true));
 router.post('/recruitments/:id/end', (req, res) => run(res, () => endRecruitment(req.params.id, userId(req)), 200, true));

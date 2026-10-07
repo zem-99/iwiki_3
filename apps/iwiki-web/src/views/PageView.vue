@@ -45,10 +45,39 @@ import PageExportMenu from '@/components/PageExportMenu.vue';
 import { useDiagramGrid } from '@/composables/wiki/useDiagramGrid';
 import { PAGE_TYPE_OPTIONS } from '@/types/page-type';
 import { parseEmbedPageAnchor, buildEmbedPageAnchorJson } from '@/utils/embed-page-anchor';
+import ResearchShowcaseDocument from '@/components/research-space/ResearchShowcaseDocument.vue';
+import {
+  markResearchRoute,
+  setResearchDocumentContext,
+  type ResearchDocumentContext,
+} from '@/composables/research-space/useResearchRouteBack';
 
 // 必须在任何 watch/函数之前初始化（setup 顺序执行，后面的 immediate watch 会立即读取 route）
 const router = useRouter();
 const route = useRoute();
+/** 万能文档 Showcase 投影状态：pending 期间不进入协同编辑宿主，避免正文先渲染成编辑器再跳变 */
+const researchShowcaseStatus = ref<'idle' | 'pending' | 'available' | 'unavailable'>('idle');
+const researchShowcaseAvailable = computed(() => researchShowcaseStatus.value === 'available');
+/** 万能文档有 Showcase 投影（或在解析中）时，正文区走只读结构化渲染 */
+const showcaseRendered = computed(
+  () =>
+    page.value?.pageType === 'universal' &&
+    (researchShowcaseStatus.value === 'available' || researchShowcaseStatus.value === 'pending')
+);
+/** 协同编辑宿主：非万能文档照旧；万能文档仅在确认无 Showcase 投影时才回落编辑器 */
+const useEditorHost = computed(
+  () =>
+    canEdit.value &&
+    isCollabDoc.value &&
+    (page.value?.pageType !== 'universal' || researchShowcaseStatus.value === 'unavailable')
+);
+function onShowcaseStatus(state: 'pending' | 'available' | 'unavailable') {
+  researchShowcaseStatus.value = state;
+}
+function onShowcaseContext(context: ResearchDocumentContext | null) {
+  setResearchDocumentContext(context);
+  if (context) markResearchRoute(route.fullPath);
+}
 
 const {
   wiki,
@@ -92,6 +121,10 @@ const isCollabDoc = computed(() => page.value?.collabMode !== 'normal');
 /** 个人空间文档：只有我可编辑查看，不显示协作类入口 */
 const isPersonalDoc = computed(() => (space.value ? isPersonalSpace(space.value) : false));
 const pageIdForPresence = computed(() => page.value?.id ?? '');
+watch(pageIdForPresence, () => {
+  researchShowcaseStatus.value = 'idle';
+  setResearchDocumentContext(null);
+});
 const pagePresence = usePagePresence({
   pageId: pageIdForPresence,
   // 仅共享在线文档（collab）建立在线通道；普通（normal）文档/私密/指定人文档不暴露在线状态
@@ -1271,6 +1304,7 @@ onMounted(() => {
   updateSpy();
 });
 onUnmounted(() => {
+  setResearchDocumentContext(null);
   cancelAnimationFrame(tocRaf);
   cancelAnimationFrame(spyRaf);
   stopGotoScroll();
@@ -1674,7 +1708,7 @@ function formatReadTime(readAt: string): string {
             <!-- 标题：协同文档编辑态由编辑器区统一展示；阅读态显示 h1。
                  普通（normal）文档没有内嵌编辑器，即使可编辑也始终显示 h1，避免标题凭空消失。
                  标题与正文同用文档字体（含 default 档）：标题是文档内容，两端呈现必须一致 -->
-            <h1 v-if="!canEdit || !isCollabDoc" class="doc-article__title" :data-doc-font="docFont || undefined">{{ page.title }}</h1>
+            <h1 v-if="(!canEdit || !isCollabDoc) && !showcaseRendered" class="doc-article__title" :data-doc-font="docFont || undefined">{{ page.title }}</h1>
             <!-- 演示文稿：标题以首页标题为准，且要把标题区空间让给画布 -->
             <div v-if="!(isEditorHost && page.pageType === 'slides')" class="doc-article__meta">
               <PageTypeBadge :type="page.pageType" />
@@ -1834,7 +1868,7 @@ function formatReadTime(readAt: string): string {
 
         <!-- 共享在线文档（collab）：有权限时正文即编辑器；普通文档走独立编辑页 -->
         <div
-          v-if="canEdit && isCollabDoc"
+          v-if="useEditorHost"
           ref="editorHostRef"
           class="doc-article__editor-host"
           @mouseover="onDocBodyMouseOver"
@@ -1864,6 +1898,14 @@ function formatReadTime(readAt: string): string {
             @mouseout="onDocBodyMouseOut"
             @mouseleave="scheduleGlossaryHide()"
           >
+          <ResearchShowcaseDocument
+            v-if="page.pageType === 'universal'"
+            :key="page.id"
+            :page-id="page.id"
+            @status="onShowcaseStatus"
+            @context="onShowcaseContext"
+          />
+          <template v-if="!showcaseRendered">
           <p v-if="resolving && !page.content" class="doc-article__loading">正在加载文档…</p>
           <CanvasViewer v-else-if="page.pageType === 'canvas'" :config="page.pageConfig" />
           <DiagramViewer v-else-if="page.pageType === 'diagram'" :config="page.pageConfig" />
@@ -1895,6 +1937,7 @@ function formatReadTime(readAt: string): string {
           <!-- 有结构化正文时用编辑器同一份 JSON 渲染，保证「发布所见 = 编辑所见」 -->
           <SlDocViewer v-else-if="hasStructuredDoc" :doc="page.pageConfig!.doc as Record<string, unknown>" />
           <SlMarkdownView v-else :content="displayContent" @navigate="onMarkdownNavigate" />
+          </template>
 
           <!-- 术语提示：Teleport 到 body。
                挂在正文容器里时，一旦祖先带 transform / filter（页面入场动画、编辑器布局都有），

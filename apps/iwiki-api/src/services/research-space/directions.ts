@@ -5,6 +5,7 @@ import { ResearchSpaceError, validationError } from './errors.js';
 import { buildPageResult, type Pagination } from './pagination.js';
 import { getProfessor } from './professors.js';
 import { resolveKnowledgeRefTarget } from './knowledge-refs.js';
+import { firstRealDirectionText, getDirectionSupplement } from './direction-content.js';
 import type { PageResult, ProfessorRefDto, ResearchDirectionDto } from './types.js';
 
 type SqlValue = string | number | null;
@@ -20,6 +21,7 @@ interface DirectionRow {
   is_enabled: number;
   sort_order: number;
   version: number;
+  external_key: string | null;
 }
 
 export interface DirectionListQuery extends Pagination {
@@ -125,10 +127,18 @@ function mapDirection(row: DirectionRow, database: Database.Database, viewerUser
     title: p.title,
     avatarUrl: p.avatar_url,
   }));
+  const supplement = getDirectionSupplement(row.external_key);
+  const description = firstRealDirectionText(row.plain_description, supplement?.definition, supplement?.intro);
+  const knowledgeRef = viewerUserId
+    ? resolveKnowledgeRefTarget('research_direction', row.id, viewerUserId, database, row.name)
+    : null;
   return {
     id: row.id,
     name: row.name,
-    plainDescription: row.plain_description,
+    definition: description,
+    summary: description,
+    href: knowledgeRef?.target?.href ?? null,
+    plainDescription: description,
     undergraduateWork: row.undergraduate_work,
     prerequisites: row.prerequisites,
     keywords,
@@ -137,9 +147,7 @@ function mapDirection(row: DirectionRow, database: Database.Database, viewerUser
     sortOrder: row.sort_order,
     professorCount,
     professorPreview: refs,
-    knowledgeRef: viewerUserId
-      ? resolveKnowledgeRefTarget('research_direction', row.id, viewerUserId, database, row.name)
-      : null,
+    knowledgeRef,
     version: row.version,
   };
 }

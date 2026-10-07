@@ -54,6 +54,8 @@ export interface ProfessorListQuery extends Pagination {
   q?: string;
   directionId?: string;
   hasActiveOpportunity?: boolean;
+  /** Manager-only inventory view. The public library is active-only for every viewer. */
+  includeInactive?: boolean;
   sort?: 'default' | 'name' | 'recentOpportunity';
 }
 
@@ -398,7 +400,9 @@ export function listProfessors(
   const canManage = canManageProfessors(viewerUserId, database);
   const conditions: string[] = [];
   const params: SqlValue[] = [];
-  if (!canManage) conditions.push("p.status = 'active'");
+  // Management permission must not change the normal library's content.  The
+  // administrative inventory opts in explicitly to see soft-withdrawn rows.
+  if (!canManage || !query.includeInactive) conditions.push("p.status = 'active'");
 
   const q = query.q?.trim();
   if (q) {

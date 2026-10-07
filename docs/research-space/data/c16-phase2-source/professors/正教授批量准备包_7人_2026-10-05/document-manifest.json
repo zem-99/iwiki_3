@@ -1,0 +1,100 @@
+[
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "documentTitle": "陈武辉",
+    "documentFile": "professor-docs/陈武辉.md",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/159",
+    "initializationPolicy": "initialize-only; fail closed if human body already exists",
+    "reservedManagedH2": [
+      "在研课题与本科生招募",
+      "项目与竞赛动态"
+    ],
+    "selectedDigestCount": 8,
+    "officialListedWorkCount": 22
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "documentTitle": "黄翰",
+    "documentFile": "professor-docs/黄翰.md",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/1052",
+    "initializationPolicy": "initialize-only; fail closed if human body already exists",
+    "reservedManagedH2": [
+      "在研课题与本科生招募",
+      "项目与竞赛动态"
+    ],
+    "selectedDigestCount": 8,
+    "officialListedWorkCount": 22
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "documentTitle": "黄华威",
+    "documentFile": "professor-docs/黄华威.md",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/161",
+    "initializationPolicy": "initialize-only; fail closed if human body already exists",
+    "reservedManagedH2": [
+      "在研课题与本科生招募",
+      "项目与竞赛动态"
+    ],
+    "selectedDigestCount": 8,
+    "officialListedWorkCount": 20
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "documentTitle": "吴嘉婧",
+    "documentFile": "professor-docs/吴嘉婧.md",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/162",
+    "initializationPolicy": "initialize-only; fail closed if human body already exists",
+    "reservedManagedH2": [
+      "在研课题与本科生招募",
+      "项目与竞赛动态"
+    ],
+    "selectedDigestCount": 8,
+    "officialListedWorkCount": 10
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "documentTitle": "余阳",
+    "documentFile": "professor-docs/余阳.md",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/163",
+    "initializationPolicy": "initialize-only; fail closed if human body already exists",
+    "reservedManagedH2": [
+      "在研课题与本科生招募",
+      "项目与竞赛动态"
+    ],
+    "selectedDigestCount": 8,
+    "officialListedWorkCount": 82
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-100",
+    "professorName": "郑子彬",
+    "documentTitle": "郑子彬",
+    "documentFile": "professor-docs/郑子彬.md",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/100",
+    "initializationPolicy": "initialize-only; fail closed if human body already exists",
+    "reservedManagedH2": [
+      "在研课题与本科生招募",
+      "项目与竞赛动态"
+    ],
+    "selectedDigestCount": 8,
+    "officialListedWorkCount": 0
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-696",
+    "professorName": "周育人",
+    "documentTitle": "周育人",
+    "documentFile": "professor-docs/周育人.md",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/696",
+    "initializationPolicy": "initialize-only; fail closed if human body already exists",
+    "reservedManagedH2": [
+      "在研课题与本科生招募",
+      "项目与竞赛动态"
+    ],
+    "selectedDigestCount": 8,
+    "officialListedWorkCount": 0
+  }
+]

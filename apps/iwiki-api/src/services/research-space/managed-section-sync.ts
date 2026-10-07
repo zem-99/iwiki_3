@@ -3,6 +3,9 @@ import type Database from 'better-sqlite3';
 import { db } from '../../db/init.js';
 import { getResearchDocumentConfig } from './config.js';
 import { ResearchSpaceError } from './errors.js';
+import { openProjectsForProfessor } from './showcase.js';
+import { endExpiredRecruitments } from './projects-recruitments-team-posts.js';
+import { insertDomainEvent } from './projects-competitions-common.js';
 import {
   getOrCreateProfessorDocument,
   replaceManagedSection,
@@ -44,17 +47,6 @@ interface RecruitmentProjectionRow {
   needed_roles_json: string;
   deadline_at: string | null;
   status: 'published' | 'ended';
-  version: number;
-  updated_at: string;
-}
-
-interface ProjectProjectionRow {
-  id: string;
-  title: string;
-  summary: string;
-  status: 'active' | 'completed';
-  starts_on: string | null;
-  ends_on: string | null;
   version: number;
   updated_at: string;
 }
@@ -153,17 +145,12 @@ function recruitmentBlock(row: RecruitmentProjectionRow): ManagedSectionBlockInp
   return { sourceType: 'recruitment', sourceId: row.id, sourceVersion: row.version, nodes };
 }
 
-function projectBlock(row: ProjectProjectionRow): ManagedSectionBlockInput {
-  const nodes: Record<string, unknown>[] = [
-    heading(row.title),
-    field('状态', row.status === 'active' ? '进行中' : '已完成'),
-  ];
-  if (row.summary) nodes.push(field('简介', row.summary));
-  if (row.starts_on || row.ends_on) {
-    nodes.push(field('项目周期', `${row.starts_on ?? '未定'} 至 ${row.ends_on ?? '未定'}`));
-  }
-  nodes.push(detailLink('查看项目详情', `/research/projects/${encodeURIComponent(row.id)}`));
-  return { sourceType: 'project', sourceId: row.id, sourceVersion: row.version, nodes };
+function projectBlock(row: { id: string; title: string; href: string }): ManagedSectionBlockInput {
+  return {
+    sourceType: 'project',
+    sourceId: row.id,
+    nodes: [detailLink(row.title, row.href)],
+  };
 }
 
 export function buildAuthoritativeManagedSection(
@@ -186,22 +173,15 @@ export function buildAuthoritativeManagedSection(
     };
   }
 
-  const rows = database.prepare(`
-    SELECT p.id, p.title, p.summary, p.status, p.starts_on, p.ends_on,
-           p.version, p.updated_at
-      FROM research_projects p
-      JOIN research_project_professors pp ON pp.project_id = p.id
-     WHERE pp.professor_id = ? AND p.status IN ('active', 'completed')
-     ORDER BY CASE p.status WHEN 'active' THEN 0 ELSE 1 END,
-              p.updated_at DESC, p.id
-  `).all(professorId) as ProjectProjectionRow[];
+  const rows = openProjectsForProfessor(professorId, database);
   return {
     blocks: rows.map(projectBlock),
-    watermark: rows.map((row) => `project:${row.id}:v${row.version}`).join('|'),
+    watermark: rows.map((row) => `project:${row.id}:${row.title}:${row.href}`).join('|'),
   };
 }
 
 function sectionForEvent(event: DomainEventRow): ManagedSectionKey | null {
+  if (event.event_type === 'project.updated' && event.operation.startsWith('recruitment.')) return 'projects';
   if (event.aggregate_type === 'recruitment') return 'recruitments';
   if (event.aggregate_type === 'project') return 'projects';
   return null;
@@ -423,15 +403,49 @@ export async function runResearchDocumentSyncCycle(
   const actorUserId = getResearchDocumentConfig().syncActorUserId;
   const result: SyncCycleResult = { processed: 0, failed: 0, rescheduled: 0 };
   if (!actorUserId) return result;
+  const at = options.at ?? nowIso();
+  endExpiredRecruitments(database, at);
   recoverInterruptedResearchSyncEvents(database);
+  enqueueOpenProjectProjectionRepairs(database, at);
   const batchSize = Math.max(1, Math.min(options.batchSize ?? DEFAULT_BATCH_SIZE, 100));
   for (let index = 0; index < batchSize; index += 1) {
-    const event = claimNextEvent(database, options.at ?? nowIso());
+    const event = claimNextEvent(database, at);
     if (!event) break;
     const outcome = await processClaimedEvent(event, actorUserId, database);
     result[outcome] += 1;
   }
   return result;
+}
+
+/**
+ * One-time reconciliation for documents created under the former
+ * “项目与竞赛动态” heading and for an open-project section whose visibility no
+ * longer matches the live relations. A pending repair is de-duplicated, and a
+ * successful sync removes the condition that caused it to be enqueued.
+ */
+export function enqueueOpenProjectProjectionRepairs(database: Database.Database = db, at = nowIso()): number {
+  const rows = database.prepare(`SELECT binding.professor_id, page.content
+    FROM research_professor_document_bindings binding
+    JOIN pages page ON page.id=binding.document_id
+    WHERE binding.status='active' AND page.deleted_at IS NULL`).all() as Array<{ professor_id: string; content: string }>;
+  let count = 0;
+  for (const row of rows) {
+    const hasCurrentHeading = /^##\s+开放项目\s*$/m.test(row.content);
+    const hasLegacyHeading = /^##\s+项目与竞赛动态\s*$/m.test(row.content);
+    const shouldShow = openProjectsForProfessor(row.professor_id, database).length > 0;
+    if (!hasLegacyHeading && hasCurrentHeading === shouldShow) continue;
+    const pending = database.prepare(`SELECT 1 FROM research_domain_events
+      WHERE professor_id=? AND status IN ('pending','processing')
+        AND (event_type LIKE 'project.%' OR operation LIKE 'recruitment.%') LIMIT 1`).get(row.professor_id);
+    if (pending) continue;
+    insertDomainEvent({
+      eventType: 'project.updated', aggregateType: 'project',
+      aggregateId: `open-project-projection:${row.professor_id}`, aggregateVersion: 1,
+      professorId: row.professor_id, operation: 'recruitment.reconcile-open-projects', occurredAt: at,
+    }, database);
+    count += 1;
+  }
+  return count;
 }
 
 export function recoverInterruptedResearchSyncEvents(database: Database.Database = db): number {

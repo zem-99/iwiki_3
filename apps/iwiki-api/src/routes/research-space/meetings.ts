@@ -73,7 +73,7 @@ meetingsRouter.patch('/:meetingId', (req, res) => {
   catch (error) { sendResearchError(error, req, res); }
 });
 meetingsRouter.post('/:meetingId/disable', (req, res) => {
-  try { res.json(deactivateMeetingSchedule(req.params.meetingId, req.user!.id)); }
+  try { res.json(deactivateMeetingSchedule(req.params.meetingId, req.user!.id, undefined, req.body?.expectedVersion)); }
   catch (error) { sendResearchError(error, req, res); }
 });
 

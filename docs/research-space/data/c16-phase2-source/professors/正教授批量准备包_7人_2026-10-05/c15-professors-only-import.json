@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "sourceSystem": "sysu-sse-official",
+  "professors": [
+    {
+      "externalKey": "sysu-sse-teacher-159",
+      "name": "陈武辉",
+      "title": "教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/%E9%99%88%E6%AD%A6%E8%BE%892_0.jpg?itok=WMVafkgR",
+      "profileSummary": "陈武辉，软件工程学院教授，博士生导师，珠海市可信大模型重点实验室主任。入选广东省 “ 珠江人才计划 ” 青年拔尖人才项目、广东省 “ 珠江人才计划 ” 引进创新创业团队核心成员。承担国家重点研发计划课题、国家自然科学基金面上和青年项目等多个国家级省部级项目，以及来自华为、腾讯、电信、百川智能、华东院、广州金融科技、招联消费金融等多个校企合作项目，部分成果得到落地应用。成果发表在OSDI、ATC、ASPLOS、EuroSys、NDSS、SoCC、Infocom、VLDB、ICDE、IEEE TPDS、IEEE TC、IEEE TDSC等知名会议和期刊上，获吴文俊人工智能自然科学二等奖、CCF B类会议IEEE ICPP 2020最佳论文亚军奖。出版Springer著作《Blockchain Scalability》。目前担任国际期刊 International Journal of Systems and Service-Oriented Engineering 主编。入选全球前 2% 顶尖科学家榜单。\n招收博士后、博士、硕士研究生与本科实习生。如果你踏实肯干，有做学术的决心，请联系我！",
+      "homepageUrl": "https://sse.sysu.edu.cn/teacher/159",
+      "contactSummary": "邮箱：chenwuh@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 10
+    },
+    {
+      "externalKey": "sysu-sse-teacher-1052",
+      "name": "黄翰",
+      "title": "教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/%E9%BB%84%E7%BF%B0.jpg?itok=-a0JiJLS",
+      "profileSummary": "黄翰，软件工程学院教授，博士生导师，国家级青年人才项目入选者；坚持“观点源于实践，问题驱动研究”的理念；擅长以非凸优化、混合整数非线性规划建模作为研究的切入点，设计微小代价搜索算法、学习算法，实现高效率且可解释的优化、分类效果；研发的算法技术在软件工程、计算机视觉与工业工程等领域有显著的应用成效。长期致力于智能算法理论、应用与产业生态的研究，发布了 6 项公开人工智能赋能行业的软件系统，完成算法落地应用案例超100项；落地“智能体+私域大模型”10多项，覆盖教育、管理、金融、法律、航运、财会、医学与建筑等多个重要领域；实施的智能体AI赋能千行百业计划已有300多例，受众覆盖600多家单位与20多万个人用户。",
+      "homepageUrl": "https://sse.sysu.edu.cn/teacher/1052",
+      "contactSummary": "邮箱：huangh985@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 20
+    },
+    {
+      "externalKey": "sysu-sse-teacher-161",
+      "name": "黄华威",
+      "title": "教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/TTT07479.jpg?itok=hRTe5A7C",
+      "profileSummary": "黄华威，中山大学软件工程学院教授，中山大学岭南学院双聘教授；从2021年起连续入选年度全球前 2% 科学家榜单，IEEE Senior Member，中国计算机学会杰出会员；研究方向包括高性能区块链系统与协议、区块链金融协议、AI智能体可信基础设施、分布式计算与网络等。多篇研究成果发表在 CCF-A 类期刊 ToN, JSAC, TPDS, TSC, TDSC, TIFS, TMC, TC 等，以及 CCF-A 类国际会议 WWW、INFOCOM 等，论文谷歌引用 9800+。曾担任十余个国内外学术会议论坛研讨会的主席。主持国家重点研发计划课题、国自然面上（2项）、国自然青年项目、广东省杰出青年项目、广东省普通高校重点领域专项、CCF-华为胡杨林基金区块链专项、鹏城实验室区块链项目、上海中保科联公司区块链专项等十余项科研项目。出版 3 部区块链英文学术专著、1本区块链教材《区块链实验与前沿》、以及1本区块链科普书《从区块链到Web3》。带领团队研发并开源区块链实验平台 BlockEmulator，该平台为区块链方向的研究者提供了成熟优质的实验方法、工具与开源代码，已服务100多个国家地区的研究者；牵头研发了分片区块链 BrokerChain 公链，于2025年6月上线了它的学术版测试网 BrokerChain Testnet (academic)，已开源 ( https://github.com/HuangLab-SYSU/brokerchain-academic/ )；牵头研发并开源了 AI 智能体可信基础设施实验平台 AgentEmulator ( https://github.com/HuangLab-SYSU/agent-emulator )。\n黄华威在岭南学院的主页： https://lingnan.sysu.edu.cn/faculty/HuangHuawei\nEmail: huanghw28 AT mail.sysu.edu.cn",
+      "homepageUrl": "https://sites.google.com/site/cshwhuang",
+      "contactSummary": "邮箱：huanghw28@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 30
+    },
+    {
+      "externalKey": "sysu-sse-teacher-162",
+      "name": "吴嘉婧",
+      "title": "教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/2769e108-9ff3-431a-8e04-8a53b7a55abe_1.jpg?itok=VIZdKWGq",
+      "profileSummary": "吴嘉婧，中山大学教授，博士生导师。入选广东省重大人才工程、Elsevier全球前2%顶尖科学家榜单。现任ACM-中国珠海分会秘书长，广东省区块链工程技术研究中心副主任，IEEE和中国计算机学会高级会员，中国计算机学会 (CCF) 区块链专委会执行委员、服务计算专委会执行委员。\n主持国家重点研发计划课题、子课题，国家自然科学基金面上（2项）、青年项目，和企业横向等项目十余项。已在ISSTA、WWW、IEEE Trans. Software Engineering, IEEE Trans. Information Forensics and Security, IEEE Transactions on Systems, Man, and Cybernetics: Systems等A类或一区的国际学术期刊和会议上发表论文80余篇，其中IEEE Transactions论文50余篇，ESI高被引论文4篇。在Springer 出版区块链英文学术著作 3 部。组织团队同学负责区块链数据共享平台Xblock的开发与设计 www.xblock.pro 。",
+      "homepageUrl": "http://xplanet.site/",
+      "contactSummary": "邮箱：wujiajing@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 40
+    },
+    {
+      "externalKey": "sysu-sse-teacher-163",
+      "name": "余阳",
+      "title": "教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/%E4%BD%99%E9%98%B33.jpg?itok=pMaiveiN",
+      "profileSummary": "余阳 ，博士，教授，博士生导师。国家数字家庭工程技术研究中心副主任，软件技术广东普通高校重点实验室主任。中国计算机学会（CCF）杰出会员，ACM会员，CCF协同计算专委会执行委员，广东省高性能计算学会理事，广东省软件工程教学指导委员会副主任。。\n邮箱：yuy@mail.sysu.edu.cn",
+      "homepageUrl": "https://www.scholat.com/yuyang",
+      "contactSummary": "邮箱：yuy@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 50
+    },
+    {
+      "externalKey": "sysu-sse-teacher-100",
+      "name": "郑子彬",
+      "title": "教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/%E9%83%91%E5%AD%90%E5%BD%AC_0.jpg?itok=IFxeXGlr",
+      "profileSummary": "郑子彬，教授、博导、IEEE Fellow、IET Fellow、ACM杰出科学家、全球高被引科学家、国家优秀青年科学基金获得者、国家数字家庭工程技术研究中心副主任、广东省区块链工程技术研究中心主任。发表论文多篇。主持国家重点研发计划项目、自然科学基金重点项目等多个项目；获得教育部自然科学二等奖、 吴文俊人工智能自然科学二等奖、 ACM中国新星提名奖、IEEE TCSVC Rising Star Award、CCF服务计算专委会杰出青年奖、ACM SIGSOFT Distinguished Paper Award、ICWS最佳学生论文奖等奖项；担任TOSEM、TSC、TVT、OJCS等期刊的副编辑；担任ICSS2022、IEEE SMDS2021、BlockSys2019、CollaborateCom 2016等会议的General Co-Chair；担任ICSOC2023、SC22019、ICIOT2018 及IoV2014等会议的PC Co-Chair。",
+      "homepageUrl": "https://sse.sysu.edu.cn/teacher/100",
+      "contactSummary": "邮箱：zhzibin@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 60
+    },
+    {
+      "externalKey": "sysu-sse-teacher-696",
+      "name": "周育人",
+      "title": "教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/%E5%91%A8%E8%82%B2%E4%BA%BA.jpg?itok=Nj2dnpGl",
+      "profileSummary": "周育人，博士，教授，博士生导师。\n邮箱：zhouyuren@mail.sysu.edu.cn\n主要研究方向为算法设计与分析、演化算法等。",
+      "homepageUrl": "https://sse.sysu.edu.cn/teacher/696",
+      "contactSummary": "邮箱：zhouyuren@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 70
+    }
+  ],
+  "directions": [],
+  "professorDirections": [],
+  "groups": [],
+  "groupProfessors": [],
+  "meetings": [],
+  "competitions": [],
+  "activities": [],
+  "projects": [],
+  "projectProfessors": [],
+  "recruitments": [],
+  "teamPosts": [],
+  "knowledgeRefs": []
+}

@@ -1,0 +1,39 @@
+{
+  "status": "PASS",
+  "issues": [],
+  "scope": {
+    "includedProfessors": [
+      "陈武辉",
+      "黄翰",
+      "黄华威",
+      "吴嘉婧",
+      "余阳",
+      "郑子彬",
+      "周育人"
+    ],
+    "excludedThisRound": [
+      "林淑金（双聘）",
+      "武汇岳（双聘）",
+      "徐宇（双聘）",
+      "王若梅"
+    ]
+  },
+  "counts": {
+    "professors": 7,
+    "directionContents": 10,
+    "professorDirectionLinks": 28,
+    "selectedPaperDigests": 56,
+    "catalogEntries": 174,
+    "documents": 7,
+    "localAvatars": 7
+  },
+  "officialListedWorkCounts": {
+    "陈武辉": 22,
+    "黄翰": 22,
+    "黄华威": 20,
+    "吴嘉婧": 10,
+    "余阳": 82,
+    "郑子彬": 0,
+    "周育人": 0
+  }
+}

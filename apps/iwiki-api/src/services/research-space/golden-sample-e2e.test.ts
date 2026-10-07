@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const dataDir = mkdtempSync(join(tmpdir(), 'iwiki-c16-golden-e2e-'));
 process.env.IWIKI_DATA_DIR = dataDir;
 process.env.RESEARCH_PROFESSOR_SPACE_ID = 'space-c16-golden';
 process.env.RESEARCH_SYNC_ACTOR_USER_ID = 'sync-c16-golden';
 
-const packageRoot = resolve('docs/research-space/data/mentor-golden-sample-4');
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
+const packageRoot = join(repoRoot, 'docs/research-space/data/mentor-golden-sample-4');
 const packageDirectories = readdirSync(packageRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory());
 assert.equal(packageDirectories.length, 1);
 const goldenRoot = join(packageRoot, packageDirectories[0]!.name);
@@ -36,11 +38,13 @@ const { listProfessors, setProfessorUserBinding } = await import('./professors.j
 const {
   createProject,
   createRecruitment,
+  endRecruitment,
   publishRecruitment,
   updateProject,
   updateRecruitment,
 } = await import('./projects-recruitments-team-posts.js');
 const { runResearchDocumentSyncCycle } = await import('./managed-section-sync.js');
+const { getShowcaseDocument } = await import('./showcase.js');
 const { mapPage } = await import('../permission.js');
 
 const fixedNow = '2026-10-05T00:00:00.000Z';
@@ -84,7 +88,7 @@ function loadPage(pageId: string) {
 }
 
 function manualSnapshot(content: string): string {
-  const managedHeadings = new Set(['## 在研课题与本科生招募', '## 项目与竞赛动态']);
+  const managedHeadings = new Set(['## 在研课题与本科生招募', '## 开放项目', '## 项目与竞赛动态']);
   const output: string[] = [];
   let inManaged = false;
   for (const line of content.split('\n')) {
@@ -173,16 +177,43 @@ test('four-professor golden sample dry-runs, imports, initializes documents and 
     status: 'draft',
   }, 'admin-c16-golden');
   const published = publishRecruitment(recruitment.id, 'admin-c16-golden');
+  db.prepare(`
+    INSERT INTO pages (id, space_id, title, content, editor_id, visibility, page_type, updated_at)
+    VALUES ('page-open-project-c16', 'space-c16-golden', '黄金样本项目 v1', '',
+            'admin-c16-golden', 'public', 'universal', ?)
+  `).run(fixedNow);
   const project = createProject({
     title: '黄金样本项目 v1',
     summary: '黄金样本项目简介',
     status: 'active',
+    pageId: 'page-open-project-c16',
     professors: [{ professorId: firstProfessorId, role: 'lead' }],
   }, 'admin-c16-golden');
-  assert.deepEqual(await runResearchDocumentSyncCycle(), { processed: 2, failed: 0, rescheduled: 0 });
+  const projectRecruitment = createRecruitment({
+    professorId: firstProfessorId,
+    projectId: project.id,
+    title: '黄金样本项目招募',
+  }, 'admin-c16-golden');
+  publishRecruitment(projectRecruitment.id, 'admin-c16-golden');
+  const professorShowcase = getShowcaseDocument(firstPageId, db)!;
+  assert.deepEqual(professorShowcase.openProjects, [{
+    id: project.id,
+    title: '黄金样本项目 v1',
+    href: '/space/space-c16-golden/page/page-open-project-c16',
+  }]);
+  assert.deepEqual(await runResearchDocumentSyncCycle(), { processed: 4, failed: 0, rescheduled: 0 });
   let afterManagedUpdate = loadPage(firstPageId);
   assert.equal(afterManagedUpdate.content.match(/黄金样本招募 v1/g)?.length, 1);
   assert.equal(afterManagedUpdate.content.match(/黄金样本项目 v1/g)?.length, 1);
+  assert.match(afterManagedUpdate.content, /\/space\/space-c16-golden\/page\/page-open-project-c16/);
+  assert.equal(manualSnapshot(afterManagedUpdate.content), preservedManual);
+  assert.ok(afterManagedUpdate.content.includes(preservedPaperTitle));
+
+  endRecruitment(projectRecruitment.id, 'admin-c16-golden');
+  assert.deepEqual(getShowcaseDocument(firstPageId, db)!.openProjects, []);
+  assert.deepEqual(await runResearchDocumentSyncCycle(), { processed: 2, failed: 0, rescheduled: 0 });
+  afterManagedUpdate = loadPage(firstPageId);
+  assert.doesNotMatch(afterManagedUpdate.content, /黄金样本项目 v1/);
   assert.equal(manualSnapshot(afterManagedUpdate.content), preservedManual);
   assert.ok(afterManagedUpdate.content.includes(preservedPaperTitle));
 
@@ -192,9 +223,9 @@ test('four-professor golden sample dry-runs, imports, initializes documents and 
   afterManagedUpdate = loadPage(firstPageId);
   assert.doesNotMatch(afterManagedUpdate.content, /黄金样本招募 v1|黄金样本项目 v1/);
   assert.equal(afterManagedUpdate.content.match(/黄金样本招募 v2/g)?.length, 1);
-  assert.equal(afterManagedUpdate.content.match(/黄金样本项目 v2/g)?.length, 1);
+  assert.doesNotMatch(afterManagedUpdate.content, /黄金样本项目 v2/);
   assert.equal(afterManagedUpdate.content.match(/## 在研课题与本科生招募/g)?.length, 1);
-  assert.equal(afterManagedUpdate.content.match(/## 项目与竞赛动态/g)?.length, 1);
+  assert.equal(afterManagedUpdate.content.match(/## 开放项目/g)?.length, 1);
   assert.equal(manualSnapshot(afterManagedUpdate.content), preservedManual);
   assert.ok(afterManagedUpdate.content.includes(preservedPaperTitle));
 });

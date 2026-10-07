@@ -64,7 +64,7 @@ function sourceBlocks(pageId: string, section: 'recruitments' | 'projects') {
 
 function outsideRecruitmentMarkdown(content: string): string {
   const managedHeading = '## 在研课题与本科生招募';
-  const nextHeading = '## 项目与竞赛动态';
+  const nextHeading = content.includes('## 开放项目') ? '## 开放项目' : '## 联系方式';
   const start = content.indexOf(managedHeading);
   const end = content.indexOf(nextHeading);
   assert.notEqual(start, -1);
@@ -75,7 +75,7 @@ function outsideRecruitmentMarkdown(content: string): string {
 function outsideRecruitmentDoc(pageId: string): string {
   const doc = loadPage(pageId).pageConfig?.doc as { content: Array<Record<string, unknown>> };
   const start = doc.content.findIndex((node) => node.type === 'heading' && textContent(node) === '在研课题与本科生招募');
-  const end = doc.content.findIndex((node) => node.type === 'heading' && textContent(node) === '项目与竞赛动态');
+  const end = doc.content.findIndex((node) => node.type === 'heading' && ['开放项目', '联系方式'].includes(textContent(node)));
   assert.ok(start >= 0 && end > start);
   return JSON.stringify([...doc.content.slice(0, start + 1), { boundary: true }, ...doc.content.slice(end)]);
 }
@@ -209,10 +209,16 @@ test('recruitment create/update/replay/end/withdraw maintains one entry and pres
 });
 
 test('active project event safely creates the missing document/managed section and keeps public ACL read-only', async () => {
+  db.prepare(`
+    INSERT INTO pages (id, space_id, title, content, editor_id, visibility, page_type, updated_at)
+    VALUES ('page-open-project-c14', 'space-c14', '初始项目', '',
+            'admin-c14', 'public', 'universal', ?)
+  `).run(fixedNow);
   const project = createProject({
     title: '初始项目',
     summary: '项目简介',
     status: 'active',
+    pageId: 'page-open-project-c14',
     professors: [{ professorId: 'project-prof-c14', role: 'lead' }],
   }, 'admin-c14');
   assert.equal(getProfessorDocument('project-prof-c14', 'student-c14').state, 'missing');
@@ -222,7 +228,10 @@ test('active project event safely creates the missing document/managed section a
   assert.equal(target.clickable, true);
   assert.equal(target.canEdit, false);
   const page = loadPage(target.pageId!);
+  assert.match(page.content, /## 开放项目/);
   assert.match(page.content, /初始项目/);
+  assert.match(page.content, /\/space\/space-c14\/page\/page-open-project-c14/);
+  assert.equal(page.content.match(/初始项目/g)?.length, 1);
   assert.equal(sourceBlocks(page.id, 'projects')[0].sourceId, project.id);
   assert.equal((db.prepare(`
     SELECT COUNT(*) AS count FROM research_managed_sections
@@ -246,17 +255,39 @@ test('active project event safely creates the missing document/managed section a
      WHERE professor_id = ? AND section_key = 'projects'
   `).get('project-prof-c14') as { count: number }).count, 1);
 
+  const linkedRecruitment = createRecruitment({
+    professorId: 'project-prof-c14',
+    projectId: project.id,
+    title: '初始项目招募',
+  }, 'admin-c14');
+  publishRecruitment(linkedRecruitment.id, 'admin-c14');
+  assert.deepEqual(await runResearchDocumentSyncCycle(), { processed: 2, failed: 0, rescheduled: 0 });
+  assert.equal(loadPage(page.id).content.match(/修改后的项目/g)?.length, 1);
+  assert.deepEqual(sourceBlocks(page.id, 'projects').map((block) => block.sourceId), [project.id]);
+
+  endRecruitment(linkedRecruitment.id, 'admin-c14');
+  assert.deepEqual(await runResearchDocumentSyncCycle(), { processed: 2, failed: 0, rescheduled: 0 });
+  assert.doesNotMatch(loadPage(page.id).content, /修改后的项目/);
+  assert.doesNotMatch(loadPage(page.id).content, /## 开放项目/);
+  assert.equal(sourceBlocks(page.id, 'projects').length, 0);
+
   const completed = updateProject(project.id, {
     expectedVersion: renamed.version,
     status: 'completed',
   }, 'admin-c14');
   await runResearchDocumentSyncCycle();
-  assert.match(loadPage(page.id).content, /已完成/);
-  assert.equal(sourceBlocks(page.id, 'projects')[0].sourceVersion, completed.version);
+  assert.doesNotMatch(loadPage(page.id).content, /修改后的项目/);
+  assert.equal(sourceBlocks(page.id, 'projects').length, 0);
 
+  db.prepare(`
+    INSERT INTO pages (id, space_id, title, content, editor_id, visibility, page_type, updated_at)
+    VALUES ('page-cancelled-project-c14', 'space-c14', '即将取消的项目', '',
+            'admin-c14', 'public', 'universal', ?)
+  `).run(fixedNow);
   const cancelledProject = createProject({
     title: '即将取消的项目',
     status: 'active',
+    pageId: 'page-cancelled-project-c14',
     professors: [{ professorId: 'project-prof-c14', role: 'lead' }],
   }, 'admin-c14');
   await runResearchDocumentSyncCycle();
@@ -267,7 +298,8 @@ test('active project event safely creates the missing document/managed section a
   }, 'admin-c14');
   await runResearchDocumentSyncCycle();
   assert.doesNotMatch(loadPage(page.id).content, /即将取消的项目/);
-  assert.deepEqual(sourceBlocks(page.id, 'projects').map((block) => block.sourceId), [project.id]);
+  assert.deepEqual(sourceBlocks(page.id, 'projects').map((block) => block.sourceId), []);
+  assert.equal(completed.status, 'completed');
 });
 
 test('invalid managed boundary fails closed, preserves the document, and succeeds after explicit repair/retry', async () => {

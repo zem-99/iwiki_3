@@ -9,6 +9,12 @@ import NotificationBell from '@/components/NotificationBell.vue';
 import EditRequestButton from '@/components/EditRequestButton.vue';
 import { useStartNewDocument } from '@/composables/wiki/useStartNewDocument';
 import { useUserAvatar } from '@/composables/useUserAvatar';
+import {
+  goBackWithinResearch,
+  researchDocumentFallback,
+  researchRouteFallback,
+  useResearchDocumentContext,
+} from '@/composables/research-space/useResearchRouteBack';
 
 const props = defineProps<{ showSidebarToggle?: boolean }>();
 
@@ -20,6 +26,7 @@ const auth = useAuthStore();
 const onboarding = useOnboardingStore();
 const { startNewDocument } = useStartNewDocument();
 const avatarUrl = useUserAvatar();
+const researchDocumentContext = useResearchDocumentContext();
 
 const userMenuOpen = ref(false);
 
@@ -197,13 +204,23 @@ const backTarget = computed(() => {
   return { name: 'spaces' };
 });
 
-/** 移动端顶栏需要返回键的场景：文档/编辑/冲突/空间目录 */
+const isResearchRoute = computed(() => route.path === '/research' || route.path.startsWith('/research/'));
+
+/** 移动端顶栏需要返回键的场景：文档/编辑/冲突/空间目录及全部科研空间页面 */
 const showBack = computed(() =>
+  isResearchRoute.value ||
   ['page', 'page-edit', 'page-conflict', 'space', 'space-catalog'].includes(String(route.name))
 );
 
-function goBack() {
-  router.push(backTarget.value);
+async function goBack() {
+  if (isResearchRoute.value || researchDocumentContext.value) {
+    const fallback = researchDocumentContext.value
+      ? researchDocumentFallback(researchDocumentContext.value)
+      : researchRouteFallback(String(route.name));
+    await goBackWithinResearch(router, fallback);
+    return;
+  }
+  await router.push(backTarget.value);
 }
 
 /** 移动端把面包屑替换为当前文档标题，避免窄屏没有任何位置信息 */
@@ -211,6 +228,10 @@ const mobileTitle = computed(() => {
   const name = String(route.name);
   if (name === 'page-edit') return page.value ? `编辑：${page.value.title}` : '编辑文档';
   if (name === 'page-conflict') return '解决编辑冲突';
+  if (name === 'research-professors') return '导师库';
+  if (name === 'research-directions') return '研究方向';
+  if (name === 'research-meetings') return '组会橱窗';
+  if (name.startsWith('research-')) return '科研与项目知识';
   if (page.value) return page.value.title;
   if (space.value) return space.value.name;
   return plainTitle.value;
@@ -224,21 +245,15 @@ function logout() {
 </script>
 
 <template>
-  <header class="wiki-header">
+  <header
+    class="wiki-header"
+    :class="{
+      'wiki-header--has-back': showBack,
+      'wiki-header--research-document': Boolean(researchDocumentContext),
+    }"
+  >
     <div class="wiki-header__inner">
-      <button
-        v-if="props.showSidebarToggle"
-        type="button"
-        class="wiki-header__icon-btn wiki-header__sidebar-btn"
-        aria-label="打开文档目录"
-        @click="ui.toggleSidebarMobile()"
-      >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <path d="M4 6h16M4 12h16M4 18h16" />
-        </svg>
-      </button>
-
-      <!-- 移动端返回键：窄屏隐藏了面包屑，必须给出回到上一级的入口 -->
+      <!-- 移动端返回键：科研空间内只做内部路由回退，并在无历史栈时回到对应模块。 -->
       <button
         v-if="showBack"
         type="button"
@@ -248,6 +263,18 @@ function logout() {
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
           <path d="m15 18-6-6 6-6" />
+        </svg>
+      </button>
+
+      <button
+        v-if="props.showSidebarToggle"
+        type="button"
+        class="wiki-header__icon-btn wiki-header__sidebar-btn"
+        aria-label="打开文档目录"
+        @click="ui.toggleSidebarMobile()"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M4 6h16M4 12h16M4 18h16" />
         </svg>
       </button>
 
@@ -730,9 +757,11 @@ function logout() {
 @media (max-width: 900px) {
   .wiki-header__sidebar-btn { display: flex; }
   .wiki-header__crumbs { display: none; }
+  .wiki-header--has-back .wiki-header__plain-title { display: none; }
+  .wiki-header--research-document .wiki-header__sidebar-btn { display: none; }
 
   /* 窄屏：面包屑让位给「返回 + 标题」，保证任何页面都有位置信息 */
-  .wiki-header__back { display: flex; }
+  .wiki-header__back { display: flex; min-width: 44px; min-height: 44px; }
   .wiki-header__mobile-title { display: block; }
   .wiki-header__inner { gap: 0.375rem; }
 

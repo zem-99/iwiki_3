@@ -1,0 +1,72 @@
+[
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "name": "陈武辉",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/159",
+    "sourceDocx": "教师资料/教授/陈武辉.docx",
+    "sourceDocxSha256": "325f557f3abd263c61260888016fd2a7444330220eb1204fd4aacd364a55f763",
+    "officialExtract": "official-source-extracts/陈武辉.txt",
+    "officialParagraphCount": 68,
+    "selectedDigestCount": 8
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "name": "黄翰",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/1052",
+    "sourceDocx": "教师资料/教授/黄翰.docx",
+    "sourceDocxSha256": "caebbb57a74658ec8cf11c9458b095fafdde15b155fc40d62d21033e70f3a771",
+    "officialExtract": "official-source-extracts/黄翰.txt",
+    "officialParagraphCount": 91,
+    "selectedDigestCount": 8
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "name": "黄华威",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/161",
+    "sourceDocx": "教师资料/教授/黄华威.docx",
+    "sourceDocxSha256": "f20b89f7b391b60aa5654f30c24b6b17947a90d053ec29411f225fb5cd7596c6",
+    "officialExtract": "official-source-extracts/黄华威.txt",
+    "officialParagraphCount": 315,
+    "selectedDigestCount": 8
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "name": "吴嘉婧",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/162",
+    "sourceDocx": "教师资料/教授/吴嘉婧.docx",
+    "sourceDocxSha256": "d23c8d7cedf46e3a844cdc4efb50c1304c21fbf588f8ad8a25b98382b9268187",
+    "officialExtract": "official-source-extracts/吴嘉婧.txt",
+    "officialParagraphCount": 68,
+    "selectedDigestCount": 8
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "name": "余阳",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/163",
+    "sourceDocx": "教师资料/教授/余阳.docx",
+    "sourceDocxSha256": "7fd99efb20f4872b0e8aef494bad973faaf80e055d0548f0754e4e1e532d7d47",
+    "officialExtract": "official-source-extracts/余阳.txt",
+    "officialParagraphCount": 225,
+    "selectedDigestCount": 8
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-100",
+    "name": "郑子彬",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/100",
+    "sourceDocx": "教师资料/教授/郑子彬.docx",
+    "sourceDocxSha256": "3eeb3d7cdf58b53907b0af29e7a3992c53f89aa4d90c41f092957f62fc6a9967",
+    "officialExtract": "official-source-extracts/郑子彬.txt",
+    "officialParagraphCount": 33,
+    "selectedDigestCount": 8
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-696",
+    "name": "周育人",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/696",
+    "sourceDocx": "教师资料/教授/周育人.docx",
+    "sourceDocxSha256": "8743d81e3aa5cedb78445915902c358df9593e537c994d85b4773f494a8323e9",
+    "officialExtract": "official-source-extracts/周育人.txt",
+    "officialParagraphCount": 11,
+    "selectedDigestCount": 8
+  }
+]

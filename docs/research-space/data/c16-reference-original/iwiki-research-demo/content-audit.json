@@ -1,0 +1,539 @@
+{
+  "captured": "2026-10-05",
+  "scope": "首版四位导师在学院官网的个人资料页：全部正文、论著清单、链接、图片及基本资料；外链保留，不代表递归采集外站内容。",
+  "teachers": {
+    "wu": {
+      "name": "吴嘉婧",
+      "source": "https://sse.sysu.edu.cn/teacher/162",
+      "blocks": 62,
+      "bodyCharacters": 4441,
+      "bodySha256": "1c87775c594b9c608776212f70de109cc465eb1fe175ea3a29fe6a762a9e5979",
+      "works": 10,
+      "groups": [
+        {
+          "key": "intro",
+          "blocks": 2
+        },
+        {
+          "key": "research",
+          "blocks": 2
+        },
+        {
+          "key": "admission",
+          "blocks": 2
+        },
+        {
+          "key": "training",
+          "blocks": 4
+        },
+        {
+          "key": "links",
+          "blocks": 3
+        },
+        {
+          "key": "biography",
+          "blocks": 6
+        },
+        {
+          "key": "projects",
+          "blocks": 17
+        },
+        {
+          "key": "service",
+          "blocks": 15
+        },
+        {
+          "key": "works",
+          "blocks": 11
+        }
+      ],
+      "fields": 1
+    },
+    "huang": {
+      "name": "黄袁",
+      "source": "https://sse.sysu.edu.cn/teacher/127",
+      "blocks": 75,
+      "bodyCharacters": 7838,
+      "bodySha256": "48c8a8c3ab62ef9a51fabe8ae651e363e78ee6aa2e09562e3f4c23298583ef91",
+      "works": 21,
+      "groups": [
+        {
+          "key": "intro",
+          "blocks": 2
+        },
+        {
+          "key": "research",
+          "blocks": 5
+        },
+        {
+          "key": "admission",
+          "blocks": 3
+        },
+        {
+          "key": "works",
+          "blocks": 22
+        },
+        {
+          "key": "projects",
+          "blocks": 10
+        },
+        {
+          "key": "training",
+          "blocks": 17
+        },
+        {
+          "key": "teaching",
+          "blocks": 3
+        },
+        {
+          "key": "service",
+          "blocks": 13
+        }
+      ],
+      "fields": 0
+    },
+    "li": {
+      "name": "李丹",
+      "source": "https://sse.sysu.edu.cn/teacher/209",
+      "blocks": 57,
+      "bodyCharacters": 7380,
+      "bodySha256": "84704fd3438ec40e637f11fb9c217117fb2663fc0d17330d9009a915a3b976f7",
+      "works": 27,
+      "groups": [
+        {
+          "key": "intro",
+          "blocks": 3
+        },
+        {
+          "key": "research",
+          "blocks": 2
+        },
+        {
+          "key": "admission",
+          "blocks": 4
+        },
+        {
+          "key": "training",
+          "blocks": 4
+        },
+        {
+          "key": "news",
+          "blocks": 1
+        },
+        {
+          "key": "service",
+          "blocks": 7
+        },
+        {
+          "key": "projects",
+          "blocks": 6
+        },
+        {
+          "key": "works",
+          "blocks": 30
+        }
+      ],
+      "fields": 0
+    },
+    "su": {
+      "name": "苏玉鑫",
+      "source": "https://sse.sysu.edu.cn/teacher/221",
+      "blocks": 50,
+      "bodyCharacters": 7888,
+      "bodySha256": "4337f453a78be92714b6f99da0d2b5d861ac91ca53a69b069255104b28c87dfe",
+      "works": 26,
+      "groups": [
+        {
+          "key": "intro",
+          "blocks": 2
+        },
+        {
+          "key": "admission",
+          "blocks": 5
+        },
+        {
+          "key": "training",
+          "blocks": 1
+        },
+        {
+          "key": "teaching",
+          "blocks": 3
+        },
+        {
+          "key": "projects",
+          "blocks": 7
+        },
+        {
+          "key": "service",
+          "blocks": 2
+        },
+        {
+          "key": "works",
+          "blocks": 27
+        },
+        {
+          "key": "other",
+          "blocks": 3
+        }
+      ],
+      "fields": 0
+    }
+  },
+  "directions": 24,
+  "paperDocuments": 92,
+  "readingPolicy": {
+    "selectedDigests": 32,
+    "selectedPerTeacher": 8,
+    "initiallyVisiblePerTeacher": 3,
+    "foldedSelectedPerTeacher": 5,
+    "scope": "精选论文依据公开摘要整理问题、方法概要和作者结论；未入选论文翻译题名并保留官网完整著录，不列为待精读欠账。"
+  },
+  "legacyGuideInventory": {
+    "verified": 22,
+    "title-guide": 68,
+    "author-artifact": 1,
+    "author-brief": 1
+  },
+  "legacyTitleGuideInventoryBeforeEightPaperSelection": [
+    {
+      "id": "blockchain-book",
+      "title": "Blockchain Transaction Data Analytics",
+      "source": "https://sse.sysu.edu.cn/teacher/162"
+    },
+    {
+      "id": "asset-flows",
+      "title": "Towards Understanding Asset Flows in Crypto Money Laundering Through the Lenses of Ethereum Heists",
+      "source": "https://sse.sysu.edu.cn/teacher/162"
+    },
+    {
+      "id": "phishing-gangs",
+      "title": "Fishing for Fraudsters: Uncovering Ethereum Phishing Gangs With Blockchain Data",
+      "source": "https://sse.sysu.edu.cn/teacher/162"
+    },
+    {
+      "id": "2dynethnet",
+      "title": "2DynEthNet: A Two-Dimensional Streaming Framework for Ethereum Phishing Scam Detection",
+      "source": "https://sse.sysu.edu.cn/teacher/162"
+    },
+    {
+      "id": "change-patterns",
+      "title": "Change-Patterns Mapping: A Boosting Way for Change Impact Analysis",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "salient-class",
+      "title": "Code Review Knowledge Perception: Fusing Multi-Features for Salient-Class Location",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "scg-agent",
+      "title": "SCG-Agent: A Scheduler-Driven Code Generation Framework with Multi-Checker",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "ieef",
+      "title": "IEEF: Enhancing Commit Message Generation by Segmenting Key Information in High-quality Data",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "defectreviewer",
+      "title": "DefectReviewer: Towards Generating Defect-Focused Review Comment Based on Fine-Grained Defect Localization",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "bytecue",
+      "title": "ByteCue: enhancing bytecode comment generation with API information",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "core-changes",
+      "title": "Commit Messages Generation Based on Core Changes",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "comment-comparison",
+      "title": "A comparative study on method comment and inline comment",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "signature-summary",
+      "title": "Do Code Summarization Models Process Too Much Information? Function Signature May Be All What Is Needed",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "tg-cup",
+      "title": "TG-CUP: A Transformer and GNN Based Multi-Modal Comment Updating Method",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "contract-evolution",
+      "title": "Characterizing Smart Contract Evolution",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "snippet-comments",
+      "title": "Snippet Comment Generation Based on Code Context Expansion",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "contract-repair",
+      "title": "Smart Contract Code Repair Recommendation based on Reinforcement Learning and Multi-metric Optimization",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "transaction-replay",
+      "title": "Ethereum Transaction Replay Platform Based on State-wise Account Input Data",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "dl-se-survey",
+      "title": "Deep Learning-based Software Engineering: Progress, Challenges, and Opportunities",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "outdated-comments",
+      "title": "When Comments Mislead: An Empirical Study of Outdated Comments in LLM-based Code Completion",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "comment-traps",
+      "title": "Comment Traps: How Defective Commented-out Code Augment Defects in AI-Assisted Code Generation",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "explicit-implicit",
+      "title": "An Empirical Study on Learning-based Techniques for Explicit and Implicit Commit Messages Generation",
+      "source": "https://sse.sysu.edu.cn/teacher/127"
+    },
+    {
+      "id": "mecka",
+      "title": "MECKA: A Multimodal ECG Classification Framework via Knowledge Augmentation",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "llm-fault-diagnosis",
+      "title": "Large language models for explainable fault diagnosis of machines",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "incomplete-hvac",
+      "title": "Handling Incomplete Sensor Measurements in Fault Detection and Diagnosis for Building HVAC Systems",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "unseen-faults",
+      "title": "Identifying Unseen Faults by Incorporating Expert Knowledge with Data",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "sensor-configuration",
+      "title": "Optimal Sensor Configuration and Feature Selection for AHU Fault Detection and Diagnosis",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "tree-cooling",
+      "title": "Fault detection and diagnosis for building cooling system with a tree-structured learning method",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "chiller-lda",
+      "title": "A data-driven strategy for detection and diagnosis of building chiller faults using linear discriminant analysis",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "smart-buildings",
+      "title": "Design Automation for Smart Building Systems",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "vlm-timeseries",
+      "title": "Empowering VLMs for Few-Shot Multimodal Time Series Classification via Tailored Agentic Reasoning",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "effective-ts-reasoning",
+      "title": "Towards Effective LLM Reasoning for Time Series Classification",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "process-ts-reasoning",
+      "title": "Time Series Reasoning via Process-Verifiable Thinking Data Synthesis and Scheduling for Tailored LLM Reasoning",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "wavemoe",
+      "title": "WaveMoE: A Wavelet-Enhanced Mixture-of-Experts Foundation Model for Time Series Forecasting",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "finetune-safety",
+      "title": "Understanding and Preserving Safety in Fine-Tuned LLMs",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "ts-quality",
+      "title": "Rating Quality of Diverse Time Series Data by Meta-learning from LLM Judgment",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "ts-valuation",
+      "title": "Lightweight Time Series Data Valuation on Time Series Foundation Models via In-Context Finetuning",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "battery-soh",
+      "title": "Shared Representation Learning for Generalizable SOH Estimation Across Multiple Battery Configurations",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "ts-embedding",
+      "title": "Integrating Time Series into LLMs via Multi-layer Steerable Embedding Fusion for Enhanced Forecasting",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "activation-safety",
+      "title": "Activation Approximations Can Incur Safety Vulnerabilities Even in Aligned LLMs: Comprehensive Analysis and Defense",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "bace-rul",
+      "title": "BACE-RUL: A Bi-directional Adversarial Network with Covariate Encoding for Machine Remaining Useful Life Prediction",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "mp-gan",
+      "title": "MP-GAN: Cyber-Attack Detection and Localization for Cyber-Physical Systems with Multi-Process Generative Adversarial Networks",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "gla-da",
+      "title": "GLA-DA: Global-Local Alignment Domain Adaptation for Multivariate Time Series",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "cb-gan",
+      "title": "CB-GAN: Generate Sensitive Data with a Convolutional Bidirectional Generative Adversarial Networks",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "mad-sgcn",
+      "title": "MAD-SGCN: Multivariate Anomaly Detection with Self-learning Graph Convolutional Networks",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "vc-gan",
+      "title": "VC-GAN: Classifying Vessel Types by Maritime Trajectories using Generative Adversarial Networks",
+      "source": "https://sse.sysu.edu.cn/teacher/209"
+    },
+    {
+      "id": "li-wac",
+      "title": "Li-WaC: A Lightweight WebAssembly Container for Independently Upgradable IoT Applications in Xiaomi Vela",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "microagent",
+      "title": "MicroAgent: Context-Augmented Multi-Agent Framework for Automatic Microservice Decomposition",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "aside",
+      "title": "ASIDE: From Conflict Participants to Co-Observers Through Dyadic Spectator Reflection",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "repo-reasoning",
+      "title": "From Laboratory to Real-World Applications: Benchmarking Agentic Code Reasoning at the Repository Level",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "vulkey",
+      "title": "VulKey: Automated Vulnerability Repair Guided by Domain-Specific Repair Patterns",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "clumsiness-love",
+      "title": "Clumsiness is Love Itself: How Long-Distance Couples Experience, Envision, and Resist AI in Intimate Relationships",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "logfold",
+      "title": "LogFold: Compressing Logs with Structured Tokens and Hybrid Encoding",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "miohint",
+      "title": "MioHint: LLM-Assisted Request Mutation for Whitebox REST API Testing",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "conflogger",
+      "title": "ConfLogger: Enhance Systems Configuration Diagnosability through Configuration Logging",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "logexpertsolver",
+      "title": "LogExpertSolver: A Multi-Agent Framework for Domain-Specialized Log Parsing",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "wacp",
+      "title": "WACP: A Performance Profiling Tool for WebAssembly-Python Interoperability",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "tracemesh",
+      "title": "TraceMesh: Scalable and Streaming Sampling for Distributed Traces",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "spes",
+      "title": "SPES: Towards Optimizing Performance-Resource Trade-Off for Serverless Functions",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "evlog",
+      "title": "EvLog: Identifying Anomalous Logs over Software Evolution",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "autolog",
+      "title": "AutoLog: A Log Sequence Synthesis Framework for Anomaly Detection",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "maat",
+      "title": "Maat: Performance Metric Anomaly Anticipation for Cloud Services with Conditional Diffusion",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "anole",
+      "title": "Anole: An Elastic and Adaptive Memory-Disaggregated Caching System",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "fuses",
+      "title": "FUSES: A Fully Memory-Disaggregated Key-Value Store",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "semparser",
+      "title": "SemParser: A Semantic Parser for Log Analytics",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "heterogeneous-anomaly",
+      "title": "Heterogeneous Anomaly Detection for Software Systems via Semi-supervised Cross-modal Attention",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "cdta",
+      "title": "CDTA: Cross-Domain Transfer-Based Attack with Contrastive Learning",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    },
+    {
+      "id": "working-set",
+      "title": "eBPF-based Working Set Size Estimation in Memory Management",
+      "source": "https://sse.sysu.edu.cn/teacher/221"
+    }
+  ]
+}

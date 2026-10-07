@@ -35,6 +35,7 @@ professorsRouter.get('/', (req, res) => {
       q: oneQuery(req.query.q, 'q'),
       directionId: oneQuery(req.query.directionId, 'directionId'),
       hasActiveOpportunity: booleanQuery(req.query.hasActiveOpportunity, 'hasActiveOpportunity'),
+      includeInactive: booleanQuery(req.query.includeInactive, 'includeInactive'),
       sort: sort as 'default' | 'name' | 'recentOpportunity' | undefined,
     }, req.user!.id));
   } catch (error) { sendResearchError(error, req, res); }

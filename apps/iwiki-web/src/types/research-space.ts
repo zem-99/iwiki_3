@@ -18,6 +18,7 @@ export type ProfessorListQuery = PaginationQuery & {
   q?: string;
   directionId?: string;
   hasActiveOpportunity?: boolean;
+  includeInactive?: boolean;
   sort?: 'name' | 'recentOpportunity';
 };
 export type DirectionListQuery = PaginationQuery & {
@@ -112,6 +113,9 @@ export type ProfessorDto = ProfessorCardDto & {
 export type ResearchDirectionDto = {
   id: string;
   name: string;
+  definition: string;
+  summary: string;
+  href: string | null;
   plainDescription: string;
   undergraduateWork: string;
   prerequisites: string;
@@ -148,6 +152,15 @@ export type MeetingScheduleDto = {
   canEdit: boolean;
   version: number;
 };
+export type ResearchGroupDto = {
+  id: string;
+  kind: 'research_group' | 'lab';
+  name: string;
+  description: string;
+  status: 'active' | 'inactive';
+  professorIds: string[];
+  version: number;
+};
 export type CompetitionDto = {
   id: string;
   name: string;
@@ -180,6 +193,16 @@ export type ActivityDto = {
   startsAt: string | null;
   endsAt: string | null;
   status: 'draft' | 'published' | 'ended' | 'cancelled';
+  cancelledFromStatus: 'draft' | 'published' | 'ended' | null;
+  englishTitle: string;
+  subtitle: string;
+  organizer: string;
+  tags: string[];
+  facts: string[];
+  officialUrl: string | null;
+  deadline: string;
+  period: string;
+  statusLabel: string;
   createdByUserId: string;
   canEdit: boolean;
   version: number;
@@ -196,6 +219,8 @@ export type ProjectDto = {
   href: string;
   pageId: string | null;
   documentUrl: string | null;
+  tags: string[];
+  roles: Array<{ name: string; count: number }>;
   createdByUserId: string;
   canEdit: boolean;
   version: number;
@@ -246,6 +271,11 @@ export type ResearchPermissionUserDto = {
   name: string;
   email: string | null;
   roles: ResearchRole[];
+};
+export type CompetitionTimelineItem = {
+  category: string; competitionName: string; previousEventDate: string; source: string; note: string;
+  organizer: string; classLevel: string; groupKey: string;
+  documentUrl?: string;
 };
 export type ProfessorBindingUserDto = {
   id: string;

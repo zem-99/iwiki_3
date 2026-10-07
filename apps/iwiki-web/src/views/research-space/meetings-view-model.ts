@@ -35,6 +35,22 @@ export function isPublicMeetingCurrent(meeting: MeetingScheduleDto, today = new 
     && (!meeting.validUntil || meeting.validUntil >= today);
 }
 
+/**
+ * 橱窗展示口径：未结束的公开组会就要展示——已经开始的（进行中）与
+ * 尚未到 validFrom 的（即将开始）都算；只有过期（validUntil < today）
+ * 或停用/非公开的才隐藏。「今天」页签仍用 isPublicMeetingCurrent。
+ */
+export function isPublicMeetingVisible(meeting: MeetingScheduleDto, today = new Date().toISOString().slice(0, 10)) {
+  return meeting.status === 'active'
+    && meeting.isPublic
+    && (!meeting.validUntil || meeting.validUntil >= today);
+}
+
+/** 未到 validFrom 的排期属于「即将开始」，用于卡片角标 */
+export function isMeetingUpcoming(meeting: MeetingScheduleDto, today = new Date().toISOString().slice(0, 10)) {
+  return Boolean(meeting.validFrom) && meeting.validFrom! > today;
+}
+
 export function meetingTimeLabel(meeting: MeetingScheduleDto) {
   return `${WEEKDAYS[meeting.weekday - 1]} ${meeting.startTime}–${meeting.endTime}`;
 }

@@ -4,7 +4,7 @@ export type ProjectsHubSection = 'catalog' | 'activities' | 'teams' | 'professor
 
 export const projectsHubEntries: Array<{ id: ProjectsHubSection; path: string; icon: string; title: string; description: string }> = [
   { id: 'catalog', path: '/research/projects/catalog', icon: '▤', title: '竞赛列表', description: '查看完整竞赛目录、级别、奖励与上一届举办时间。' },
-  { id: 'activities', path: '/research/projects/activities', icon: '◷', title: '竞赛 / 活动', description: '浏览近期发布的竞赛、活动与讲座信息。' },
+  { id: 'activities', path: '/research/projects/activities', icon: '◷', title: '竞赛 / 活动', description: '分别浏览近期发布的竞赛与活动信息。' },
   { id: 'teams', path: '/research/projects/teams', icon: '⌘', title: '组队广场', description: '发布组队需求，寻找合适的合作伙伴。' },
   { id: 'professor-projects', path: '/research/projects/professor-projects', icon: '◇', title: '导师项目', description: '了解导师项目与当前招募机会。' },
 ];
@@ -50,6 +50,6 @@ export function projectsStatusLabel(status: string): string {
 }
 
 export function canShowEditAction(kind: EditableResourceKind, isAdmin: boolean, serverCanEdit = false): boolean {
-  if (kind === 'recruitment' || kind === 'team-post') return serverCanEdit;
-  return isAdmin;
+  if (kind === 'competition') return isAdmin;
+  return isAdmin || serverCanEdit;
 }

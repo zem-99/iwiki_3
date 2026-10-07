@@ -29,7 +29,7 @@ const researchSpaceRouter = (await import('../../routes/research-space.js')).def
 
 const fixedNow = '2026-10-05T00:00:00.000Z';
 const RECRUITMENTS_HEADING = '## 在研课题与本科生招募';
-const PROJECTS_HEADING = '## 项目与竞赛动态';
+const PROJECTS_HEADING = '## 开放项目';
 
 const GOLDEN_MARKDOWN = `# 测试导师
 
@@ -72,7 +72,7 @@ function textContent(value: unknown): string {
 /** Markdown projection with both managed ranges replaced by a boundary marker. */
 function manualMarkdownSnapshot(content: string): string {
   const lines = content.split('\n');
-  const isManagedHeading = (line: string) => line.trim() === RECRUITMENTS_HEADING || line.trim() === PROJECTS_HEADING;
+  const isManagedHeading = (line: string) => line.trim() === RECRUITMENTS_HEADING || line.trim() === PROJECTS_HEADING || line.trim() === '## 项目与竞赛动态';
   const marks: string[] = [];
   let inManaged = false;
   for (const line of lines) {
@@ -92,7 +92,7 @@ function manualDocSnapshot(pageId: string): string {
   const doc = loadPage(pageId).pageConfig?.doc as { content: Array<Record<string, unknown>> };
   const isManaged = (node: Record<string, unknown>) =>
     node.type === 'heading' &&
-    (textContent(node) === '在研课题与本科生招募' || textContent(node) === '项目与竞赛动态');
+    (textContent(node) === '在研课题与本科生招募' || textContent(node) === '开放项目' || textContent(node) === '项目与竞赛动态');
   const marks: Array<Record<string, unknown> | string> = [];
   let inManaged = false;
   for (const node of doc.content) {
@@ -201,14 +201,14 @@ test('initialize-only seeds manual body, preserves managed sections, then fails 
   assert.ok(docJson.includes('把账本变成可分析的数据'));
   assert.ok(docJson.includes('orderedList'));
 
-  // Managed H2 sections were carried over exactly once, with the untouched
-  // template body still inside them.
+  // The always-present recruitment section is preserved; the optional open
+  // project section stays absent until a real active project exists.
   assert.equal(page.content.match(new RegExp(RECRUITMENTS_HEADING, 'g'))?.length, 1);
-  assert.equal(page.content.match(new RegExp(PROJECTS_HEADING, 'g'))?.length, 1);
+  assert.equal(page.content.match(new RegExp(PROJECTS_HEADING, 'g'))?.length ?? 0, 0);
   const recruitmentsIndex = page.content.indexOf(RECRUITMENTS_HEADING);
-  const projectsIndex = page.content.indexOf(PROJECTS_HEADING);
-  assert.ok(recruitmentsIndex !== -1 && projectsIndex !== -1 && recruitmentsIndex < projectsIndex);
-  assert.match(page.content.slice(recruitmentsIndex, projectsIndex), /暂无公开信息/);
+  const contactIndex = page.content.indexOf('## 联系方式');
+  assert.ok(recruitmentsIndex !== -1 && contactIndex !== -1 && recruitmentsIndex < contactIndex);
+  assert.match(page.content.slice(recruitmentsIndex, contactIndex), /暂无公开信息/);
 
   // Managed metadata is untouched.
   const managedRows = db.prepare(
@@ -242,10 +242,16 @@ test('initialize-only seeds manual body, preserves managed sections, then fails 
     deadlineAt: '2026-12-01',
   }, 'admin-c16-manual');
   const published = publishRecruitment(draft.id, 'admin-c16-manual');
+  db.prepare(`
+    INSERT INTO pages (id, space_id, title, content, editor_id, visibility, page_type, updated_at)
+    VALUES ('page-open-project-c16-manual', 'space-c16-manual', '原始项目标题', '',
+            'admin-c16-manual', 'public', 'universal', ?)
+  `).run(fixedNow);
   const project = createProject({
     title: '原始项目标题',
     summary: '项目简介',
     status: 'active',
+    pageId: 'page-open-project-c16-manual',
     professors: [{ professorId: 'prof-c16-manual', role: 'lead' }],
   }, 'admin-c16-manual');
   assert.deepEqual(await runResearchDocumentSyncCycle(), { processed: 2, failed: 0, rescheduled: 0 });
@@ -254,6 +260,8 @@ test('initialize-only seeds manual body, preserves managed sections, then fails 
   assert.match(page.content, /原始招募标题/);
   assert.equal(page.content.match(/原始招募标题/g)?.length, 1);
   assert.equal(page.content.match(/原始项目标题/g)?.length, 1);
+  assert.match(page.content, /\/space\/space-c16-manual\/page\/page-open-project-c16-manual/);
+  assert.match(page.content, /## 开放项目/);
   assert.doesNotMatch(page.content.slice(recruitmentsIndex, page.content.indexOf(PROJECTS_HEADING)), /暂无公开信息/);
   assert.equal(manualMarkdownSnapshot(page.content), manualMarkdown);
   assert.equal(manualDocSnapshot(documentId), manualDoc);

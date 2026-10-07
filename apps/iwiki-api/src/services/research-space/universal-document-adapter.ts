@@ -25,8 +25,9 @@ import { hasResearchRole } from './projects-competitions-common.js';
 
 export const SECTION_HEADINGS = {
   recruitments: '在研课题与本科生招募',
-  projects: '项目与竞赛动态',
+  projects: '开放项目',
 } as const;
+const LEGACY_PROJECTS_HEADING = '项目与竞赛动态';
 
 export type ManagedSectionKey = keyof typeof SECTION_HEADINGS;
 
@@ -268,7 +269,6 @@ function professorTemplate(name: string): { content: string; pageConfig: Record<
     '个人简介与履历',
     '代表成果',
     SECTION_HEADINGS.recruitments,
-    SECTION_HEADINGS.projects,
     '联系方式',
   ];
   const content = [
@@ -928,6 +928,45 @@ function patchDocSection(
   return { doc: doc as Record<string, unknown>, before };
 }
 
+function patchOptionalProjectsDocSection(
+  docValue: unknown,
+  replacement: ManagedNode[],
+): { doc: Record<string, unknown>; before: ManagedNode[] } {
+  if (!docValue || typeof docValue !== 'object' || Array.isArray(docValue)) {
+    throw managedBoundaryError('pageConfig.doc 不存在');
+  }
+  const doc = structuredClone(docValue) as { type?: unknown; content?: unknown };
+  if (doc.type !== 'doc' || !Array.isArray(doc.content)) {
+    throw managedBoundaryError('pageConfig.doc 不是合法 doc');
+  }
+  const content = doc.content as ManagedNode[];
+  const matches = content.map((node, index) => ({ node, index })).filter(({ node }) =>
+    node?.type === 'heading' && Number(node.attrs?.level) === 2
+      && [SECTION_HEADINGS.projects, LEGACY_PROJECTS_HEADING].includes(textOf(node).trim()),
+  );
+  if (matches.length > 1) throw managedBoundaryError('开放项目 managed section 出现重复标题');
+  if (!matches.length) {
+    if (!replacement.length) return { doc: doc as Record<string, unknown>, before: [] };
+    const contactIndex = content.findIndex((node) => node?.type === 'heading' && Number(node.attrs?.level) === 2 && textOf(node).trim() === '联系方式');
+    const insertAt = contactIndex >= 0 ? contactIndex : content.length;
+    const headingNode: ManagedNode = { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: SECTION_HEADINGS.projects }] };
+    doc.content = [...content.slice(0, insertAt), headingNode, ...replacement, ...content.slice(insertAt)];
+    return { doc: doc as Record<string, unknown>, before: [] };
+  }
+  const headingIndex = matches[0].index;
+  const start = headingIndex + 1;
+  let end = content.length;
+  for (let index = start; index < content.length; index += 1) {
+    const node = content[index];
+    if (node?.type === 'heading' && Number(node.attrs?.level) <= 2) { end = index; break; }
+  }
+  const before = content.slice(start, end);
+  doc.content = replacement.length
+    ? [...content.slice(0, headingIndex), { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: SECTION_HEADINGS.projects }] }, ...replacement, ...content.slice(end)]
+    : [...content.slice(0, headingIndex), ...content.slice(end)];
+  return { doc: doc as Record<string, unknown>, before };
+}
+
 function managedBoundaryError(message: string): ResearchSpaceError {
   return new ResearchSpaceError('SYNC_FAILED', message, {
     details: { reason: 'MANAGED_SECTION_BOUNDARY_INVALID' },
@@ -1004,6 +1043,32 @@ function patchMarkdownSection(markdown: string, heading: string, replacement: st
   return hadTrailingNewline && !next.endsWith('\n') ? `${next}\n` : next;
 }
 
+function patchOptionalProjectsMarkdownSection(markdown: string, replacement: string): string {
+  const hadTrailingNewline = markdown.endsWith('\n');
+  const lines = markdown.split('\n');
+  const matches = lines.map((line, index) => ({ line, index })).filter(({ line }) =>
+    /^##\s+开放项目\s*$/.test(line) || /^##\s+项目与竞赛动态\s*$/.test(line),
+  );
+  if (matches.length > 1) throw managedBoundaryError('Markdown 开放项目 managed section 出现重复标题');
+  if (!matches.length) {
+    if (!replacement) return markdown;
+    const contactIndex = lines.findIndex((line) => /^##\s+联系方式\s*$/.test(line));
+    const insertAt = contactIndex >= 0 ? contactIndex : lines.length;
+    const inserted = [...lines.slice(0, insertAt), '## 开放项目', '', ...replacement.split('\n'), '', ...lines.slice(insertAt)].join('\n');
+    return hadTrailingNewline && !inserted.endsWith('\n') ? `${inserted}\n` : inserted;
+  }
+  const headingIndex = matches[0].index;
+  let end = lines.length;
+  for (let index = headingIndex + 1; index < lines.length; index += 1) {
+    if (/^#{1,2}\s+/.test(lines[index])) { end = index; break; }
+  }
+  const nextLines = replacement
+    ? [...lines.slice(0, headingIndex), '## 开放项目', '', ...replacement.split('\n'), '', ...lines.slice(end)]
+    : [...lines.slice(0, headingIndex), ...lines.slice(end)];
+  const next = nextLines.join('\n');
+  return hadTrailingNewline && !next.endsWith('\n') ? `${next}\n` : next;
+}
+
 function stableStringify(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
   if (value && typeof value === 'object') {
@@ -1077,7 +1142,9 @@ export async function replaceManagedSection(
   const blocks = normalizeBlocks(input.blocks);
   const replacement = blocks.length
     ? blocks.flatMap((block) => block.nodes)
-    : [{ type: 'paragraph', content: [{ type: 'text', text: '暂无公开信息' }] } satisfies ManagedNode];
+    : input.sectionKey === 'projects'
+      ? []
+      : [{ type: 'paragraph', content: [{ type: 'text', text: '暂无公开信息' }] } satisfies ManagedNode];
   const renderHash = hashNodes(replacement);
   const sourceKeys = blocks.map(sourceKey);
   const { page } = currentBoundPage(input.professorId);
@@ -1091,7 +1158,9 @@ export async function replaceManagedSection(
       const edit = getPageEditInfo(page.id, input.actorUserId);
       const config = structuredClone(edit.pageConfig) as Record<string, unknown>;
       const heading = SECTION_HEADINGS[input.sectionKey];
-      const patched = patchDocSection(config.doc, heading, replacement);
+      const patched = input.sectionKey === 'projects'
+        ? patchOptionalProjectsDocSection(config.doc, replacement)
+        : patchDocSection(config.doc, heading, replacement);
       const beforeHash = hashNodes(patched.before);
       const managedConfig = readManagedConfig(config);
       const currentMeta = managedConfig.sections[input.sectionKey];
@@ -1143,7 +1212,9 @@ export async function replaceManagedSection(
       config.doc = patched.doc;
       config.researchManagedSections = managedConfig;
       const managedMarkdown = renderManagedNodes(replacement);
-      const draftContent = patchMarkdownSection(edit.content, heading, managedMarkdown);
+      const draftContent = input.sectionKey === 'projects'
+        ? patchOptionalProjectsMarkdownSection(edit.content, managedMarkdown)
+        : patchMarkdownSection(edit.content, heading, managedMarkdown);
 
       const saved = await savePageWithMerge({
         pageId: page.id,

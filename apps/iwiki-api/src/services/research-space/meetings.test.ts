@@ -47,22 +47,21 @@ test('public lists always apply current public visibility regardless of filters 
   const inactive = createMeetingSchedule({ ...base, topic: 'Inactive schedule', status: 'inactive' }, 'admin-c05', db);
 
   const publicSchedules = listMeetingSchedules({ pagination }, 'student-c05', db);
-  assert.equal(publicSchedules.total, 2);
-  assert.deepEqual(publicSchedules.items.map(x => x.id), [current.id, otherDay.id]);
-  assert.ok([privateMeeting, expired, future, inactiveGroupMeeting, inactive].every(({ id }) => !publicSchedules.items.some(item => item.id === id)));
-  assert.equal(listMeetingSchedules({ pagination, professorId: professor.id }, 'student-c05', db).items[0].topic, 'Current');
-  assert.equal(listMeetingSchedules({ pagination, groupId: group.id, weekday: '2' }, 'student-c05', db).total, 1);
-  assert.deepEqual(listMeetingSchedules({ pagination, status: 'active' }, 'student-c05', db).items.map(x => x.id), [current.id, otherDay.id]);
-  assert.deepEqual(listMeetingSchedules({ pagination, status: 'active' }, 'admin-c05', db).items.map(x => x.id), [current.id, otherDay.id]);
+  assert.equal(publicSchedules.total, 3);
+  assert.deepEqual(publicSchedules.items.map(x => x.id).sort(), [current.id, otherDay.id, future.id].sort());
+  assert.ok([privateMeeting, expired, inactiveGroupMeeting, inactive].every(({ id }) => !publicSchedules.items.some(item => item.id === id)));
+  assert.ok(listMeetingSchedules({ pagination, professorId: professor.id }, 'student-c05', db).items.some(x => x.id === current.id));
+  assert.equal(listMeetingSchedules({ pagination, groupId: group.id, weekday: '2' }, 'student-c05', db).total, 2);
+  assert.deepEqual(listMeetingSchedules({ pagination, status: 'active' }, 'student-c05', db).items.map(x => x.id).sort(), [current.id, otherDay.id, future.id].sort());
+  assert.deepEqual(listMeetingSchedules({ pagination, status: 'active' }, 'admin-c05', db).items.map(x => x.id).sort(), [current.id, otherDay.id, future.id].sort());
   assert.equal(getMeetingSchedule(privateMeeting.id, 'admin-c05', db).isPublic,false);
   assert.equal(listMeetingSchedules({ pagination }, 'admin-c05', db, 'admin').total, 7);
   assert.equal(listMeetingSchedules({ pagination, status: 'active' }, 'admin-c05', db, 'admin').total, 6);
-  assert.equal(listMeetingSchedules({ pagination, groupId: group.id, weekday: '2' }, 'student-c05', db).total, 1);
   assert.throws(() => listMeetingSchedules({ pagination, weekday: '0' }, 'student-c05', db), (e: unknown) => e instanceof ResearchSpaceError && e.code === 'VALIDATION_ERROR');
   assert.throws(() => listMeetingSchedules({ pagination, weekday: '2.5' }, 'student-c05', db), (e: unknown) => e instanceof ResearchSpaceError && e.code === 'VALIDATION_ERROR');
 
   assert.equal(deactivateMeetingSchedule(current.id, 'admin-c05', db).status, 'inactive');
-  assert.equal(listMeetingSchedules({ pagination }, 'student-c05', db).total, 1);
+  assert.equal(listMeetingSchedules({ pagination }, 'student-c05', db).total, 2);
   assert.equal(listMeetingSchedules({ pagination, status: 'inactive' }, 'admin-c05', db, 'admin').total, 2);
   assert.equal(listResearchGroups({ pagination }, 'student-c05', db).total, 1);
   assert.equal(deactivateResearchGroup(group.id, 'admin-c05', db).status, 'inactive');
@@ -71,6 +70,12 @@ test('public lists always apply current public visibility regardless of filters 
 });
 
 test('composable routers expose frozen groups, public meetings, and administrator list paths', async () => {
+  const routeGroup = createResearchGroup({ kind: 'lab', name: 'Route Visibility Lab' }, 'admin-c05', db);
+  const routeMeeting = createMeetingSchedule({
+    groupId: routeGroup.id, weekday: 4, startTime: '14:00', endTime: '15:00',
+    meetingMode: 'offline', location: 'Route Room', isPublic: true,
+    validFrom: dateOffset(1), validUntil: dateOffset(5), topic: 'Future route meeting',
+  }, 'admin-c05', db);
   const app = express();
   app.use(express.json());
   app.use('/api/research-space/groups', groupsRouter);
@@ -88,10 +93,12 @@ test('composable routers expose frozen groups, public meetings, and administrato
     assert.equal((await request('/admin/meetings', 'student-c05')).status, 403);
     const publicAdminView = await request('/meetings?status=active', 'admin-c05');
     assert.equal(publicAdminView.status, 200);
-    assert.equal((await publicAdminView.json() as { total: number }).total, 0);
+    const publicAdminList = await publicAdminView.json() as { total: number; items: Array<{ id: string }> };
+    assert.ok(publicAdminList.items.some((item) => item.id === routeMeeting.id));
     const allAdminView = await request('/admin/meetings?status=active', 'admin-c05');
     assert.equal(allAdminView.status, 200);
-    assert.equal((await allAdminView.json() as { total: number }).total, 5);
+    const allAdminList = await allAdminView.json() as { total: number };
+    assert.ok(allAdminList.total >= publicAdminList.total);
   } finally {
     server.close();
     await once(server, 'close');

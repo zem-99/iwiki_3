@@ -30,7 +30,7 @@ interface RailItem {
 /** 一级导航：只放「去哪」，搜索/通知/账号都收敛到顶栏，避免重复入口 */
 const items = computed<RailItem[]>(() => {
   const list: RailItem[] = [
-    { key: 'research-space', label: '科研与项目空间', to: 'research-professors', icon: NAV_ICON_RESEARCH },
+    { key: 'research-space', label: '科研与项目知识', to: 'research-professors', icon: NAV_ICON_RESEARCH },
     { key: 'spaces', label: '知识库', to: 'spaces', icon: NAV_ICON_SPACES },
     { key: 'my-documents', label: '我的文档', to: 'my-documents', icon: NAV_ICON_DOCUMENTS },
     { key: 'assignments', label: '收集', to: 'my-assignments', icon: NAV_ICON_ASSIGNMENTS },

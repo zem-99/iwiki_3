@@ -1,0 +1,72 @@
+吴嘉婧
+中山大学软件工程学院｜教授
+官方详情页：https://sse.sysu.edu.cn/teacher/162
+吴嘉婧
+吴嘉婧，中山大学教授，博士生导师。入选广东省重大人才工程、Elsevier全球前2%顶尖科学家榜单。现任ACM-中国珠海分会秘书长，广东省区块链工程技术研究中心副主任，IEEE和中国计算机学会高级会员，中国计算机学会 (CCF) 区块链专委会执行委员、服务计算专委会执行委员。
+主持国家重点研发计划课题、子课题，国家自然科学基金面上（2项）、青年项目，和企业横向等项目十余项。已在ISSTA、WWW、IEEE Trans. Software Engineering, IEEE Trans. Information Forensics and Security, IEEE Transactions on Systems, Man, and Cybernetics: Systems等A类或一区的国际学术期刊和会议上发表论文80余篇，其中IEEE Transactions论文50余篇，ESI高被引论文4篇。在Springer 出版区块链英文学术著作 3 部。组织团队同学负责区块链数据共享平台Xblock的开发与设计 www.xblock.pro。
+链接：http://www.xblock.pro/
+研究方向：
+聚焦大模型、图学习与智能体在区块链与金融科技等领域的交叉应用，具体包括：区块链安全与智能反欺诈、智能体驱动的代码安全分析、大模型赋能的图挖掘与金融科技。
+招生：
+每年招收2-3 名来自全国高校的优秀 (夏令营/保研/统考) 硕士生，与 1-2 名博士研究生，和不限数量的博士后、本科实习生和交流生。招生方向包括区块链安全与智能反欺诈、智能体驱动的链上安全分析、大模型赋能的图挖掘与金融科技。
+学生培养：
+本人在中山大学任职期间（2015.04-至今）已培养毕业了2名博士研究生、20余名硕士研究生和本科实习生十余名，学生毕业去向包括赴美国佐治亚理工大学、香港城市大学、德国马普所等地深造，以及阿里巴巴/蚂蚁集团，腾讯，美团，华为，广东国税局等处就业，指导博士生曾获国家自然科学基金青年学生项目，指导硕士生曾获广东省优秀学生，另有多名同学就读期间获得国家奖学金，华为奖学金等奖励。
+现有在读研究生12名，博士生3名，本科实习生若干名。组内气氛融洽，活动丰富，详情可联系组内招聘助理（钟同学（校内）：
+zhongmt@mail2.sysu.edu.cn；肖同学（校外）：xiaoh98@mail2.sysu.edu.cn）。
+学术主页：
+http://xplanet.site/
+链接：http://xplanet.site/
+https://scholar.google.com/citations?user=EaqeskUAAAAJ&hl=en
+链接：https://scholar.google.com/citations?user=EaqeskUAAAAJ&hl=en
+工作经历：
+2025.04-至今， 中山大学，软件工程学院，教授
+2023.08-2025.04， 中山大学，软件工程学院，副教授
+2019.01-2023.07， 中山大学，计算机学院，副教授
+2015.04-2018.12， 中山大学，计算机学院，讲师
+2014.08-2015.04， 香港理工大学，博士后（副研究员）
+科研项目:
+2023-2026 国家重点研发计划 课题，主持
+2024-2027 国家自然科学基金面上项目，主持
+2020-2023 国家自然科学基金面上项目，主持
+2024-2028 国家自然科学基金重点项目，课题负责人
+2020-2023 国家重点研发计划 子任务，课题参与单位主持
+2016-2018 国家自然科学基金青年项目，主持
+2023-2025 广东省基础与应用基础研究联合基金 面上项目，主持
+2021-2023 广东省基础与应用基础研究联合基金 面上项目，主持
+2021-2023 广州市科技计划项目，主持
+2025-2026 蚂蚁集团合作项目，主持
+2024-2025 广州航信合作项目，主持
+2024-2025 蚂蚁集团合作项目，主持
+2023-2024 蚂蚁集团合作项目，主持
+2022-2024 招联金融合作项目，主持
+2022-2023 国家电网合作项目，主持
+2019-2020 xx海关合作项目，主持
+学术兼职:
+（1）期刊编辑
+IEEE Transaction on Circuits and Systems, 副编辑 （Associate Editor）
+IEEE JETCAS，客座编辑（Guest Editor）
+IET Blockchain，客座编辑（Guest Editor）
+Chaos: An Interdisciplinary Journal of Nonlinear Science, 客座编辑 （Guest Editor）
+Sensors，客座编辑（Guest Editor）
+（2）国内外学会兼职
+国外：
+IEEE 高级会员（Senior Member）、IEEE NCAS，TCBD委员会委员（Committee Member）、多个学术会议的Organizing chair和Session Chair
+国内：
+广东省区块链工程技术研究中心副主任，
+中山大学区块链与智能金融研究中心 (InPlusLab) 副主任，
+中国计算机学会 (CCF) 区块链专委会执行委员、服务计算专委会执行委员
+广东省计算机学会区块链专委会委员、数字金融专委会委员
+代表性论著（仅列十篇，全部列表详见谷歌学术或个人主页http://xplanet.site/）:
+链接：http://xplanet.site/
+1 [Book] J. Wu, D. Lin, Z. Zheng, “Blockchain Transaction Data Analytics,” Springer, 2024.
+2 J. Wu, D. Lin*, Q. Fu, S. Yang, T. Chen, Z. Zheng, "Towards Understanding Asset Flows in Crypto Money Laundering Through the Lenses of Ethereum Heists", IEEE Transactions on Information Forensics and Security, vol. 19, 1994-2009, 2024. (CCF-A类，中科院一区期刊)
+3 D. Lin（博士生）, J. Wu*, Q. Fu, Z. Zheng, and T. Chen, “RiskProp: Account Risk Rating on Ethereum via De-anonymous Score and Network Propagation.” IEEE Transactions on Dependable and Secure Computing, doi: 10.1109/TDSC.2024.3475825, 2024. (CCF-A类，中科院一区期刊)
+4 Z. Wu（博士生）, J. Wu*, H. Zhang, Z, Li, J, Chen, Z. Zheng, Q. Xia, G. Fan, and Y. Zhen, "DAppFL: Just-in-Time Fault Localization for Decentralized Applications in Web3," The ACM SIGSOFT International Symposium on Software Testing and Analysis (ISSTA）, 2024. （CCF-A类会议）
+5 D. Lin（博士生）, J. Wu*, Y. Yu, Q. Fu, Z. Zheng, C. Yang, "DenseFlow: Spotting Cryptocurrency Money Laundering in Ethereum Transaction Graphs", in ACM Web Conference. May. 2023. (CCF-A类会议)
+6 Z. Wu（博士生），J. Liu（博士生）, J. Wu*, Z. Zheng, T. Chen, “TRacer: Scalable Graph-based Transaction Tracing for Account-based Blockchain Trading Systems.” IEEE Transactions on Information Forensics and Security, 2023. （CCF A类，中科院一区期刊）
+7 Z. Wu（博士生）, J. Wu*, J. Liu, Z. Zheng, X. Luo, T. Chen, “Know Your Transactions: Real-time and Generic Transaction Semantic Representation on Blockchain & Web3 Ecosystem”. in ACM Web Conference. May. 2023. (CCF-A类会议)
+8 J. Liu（博士生）, J. Chen, J. Wu*, Z. Wu, J. Fang and Z. Zheng, “Fishing for Fraudsters: Uncovering Ethereum Phishing Gangs With Blockchain Data,” IEEE Transactions on Information Forensics and Security, vol. 19, pp. 3038-3050, 2024.（CCF A类，中科院一区期刊）
+9 J. Yang（硕士生）, W. Yu, J. Wu*, D. Lin, Z. Wu, Z. Zheng, Q. Yuan, D. Lin, W. You, W. Chen, C. Chen and Z. Zheng, "2DynEthNet: A Two-Dimensional Streaming Framework for Ethereum Phishing Scam Detection.” IEEE Transactions on Information Forensics and Security, vol. 19, pp. 9924-9937, 2024. （CCF A类，中科院一区期刊）
+10 Y. Huang（本科生）, J. Wu*, W. Ren, Chi K. Tse, and Z. Zheng, “Sequential restorations of complex networks after cascading failures,” IEEE Transactions on Systems, Man, and Cybernetics: Systems, vol. 51, no.1, 400-411, 2021. （ESI高被引论文，中科院一区期刊）
+抓取说明
+本文件由学院公开网页自动抓取生成。保留详情页中的正文栏目、列表、表格和主要图片；站点导航、页眉页脚、统一地址/版权信息及明显的站点 Logo 已剔除。内容以生成时的官方网页为准。

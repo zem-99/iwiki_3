@@ -1,26 +1,28 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { researchSpaceApi } from '@/services/research-space-api';
+import { markResearchRoute } from '@/composables/research-space/useResearchRouteBack';
 
 const route = useRoute();
 const isResearchAdmin = ref(false);
+watch(() => route.fullPath, (path) => markResearchRoute(path), { immediate: true });
 const title = computed(() => {
   const titles: Record<string, string> = {
     'research-professors': '导师库',
     'research-directions': '研究方向',
     'research-meetings': '组会橱窗',
-    'research-projects': '项目与竞赛',
+    'research-projects': '竞赛与项目',
     'research-admin-permissions': '科研空间权限管理',
   };
-  return titles[String(route.name)] ?? '科研与项目空间';
+  return titles[String(route.name)] ?? '科研与项目知识';
 });
 
 const items = [
   { name: 'research-professors', label: '导师库' },
   { name: 'research-directions', label: '研究方向' },
   { name: 'research-meetings', label: '组会橱窗' },
-  { name: 'research-projects', label: '项目与竞赛' },
+  { name: 'research-projects', label: '竞赛与项目' },
 ];
 
 // Admin-only entries are capability-gated; the backend enforces the same rule
@@ -34,8 +36,8 @@ onMounted(() => {
 
 <template>
   <div class="research-space">
-    <aside class="research-space__sidebar" aria-label="科研与项目空间导航">
-      <div class="research-space__heading">科研与项目空间</div>
+    <aside class="research-space__sidebar" aria-label="科研与项目知识导航">
+      <div class="research-space__heading">科研与项目知识</div>
       <nav class="research-space__nav">
         <RouterLink
           v-for="item in items"
@@ -71,6 +73,7 @@ onMounted(() => {
   min-width: 0;
   min-height: 100%;
   background: var(--iwiki-bg);
+  overflow-x: clip;
 }
 .research-space__sidebar {
   width: 13.75rem;
@@ -108,6 +111,6 @@ onMounted(() => {
 .research-space__content { flex: 1; min-width: 0; padding: 1.5rem; }
 @media (max-width: 900px) {
   .research-space__sidebar { display: none; }
-  .research-space__content { padding: 1rem; }
+  .research-space__content { width: 100%; max-width: 100%; box-sizing: border-box; padding: 1rem; overflow-x: clip; }
 }
 </style>

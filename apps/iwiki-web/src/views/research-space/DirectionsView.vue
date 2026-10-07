@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import { RouterLink } from 'vue-router';
+import { RouterLink, useRouter } from 'vue-router';
 import ResearchState from '@/components/research-space/ResearchState.vue';
 import KnowledgeLink from '@/components/research-space/KnowledgeLink.vue';
 import { researchSpaceApi } from '@/services/research-space-api';
 import type { ProfessorCardDto, ResearchDirectionDto } from '@/types/research-space';
 
 const featured = ref<ResearchDirectionDto[]>([]);
+const router = useRouter();
 const other = ref<ResearchDirectionDto[]>([]);
 const selected = ref<ResearchDirectionDto | null>(null);
 const professors = ref<ProfessorCardDto[]>([]);
@@ -15,6 +16,10 @@ const professorsLoading = ref(false);
 const error = ref('');
 const professorsError = ref('');
 const requestVersion = ref(0);
+
+function directionSummary(direction: ResearchDirectionDto) {
+  return direction.summary || direction.definition || direction.plainDescription || '方向资料正在整理';
+}
 
 const hasDirections = computed(() => featured.value.length + other.value.length > 0);
 
@@ -46,6 +51,11 @@ async function loadDirections() {
 }
 
 function selectDirection(direction: ResearchDirectionDto) {
+  const href = direction.knowledgeRef?.target?.href;
+  if (direction.knowledgeRef?.clickable && href) {
+    void router.push(href);
+    return;
+  }
   selected.value = selected.value?.id === direction.id ? null : direction;
 }
 
@@ -116,14 +126,11 @@ onMounted(loadDirections);
             <button class="direction-card__toggle" :aria-expanded="selected?.id === direction.id" @click="selectDirection(direction)">
               <span class="direction-card__title-row">
                 <span class="direction-card__title">{{ direction.name }}</span>
-                <span class="direction-card__arrow" aria-hidden="true">{{ selected?.id === direction.id ? '−' : '+' }}</span>
+                <span class="direction-card__arrow" aria-hidden="true">{{ direction.knowledgeRef?.clickable ? '→' : (selected?.id === direction.id ? '−' : '+') }}</span>
               </span>
-              <span class="direction-card__description">{{ direction.plainDescription || '该方向的详细介绍正在补充。' }}</span>
+              <span class="direction-card__description">{{ directionSummary(direction) }}</span>
               <span class="direction-card__meta">{{ direction.professorCount }} 位导师</span>
             </button>
-            <div v-if="direction.keywords.length" class="keyword-list" aria-label="技术关键词">
-              <KnowledgeLink v-for="keyword in direction.keywords" :key="keyword" type="technology" :ref-key="keyword" :label="keyword" />
-            </div>
             <div v-if="selected?.id === direction.id" class="direction-detail">
               <p v-if="direction.undergraduateWork"><strong>本科生通常做什么</strong>{{ direction.undergraduateWork }}</p>
               <p v-if="direction.prerequisites"><strong>建议前置知识</strong>{{ direction.prerequisites }}</p>
@@ -168,14 +175,11 @@ onMounted(loadDirections);
             <button class="direction-card__toggle" :aria-expanded="selected?.id === direction.id" @click="selectDirection(direction)">
               <span class="direction-card__title-row">
                 <span class="direction-card__title">{{ direction.name }}</span>
-                <span class="direction-card__arrow" aria-hidden="true">{{ selected?.id === direction.id ? '−' : '+' }}</span>
+                <span class="direction-card__arrow" aria-hidden="true">{{ direction.knowledgeRef?.clickable ? '→' : (selected?.id === direction.id ? '−' : '+') }}</span>
               </span>
-              <span class="direction-card__description">{{ direction.plainDescription || '该方向的详细介绍正在补充。' }}</span>
+              <span class="direction-card__description">{{ directionSummary(direction) }}</span>
               <span class="direction-card__meta">{{ direction.professorCount }} 位导师</span>
             </button>
-            <div v-if="direction.keywords.length" class="keyword-list" aria-label="技术关键词">
-              <KnowledgeLink v-for="keyword in direction.keywords" :key="keyword" type="technology" :ref-key="keyword" :label="keyword" />
-            </div>
             <div v-if="selected?.id === direction.id" class="direction-detail">
               <p v-if="direction.undergraduateWork"><strong>本科生通常做什么</strong>{{ direction.undergraduateWork }}</p>
               <p v-if="direction.prerequisites"><strong>建议前置知识</strong>{{ direction.prerequisites }}</p>
@@ -258,4 +262,7 @@ onMounted(loadDirections);
   .direction-detail { padding: .85rem 1rem 1rem; }
   .professor-row { min-height: 44px; }
 }
+.research-page{width:min(100%,1020px);color:#25334b}.research-page__header h1{color:#25334b;font-size:24px;letter-spacing:-.4px}.research-page__header p,.section-heading p{color:#718198;font-size:13px}.section-heading h2{color:#2f4f79;font-size:15px}.section-count{color:#5f82b3;font-size:10px;font-weight:650}
+.direction-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:stretch}.direction-card{position:relative;display:flex;min-height:196px;flex-direction:column;border-color:#cbd9ec;border-radius:9px;background:linear-gradient(180deg,#fff 0%,#fbfdff 100%);box-shadow:0 5px 18px rgba(50,82,126,.085);transition:transform .18s,border-color .18s,box-shadow .18s}.direction-card::before{position:absolute;top:-1px;right:18px;left:18px;height:3px;border-radius:0 0 4px 4px;background:#5f8fda;content:'';opacity:.82}.direction-card:hover,.direction-card.is-selected{transform:translateY(-2px);border-color:#769ed5;box-shadow:0 12px 28px rgba(44,91,157,.17)}.direction-card__toggle{position:relative;flex:1;gap:11px;min-height:174px;padding:18px 18px 14px}.direction-card__title{color:#2563d9;font-size:15px;font-weight:720}.direction-card:hover .direction-card__title,.direction-card.is-selected .direction-card__title{color:#174ea6}.direction-card__arrow{width:30px;height:30px;border:1px solid #aec7eb;background:#e6f0ff;color:#3567b7;font-size:16px;box-shadow:inset 0 1px #fff;transition:background .18s,color .18s,transform .18s,border-color .18s}.direction-card:hover .direction-card__arrow,.direction-card.is-selected .direction-card__arrow{transform:translateX(2px);border-color:#3567d5;background:#3567d5;color:#fff}.direction-card__description{display:-webkit-box;overflow:hidden;min-height:66px;color:#58708f;font-size:12px;line-height:1.75;-webkit-box-orient:vertical;-webkit-line-clamp:4}.direction-card__meta{margin-top:auto;color:#2f65b3;font-size:10px;font-weight:700}.keyword-list{gap:5px;padding:0 18px 16px}.direction-detail{border-top-color:#d7e3f4;background:#f3f8ff}
+@media(max-width:900px){.direction-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.direction-grid{grid-template-columns:1fr}.direction-card__toggle{min-height:0}}
 </style>

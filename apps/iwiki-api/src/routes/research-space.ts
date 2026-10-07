@@ -24,8 +24,22 @@ import { researchSyncAdminRouter } from './research-space/sync.js';
 import researchSpaceProjectsRouter from './research-space-projects.js';
 import { csvToEnvelope, getImportRun, importEnvelope } from '../services/research-space/imports.js';
 import { initializeProfessorManualBody } from '../services/research-space/professor-manual-body.js';
+import { getShowcaseDocument } from '../services/research-space/showcase.js';
 
 const router = Router();
+
+router.get('/showcase/pages/:pageId', authMiddleware, (req, res) => {
+  try {
+    const document = getShowcaseDocument(req.params.pageId);
+    if (!document) {
+      res.status(404).json({ error: '该文档没有科研空间增强视图', code: 'SHOWCASE_NOT_FOUND' });
+      return;
+    }
+    res.json(document);
+  } catch (error) {
+    sendError(res, error);
+  }
+});
 
 function sendError(res: import('express').Response, error: unknown): void {
   if (error instanceof ResearchSpaceError) {

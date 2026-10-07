@@ -14,3 +14,15 @@ deploy/split-out/
 
 # 构建前由 scripts/copy-pdf-worker.mjs 自动复制，不入库
 apps/iwiki-web/public/pdf.worker.min.mjs
+
+# 本地调试产物（截图 / 日志 / 浏览器 profile），不入库；VK 参考源码已移至 docs/research-space/data/c16-reference-original/
+.tmp/
+
+# C16 本地恢复会话与临时环境快照（不得进入任何提交）。
+C16_0036_PROMPT.txt
+C16_0036_RUN.log
+run_c16_0036.ps1
+apps/iwiki-api/.env.c16-backup
+
+# 已被正式内容导入替代的一次性恢复脚本；会重新生成 source-pending 占位活动。
+apps/iwiki-api/src/scripts/c16-final-frontend.ts

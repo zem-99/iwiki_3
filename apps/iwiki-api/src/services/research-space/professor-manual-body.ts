@@ -20,7 +20,8 @@ import {
  *   getPageEditInfo (ACL) + savePageWithMerge (revision), never direct SQL.
  */
 
-const MANAGED_HEADING_SET = new Set<string>(Object.values(SECTION_HEADINGS));
+const LEGACY_PROJECTS_HEADING = '项目与竞赛动态';
+const MANAGED_HEADING_SET = new Set<string>([...Object.values(SECTION_HEADINGS), LEGACY_PROJECTS_HEADING]);
 
 const MAX_MARKDOWN_LENGTH = 200_000;
 
@@ -294,6 +295,23 @@ function findMarkdownSection(lines: string[], heading: string): MarkdownRange {
   return { headingLine, startIndex, endIndex };
 }
 
+function findOptionalProjectsMarkdownSection(lines: string[]): MarkdownRange | null {
+  const headings = [SECTION_HEADINGS.projects, LEGACY_PROJECTS_HEADING];
+  const matches = lines.map((line, index) => ({ line, index })).filter(({ line }) =>
+    headings.some((heading) => line.trim() === `## ${heading}`),
+  );
+  if (matches.length > 1) {
+    throw new ResearchSpaceError('SYNC_FAILED', '开放项目 managed section 出现重复标题', { details: { reason: 'MANAGED_SECTION_BOUNDARY_INVALID' } });
+  }
+  if (!matches.length) return null;
+  const startIndex = matches[0]!.index;
+  let endIndex = lines.length;
+  for (let index = startIndex + 1; index < lines.length; index += 1) {
+    if (/^#{1,2}\s+/.test(lines[index]!)) { endIndex = index; break; }
+  }
+  return { headingLine: lines[startIndex]!.trim(), startIndex, endIndex };
+}
+
 interface DocSectionRange {
   startIndex: number; // index of the heading node
   endIndex: number; // exclusive
@@ -325,6 +343,26 @@ function findDocSection(doc: unknown, heading: string): DocSectionRange {
   return { startIndex, endIndex };
 }
 
+function findOptionalProjectsDocSection(doc: unknown): DocSectionRange | null {
+  if (!isPlainObject(doc) || !Array.isArray(doc.content)) {
+    throw new ResearchSpaceError('SYNC_FAILED', 'pageConfig.doc 不是合法 doc', { details: { reason: 'MANAGED_SECTION_BOUNDARY_INVALID' } });
+  }
+  const nodes = doc.content as unknown[];
+  const matches = nodes.map((node, index) => ({ node, index })).filter(({ node }) =>
+    isHeadingNode(node, 2) && [SECTION_HEADINGS.projects, LEGACY_PROJECTS_HEADING].includes(nodeText(node).trim()),
+  );
+  if (matches.length > 1) {
+    throw new ResearchSpaceError('SYNC_FAILED', '开放项目 managed section 出现重复标题', { details: { reason: 'MANAGED_SECTION_BOUNDARY_INVALID' } });
+  }
+  if (!matches.length) return null;
+  const startIndex = matches[0]!.index;
+  let endIndex = nodes.length;
+  for (let index = startIndex + 1; index < nodes.length; index += 1) {
+    if (isHeadingNode(nodes[index], 2)) { endIndex = index; break; }
+  }
+  return { startIndex, endIndex };
+}
+
 // ---------------------------------------------------------------------------
 // initialize-only manual body seeding
 // ---------------------------------------------------------------------------
@@ -340,8 +378,8 @@ function manualBodyIsEmpty(currentContent: string, professorName: string): boole
   const lines = currentContent.split('\n');
   const ranges = [
     findMarkdownSection(lines, SECTION_HEADINGS.recruitments),
-    findMarkdownSection(lines, SECTION_HEADINGS.projects),
-  ].sort((a, b) => a.startIndex - b.startIndex);
+    findOptionalProjectsMarkdownSection(lines),
+  ].filter((range): range is MarkdownRange => Boolean(range)).sort((a, b) => a.startIndex - b.startIndex);
   const outside: string[] = [];
   let cursor = 0;
   for (const range of ranges) {
@@ -366,8 +404,8 @@ function manualDocIsEmpty(currentDoc: unknown, professorName: string): boolean {
   const nodes = currentDoc.content as unknown[];
   const ranges = [
     findDocSection(currentDoc, SECTION_HEADINGS.recruitments),
-    findDocSection(currentDoc, SECTION_HEADINGS.projects),
-  ].sort((a, b) => a.startIndex - b.startIndex);
+    findOptionalProjectsDocSection(currentDoc),
+  ].filter((range): range is DocSectionRange => Boolean(range)).sort((a, b) => a.startIndex - b.startIndex);
   const outside: unknown[] = [];
   let cursor = 0;
   for (const range of ranges) {
@@ -464,19 +502,19 @@ export async function initializeProfessorManualBody(
     }
     const currentLines = edit.content.split('\n');
     const recruitmentsRange = findMarkdownSection(currentLines, SECTION_HEADINGS.recruitments);
-    const projectsRange = findMarkdownSection(currentLines, SECTION_HEADINGS.projects);
+    const projectsRange = findOptionalProjectsMarkdownSection(currentLines);
     const managedMarkdown = [
       currentLines.slice(recruitmentsRange.startIndex, recruitmentsRange.endIndex),
-      currentLines.slice(projectsRange.startIndex, projectsRange.endIndex),
+      ...(projectsRange ? [currentLines.slice(projectsRange.startIndex, projectsRange.endIndex)] : []),
     ];
 
     const config = structuredClone(edit.pageConfig) as Record<string, unknown>;
     const currentDoc = config.doc as { content: unknown[] };
     const recruitmentsDoc = findDocSection(currentDoc, SECTION_HEADINGS.recruitments);
-    const projectsDoc = findDocSection(currentDoc, SECTION_HEADINGS.projects);
+    const projectsDoc = findOptionalProjectsDocSection(currentDoc);
     const managedDocNodes = [
       currentDoc.content.slice(recruitmentsDoc.startIndex, recruitmentsDoc.endIndex),
-      currentDoc.content.slice(projectsDoc.startIndex, projectsDoc.endIndex),
+      ...(projectsDoc ? [currentDoc.content.slice(projectsDoc.startIndex, projectsDoc.endIndex)] : []),
     ];
 
     const draftContent = insertManagedMarkdown(source, managedMarkdown);
@@ -485,8 +523,8 @@ export async function initializeProfessorManualBody(
     // freshly parsed Markdown, so C14 boundary identity is preserved exactly.
     const goldenManagedRanges = [
       findDocSection(sourceDoc, SECTION_HEADINGS.recruitments),
-      findDocSection(sourceDoc, SECTION_HEADINGS.projects),
-    ].sort((a, b) => b.startIndex - a.startIndex);
+      findOptionalProjectsDocSection(sourceDoc),
+    ].filter((range): range is DocSectionRange => Boolean(range)).sort((a, b) => b.startIndex - a.startIndex);
     for (const range of goldenManagedRanges) {
       (sourceDoc.content as unknown[]).splice(range.startIndex, range.endIndex - range.startIndex);
     }

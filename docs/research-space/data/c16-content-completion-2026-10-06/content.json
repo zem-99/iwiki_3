@@ -1,0 +1,145 @@
+{
+  "smartBed": {
+    "projectId": "project-22JH-OSK",
+    "pageId": "page-BIm46I4e",
+    "title": "语音交互式智能病床",
+    "summary": "面向行动不便人群的 AI 智能病床，结合环境感知、语音交互与床体控制，辅助护理与患者日常活动。",
+    "details": "项目周期：2026年6月—9月\n项目状态：正在招聘\n\n环境感知：通过摄像头、麦克风等设备感知病床周边环境，识别人员进入、患者移动、环境杂物等情况。\n\n语音交互：用户可以通过语音控制病床，支持起背、站立、翻身等辅助动作。\n\n智能控制：将视觉、语音和硬件控制结合，面向行动不便患者提供辅助护理能力。\n\n前期基础：已有初步原型和技术路径；有博士、硕士研究生提供技术支持；计划形成专利成果；可继续参加挑战杯、互联网+等创新创业竞赛；项目可提供后续科研和竞赛推荐。\n\n项目节奏：6月导师指导与设备熟悉；7月功能开发；8月系统集成与测试；9月成果整理。\n\n联系方式：黄翰，huangh985@mail.sysu.edu.cn",
+    "tags": ["智能医疗", "计算机视觉", "语音识别", "智能硬件", "边缘计算", "医疗机器人"],
+    "roles": [
+      { "name": "视觉算法调优", "count": 2 },
+      { "name": "语音识别", "count": 1 },
+      { "name": "硬件设计", "count": 1 }
+    ],
+    "contents": [
+      { "title": "环境感知", "description": "摄像头、麦克风等设备感知病床周边环境，识别人员进入、患者移动、环境杂物等情况。" },
+      { "title": "语音交互", "description": "用户可以通过语音控制病床，支持起背、站立、翻身等辅助动作。" },
+      { "title": "智能控制", "description": "将视觉、语音和硬件控制结合，面向行动不便患者提供辅助护理能力。" }
+    ],
+    "foundations": ["已有初步原型和技术路径", "有博士、硕士研究生提供技术支持", "计划形成专利成果", "可继续参加挑战杯、互联网+等创新创业竞赛", "项目可提供后续科研和竞赛推荐"],
+    "timeline": [
+      { "date": "6月", "title": "导师指导 / 设备熟悉" },
+      { "date": "7月", "title": "功能开发" },
+      { "date": "8月", "title": "系统集成 / 测试" },
+      { "date": "9月", "title": "成果整理" }
+    ],
+    "professor": { "name": "黄翰", "email": "huangh985@mail.sysu.edu.cn" },
+    "pageMarkdown": "## 项目概览\n\n面向行动不便人群的 AI 智能病床，结合环境感知、语音交互与床体控制，辅助护理与患者日常活动。\n\n## 项目周期与状态\n\n2026年6月—9月 · 正在招聘\n\n## 项目内容\n\n### 1. 环境感知\n\n- 摄像头、麦克风等设备感知病床周边环境；\n- 识别人员进入、患者移动、环境杂物等情况。\n\n### 2. 语音交互\n\n- 用户可以通过语音控制病床；\n- 支持起背、站立、翻身等辅助动作。\n\n### 3. 智能控制\n\n- 将视觉、语音和硬件控制结合；\n- 面向行动不便患者提供辅助护理能力。\n\n## 前期基础\n\n- 已有初步原型和技术路径；\n- 有博士、硕士研究生提供技术支持；\n- 计划形成专利成果；\n- 可继续参加挑战杯、互联网+等创新创业竞赛；\n- 项目可提供后续科研和竞赛推荐。\n\n## 研究方向\n\n智能医疗 · 计算机视觉 · 语音识别 · 智能硬件 · 边缘计算 · 医疗机器人\n\n## 岗位\n\n- 视觉算法调优 ×2\n- 语音识别 ×1\n- 硬件设计 ×1\n\n## 项目节奏\n\n- 6月：导师指导 / 设备熟悉\n- 7月：功能开发\n- 8月：系统集成 / 测试\n- 9月：成果整理\n\n## 联系方式\n\n黄翰  \nhuangh985@mail.sysu.edu.cn\n"
+  },
+  "activities": [
+    {
+      "activityId": "activity-M2IqbD7B",
+      "pageId": "page-c5bilUjL",
+      "externalKey": "wechat-YdwOJqsDNXLL46ZLGjKFkQ",
+      "title": "第二届银发经济创意创业大赛",
+      "englishTitle": "银发经济创意创业理论与实践论坛",
+      "subtitle": "智享银龄·创引未来",
+      "activityType": "competition",
+      "sourceName": "BlueHub",
+      "organizer": "暨南大学创业实验室 × 广东省创意经济研究会",
+      "summary": "面向广东高校及银发经济相关团队的创意创业赛事，设置理论研究与调研、创意、创业三个独立赛道。",
+      "detailUrl": "https://mp.weixin.qq.com/s/YdwOJqsDNXLL46ZLGjKFkQ",
+      "officialUrl": null,
+      "startsAt": "2026-09-01T00:00:00.000+08:00",
+      "endsAt": "2026-11-30T23:59:59.000+08:00",
+      "deadline": "2026-09-30 24:00",
+      "period": "2026年9月—11月",
+      "statusLabel": "报名已截止 · 赛事进行中",
+      "tags": ["银发经济", "创新创业", "AI应用", "适老化"],
+      "facts": ["三赛道", "报名截止 2026-09-30 24:00", "2026年9—11月"],
+      "audience": ["广东高校师生", "养老产业相关企业", "银发经济研究机构或学者", "适老化技术研发团队", "老年服务创新机构", "银发经济创业团队", "中山大学学生已收到参赛邀约"],
+      "tracks": [
+        { "title": "理论研究与调研赛道", "description": "聚焦银发经济领域的重要理论问题、现实问题和市场痛点，通过理论研究和社会调查提交论文或研究报告。", "requirements": ["论文", "研究报告"] },
+        { "title": "创意赛道", "description": "面向 2026年9月30日前尚未完成工商等登记注册的项目，展示新问题发现、解决方案构思和创业前景。", "requirements": ["具备创意", "较成型产品原型或服务模式", "可围绕现有科研成果，特别是 AI 应用相关成果，设计成果转化创业计划书"] },
+        { "title": "创业赛道", "description": "面向 2026年9月30日前已经完成工商等登记注册的项目，重点关注老年健康管理、居住环境、文娱生活、智能防跌设备、老年社交平台和益智等项目。", "requirements": ["完整商业计划书", "市场分析", "商业模式", "团队架构", "财务分析", "业绩证明"] }
+      ],
+      "schedule": [
+        { "date": "即日起—2026-09-30", "title": "报名", "description": "全部赛道线上提交电子报名表及相关附件材料。" },
+        { "date": "2026年10月上旬", "title": "初赛", "description": "书面评审。" },
+        { "date": "2026年10月中下旬", "title": "复赛", "description": "适用于赛道2、3；视频评审，提交 5 分钟项目展示视频。" },
+        { "date": "2026年11月上旬", "title": "决赛", "description": "赛道1举行研讨会并颁奖；赛道2、3现场路演并颁奖，6分钟展示加3分钟答辩。" }
+      ],
+      "awards": ["每个赛道金奖 1 名，奖金 8000 元", "每个赛道银奖 2 名，每名 5000 元", "每个赛道铜奖 3 名，每名 3000 元", "三个赛道独立评审，颁发证书和相应奖金"],
+      "registration": ["项目负责人于 9月30日24:00 前扫描报名二维码并填写电子报名表", "上传论文 / 研究报告、商业计划书、PPT、视频、实物模型等相关附件材料", "第一届已经获奖的项目不得重复报名", "项目必须原创，无知识产权争议"],
+      "contacts": ["QQ群：787329197", "何老师：0756-8505355", "于老师：0756-8505909"],
+      "images": [
+        { "slot": "schedule", "caption": "赛程安排", "src": null, "expectedFile": "images/01_赛程安排.png" },
+        { "slot": "registration", "caption": "报名二维码", "src": null, "expectedFile": "images/02_报名二维码.png" }
+      ],
+      "pageMarkdown": "## 大赛概览\n\n**主题：智享银龄·创引未来**\n\n第二届银发经济创意创业大赛（银发经济创意创业理论与实践论坛）面向广东高校，同时接受养老产业相关企业、银发经济研究机构或学者、适老化技术研发团队、老年服务创新机构和银发经济创业团队参赛。中山大学学生当前也收到参赛邀约。\n\n- 来源：BlueHub\n- 主办：暨南大学创业实验室、广东省创意经济研究会\n- 举办：2026年9月—11月\n- 报名截止：2026年9月30日 24:00\n\n## 三个赛道\n\n### 理论研究与调研赛道\n\n聚焦银发经济领域的重要理论问题、现实问题和市场痛点，通过理论研究和社会调查提交论文或研究报告。\n\n### 创意赛道\n\n面向 2026年9月30日前尚未完成工商等登记注册的项目。项目应具备创意及较成型的产品原型或服务模式，说明新问题发现、解决方案构思和创业前景；也可围绕现有科研成果，特别是 AI 应用相关科研成果，设计成果转化创业计划书。\n\n### 创业赛道\n\n面向 2026年9月30日前已经完成工商等登记注册的项目。重点领域包括老年健康管理、居住环境、文娱生活、智能防跌设备、老年社交平台和益智等项目。提交含市场分析、商业模式、团队架构、财务分析的完整商业计划书，并附业绩证明。\n\n## 赛程\n\n- 即日起至 2026年9月30日：全部赛道线上报名，提交电子报名表及附件材料\n- 2026年10月上旬：初赛，书面评审\n- 2026年10月中下旬：赛道2、3复赛，视频评审，提交5分钟项目展示视频\n- 2026年11月上旬：赛道1研讨会并颁奖；赛道2、3现场路演并颁奖，6分钟展示 + 3分钟答辩\n\n## 奖项\n\n每个赛道独立评审：金奖1名（8000元）、银奖2名（每名5000元）、铜奖3名（每名3000元），颁发证书和相应奖金。\n\n## 报名与联系方式\n\n项目负责人于9月30日24:00前扫描报名二维码、填写电子报名表，并上传论文 / 研究报告、商业计划书、PPT、视频、实物模型等相关附件材料。\n\n- QQ群：787329197\n- 何老师：0756-8505355\n- 于老师：0756-8505909\n\n第一届已经获奖的项目不得重复报名。项目必须原创，无知识产权争议。\n\n## 原始来源\n\n[BlueHub 微信原文](https://mp.weixin.qq.com/s/YdwOJqsDNXLL46ZLGjKFkQ)\n"
+    },
+    {
+      "activityId": "activity-virtual-embryo-2026",
+      "pageId": "page-virtual-embryo-2026",
+      "externalKey": "c16-virtual-embryo-2026",
+      "title": "NeurIPS 2026“虚拟胚胎挑战赛”",
+      "englishTitle": "Virtual Embryo Challenge",
+      "subtitle": "打造生命发育数字孪生，百万细胞级 AI 竞赛开启",
+      "activityType": "competition",
+      "sourceName": "Virtual Embryo Challenge",
+      "organizer": "NeurIPS 2026 Competition",
+      "summary": "基于约 100 万个细胞、11 个发育时间点的单细胞 RNA 与 3D 空间转录组数据，预测胚胎未来发育及基因敲除后的异常。",
+      "detailUrl": "https://virtualembryo.ai/challenge",
+      "officialUrl": "https://virtualembryo.ai/challenge",
+      "dataUrl": "https://virtualembryo.ai/challenge/data",
+      "startsAt": "2026-08-10T00:00:00.000Z",
+      "endsAt": "2026-12-02T23:59:59.000Z",
+      "deadline": "2026-12-02",
+      "period": "2026-08-10—2026-12-11",
+      "statusLabel": "进行中",
+      "tags": ["AI for Science", "单细胞", "空间转录组", "智能体科研", "计算生物学", "生成模型", "时序预测", "3D几何深度学习", "因果建模", "最优传输", "图神经网络", "基础模型", "AutoML", "LLM Agent", "发育生物学"],
+      "facts": ["约 100 万细胞", "11 个时间点", "3 个任务", "Human + Agent Team"],
+      "data": ["约 100 万个细胞", "11 个发育时间点：E6.75 → E12.5", "单细胞 RNA：32,285 个基因", "3D MERFISH 空间转录组", "基因敲除和野生型对照"],
+      "tracks": [
+        { "title": "Temporal gene-expression distribution prediction", "description": "预测未来细胞群体、细胞类型、比例和基因表达状态。训练 E8.5 / E9.5，验证 E10.5，隐藏测试 E12.5。", "requirements": ["时间外推", "细胞群体分布", "基因表达状态"] },
+        { "title": "Spatial-temporal multiscale prediction", "description": "同时预测未来基因表达和三维空间坐标，既包含时间插值，也包含时间外推。", "requirements": ["未来基因表达", "3D 空间坐标", "时间插值与外推"] },
+        { "title": "Mutant perturbation prediction", "description": "预测未见过的基因敲除后的细胞组成、基因表达、3D空间结构以及胚胎 / 心脏形态。", "requirements": ["训练：Mab21l2 KO · E9.5", "验证：Gata4 KO · E8.75", "隐藏测试：β-catenin KO · E8.75"] }
+      ],
+      "teams": [
+        { "title": "Human Team", "description": "传统机器学习竞赛。人类研究者负责模型架构、特征工程、训练和参数调优。" },
+        { "title": "Agent Team", "description": "编程智能体 / 大语言模型自主科研赛道。智能体独立完成方法选择、算法设计、代码实现、训练、结果分析、迭代优化与最终提交；需要提交运行轨迹、提示词和执行框架代码。" }
+      ],
+      "schedule": [
+        { "date": "2026-08-10", "title": "比赛开放", "description": "挑战赛正式开放。" },
+        { "date": "2026-08-15", "title": "Starter Kit", "description": "Starter Kit 发布。" },
+        { "date": "2026-10-20", "title": "测试数据", "description": "测试数据发布。" },
+        { "date": "2026-12-02", "title": "最终提交", "description": "最终提交截止。" },
+        { "date": "2026-12-04", "title": "官方评估", "description": "官方评估。" },
+        { "date": "2026-12-11", "title": "公布获奖", "description": "NeurIPS 公布获奖团队。" }
+      ],
+      "awards": ["总支持 10.4 万美元：5.4 万美元奖项、3 万美元青年研究者差旅、2 万美元教程 / baseline / 文档 / 社区", "Human / Agent 两条赛道分别设一等奖1名（8000美元）", "每条赛道二等奖2名（每名5000美元）", "每条赛道三等奖3名（每名3000美元）", "总计12个获奖团队"],
+      "images": [
+        { "slot": "hero", "caption": "Virtual Embryo Challenge", "src": null, "expectedFile": "Virtual Embryo Challenge hero" },
+        { "slot": "data", "caption": "One embryo resource, two modalities", "src": null, "expectedFile": "One embryo resource, two modalities" },
+        { "slot": "tasks", "caption": "Three tasks, one shared atlas", "src": null, "expectedFile": "Three tasks, one shared atlas" }
+      ],
+      "pageMarkdown": "## 比赛概览\n\nVirtual Embryo Challenge 是 NeurIPS 2026 Competition，目标是根据早期胚胎发育数据预测未来出现哪些细胞、细胞位于哪里、基因表达如何变化，以及基因敲除后胚胎会发生什么异常，进而建立哺乳动物胚胎发育的预测性数字孪生。\n\n- 比赛开放：2026-08-10\n- 最终提交：2026-12-02\n- 官网：https://virtualembryo.ai/challenge\n- 数据：https://virtualembryo.ai/challenge/data\n\n## 比赛提供什么数据\n\n约 100 万个细胞，覆盖 E6.75 到 E12.5 的 11 个发育时间点；包括单细胞 RNA、3D MERFISH 空间转录组，以及基因敲除和野生型对照。单细胞 RNA 覆盖 32,285 个基因。\n\n## 三个任务\n\n### Temporal gene-expression distribution prediction\n\n预测未来细胞群体、细胞类型、比例和基因表达状态。训练使用 E8.5、E9.5，验证使用 E10.5，隐藏测试使用 E12.5。\n\n### Spatial-temporal multiscale prediction\n\n同时预测未来基因表达和三维空间坐标，既包含时间插值，也包含时间外推。\n\n### Mutant perturbation prediction\n\n预测未见过的基因敲除后的细胞组成、基因表达、3D空间结构和胚胎 / 心脏形态。训练扰动为 Mab21l2 KO（E9.5），验证为 Gata4 KO（E8.75），隐藏测试为 β-catenin KO（E8.75）。\n\n## 两条赛道\n\n- Human Team：人类研究者负责模型架构、特征工程、训练和参数调优。\n- Agent Team：编程智能体 / 大语言模型独立完成方法选择、算法设计、代码实现、训练、结果分析、迭代优化和最终提交；需提交运行轨迹、提示词和执行框架代码。\n\n## 时间节点\n\n- 2026-08-10：比赛开放\n- 2026-08-15：Starter Kit\n- 2026-10-20：测试数据\n- 2026-12-02：最终提交\n- 2026-12-04：官方评估\n- 2026-12-11：NeurIPS 公布获奖\n\n## 奖励\n\n总支持 10.4 万美元，其中 5.4 万美元奖项、3 万美元青年研究者差旅、2 万美元用于教程 / baseline / 文档 / 社区。Human 与 Agent 两条赛道分别设一等奖1名（8000美元）、二等奖2名（每名5000美元）、三等奖3名（每名3000美元），总计12个获奖团队。\n\n## 适合方向\n\nAI for Science · 计算生物学 · 空间转录组 · 单细胞大模型 · 生成模型 · 时序预测 · 3D几何深度学习 · 因果建模 · 最优传输 · 图神经网络 · 基础模型 · AutoML · LLM Agent · 发育生物学\n"
+    },
+    {
+      "activityId": "activity-GGbM-mPe",
+      "pageId": "page-elE1tIcE",
+      "externalKey": "wechat-uiCHvYRCVasyiQ_o1cD7-w",
+      "title": "第八届AIC算法大赛算法主题赛（智慧气象）",
+      "englishTitle": "AIC 算法主题赛",
+      "subtitle": "智慧气象",
+      "activityType": "competition",
+      "sourceName": "原始微信来源",
+      "organizer": "赛事组委会",
+      "summary": "围绕智慧气象主题开展的第八届 AIC 算法主题赛；本地已保存官方通知长图与活动头图。",
+      "detailUrl": "https://mp.weixin.qq.com/s/uiCHvYRCVasyiQ_o1cD7-w",
+      "officialUrl": null,
+      "startsAt": null,
+      "endsAt": null,
+      "deadline": "以官方通知长图为准",
+      "period": "以官方通知为准",
+      "statusLabel": "正式内容已恢复",
+      "tags": ["AIC", "算法竞赛", "智慧气象"],
+      "facts": ["智慧气象", "官方通知长图已归档"],
+      "images": [
+        { "slot": "hero", "caption": "AIC 算法主题赛 · 智慧气象", "src": "/api/uploads/files/muvs3hu2-ba246ee04ef3.png", "expectedFile": null },
+        { "slot": "notice", "caption": "第八届 AIC 算法主题赛（智慧气象）官方通知", "src": "/api/uploads/files/muvs5l1m-eb662fa31a41.webp", "expectedFile": null }
+      ],
+      "pageMarkdown": "## 赛事资料\n\n第八届 AIC 算法大赛算法主题赛（智慧气象）的官方通知已恢复，详细赛程、参赛要求与联系方式请以下方归档的官方通知长图为准。\n\n## 活动头图\n\n![第八届 AIC 算法主题赛（智慧气象）活动头图](http://localhost:3001/api/uploads/files/muvs3hu2-ba246ee04ef3.png \"第八届 AIC 算法主题赛（智慧气象）\")\n\n## 官方通知\n\n![第八届 AIC 算法主题赛（智慧气象）官方通知](http://localhost:3001/api/uploads/files/muvs5l1m-eb662fa31a41.webp \"官方通知长图\")\n\n## 原始来源\n\n[查看微信原文](https://mp.weixin.qq.com/s/uiCHvYRCVasyiQ_o1cD7-w)\n"
+    }
+  ]
+}

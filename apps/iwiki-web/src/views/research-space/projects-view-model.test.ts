@@ -23,6 +23,8 @@ test('edit controls require admin or an affirmative backend canEdit for scoped r
   assert.equal(canShowEditAction('competition', false), false);
   assert.equal(canShowEditAction('activity', false), false);
   assert.equal(canShowEditAction('project', false), false);
+  assert.equal(canShowEditAction('activity', false, true), true);
+  assert.equal(canShowEditAction('project', false, true), true);
   assert.equal(canShowEditAction('recruitment', false, false), false);
   assert.equal(canShowEditAction('team-post', false, false), false);
   assert.equal(canShowEditAction('recruitment', false, true), true);
