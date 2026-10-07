@@ -44,7 +44,7 @@ export function listQaQuestions(viewerId: string, role?: string): QaQuestion[] {
       authorName: sanitizeUserName(question.user_name),
       createdAt: question.created_at,
       replyCount: replies.length,
-      replies,
+      replies: replies.map(reply => ({ ...reply, userId:'', avatarUrl:undefined })),
     });
     // Limit after visibility filtering so hidden questions cannot starve the result.
     if (native.length >= QA_QUESTION_LIMIT) break;
@@ -56,7 +56,7 @@ export function listQaQuestions(viewerId: string, role?: string): QaQuestion[] {
       id: question.id, source: 'topic', topic: question.pageId, hash: question.hash,
       content: question.content, quote: question.quote, title: question.title,
       href: path + question.hash, authorName: question.userName, createdAt: question.createdAt,
-      replyCount: replies.length, replies,
+      replyCount: replies.length, replies:replies.map(reply => ({...reply,userId:''})),
     };
   });
   return [...native, ...topics]

@@ -92,7 +92,8 @@ test('topic discussions persist actual ownership, aliases, question types, ancho
   const created = await call('/topics/research/discussions', 'reader', 'POST', topicBody({ commentType: 'question', anchorJson }));
   assert.equal(created.status, 201);
   const question = created.json.comment;
-  assert.equal(question.userId, 'reader');
+  assert.equal(question.userId, '');
+  assert.equal((db.prepare('SELECT user_id FROM topic_discussions WHERE id=?').get(question.id) as {user_id:string}).user_id,'reader');
   assert.equal(question.userName, 'Ch1pmunk');
   assert.equal(question.pageId, 'research');
   assert.equal(question.commentType, 'question');
@@ -104,6 +105,7 @@ test('topic discussions persist actual ownership, aliases, question types, ancho
   const listed = await call('/topics/research/discussions', 'other');
   assert.ok(listed.json.comments.some((item: any) => item.id === question.id && item.content === '真实讨论' && item.anchorJson === anchorJson));
   assert.ok(listed.json.comments.some((item: any) => item.parentId === question.id && item.content === 'Persisted reply'));
+  assert.equal(listed.json.comments.every((item:any)=>item.userId===''),true);
   assert.equal((db.prepare('SELECT name FROM users WHERE id=?').get('reader') as { name: string }).name, 'Display reader');
 });
 
@@ -156,7 +158,8 @@ test('only topic owners or platform administrators can persist resolution', asyn
   const path = `/topics/research/discussions/${comment.id}`;
   assert.equal((await call(path, 'other', 'PATCH', { resolved: true })).status, 403);
   assert.equal((await call(path, 'reader', 'PATCH', { resolved: 'yes' })).status, 400);
-  assert.equal((await call(path, 'reader', 'PATCH', { resolved: true })).json.comment.resolved, true);
+  const updated=await call(path, 'reader', 'PATCH', { resolved: true });
+  assert.equal(updated.json.comment.resolved,true);assert.equal(updated.json.comment.userId,'');
   assert.equal((await call('/topics/research/discussions', 'reader')).json.comments.find((item: any) => item.id === comment.id).resolved, true);
   assert.equal((await call(path, 'admin', 'PATCH', { resolved: false })).json.comment.resolved, false);
 });
@@ -185,12 +188,14 @@ test('QA merges persisted questions and real replies without leaking private pag
   assert.equal(native.quote, '');
   assert.equal(native.replyCount, 1);
   assert.equal(native.replies[0].id, answer.id);
+  assert.equal(native.replies[0].userId,'');
   const topic = visible.json.questions.find((item: any) => item.id === topicQuestion.id);
   assert.equal(topic.href, '/growth/career#interview');
   assert.equal(topic.authorName, 'Ch1pmunk');
   assert.equal(topic.topic, 'career');
   assert.equal(topic.hash, '#interview');
   assert.equal(topic.replies[0].id, topicAnswer.id);
+  assert.equal(topic.replies[0].userId,'');
   assert.equal(topic.replyCount, 1);
   const own = (await call('/qa/questions', 'reader')).json.questions.find((item: any) => item.id === publicQuestion.id);
   assert.equal(own.quote, 'Reader private quote');

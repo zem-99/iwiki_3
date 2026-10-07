@@ -84,3 +84,11 @@ export function listTopicReplies(parentId: string): TopicComment[] {
   return (db.prepare(`SELECT * FROM topic_discussions WHERE parent_id = ?
     ORDER BY created_at ASC, id ASC`).all(parentId) as TopicDiscussionRow[]).map(mapTopicComment);
 }
+
+/** Account IDs serve as session credentials in the existing auth system; keep ownership server-side. */
+export function topicCommentForClient(comment: TopicComment): TopicComment {
+  return { id:comment.id,pageId:comment.pageId,hash:comment.hash,title:comment.title,
+    content:comment.content,quote:comment.quote,anchorJson:comment.anchorJson,resolved:comment.resolved,
+    commentType:comment.commentType,parentId:comment.parentId,userId:'',userName:'Ch1pmunk',
+    createdAt:comment.createdAt,updatedAt:comment.updatedAt };
+}

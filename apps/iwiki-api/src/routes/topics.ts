@@ -5,7 +5,7 @@ import { allowDiscussionWrite } from '../services/discussion-rate-limit.js';
 import { isKnowledgeTopic, isTopicHash, parseAnchorJson, parseCommentType } from '../services/discussion-input.js';
 import {
   TOPIC_DISCUSSION_LIMIT, countTopicDiscussions, createTopicDiscussion, getTopicDiscussion,
-  listTopicDiscussions, setTopicDiscussionResolved,
+  listTopicDiscussions, setTopicDiscussionResolved, topicCommentForClient,
 } from '../services/topic-discussions.js';
 import { listQaQuestions, QA_QUESTION_LIMIT } from '../services/qa-questions.js';
 
@@ -20,7 +20,7 @@ router.get('/topics/:topic/discussions', authMiddleware, (req, res) => {
     res.status(400).json({ error: '专题不存在' });
     return;
   }
-  res.json({ comments: listTopicDiscussions(req.params.topic) });
+  res.json({ comments: listTopicDiscussions(req.params.topic).map(topicCommentForClient) });
 });
 
 router.post('/topics/:topic/discussions', authMiddleware, (req, res) => {
@@ -80,7 +80,7 @@ router.post('/topics/:topic/discussions', authMiddleware, (req, res) => {
     topic, hash, title, content: body.content.trim(), quote: typeof body.quote === 'string' ? body.quote : '',
     anchorJson, parentId, userId: req.user!.id, commentType,
   });
-  res.status(201).json({ comment });
+  res.status(201).json({ comment:topicCommentForClient(comment) });
 });
 
 router.patch('/topics/:topic/discussions/:id', authMiddleware, (req, res) => {
@@ -106,7 +106,7 @@ router.patch('/topics/:topic/discussions/:id', authMiddleware, (req, res) => {
     res.status(429).json({ error: '操作过于频繁，请稍后再试' });
     return;
   }
-  res.json({ comment: setTopicDiscussionResolved(comment.id, resolved) });
+  res.json({ comment: topicCommentForClient(setTopicDiscussionResolved(comment.id, resolved)) });
 });
 
 export default router;

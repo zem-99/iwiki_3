@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/services/api';
+import { topicDiscussionForFrame } from '@/utils/topic-discussion-bridge';
 import type { TopicCommentInput } from '@/types/qa';
 import { getAppBasePath } from '@/config/app-base';
 import { normalizeTopicHash, type KnowledgeTopic } from '@/constants/knowledge-topics';
@@ -53,7 +54,7 @@ async function receiveTopicMessage(event: MessageEvent) {
         if(typeof input.anchorJson === 'string' && input.anchorJson.length <= 4000) payload.anchorJson = input.anchorJson;
         result = await api.createTopicDiscussion(topic,payload);
       }
-      target.postMessage({type:'iwiki-discussion-response',requestId:data.requestId,result},'*');
+      target.postMessage({type:'iwiki-discussion-response',requestId:data.requestId,result:topicDiscussionForFrame(result)},'*');
     } catch(e) { target.postMessage({type:'iwiki-discussion-response',requestId:data.requestId,error:e instanceof Error ? e.message : '操作失败，请重试'},'*'); }
     return;
   }
