@@ -92,6 +92,11 @@ const router = createRouter({
           component: () => import('@/views/SpaceView.vue'),
         },
         {
+          path: 'space/:spaceId/experience',
+          name: 'growth-experience',
+          component: () => import('@/views/GrowthExperienceView.vue'),
+        },
+        {
           path: 'space/:spaceId/assignments',
           name: 'space-assignments',
           component: () => import('@/views/AssignmentsView.vue'),

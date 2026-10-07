@@ -11,6 +11,7 @@ import { onCatalogChange } from '@/services/websocket-client';
 import type { TreeContextMenuItem } from '@/composables/wiki/tree-context-types';
 import { api } from '@/services/api';
 import type { CourseContext } from '@/types/course-resources';
+import { isGrowthExperienceSpace } from '@/constants/growth-experience';
 
 const route = useRoute();
 const router = useRouter();
@@ -33,6 +34,16 @@ watch(spaceId, async id => {
   finally { if (generation === contextGeneration) contextLoading.value = false; }
 }, { immediate: true });
 const isCourseLibrary = computed(() => courseContext.value?.kind === 'library' && Boolean(courseContext.value.library));
+
+watch(
+  space,
+  (current) => {
+    if (isGrowthExperienceSpace(current)) {
+      void router.replace({ name: 'growth-experience', params: { spaceId: current!.id } });
+    }
+  },
+  { immediate: true }
+);
 
 /** 空间配额弹窗（知识库页显式入口，权限足够时才显示按钮） */
 const showQuotaDialog = ref(false);
@@ -100,7 +111,11 @@ function goSpaces() {
 }
 
 function openSpace(id: string) {
-  router.push({ name: 'space', params: { spaceId: id } });
+  const target = wiki.getSpace(id);
+  router.push({
+    name: isGrowthExperienceSpace(target) ? 'growth-experience' : 'space',
+    params: { spaceId: id },
+  });
 }
 
 function openPage(pageSpaceId: string, pageId: string) {

@@ -49,7 +49,7 @@ const items = computed<RailItem[]>(() => {
 });
 
 /** 文档相关路由都算「知识库」的激活态 */
-const DOC_ROUTES = ['spaces', 'space', 'space-catalog', 'page', 'page-edit', 'page-conflict'];
+const DOC_ROUTES = ['spaces', 'space', 'space-catalog', 'growth-experience', 'page', 'page-edit', 'page-conflict'];
 /** 作业相关路由（全局入口与空间内作业页）都算「作业」的激活态 */
 const ASSIGNMENT_ROUTES = ['my-assignments', 'space-assignments'];
 

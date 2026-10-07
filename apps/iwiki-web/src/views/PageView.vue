@@ -56,6 +56,16 @@ import CourseOriginalPreview from '@/components/course-resources/CourseOriginalP
 import CourseContributionModal from '@/components/course-resources/CourseContributionModal.vue';
 import CourseMaintenanceModal from '@/components/course-resources/CourseMaintenanceModal.vue';
 import ResourceReportModal from '@/components/course-resources/ResourceReportModal.vue';
+import {
+  EXPERIENCE_FEATURED_CONFIG_KEY,
+  EXPERIENCE_GUIDES,
+  EXPERIENCE_SOURCE_AUTHOR_CONFIG_KEY,
+  EXPERIENCE_SOURCE_URL_CONFIG_KEY,
+  EXPERIENCE_SOURCE_YEAR_CONFIG_KEY,
+  EXPERIENCE_TOPIC_CONFIG_KEY,
+  isGrowthExperienceSpace,
+  type ExperienceGuideKey,
+} from '@/constants/growth-experience';
 
 // 必须在任何 watch/函数之前初始化（setup 顺序执行，后面的 immediate watch 会立即读取 route）
 const router = useRouter();
@@ -258,6 +268,94 @@ const peersForMembers = computed(() =>
 const watermarkOn = computed(() => Boolean(page.value?.pageConfig?.watermark));
 const disableCopyOn = computed(() => Boolean(page.value?.pageConfig?.disableCopy));
 const watermarkText = computed(() => wiki.currentUser.name || wiki.currentUser.id);
+const experienceGuideKey = computed(() => {
+  const value = page.value?.pageConfig?.experienceGuideKey;
+  return typeof value === 'string' ? value : '';
+});
+const isExperienceContent = computed(
+  () => Boolean(experienceGuideKey.value) || page.value?.pageConfig?.experienceFeatured === true
+);
+const growthExperienceRoot = computed(() => {
+  let current = space.value;
+  let guard = 0;
+  while (current?.parentId && guard++ < 50) current = wiki.getSpace(current.parentId);
+  return isGrowthExperienceSpace(current) ? current : undefined;
+});
+const canCurateExperience = computed(
+  () => Boolean(canEdit.value && growthExperienceRoot.value && !experienceGuideKey.value)
+);
+const featuredModalOpen = ref(false);
+const featuredSaving = ref(false);
+const featuredTopic = ref<ExperienceGuideKey>('study');
+const featuredSourceUrl = ref('');
+const featuredAuthor = ref('');
+const featuredYear = ref('');
+
+function openFeaturedModal() {
+  const config = page.value?.pageConfig ?? {};
+  const topic = config[EXPERIENCE_TOPIC_CONFIG_KEY];
+  featuredTopic.value = EXPERIENCE_GUIDES.some((guide) => guide.key === topic)
+    ? (topic as ExperienceGuideKey)
+    : 'study';
+  featuredSourceUrl.value = String(config[EXPERIENCE_SOURCE_URL_CONFIG_KEY] ?? '');
+  featuredAuthor.value = String(config[EXPERIENCE_SOURCE_AUTHOR_CONFIG_KEY] ?? page.value?.editor ?? '');
+  const year = String(config[EXPERIENCE_SOURCE_YEAR_CONFIG_KEY] ?? '');
+  featuredYear.value = /^\d{4}$/.test(year) ? year : String(new Date().getFullYear());
+  featuredModalOpen.value = true;
+}
+
+async function saveFeatured() {
+  const current = page.value;
+  if (!current || !canCurateExperience.value) return;
+  const url = featuredSourceUrl.value.trim();
+  const year = featuredYear.value.trim();
+  if (url && !/^https?:\/\//i.test(url)) {
+    window.alert('原帖链接必须以 http:// 或 https:// 开头');
+    return;
+  }
+  if (year && !/^\d{4}$/.test(year)) {
+    window.alert('年份应为四位数字');
+    return;
+  }
+  featuredSaving.value = true;
+  try {
+    const next = {
+      ...(current.pageConfig ?? {}),
+      [EXPERIENCE_FEATURED_CONFIG_KEY]: true,
+      [EXPERIENCE_TOPIC_CONFIG_KEY]: featuredTopic.value,
+      [EXPERIENCE_SOURCE_URL_CONFIG_KEY]: url,
+      [EXPERIENCE_SOURCE_AUTHOR_CONFIG_KEY]: featuredAuthor.value.trim(),
+      [EXPERIENCE_SOURCE_YEAR_CONFIG_KEY]: year,
+    };
+    await wiki.updatePageMeta(current.id, { pageConfig: next });
+    featuredModalOpen.value = false;
+  } catch (error) {
+    window.alert(error instanceof Error ? error.message : '收录失败');
+  } finally {
+    featuredSaving.value = false;
+  }
+}
+
+async function removeFeatured() {
+  const current = page.value;
+  if (!current || !canCurateExperience.value || current.pageConfig?.[EXPERIENCE_FEATURED_CONFIG_KEY] !== true) return;
+  if (!window.confirm('确定将这篇页面移出精华帖子吗？正文不会被删除。')) return;
+  featuredSaving.value = true;
+  try {
+    const next = { ...(current.pageConfig ?? {}) };
+    delete next[EXPERIENCE_FEATURED_CONFIG_KEY];
+    delete next[EXPERIENCE_TOPIC_CONFIG_KEY];
+    delete next[EXPERIENCE_SOURCE_URL_CONFIG_KEY];
+    delete next[EXPERIENCE_SOURCE_AUTHOR_CONFIG_KEY];
+    delete next[EXPERIENCE_SOURCE_YEAR_CONFIG_KEY];
+    await wiki.updatePageMeta(current.id, { pageConfig: next });
+    featuredModalOpen.value = false;
+  } catch (error) {
+    window.alert(error instanceof Error ? error.message : '取消收录失败');
+  } finally {
+    featuredSaving.value = false;
+  }
+}
 
 /* ---------- 正文评论锚点（红虚线）与选区气泡 ---------- */
 const docBodyRef = ref<HTMLElement | null>(null);
@@ -870,6 +968,7 @@ function refreshOutline() {
   }
   const items: OutlineItem[] = [];
   headingEls = [];
+  const keyOccurrences = new Map<string, number>();
   const selector = 'h1, h2, h3';
   const headings = root.querySelectorAll<HTMLElement>(selector);
   for (const heading of headings) {
@@ -882,7 +981,10 @@ function refreshOutline() {
     const level = Number(heading.tagName.slice(1));
     if (level > 3) continue;
     // 有 id（Markdown 渲染）用 id；无 id（SlDocViewer 结构化渲染）用序号 key
-    const key = heading.id || `idx:${items.length}`;
+    const baseKey = heading.id || `idx:${items.length}`;
+    const occurrence = keyOccurrences.get(baseKey) ?? 0;
+    keyOccurrences.set(baseKey, occurrence + 1);
+    const key = occurrence === 0 ? baseKey : `${baseKey}::${occurrence + 1}`;
     items.push({ key, level, text });
     headingEls.push({ key, el: heading });
   }
@@ -1842,6 +1944,17 @@ function formatReadTime(readAt: string): string {
           class="doc-article__header"
         >
           <div class="doc-article__header-main">
+            <RouterLink
+              v-if="isExperienceContent"
+              class="doc-article__experience-back"
+              :to="{
+                name: 'growth-experience',
+                params: { spaceId: page.spaceId },
+                query: experienceGuideKey ? {} : { tab: 'featured' },
+              }"
+            >
+              ← 返回{{ experienceGuideKey ? '专题指南' : '精华帖子' }}
+            </RouterLink>
             <!-- 标题：协同文档编辑态由编辑器区统一展示；阅读态显示 h1。
                  普通（normal）文档没有内嵌编辑器，即使可编辑也始终显示 h1，避免标题凭空消失。
                  标题与正文同用文档字体（含 default 档）：标题是文档内容，两端呈现必须一致 -->
@@ -1934,6 +2047,15 @@ function formatReadTime(readAt: string): string {
               @click="permModalOpen ? (permModalOpen = false) : openPermModal()"
             >
               权限 · {{ wiki.visibilityLabel(editVisibility) }}
+            </button>
+            <button
+              v-if="canCurateExperience"
+              type="button"
+              class="doc-article__fav-btn"
+              :class="{ 'doc-article__fav-btn--on': page.pageConfig?.[EXPERIENCE_FEATURED_CONFIG_KEY] === true }"
+              @click="openFeaturedModal"
+            >
+              {{ page.pageConfig?.[EXPERIENCE_FEATURED_CONFIG_KEY] === true ? '已收录精华' : '收录为精华' }}
             </button>
             <button
               type="button"
@@ -2249,6 +2371,49 @@ function formatReadTime(readAt: string): string {
 
     <!-- 选中文本伴写（仅阅读页，§6）：选区浮动工具条 + 流式结果小窗（组件内部 Teleport 到 body） -->
     <SelectionCompanion v-if="canView && !canEdit" :title="page.title" :page-id="page.id" />
+
+    <SlModal v-model="featuredModalOpen" title="精华帖子收录" width="480px">
+      <div class="featured-curation">
+        <label class="featured-curation__field">
+          <span>所属主题</span>
+          <select v-model="featuredTopic">
+            <option v-for="guide in EXPERIENCE_GUIDES" :key="guide.key" :value="guide.key">
+              {{ guide.title }}
+            </option>
+          </select>
+        </label>
+        <label class="featured-curation__field">
+          <span>集市原帖链接（可选）</span>
+          <input v-model="featuredSourceUrl" type="url" placeholder="https://ssemarket.cn/..." />
+          <small>填写后，精华列表将优先跳转到完整原帖。</small>
+        </label>
+        <div class="featured-curation__row">
+          <label class="featured-curation__field">
+            <span>原作者</span>
+            <input v-model="featuredAuthor" type="text" placeholder="作者昵称" />
+          </label>
+          <label class="featured-curation__field featured-curation__field--year">
+            <span>年份</span>
+            <input v-model="featuredYear" type="text" inputmode="numeric" maxlength="4" placeholder="2026" />
+          </label>
+        </div>
+        <p class="featured-curation__hint">收录只添加分类和来源信息，不会修改这篇页面的正文。</p>
+      </div>
+      <template #footer>
+        <SlButton
+          v-if="page?.pageConfig?.[EXPERIENCE_FEATURED_CONFIG_KEY] === true"
+          variant="secondary"
+          :disabled="featuredSaving"
+          @click="removeFeatured"
+        >
+          取消收录
+        </SlButton>
+        <SlButton variant="secondary" :disabled="featuredSaving" @click="featuredModalOpen = false">关闭</SlButton>
+        <SlButton :disabled="featuredSaving" @click="saveFeatured">
+          {{ featuredSaving ? '保存中…' : '保存收录' }}
+        </SlButton>
+      </template>
+    </SlModal>
 
     <SlModal v-model="editorsModalOpen" title="协作者与编辑历史" width="520px">
       <div v-if="loadingHistory" class="doc-readers-loading">加载中…</div>
@@ -2593,6 +2758,15 @@ function formatReadTime(readAt: string): string {
   border-bottom: 1px solid var(--iwiki-border-subtle);
 }
 .doc-article__header-main { min-width: 0; }
+.doc-article__experience-back {
+  display: inline-flex;
+  margin-bottom: 0.65rem;
+  color: var(--iwiki-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.doc-article__experience-back:hover { text-decoration: underline; }
 .doc-article__fav-btn {
   padding: 0.3rem 0.7rem;
   border: 1px solid var(--iwiki-border-subtle);
@@ -3227,6 +3401,32 @@ function formatReadTime(readAt: string): string {
 }
 
 /* 文档权限弹窗（编辑态） */
+.featured-curation { display: flex; flex-direction: column; gap: 1rem; }
+.featured-curation__row { display: grid; grid-template-columns: minmax(0, 1fr) 7rem; gap: .75rem; }
+.featured-curation__field { display: flex; min-width: 0; flex-direction: column; gap: .4rem; }
+.featured-curation__field > span { color: var(--iwiki-fg); font-size: .8rem; font-weight: 600; }
+.featured-curation__field input,
+.featured-curation__field select {
+  width: 100%;
+  min-height: 2.4rem;
+  box-sizing: border-box;
+  padding: .5rem .65rem;
+  border: 1px solid var(--iwiki-border);
+  border-radius: var(--iwiki-radius-sm);
+  outline: none;
+  background: var(--iwiki-card);
+  color: var(--iwiki-fg);
+  font: inherit;
+  font-size: .82rem;
+}
+.featured-curation__field input:focus,
+.featured-curation__field select:focus { border-color: var(--iwiki-primary); box-shadow: 0 0 0 2px var(--iwiki-primary-shadow); }
+.featured-curation__field small,
+.featured-curation__hint { margin: 0; color: var(--iwiki-muted-fg); font-size: .72rem; line-height: 1.55; }
+@media (max-width: 520px) {
+  .featured-curation__row { grid-template-columns: 1fr; }
+}
+
 .doc-edit__perm-body {
   display: flex;
   flex-direction: column;
