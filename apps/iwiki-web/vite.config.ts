@@ -31,6 +31,8 @@ export default defineConfig(({ mode }) => {
     plugins: [vue(), dynamicBasePlugin(subdomainHosts, '/iwiki')],
     resolve: {
       alias: {
+        // PDF.js startup must support Safari browsers without Iterator helpers.
+        "pdfjs-dist": resolve(__dirname, "../../node_modules/pdfjs-dist/legacy/build/pdf.mjs"),
         '@': resolve(__dirname, 'src'),
         '@sse/ui': resolve(__dirname, '../../packages/sse-ui/src/index.ts'),
       },
