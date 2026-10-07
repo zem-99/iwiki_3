@@ -1,173 +1,72 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
-import { useWikiStore, type WikiPage } from '@/stores/wiki';
+import { computed, ref } from 'vue';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
+import type { WikiPage } from '@/stores/wiki';
 import {
-  EXPERIENCE_FEATURED_CONFIG_KEY,
-  EXPERIENCE_GUIDE_CONFIG_KEY,
-  EXPERIENCE_GUIDES,
-  EXPERIENCE_SOURCE_AUTHOR_CONFIG_KEY,
-  EXPERIENCE_SOURCE_URL_CONFIG_KEY,
-  EXPERIENCE_SOURCE_YEAR_CONFIG_KEY,
-  EXPERIENCE_TOPIC_CONFIG_KEY,
-  type ExperienceGuideDefinition,
-  type ExperienceGuideKey,
+  EXPERIENCE_FEATURED_CONFIG_KEY, EXPERIENCE_GUIDE_CONFIG_KEY, EXPERIENCE_GUIDES,
+  EXPERIENCE_SOURCE_AUTHOR_CONFIG_KEY, EXPERIENCE_SOURCE_URL_CONFIG_KEY,
+  EXPERIENCE_SOURCE_YEAR_CONFIG_KEY, EXPERIENCE_TOPIC_CONFIG_KEY,
+  type ExperienceGuideDefinition, type ExperienceGuideKey,
 } from '@/constants/growth-experience';
+import { GROWTH_DOCUMENTS, growthGuideLocation } from '@/utils/growth-home';
 
-type ExperienceTab = 'guides' | 'featured';
-
-const props = withDefaults(
-  defineProps<{
-    spaceIdOverride?: string;
-    embedded?: boolean;
-  }>(),
-  {
-    spaceIdOverride: '',
-    embedded: false,
-  }
-);
-
+const props = withDefaults(defineProps<{ pages?: WikiPage[]; loading?: boolean; error?: string }>(), { pages: () => [], loading: false, error: '' });
+defineEmits<{ retry: [] }>();
 const route = useRoute();
 const router = useRouter();
-const wiki = useWikiStore();
-const loading = ref(false);
-const notFound = ref(false);
 const query = ref('');
 const selectedTopic = ref<ExperienceGuideKey | 'all'>('all');
-const embeddedTab = ref<ExperienceTab>('guides');
-
-const spaceId = computed(() => props.spaceIdOverride || String(route.params.spaceId ?? ''));
-const space = computed(() => wiki.getSpace(spaceId.value));
-const activeTab = computed<ExperienceTab>(() =>
-  props.embedded ? embeddedTab.value : route.query.tab === 'featured' ? 'featured' : 'guides'
-);
-const pages = computed(() => wiki.getPagesBySpaceRecursive(spaceId.value));
-
-const guidePageByKey = computed(() => {
-  const map = new Map<ExperienceGuideKey, WikiPage>();
-  for (const page of pages.value) {
-    const key = page.pageConfig?.[EXPERIENCE_GUIDE_CONFIG_KEY];
-    if (EXPERIENCE_GUIDES.some((guide) => guide.key === key)) {
-      map.set(key as ExperienceGuideKey, page);
-    }
-  }
-  return map;
-});
-
+const activeTab = computed(() => route.query.tab === 'featured' ? 'featured' : 'guides');
+const guideTarget = (guide: ExperienceGuideDefinition) => growthGuideLocation(guide.key, props.pages);
+function additionalGuides(guide: ExperienceGuideDefinition) {
+  const pages = props.pages.filter(page => page.pageConfig?.[EXPERIENCE_GUIDE_CONFIG_KEY] === guide.key);
+  return guide.key in GROWTH_DOCUMENTS ? pages : pages.slice(1);
+}
 const featuredPages = computed(() => {
   const keyword = query.value.trim().toLocaleLowerCase('zh-CN');
-  return pages.value
-    .filter((page) => page.pageConfig?.[EXPERIENCE_FEATURED_CONFIG_KEY] === true)
-    .filter((page) => {
-      if (selectedTopic.value === 'all') return true;
-      return page.pageConfig?.[EXPERIENCE_TOPIC_CONFIG_KEY] === selectedTopic.value;
-    })
-    .filter((page) => {
-      if (!keyword) return true;
-      const author = String(page.pageConfig?.[EXPERIENCE_SOURCE_AUTHOR_CONFIG_KEY] ?? page.editor);
-      return `${page.title} ${author}`.toLocaleLowerCase('zh-CN').includes(keyword);
-    })
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return props.pages
+    .filter(page => page.pageConfig?.[EXPERIENCE_FEATURED_CONFIG_KEY] === true)
+    .filter(page => selectedTopic.value === 'all' || page.pageConfig?.[EXPERIENCE_TOPIC_CONFIG_KEY] === selectedTopic.value)
+    .filter(page => !keyword || `${page.title} ${sourceAuthor(page)}`.toLocaleLowerCase('zh-CN').includes(keyword))
+    .slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 });
-
-async function loadExperience() {
-  loading.value = true;
-  notFound.value = false;
-  try {
-    await wiki.ensureInitialized();
-    if (!spaceId.value) return;
-    await wiki.loadSpaceTree(spaceId.value, { force: true });
-    if (!wiki.getSpace(spaceId.value)) notFound.value = true;
-  } catch {
-    notFound.value = true;
-  } finally {
-    loading.value = false;
-  }
-}
-
-watch(spaceId, loadExperience, { immediate: true });
-
-function setTab(tab: ExperienceTab) {
-  if (props.embedded) {
-    embeddedTab.value = tab;
-    return;
-  }
-  void router.replace({
-    name: 'growth-experience',
-    params: { spaceId: spaceId.value },
-    query: tab === 'featured' ? { tab } : {},
-  });
-}
-
-function openGuide(guide: ExperienceGuideDefinition) {
-  const page = guidePageByKey.value.get(guide.key);
-  if (!page) return;
-  void router.push({ name: 'page', params: { spaceId: page.spaceId, pageId: page.id } });
-}
-
 function openPage(page: WikiPage) {
   const sourceUrl = page.pageConfig?.[EXPERIENCE_SOURCE_URL_CONFIG_KEY];
-  if (typeof sourceUrl === 'string' && /^https?:\/\//i.test(sourceUrl)) {
-    window.open(sourceUrl, '_blank', 'noopener,noreferrer');
-    return;
-  }
+  if (typeof sourceUrl === 'string' && /^https?:\/\//i.test(sourceUrl)) { window.open(sourceUrl, '_blank', 'noopener,noreferrer'); return; }
   void router.push({ name: 'page', params: { spaceId: page.spaceId, pageId: page.id } });
 }
-
 function sourceAuthor(page: WikiPage) {
   const value = page.pageConfig?.[EXPERIENCE_SOURCE_AUTHOR_CONFIG_KEY];
   return typeof value === 'string' && value.trim() ? value.trim() : page.editor;
 }
-
 function sourceYear(page: WikiPage) {
   const value = page.pageConfig?.[EXPERIENCE_SOURCE_YEAR_CONFIG_KEY];
   return typeof value === 'string' && /^\d{4}$/.test(value) ? value : page.updatedAt.slice(0, 4);
 }
-
 function hasExternalSource(page: WikiPage) {
   const value = page.pageConfig?.[EXPERIENCE_SOURCE_URL_CONFIG_KEY];
   return typeof value === 'string' && /^https?:\/\//i.test(value);
 }
-
 function topicLabel(page: WikiPage) {
-  const key = page.pageConfig?.[EXPERIENCE_TOPIC_CONFIG_KEY];
-  return EXPERIENCE_GUIDES.find((guide) => guide.key === key)?.title ?? '成长经验';
+  return EXPERIENCE_GUIDES.find(guide => guide.key === page.pageConfig?.[EXPERIENCE_TOPIC_CONFIG_KEY])?.title ?? '成长经验';
 }
 </script>
 
 <template>
-  <div class="experience-view" :class="{ 'experience-view--embedded': props.embedded }">
+  <div class="experience-view">
     <div class="experience-view__inner">
       <header class="experience-hero">
         <div>
-          <p class="iwiki-eyebrow">{{ space?.name || '成长经验库' }}</p>
+          <p class="iwiki-eyebrow">同学们走过的路</p>
           <h1 class="iwiki-page-title">学生成长经验库</h1>
           <p class="experience-hero__desc">按主题阅读整理后的指南，也可以回到精华帖子查看完整经验。</p>
         </div>
       </header>
 
-      <nav class="experience-tabs" aria-label="成长经验功能区">
-        <button
-          type="button"
-          class="experience-tabs__item"
-          :class="{ 'experience-tabs__item--active': activeTab === 'guides' }"
-          @click="setTab('guides')"
-        >
-          专题指南
-        </button>
-        <button
-          type="button"
-          class="experience-tabs__item"
-          :class="{ 'experience-tabs__item--active': activeTab === 'featured' }"
-          @click="setTab('featured')"
-        >
-          精华帖子
-        </button>
-      </nav>
+      <p v-if="error" class="experience-view__error" role="alert">{{ error }} <button type="button" @click="$emit('retry')">重新加载</button></p>
+      <p v-if="loading" class="experience-view__hint" role="status">正在加载成长经验……</p>
 
-      <p v-if="loading" class="experience-view__hint">正在加载成长经验……</p>
-
-      <section v-else-if="activeTab === 'guides'" class="experience-section">
+      <section v-if="activeTab === 'guides'" class="experience-section">
         <div class="experience-section__head">
           <div>
             <h2>专题指南</h2>
@@ -177,15 +76,14 @@ function topicLabel(page: WikiPage) {
         </div>
 
         <div class="guide-grid">
-          <button
+          <div
             v-for="guide in EXPERIENCE_GUIDES"
             :key="guide.key"
-            type="button"
-            class="guide-card"
-            :class="[`guide-card--${guide.tone}`, { 'guide-card--pending': !guidePageByKey.has(guide.key) }]"
-            :disabled="!guidePageByKey.has(guide.key)"
-            @click="openGuide(guide)"
+            class="guide-card-wrap"
           >
+            <component :is="guideTarget(guide) ? RouterLink : 'div'" class="guide-card"
+              :class="[`guide-card--${guide.tone}`, { 'guide-card--pending': !guideTarget(guide) }]"
+              :to="guideTarget(guide)" :aria-disabled="!guideTarget(guide) ? 'true' : undefined">
             <span class="guide-card__icon" aria-hidden="true">
               <svg v-if="guide.icon === 'study'" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5-9-5Zm4 3.2V16c2.8 2.2 7.2 2.2 10 0v-4.8M21 9v6" /></svg>
               <svg v-else-if="guide.icon === 'document'" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></svg>
@@ -196,15 +94,19 @@ function topicLabel(page: WikiPage) {
             <span class="guide-card__desc">{{ guide.description }}</span>
             <span class="guide-card__topics">{{ guide.topics.join(' · ') }}</span>
             <span class="guide-card__action">
-              {{ guidePageByKey.has(guide.key) ? '进入专题文档' : '专题文档待绑定' }}
-              <span v-if="guidePageByKey.has(guide.key)" aria-hidden="true">→</span>
+              {{ guideTarget(guide) ? '进入专题文档' : '专题文档待收录' }}
+              <span v-if="guideTarget(guide)" aria-hidden="true">→</span>
             </span>
-          </button>
+            </component>
+            <div v-if="additionalGuides(guide).length" class="guide-card__additional">
+              <RouterLink v-for="page in additionalGuides(guide)" :key="page.id" :to="{ name: 'page', params: { spaceId: page.spaceId, pageId: page.id } }">{{ page.title }} →</RouterLink>
+            </div>
+          </div>
         </div>
 
         <div class="experience-note">
-          <strong>四个主题对应四篇持续维护的文档</strong>
-          <span>完整经验帖统一在“精华帖子”中浏览，指南内的摘录可返回原文。</span>
+          <strong>按主题整理，保留完整经历</strong>
+          <span>保研专题与实习求职专题保留原有全文和讨论；已收录的经验帖可在“精华帖子”中浏览。</span>
         </div>
       </section>
 
@@ -248,7 +150,7 @@ function topicLabel(page: WikiPage) {
             </span>
           </button>
         </div>
-        <div v-else class="featured-empty">
+        <div v-else-if="!loading && !error" class="featured-empty">
           <strong>暂时没有匹配的精华帖子</strong>
           <span>收录帖子后会在这里展示，专题指南中的摘录也会链接到对应原文。</span>
         </div>
@@ -258,27 +160,27 @@ function topicLabel(page: WikiPage) {
 </template>
 
 <style scoped>
-.experience-view { min-height: calc(100vh - var(--iwiki-header-h)); background: var(--iwiki-card); }
-.experience-view--embedded { min-height: 0; }
-.experience-view--state { display: grid; place-items: center; }
-.experience-view__inner { width: 100%; max-width: 70rem; margin: 0 auto; padding: 2rem 2rem 4rem; }
+.experience-view { background: var(--iwiki-card); }
+.experience-view__inner { width: 100%; max-width: 68rem; margin: 0 auto; padding: 2rem 2rem 4rem; }
 .experience-view__hint { color: var(--iwiki-muted-fg); font-size: .875rem; }
 .experience-hero { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0 1.75rem; }
 .experience-hero__desc { margin: .55rem 0 0; color: var(--iwiki-muted-fg); font-size: .9rem; line-height: 1.65; }
-.experience-tabs { display: flex; gap: .25rem; margin-bottom: 2rem; padding: .25rem; width: fit-content; border-radius: .75rem; background: var(--iwiki-muted); }
-.experience-tabs__item { min-width: 7.5rem; padding: .65rem 1rem; border: 0; border-radius: .55rem; background: transparent; color: var(--iwiki-muted-fg); font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; }
-.experience-tabs__item--active { color: var(--iwiki-primary); background: var(--iwiki-card); box-shadow: 0 1px 4px rgb(15 23 42 / 8%); }
 .experience-section__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
 .experience-section__head h2 { margin: 0; color: var(--iwiki-fg); font-size: 1.25rem; }
 .experience-section__head p { margin: .4rem 0 0; color: var(--iwiki-muted-fg); font-size: .85rem; }
 .experience-section__head > span { color: var(--iwiki-muted-fg); font-size: .75rem; }
 .guide-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.35rem; width: min(100%, 52rem); }
-.guide-card { --guide-color: #3370ff; --guide-bg: #eef5ff; display: flex; min-height: 21rem; flex-direction: column; align-items: flex-start; padding: 1.75rem 1.6rem 1.45rem; border: 1.5px solid var(--guide-color); border-radius: 1rem; background: var(--guide-bg); text-align: left; font: inherit; cursor: pointer; transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease; }
-.guide-card:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 10px 25px rgb(15 23 42 / 8%); }
+.guide-card { --guide-color: #3370ff; --guide-bg: #eef5ff; display: flex; min-height: 18rem; flex-direction: column; align-items: flex-start; padding: 1.75rem 1.6rem 1.45rem; border: 1px solid color-mix(in srgb, var(--guide-color) 26%, #e4e9f0); border-radius: 1rem; background: var(--guide-bg); text-align: left; font: inherit; text-decoration: none; cursor: pointer; transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease; }
+.guide-card:hover:not(.guide-card--pending) { transform: translateY(-2px); box-shadow: 0 10px 25px rgb(15 23 42 / 8%); }
 .guide-card--green { --guide-color: #00a87b; --guide-bg: #effbf7; }
 .guide-card--orange { --guide-color: #ef6c2c; --guide-bg: #fff6ef; }
 .guide-card--violet { --guide-color: #8658e8; --guide-bg: #f7f2ff; }
 .guide-card--pending { cursor: default; opacity: .68; }
+.guide-card:focus-visible, .guide-card__additional a:focus-visible, .featured-list button:focus-visible, .featured-filters button:focus-visible { outline: 2px solid var(--iwiki-primary); outline-offset: 4px; }
+.guide-card__additional { display: grid; gap: 8px; padding: 12px 4px 0; }
+.guide-card__additional a { color: var(--iwiki-primary); font-size: 13px; }
+.experience-view__error { color: #a24825; font-size: 13px; line-height: 1.6; }
+.experience-view__error button { color: var(--iwiki-primary); border: 0; background: transparent; text-decoration: underline; cursor: pointer; font: inherit; }
 .guide-card__icon { display: grid; width: 3.75rem; height: 3.75rem; margin-bottom: 1.25rem; place-items: center; border-radius: 50%; color: var(--guide-color); background: #fff; }
 .guide-card__icon svg { width: 2.15rem; height: 2.15rem; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 .guide-card__title { color: var(--iwiki-fg); font-size: 1.55rem; font-weight: 700; letter-spacing: -.02em; }
@@ -305,8 +207,6 @@ function topicLabel(page: WikiPage) {
 .featured-empty span { max-width: 28rem; color: var(--iwiki-muted-fg); font-size: .8rem; line-height: 1.6; }
 @media (max-width: 700px) {
   .experience-view__inner { padding: 1.5rem 1rem 2.5rem; }
-  .experience-tabs { width: 100%; }
-  .experience-tabs__item { flex: 1; min-width: 0; }
   .guide-grid { grid-template-columns: 1fr; }
   .guide-card { min-height: 18rem; padding: 1.4rem; }
 }

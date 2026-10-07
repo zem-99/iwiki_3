@@ -1948,9 +1948,8 @@ function formatReadTime(readAt: string): string {
               v-if="isExperienceContent"
               class="doc-article__experience-back"
               :to="{
-                name: 'growth-experience',
-                params: { spaceId: page.spaceId },
-                query: experienceGuideKey ? {} : { tab: 'featured' },
+                name: 'growth',
+                query: { space: growthExperienceRoot?.id, ...(experienceGuideKey ? {} : { tab: 'featured' }) },
               }"
             >
               ← 返回{{ experienceGuideKey ? '专题指南' : '精华帖子' }}
