@@ -11,6 +11,10 @@ import SpaceQuotaDialog from '@/components/SpaceQuotaDialog.vue';
 import { useWikiTreeContextMenu } from '@/composables/wiki/useWikiTreeContextMenu';
 import type { PageCreateAction } from '@/composables/wiki/usePageTypeChoice';
 import type { TreeContextTarget } from '@/composables/wiki/tree-context-types';
+import {
+  EXPERIENCE_GUIDE_CONFIG_KEY,
+  isGrowthExperienceSpace,
+} from '@/constants/growth-experience';
 
 const route = useRoute();
 const router = useRouter();
@@ -100,6 +104,14 @@ watch(
 );
 
 const activePageId = computed(() => route.params.pageId as string | undefined);
+const activeExperienceGuidePage = computed(() => {
+  const pageId = activePageId.value;
+  if (!pageId) return undefined;
+  const page = wiki.getPage(pageId);
+  const space = page ? wiki.getSpace(page.spaceId) : undefined;
+  const guideKey = page?.pageConfig?.[EXPERIENCE_GUIDE_CONFIG_KEY];
+  return isGrowthExperienceSpace(space) && typeof guideKey === 'string' ? page : undefined;
+});
 const activeSpaceId = computed(() => {
   const fromParams = route.params.spaceId as string | undefined;
   if (fromParams) return fromParams;
@@ -362,6 +374,10 @@ function moreNode(spaceId: string, parentPageId: string | null, isPersonal: bool
 const scopedTreeNodes = computed((): BranchNode[] => {
   const space = scopedRoot.value;
   if (!space) return [];
+  const guidePage = activeExperienceGuidePage.value;
+  if (guidePage) {
+    return [toPageNode(guidePage.spaceId, Boolean(space.isPersonal), guidePage)];
+  }
   const childSpaceNodes = wiki
     .getChildSpaces(space.id)
     .sort((a, b) => a.name.localeCompare(b.name, 'zh'))
@@ -408,13 +424,26 @@ async function onSelect(node: BranchNode) {
   }
 
   if (node.kind === 'space' && node.spaceId) {
-    router.push({ name: 'space', params: { spaceId: node.spaceId } });
+    const target = wiki.getSpace(node.spaceId);
+    router.push({
+      name: isGrowthExperienceSpace(target) ? 'growth-experience' : 'space',
+      params: { spaceId: node.spaceId },
+    });
   }
 }
 
 function openKnowledgeBase(spaceId: string) {
   ui.closeSidebarMobile();
-  router.push({ name: 'space', params: { spaceId } });
+  const target = wiki.getSpace(spaceId);
+  router.push({
+    name: isGrowthExperienceSpace(target) ? 'growth-experience' : 'space',
+    params: { spaceId },
+  });
+}
+
+function openGrowthExperience() {
+  ui.closeSidebarMobile();
+  void router.push({ name: 'spaces', query: { view: 'growth-experience' } });
 }
 
 function nodeToTarget(node: BranchNode): TreeContextTarget {
@@ -713,6 +742,28 @@ async function onHeadAdd(e: MouseEvent) {
       <nav class="wiki-tree__nav" aria-label="文档目录" @contextmenu="onRootContextMenu">
         <!-- 首页：知识库列表（不展示任何文件内容/目录树） -->
         <ul v-if="isHome" class="kb-list">
+          <li>
+            <button
+              type="button"
+              class="kb-item"
+              :class="{ 'kb-item--active': route.query.view === 'growth-experience' }"
+              title="成长经验"
+              @click="openGrowthExperience"
+            >
+              <span class="kb-item__icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                </svg>
+              </span>
+              <span class="kb-item__label">成长经验</span>
+              <span class="kb-item__chevron" aria-hidden="true">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M9 18l6-6-6-6" />
+                </svg>
+              </span>
+            </button>
+          </li>
           <li v-for="s in knowledgeBases" :key="s.id">
             <button
               type="button"

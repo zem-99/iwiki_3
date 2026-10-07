@@ -9,6 +9,7 @@ import SpaceDocumentList from '@/components/SpaceDocumentList.vue';
 import SpaceQuotaDialog from '@/components/SpaceQuotaDialog.vue';
 import { onCatalogChange } from '@/services/websocket-client';
 import type { TreeContextMenuItem } from '@/composables/wiki/tree-context-types';
+import { isGrowthExperienceSpace } from '@/constants/growth-experience';
 
 const route = useRoute();
 const router = useRouter();
@@ -19,6 +20,16 @@ const spaceId = computed(() => route.params.spaceId as string);
 const space = computed(() => wiki.getSpace(spaceId.value));
 const loading = ref(false);
 const notFound = ref(false);
+
+watch(
+  space,
+  (current) => {
+    if (isGrowthExperienceSpace(current)) {
+      void router.replace({ name: 'growth-experience', params: { spaceId: current!.id } });
+    }
+  },
+  { immediate: true }
+);
 
 /** 空间配额弹窗（知识库页显式入口，权限足够时才显示按钮） */
 const showQuotaDialog = ref(false);
@@ -85,7 +96,11 @@ function goSpaces() {
 }
 
 function openSpace(id: string) {
-  router.push({ name: 'space', params: { spaceId: id } });
+  const target = wiki.getSpace(id);
+  router.push({
+    name: isGrowthExperienceSpace(target) ? 'growth-experience' : 'space',
+    params: { spaceId: id },
+  });
 }
 
 function openPage(pageSpaceId: string, pageId: string) {

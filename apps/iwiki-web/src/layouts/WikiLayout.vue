@@ -35,7 +35,7 @@ watch(
 
 /** 文档场景才带上下文侧栏；设置类页面用整幅画布 */
 const showSidebar = computed(() =>
-  ['spaces', 'my-documents', 'team-templates', 'page', 'page-edit', 'space', 'space-catalog'].includes(
+  ['spaces', 'my-documents', 'team-templates', 'page', 'page-edit', 'space', 'space-catalog', 'growth-experience'].includes(
     String(route.name)
   )
 );
