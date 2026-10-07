@@ -59,6 +59,23 @@ const topicBody = (extra: Record<string, unknown> = {}) => ({
   hash: '#/teacher/wu', title: '导师介绍', content: '真实讨论', quote: '引用的正文', ...extra,
 });
 
+test('reserved research module interfaces require login and expose only explicit empty modules',async()=>{
+  assert.equal((await call('/topics/research/modules/meetings','')).status,401);
+  for(const [id,title] of [['meetings','组会橱窗'],['groups','科研组'],['materials','科研宣传资料']]) {
+    const result=await call(`/topics/research/modules/${id}`,'reader');
+    assert.equal(result.status,200);
+    assert.deepEqual(result.json,{module:{id,title,status:'reserved',items:[]}});
+  }
+  assert.equal((await call('/topics/research/modules/unknown','reader')).status,404);
+  assert.equal((await call('/topics/research/modules/meetings','reader','POST',{})).status,404);
+});
+
+test('research directory and reserved routes cannot receive document questions',async()=>{
+  for(const hash of ['#/directions','#/teachers','#/meetings','#/groups','#/materials']) {
+    assert.equal((await call('/topics/research/discussions','reader','POST',topicBody({hash,commentType:'question'}))).status,400);
+  }
+});
+
 test('existing rows and omitted comment types remain ordinary comments', async () => {
   const existing = await call('/pages/public/comments');
   assert.equal(existing.json.comments.find((item: any) => item.id === 'legacy').commentType, 'comment');

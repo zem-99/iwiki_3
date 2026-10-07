@@ -3,10 +3,10 @@
   if (!window.parent || window.parent === window) return;
   const research = location.pathname.includes('/research/');
   const pattern = research
-    ? /^#\/(direction|teacher|paper|course)\/[a-zA-Z0-9_.%~-]+(?:\?comment=[a-zA-Z0-9_.%~-]+)?$/
+    ? /^#\/(?:(?:directions|teachers|meetings|groups|materials)|(?:direction|teacher|paper|course)\/[a-zA-Z0-9_.%~-]+(?:\?comment=[a-zA-Z0-9_.%~-]+)?)$/
     : /^#[a-zA-Z][a-zA-Z0-9_-]*$/;
   const hash = () => pattern.test(location.hash) && location.hash.length <= 500
-    ? location.hash : research ? '#/direction/blockchain' : '#top';
+    ? location.hash : research ? '#/directions' : '#top';
   const publish = type => parent.postMessage({ type, hash: hash() }, location.origin);
 
   // The sandbox has an opaque origin: preserve demo interactions in memory,
@@ -33,6 +33,9 @@
     list: () => request('list'), create: input => request('create', {input}),
     resolve: (id, resolved) => request('resolve', {id, resolved}),
     openQa: () => parent.postMessage({type:'iwiki-discussion-request',requestId:`discussion-${++sequence}`,action:'qa'},location.origin),
+  };
+  if (research) window.iwikiResearch = {
+    loadModule: module => request('research-module', {module}),
   };
   window.addEventListener('hashchange' , () => publish('iwiki-topic-hash'));
   window.addEventListener('message', event => {

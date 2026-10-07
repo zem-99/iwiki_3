@@ -1,4 +1,4 @@
-import type { TopicComment, TopicCommentInput, QaQuestion } from '../types/qa';
+import type { TopicComment, TopicCommentInput, QaQuestion, ResearchModuleId, ResearchModuleResponse } from '../types/qa';
 import type { CommentType } from '../types/comment';
 import type { PlazaQuery, PlazaResult } from '../types/course-resources';
 import type { Course, Grade, Teacher, CourseDetail, CourseContext, LibraryDto, LibraryConfig, CourseSearchResult, ResourceInput, Resource, RegisterInput, RegisterResult, CoursePatch, ResourcePatch, ModuleError, ResourceReport, HistorySummary } from '../types/course-resources';
@@ -693,6 +693,7 @@ export const api = {
 
   getQaQuestions() { return request<{ questions: QaQuestion[] }>('/qa/questions'); },
   getTopicDiscussions(topic: string) { return request<{ comments: TopicComment[] }>(`/topics/${encodeURIComponent(topic)}/discussions`); },
+  getResearchModule(module: ResearchModuleId) { return request<ResearchModuleResponse>(`/topics/research/modules/${encodeURIComponent(module)}`); },
   createTopicDiscussion(topic: string, input: TopicCommentInput) { return request<{ comment: TopicComment }>(`/topics/${encodeURIComponent(topic)}/discussions`, { method: 'POST', body: JSON.stringify(input) }); },
   resolveTopicDiscussion(topic: string, id: string, resolved: boolean) { return request<{ comment: TopicComment }>(`/topics/${encodeURIComponent(topic)}/discussions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ resolved }) }); },
   createPageComment(pageId: string, content: string, parentId?: string | null, commentType: CommentType = 'comment') {

@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/services/api';
 import { topicDiscussionForFrame } from '@/utils/topic-discussion-bridge';
-import type { TopicCommentInput } from '@/types/qa';
+import type { TopicCommentInput, ResearchModuleId } from '@/types/qa';
 import { getAppBasePath } from '@/config/app-base';
 import { normalizeTopicHash, type KnowledgeTopic } from '@/constants/knowledge-topics';
 
@@ -14,7 +14,7 @@ const frame = ref<HTMLIFrameElement>();
 const shareDialog = ref<HTMLDialogElement>();
 const shareUrl = ref('');
 const copyStatus = ref('');
-const title = computed(() => ({ research: '研究方向与导师', postgraduate: '保研：从准备到去向选择', career: '实习与求职' })[props.topic]);
+const title = computed(() => ({ research: '科研与项目', postgraduate: '保研：从准备到去向选择', career: '实习与求职' })[props.topic]);
 const frameUrl = ref('');
 let frameHash = '';
 
@@ -36,11 +36,19 @@ async function receiveTopicMessage(event: MessageEvent) {
   const data = event.data;
   if (!data || typeof data !== 'object') return;
   if (data.type === 'iwiki-discussion-request') {
-    if (typeof data.requestId !== 'string' || data.requestId.length > 80 || !['list','create','resolve','qa'].includes(data.action)) return;
+    if (typeof data.requestId !== 'string' || data.requestId.length > 80 || !['list','create','resolve','qa','research-module'].includes(data.action)) return;
     const target = event.source as Window;
     const topic = props.topic;
     try {
       let result: unknown;
+      if (data.action === 'research-module') {
+        if (topic !== 'research' || !['meetings','groups','materials'].includes(data.module)) throw new Error('科研栏目不存在');
+        const response = await api.getResearchModule(data.module as ResearchModuleId);
+        // Only public module metadata crosses the opaque-origin frame boundary.
+        const module = {id:data.module,title:response.module.title,status:response.module.status,items:[]};
+        target.postMessage({type:'iwiki-discussion-response',requestId:data.requestId,result:{module}},'*');
+        return;
+      }
       if (data.action === 'qa') { await router.push('/qa'); return; }
       if (data.action === 'list') result = await api.getTopicDiscussions(topic);
       else if (data.action === 'resolve') {

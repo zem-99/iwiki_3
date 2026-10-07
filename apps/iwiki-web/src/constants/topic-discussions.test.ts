@@ -5,7 +5,7 @@ import { Window, HTMLButtonElement, HTMLTextAreaElement } from 'happy-dom';
 const base = new URL('../../public/knowledge/research/', import.meta.url);
 const tick = () => new Promise(resolve => setTimeout(resolve, 15));
 function fixture(bridge: object) {
-  const w = new Window({url:'https://iwiki.example/knowledge/research/index.html',settings:{disableJavaScriptEvaluation:false,disableCSSFileLoading:true}});
+  const w = new Window({url:'https://iwiki.example/knowledge/research/index.html#/direction/blockchain',settings:{disableJavaScriptEvaluation:false,disableCSSFileLoading:true}});
   w.document.write(readFileSync(new URL('index.html',base),'utf8').replace(/<script[^>]*>[\s\S]*?<\/script>/g,''));
   w.HTMLElement.prototype.scrollIntoView = function() {}; w.scrollTo = function() {};
   Object.assign(w, {iwikiDiscussion:bridge});
@@ -58,3 +58,18 @@ for (const topic of ['career','postgraduate']) {
   const reloaded=make();try{await tick();assert.equal(reloaded.document.querySelector('.comment-card')?.textContent?.includes('广场中的回答'),true);(reloaded.document.querySelector('[data-resolve]') as HTMLButtonElement).click();await tick();assert.equal(comments[0].resolved,false);assert.equal(reloaded.document.querySelectorAll('.comment-card').length,1);}finally{await reloaded.happyDOM.abort();}
  });
 }
+
+test('research reserved-module RPC uses the host bridge and rejects an error response',async()=>{
+ const w=new Window({url:'https://iwiki.example/knowledge/research/index.html',settings:{disableJavaScriptEvaluation:false}});
+ const sent:any[]=[];const host={postMessage:(message:any)=>sent.push(message)};Object.defineProperty(w,'parent',{value:host});
+ try{
+  w.eval(readFileSync(new URL('../embedded.js',base),'utf8'));
+  const result=(w as any).iwikiResearch.loadModule('meetings');const request=sent.find(m=>m.action==='research-module');
+  assert.equal(request.module,'meetings');assert.equal('userId' in request,false);
+  const module={id:'meetings',title:'组会橱窗',status:'reserved',items:[]};
+  w.dispatchEvent(new w.MessageEvent('message',{source:host as never,origin:'https://iwiki.example',data:{type:'iwiki-discussion-response',requestId:request.requestId,result:{module}}}));
+  assert.deepEqual(await result,{module});
+  const failed=(w as any).iwikiResearch.loadModule('groups');const rejected=assert.rejects(failed,/无法读取/);const next=sent.find(m=>m.module==='groups');
+  w.dispatchEvent(new w.MessageEvent('message',{source:host as never,origin:'https://iwiki.example',data:{type:'iwiki-discussion-response',requestId:next.requestId,error:'无法读取'}}));await rejected;
+ }finally{await w.happyDOM.abort();}
+});

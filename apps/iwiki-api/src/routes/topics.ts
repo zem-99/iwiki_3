@@ -11,6 +11,14 @@ import { listQaQuestions, QA_QUESTION_LIMIT } from '../services/qa-questions.js'
 
 const router = Router();
 
+// Reserved, authenticated integration points; publication and data contracts await the PRD.
+router.get('/topics/research/modules/:module', authMiddleware, (req, res) => {
+  const titles: Record<string,string> = {meetings:'组会橱窗',groups:'科研组',materials:'科研宣传资料'};
+  const id = req.params.module;
+  if (!Object.hasOwn(titles,id)) { res.status(404).json({error:'科研栏目不存在'}); return; }
+  res.json({module:{id,title:titles[id],status:'reserved',items:[]}});
+});
+
 router.get('/qa/questions', authMiddleware, (req, res) => {
   res.json({ questions: listQaQuestions(req.user!.id, req.user!.role), limit: QA_QUESTION_LIMIT });
 });

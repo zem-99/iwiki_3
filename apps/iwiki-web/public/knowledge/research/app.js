@@ -30,7 +30,7 @@
   let notes = readStore('notes',{}); if(!notes || typeof notes!=='object' || Array.isArray(notes)) notes={};
   let favorites = readStore('favorites',[]); if(!Array.isArray(favorites)) favorites=[];
   const materials = {};
-  let current = {kind:'direction',id:'blockchain'}, browse = 'direction', contextTab='discussion', paperFilter='all';
+  let current = {kind:'directions',id:''}, contextTab='discussion', paperFilter='all';
   let selected = null, commentDraft = null, activeComment = null, observer, toastTimer, previewTimer;
   let pptDeck = null, slideIndex = 0;
   const baseEdges=[];
@@ -239,10 +239,49 @@
     const actions={direction:'进入方向文档',teacher:'查看导师文档',paper:'阅读论文解读',course:'打开课程知识页'};
     return `<section class="continue-exploring" aria-labelledby="continue-title"><div class="continue-heading"><div><span>NEXT</span><h2 id="continue-title">继续探索</h2></div><p>根据当前内容整理的下一步阅读，不展示无解释的关系清单。</p></div><div class="continue-grid">${items.map(r=>{const {kind,id}=splitKey(r.key),e=getEntity(kind,id);return `<a class="continue-card" href="${href(kind,id)}" data-entity="${r.key}"><span class="continue-type">${icon(iconFor(kind))}${typeLabels[kind]}</span><h3>${esc(e.name)}</h3><p>${esc(reasons[kind])}</p><strong>${actions[kind]} ${icon('arrow')}</strong></a>`;}).join('')}</div></section>`;
   }
+  const portalSections = [
+    {id:'directions',title:'研究方向',icon:'network'},
+    {id:'teachers',title:'导师资料',icon:'user'},
+    {id:'meetings',title:'组会橱窗',icon:'message'},
+    {id:'groups',title:'科研组',icon:'network'},
+    {id:'materials',title:'科研宣传资料',icon:'file'}
+  ];
+  const isPortal = () => portalSections.some(section=>section.id===current.kind);
+  let moduleRequest = 0;
+  function renderDirectoryResults(query='') {
+    const kind=current.kind==='teachers'?'teacher':'direction',needle=query.toLowerCase();
+    const rows=Object.entries(collection[kind]).filter(([id,item])=>[item.name,item.definition,item.title,...(kind==='direction'?directionTeachers(id).map(t=>D.teachers[t].name):[])].join(' ').toLowerCase().includes(needle));
+    $('#research-directory-count').textContent=`${rows.length} ${kind==='teacher'?'位导师':'个方向'}`;
+    $('#research-directory-results').innerHTML=rows.length?rows.map(([id,item],index)=>{
+      const official=kind==='direction'&&Object.values(D.teachers).some(t=>t.directions.includes(id));
+      const people=kind==='direction'?directionTeachers(id).map(t=>D.teachers[t].name).join(' · '):item.title;
+      return `<a class="research-directory-row" href="${href(kind,id)}"><span class="directory-symbol">${kind==='teacher'?`<img src="${esc(item.photo)}" alt="">`:icon(item.icon||'network')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.name)}</h2>${kind==='direction'?`<span class="directory-badge">${official?'公开研究方向':'相关成果领域'}</span>`:''}</div><p>${esc(item.definition||item.subtitle||item.focus||item.title||'')}</p><div class="directory-meta"><span>${esc(people)}</span><span>${item.papers.length} 篇收录成果</span></div></div><span class="directory-arrow">${icon('arrow')}</span></a>`;
+    }).join(''):'<div class="directory-empty" role="status">没有找到相关内容，可以换一个关键词。</div>';
+  }
+  function directoryDocument() {
+    const teachers=current.kind==='teachers';
+    return `<header class="directory-header"><span class="directory-eyebrow">RESEARCH & PROJECTS</span><h1>${teachers?'导师资料':'研究方向'}</h1><p>${teachers?'从公开资料了解导师，继续阅读研究方向与代表成果。':'从一个方向开始，了解研究问题、代表工作与入门路径。'}</p></header><div class="directory-toolbar"><label class="directory-search">${icon('search')}<input id="research-directory-search" type="search" aria-label="搜索${teachers?'导师':'研究方向'}" placeholder="${teachers?'搜索导师姓名、职称':'搜索方向、关键词或导师'}"></label><span id="research-directory-count" role="status"></span></div><div id="research-directory-results" class="research-directory"></div>`;
+  }
+  function reservedDocument(id) {
+    const section=portalSections.find(section=>section.id===id);
+    return `<header class="directory-header"><span class="directory-eyebrow">RESEARCH & PROJECTS</span><h1>${section.title}</h1></header><section class="research-reserved"><span class="reserved-symbol">${icon(section.icon)}</span><h2>内容正在准备</h2><p>这里将汇集${section.title}的内容。</p><div id="research-module-status" role="status">正在读取栏目…</div><a class="text-button" href="#/directions">浏览研究方向 ${icon('arrow')}</a></section>`;
+  }
+  async function loadResearchModule(id) {
+    const request=++moduleRequest;
+    try {
+      const response=window.iwikiResearch?await window.iwikiResearch.loadModule(id):{module:{id,status:'reserved',items:[]}};
+      if(request!==moduleRequest||current.kind!==id)return;
+      if(response.module?.id!==id||response.module?.status!=='reserved')throw new Error('栏目数据异常');
+      $('#research-module-status').textContent='';
+    } catch {
+      if(request!==moduleRequest||current.kind!==id)return;
+      $('#research-module-status').innerHTML='暂时无法读取栏目，请稍后重试。 <button class="text-button" data-action="retry-module">重新加载</button>';
+    }
+  }
   function renderNavigation() {
-    $('[data-browse="direction"]').setAttribute('aria-selected',String(browse==='direction'));
-    $('[data-browse="teacher"]').setAttribute('aria-selected',String(browse==='teacher'));
-    $('#entity-navigation').innerHTML=Object.entries(collection[browse]).map(([id,e])=>`<a class="entity-nav ${current.kind===browse&&current.id===id?'active':''}" href="${href(browse,id)}" ${current.kind===browse&&current.id===id?'aria-current="page"':''}>${browse==='teacher'?`<img class="nav-avatar" src="${e.photo}" alt="">`:icon(e.icon||'network')}<span>${esc(e.name)}</span>${browse==='teacher'?`<small>${e.title}</small>`:''}</a>`).join('');
+    const active=isPortal()?current.kind:current.kind==='teacher'?'teachers':'directions';
+    $('#module-navigation').innerHTML=portalSections.map(section=>`<a class="research-module-link ${active===section.id?'active':''}" href="#/${section.id}" ${active===section.id?'aria-current="page"':''}>${icon(section.icon)}<span>${section.title}</span></a>`).join('');
+    $('#document-outline').hidden=isPortal();
     const sections=[...document.querySelectorAll('[data-section]')];
     $('#outline').innerHTML=sections.map((s,i)=>`<button class="outline-link ${i===0?'active':''}" data-scroll="${s.id}"><span>${String(i+1).padStart(2,'0')}</span>${esc($('h2',s).textContent)}</button>`).join('');
     $('#mobile-outline').innerHTML='<button class="mobile-outline-link" data-action="navigation" aria-label="打开导航">☰ 目录</button>'+sections.map((s,i)=>`<button class="mobile-outline-link ${i===0?'active':''}" data-scroll="${s.id}"><span>${String(i+1).padStart(2,'0')}</span>${esc($('h2',s).textContent)}</button>`).join('');
@@ -257,6 +296,7 @@
     return `<a class="context-link" href="${href(kind,id)}" data-entity="${r.key}">${icon(iconFor(kind))}<div>${esc(e.name)}<small>${esc(r.label)} · ${typeLabels[kind]}</small></div></a>`;
   }
   function renderContext() {
+    if(isPortal()) { $('#context-panel').innerHTML='';return; }
     const key=currentKey(),own=discussions.filter(d=>d.page===key);
     const body=`<p class="discussion-tip">划选正文中的一段文字，可以补充评论或提出问题。问题也会进入 QA 广场。</p>${own.length?own.map(discussionCard).join(''):`<div class="context-empty">这篇文档还没有讨论。<br>可以从你最想了解的那一段开始。</div>`}<button class="text-button" data-action="general-question">${icon('plus')}对当前文档提问</button>`;
     $('#context-panel').innerHTML=`<div class="context-panel-heading">${icon('message')}<strong>提问与讨论</strong><span>${own.length}</span><button class="icon-button context-close" data-action="context" aria-label="关闭讨论栏">×</button></div>${body}`;
@@ -276,16 +316,28 @@
   function parseRoute() {
     const [path,query='']=location.hash.replace(/^#/,'').split('?');
     const parts=path.split('/').filter(Boolean);let id;
-    try { id=decodeURIComponent(parts[1]||'blockchain'); } catch { id=''; }
-    return {kind:parts[0]||'direction',id,params:new URLSearchParams(query)};
+    try { id=decodeURIComponent(parts[1]||''); } catch { id=''; }
+    return {kind:parts[0]||'directions',id,params:new URLSearchParams(query)};
   }
   function renderRoute() {
     const route=parseRoute(), changed=current.kind!==route.kind||current.id!==route.id;
+    moduleRequest++;
+    if(portalSections.some(section=>section.id===route.kind)&&!route.id) {
+      current={kind:route.kind,id:''};selected=null;activeComment=null;
+      document.body.classList.add('portal-view');document.body.classList.remove('navigation-open','context-open');
+      $('#selection-toolbar').hidden=true;$('#entity-preview').hidden=true;
+      document.title=`${portalSections.find(section=>section.id===route.kind).title} · iWiki`;
+      $('#document').innerHTML=['directions','teachers'].includes(route.kind)?directoryDocument():reservedDocument(route.kind);
+      renderNavigation();renderContext();
+      if(['directions','teachers'].includes(route.kind))renderDirectoryResults();else void loadResearchModule(route.kind);
+      if(changed)window.scrollTo({top:0,behavior:'instant'});
+      return;
+    }
+    document.body.classList.remove('portal-view');
     if(!getEntity(route.kind,route.id)) {
-      $('#document').innerHTML=`<div class="empty-state">这个文档还未收录。<br><a class="entity-link" href="${href('direction','blockchain')}">返回研究方向</a></div>`;return;
+      $('#document').innerHTML=`<div class="empty-state">这个文档还未收录。<br><a class="entity-link" href="#/directions">返回研究方向</a></div>`;return;
     }
     current={kind:route.kind,id:route.id};paperFilter='all';
-    if(current.kind==='teacher'||current.kind==='direction') browse=current.kind;
     if(changed) { activeComment=null;selected=null;contextTab='discussion'; }
     $('#selection-toolbar').hidden=true;$('#entity-preview').hidden=true;
     document.title=`${getEntity(current.kind,current.id).name} · iWiki`;
@@ -457,14 +509,14 @@
   document.addEventListener('click',async event=>{
     const target=event.target.closest('button,a');if(!target)return;
     if(target.matches('a[href^="#/"]')) { if($('#main-dialog').open)closeDialog();$('#entity-preview').hidden=true;return; }
-    if(target.dataset.browse){browse=target.dataset.browse;renderNavigation();return;}
     if(target.dataset.scroll){scrollToSection(target.dataset.scroll);document.body.classList.remove('navigation-open');return;}
     if(target.dataset.context){contextTab=target.dataset.context;renderContext();return;}
     if(target.dataset.filterPaper){paperFilter=target.dataset.filterPaper;const ids=D.directions[current.id].papers;$('#paper-list').innerHTML=foldedPapers(ids.filter(id=>paperFilter==='all'||D.papers[id].category===paperFilter));document.querySelectorAll('[data-filter-paper]').forEach(b=>{b.classList.toggle('active',b.dataset.filterPaper===paperFilter);b.setAttribute('aria-pressed',String(b.dataset.filterPaper===paperFilter));});applyHighlights();return;}
     if(target.dataset.commentType&&commentDraft){commentDraft.type=target.dataset.commentType;document.querySelectorAll('[data-comment-type]').forEach(b=>b.classList.toggle('active',b===target));return;}
     if(target.dataset.qaFilter){const filter=target.dataset.qaFilter;$('#qa-list').innerHTML=qaEntries(discussions.filter(d=>d.type==='question'&&(filter==='all'||(filter==='resolved'?d.resolved:!d.resolved))));document.querySelectorAll('[data-qa-filter]').forEach(b=>b.classList.toggle('active',b===target));return;}
     const action=target.dataset.action;
-    if(action==='search')openSearch();
+    if(action==='retry-module')void loadResearchModule(current.kind);
+    else if(action==='search')openSearch();
     else if(action==='navigation')document.body.classList.toggle('navigation-open');
     else if(action==='context')document.body.classList.toggle('context-open');
     else if(action==='qa')openQA();
@@ -490,7 +542,7 @@
     else if(action==='previous-slide'&&slideIndex>0){slideIndex--;renderSlide();}
     else if(action==='next-slide'&&slideIndex<pptDeck.slides.length-1){slideIndex++;renderSlide();}
   });
-  document.addEventListener('input',event=>{if(event.target.id==='knowledge-search')renderSearch(event.target.value.trim());});
+  document.addEventListener('input',event=>{if(event.target.id==='knowledge-search')renderSearch(event.target.value.trim());if(event.target.id==='research-directory-search')renderDirectoryResults(event.target.value.trim());});
   $('#material-input').addEventListener('change',()=>{
     const key=currentKey(),files=[...$('#material-input').files];if(!files.length)return;
     const accepted=files.filter(f=>f.size<=40*1024*1024);

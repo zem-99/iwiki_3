@@ -65,7 +65,7 @@ for (const topic of ['research', 'postgraduate', 'career']) {
   test(`${topic} keeps Ch1pmunk as the discussion alias for existing and new questions`, async () => {
     const base = new URL(`../../public/knowledge/${topic}/`, import.meta.url);
     const browser = new Window({
-      url: `https://iwiki.example/knowledge/${topic}/index.html`,
+      url: `https://iwiki.example/knowledge/${topic}/index.html${topic==='research'?'#/direction/blockchain':''}`,
       settings: { disableJavaScriptEvaluation: false, disableCSSFileLoading: true },
     });
     const host = { postMessage() {} };
