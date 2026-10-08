@@ -7,7 +7,7 @@ import {
   TOPIC_DISCUSSION_LIMIT, countTopicDiscussions, createTopicDiscussion, getTopicDiscussion,
   listTopicDiscussions, setTopicDiscussionResolved, topicCommentForClient,
 } from '../services/topic-discussions.js';
-import { listQaQuestions, QA_QUESTION_LIMIT } from '../services/qa-questions.js';
+import { listQaQuestions, queryQaQuestions, QA_QUESTION_LIMIT } from '../services/qa-questions.js';
 
 const router = Router();
 
@@ -20,7 +20,18 @@ router.get('/topics/research/modules/:module', authMiddleware, (req, res) => {
 });
 
 router.get('/qa/questions', authMiddleware, (req, res) => {
-  res.json({ questions: listQaQuestions(req.user!.id, req.user!.role), limit: QA_QUESTION_LIMIT });
+  if (!Object.keys(req.query).length) {
+    res.json({ questions: listQaQuestions(req.user!.id, req.user!.role), limit: QA_QUESTION_LIMIT }); return;
+  }
+  const q=req.query.q ?? '',status=req.query.status ?? 'all';
+  const numeric=(key:string,fallback:number) => req.query[key]===undefined ? fallback : typeof req.query[key]==='string' && /^\d+$/.test(req.query[key] as string) ? Number(req.query[key]) : NaN;
+  const offset=numeric('offset',0),limit=numeric('limit',20);
+  if (Object.keys(req.query).some(key=>!['q','status','offset','limit'].includes(key)) || typeof q!=='string' || q.length>500
+    || !['all','open','answered'].includes(String(status)) || typeof status!=='string'
+    || !Number.isSafeInteger(offset) || offset<0 || !Number.isSafeInteger(limit) || limit<1 || limit>100) {
+    res.status(400).json({error:'问题筛选或分页字段无效'});return;
+  }
+  res.json(queryQaQuestions(req.user!.id,req.user!.role,{q,offset,limit,status:status as 'all'|'open'|'answered'}));
 });
 
 router.get('/topics/:topic/discussions', authMiddleware, (req, res) => {

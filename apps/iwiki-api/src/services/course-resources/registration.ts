@@ -25,10 +25,13 @@ function uploadInput(value: UploadRef): UploadRef {
   if ([filename,originalName].some(name => /[\\/\u0000-\u001f\u007f]/.test(name) || name === '.' || name === '..')) fail('VALIDATION', '附件必须是单个文件名');
   return {filename, originalName, mime:nonempty(value.mime, 'mime')};
 }
-export function createCourseRegistrationService({db, host, platform, sync, clock = () => new Date()}: {
+export function createCourseRegistrationService({db, host, platform, sync, clock = () => new Date(), rateLimitPerMinute = 5}: {
   db: Database.Database; host: CourseHost; platform: AttachmentPlatform;
   sync: Pick<CourseSyncService,'syncCourseIndex'>; clock?: () => Date;
+  /** Server composition only. Offline operator intake uses Infinity; HTTP keeps the default. */
+  rateLimitPerMinute?: number;
 }) {
+  if (!(rateLimitPerMinute > 0) || (Number.isFinite(rateLimitPerMinute) && !Number.isSafeInteger(rateLimitPerMinute))) throw new Error('Invalid registration rate limit');
   function library(id: string): LibraryRow {
     const value = db.prepare('SELECT grade_space_ids,attachment_mode FROM course_libraries WHERE id=? AND enabled=1').get(id) as LibraryRow|undefined;
     if (!value) fail('NOT_FOUND', '资料库不可用');
@@ -126,7 +129,7 @@ export function createCourseRegistrationService({db, host, platform, sync, clock
       // Durable accepted registrations survive service/process restarts; future timestamps remain counted after clock rollback.
       const now = clock(); const cutoff = new Date(now.getTime()-60000).toISOString();
       const recent = db.prepare(`SELECT created_at FROM course_idempotency WHERE actor_id=? AND created_at>? ORDER BY created_at`).all(actor.userId,cutoff) as {created_at:string}[];
-      if (recent.length >= 5) fail('RATE_LIMITED','每分钟最多登记5次',{retryAfterSeconds:Math.max(1,Math.ceil((Date.parse(recent[recent.length-5].created_at)+60000-now.getTime())/1000))});
+      if (recent.length >= rateLimitPerMinute) fail('RATE_LIMITED','资料登记频率超出限制',{retryAfterSeconds:Math.max(1,Math.ceil((Date.parse(recent[recent.length-rateLimitPerMinute].created_at)+60000-now.getTime())/1000))});
       const spaceId = (JSON.parse(config.grade_space_ids) as Partial<Record<Grade,string>>)[latest.grade];
       if (!spaceId) fail('NOT_FOUND','资料库不可用');
       const downloadName = buildDownloadName(latest.name,teacherName,clean,upload.originalName);
