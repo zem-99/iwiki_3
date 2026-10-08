@@ -1,6 +1,4 @@
 // Pure shared DTO contract: no database, Node or host implementation imports.
-// `CourseHostScope` 只有 `import type`（见 host-scope.ts），运行时不留依赖。
-import type { CourseHostScope } from './host-scope.js';
 export const GRADES = ['大一', '大二', '大三', '大四', '其他'] as const;
 export const SEMESTERS = ['春', '秋', '其他'] as const;
 export const RESOURCE_KINDS = ['课件', '真题', '其他'] as const;
@@ -54,10 +52,9 @@ export interface RegistrationWriter {
   updateResourceTitle(resourceId: string, title: string): void;
   relocateCourseDocuments?(courseId: string, targetGrade: Grade): void;
 }
-export type { CourseHostScope };
 export interface CourseHost {
-  assertLibrary(actor: Actor, libraryId: string, action: 'view' | 'contribute' | 'maintain', scope?: CourseHostScope): Promise<void>;
-  assertPage(actor: Actor, pageId: string, action: 'view' | 'edit', scope?: CourseHostScope): Promise<void>;
+  assertLibrary(actor: Actor, libraryId: string, action: 'view' | 'contribute' | 'maintain'): Promise<void>;
+  assertPage(actor: Actor, pageId: string, action: 'view' | 'edit'): Promise<void>;
   createDocument(actor: Actor, input: { spaceId: string; title: string; markdown: string; purpose: 'course-index' | 'resource' }): Promise<{ pageId: string; revision: number }>;
   runRegistrationTransaction<T>(actor: Actor, fn: (writer: RegistrationWriter) => T): Promise<T>;
   writeIndex(input: { courseId: string; actor: Actor; expectedCourseVersion: number; expectedProjectionVersion: number }): Promise<{ revision: number }>;

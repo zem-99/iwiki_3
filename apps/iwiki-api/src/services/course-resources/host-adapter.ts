@@ -1,7 +1,7 @@
 import { nanoid } from 'nanoid';
 import { db } from '../../db/init.js';
 import { broadcastCatalogChange, broadcastPageMetaChange } from '../../websocket-server-new.js';
-import { buildAccessContext, canViewPageInContext, canEditPage, canCreateInSpace, getSpaceRow, getUserById, mapPage, mapPageForList, mapSpace, recordPageEditors } from '../permission.js';
+import { buildAccessContext, canViewPageInContext, canEditPage, canCreateInSpace, getSpaceRow, getUserById, mapPage, mapSpace, recordPageEditors } from '../permission.js';
 import { isPlatformAdmin } from '../platform-admin.js';
 import { assertSpaceQuota, getSpaceQuotaInfo } from '../space-quota.js';
 import { normalizeMarkdownContent } from '../markdown-normalize.js';
@@ -10,7 +10,7 @@ import { enqueueWrite } from '../collab/write-queue.js';
 import { indexPageAsync } from '../rag-index.js';
 import { getCourse, listResourceRows } from './repository.js';
 import { readLibraryConfig, isApprovedLibrarySpace, isManagedPageAvailable, isSharedAudiencePage, invalidateAffectedCourseIndexes } from './managed-page-policy.js';
-import type { Actor, CourseHostScope, Grade, Course, CourseHost, LibraryConfig, RegistrationWriter, Resource, Teacher } from './contracts.js';
+import type { Actor, Grade, Course, CourseHost, LibraryConfig, RegistrationWriter, Resource, Teacher } from './contracts.js';
 
 type DocumentInput = Parameters<RegistrationWriter['createDocument']>[0];
 export type IndexRenderContext = { documentPaths: Record<string,string> };
@@ -30,37 +30,27 @@ export function courseQuota<T>(check: () => T): T {
     throw error;
   }
 }
-function assertActor(actor: Actor, scope?: CourseHostScope): void {
-  if (!actor) fail('NOT_FOUND','资料库不可用');
-  if (scope?.knownActors?.has(actor.userId)) return;
-  if (!getUserById(actor.userId)) fail('NOT_FOUND','资料库不可用');
-  scope?.knownActors?.add(actor.userId);
+function assertActor(actor: Actor): void {
+  if (!actor || !getUserById(actor.userId)) fail('NOT_FOUND','资料库不可用');
 }
-function assertLibrarySync(actor: Actor, id: string, action: 'view'|'contribute'|'maintain', scope?: CourseHostScope): LibraryConfig {
-  assertActor(actor,scope);
+function assertLibrarySync(actor: Actor, id: string, action: 'view'|'contribute'|'maintain'): LibraryConfig {
+  assertActor(actor);
   const library=readLibraryConfig(id);
   if (!library?.enabled || !Object.keys(library.gradeSpaceIds).length || !isApprovedLibrarySpace(library,library.rootSpaceId)
     || Object.values(library.gradeSpaceIds).some(spaceId => !isApprovedLibrarySpace(library,spaceId))) fail('NOT_FOUND','资料库不可用');
   const root=getSpaceRow(library.rootSpaceId);
-  // 读查询把访问上下文复用一次即可：重建要跑 8 次全局查询，逐资料重建是广场慢的主因。
-  const context=scope?.access ?? buildAccessContext({id:actor.userId});
+  const context=buildAccessContext({id:actor.userId});
   if (!root || !context.visibleSpaceIds.has(library.rootSpaceId)) fail('NOT_FOUND','资料库不可用');
   if (action==='maintain' && !library.maintainerIds.includes(actor.userId) && !isPlatformAdmin(actor.userId)) fail('FORBIDDEN','无权维护课程资料');
   if (action!=='view' && !canCreateInSpace(mapSpace(root),actor.userId)) fail('NOT_FOUND','资料库不可用');
   return library;
 }
-function assertPageSync(actor: Actor, pageId: string, action: 'view'|'edit', scope?: CourseHostScope): PageRow {
-  assertActor(actor,scope);
+function assertPageSync(actor: Actor, pageId: string, action: 'view'|'edit'): PageRow {
+  assertActor(actor);
   const row=db.prepare('SELECT * FROM pages WHERE id=?').get(pageId) as PageRow|undefined;
-  if (!row || !(scope?.managedPages ? scope.managedPages.isAvailable(pageId) : isManagedPageAvailable(pageId))) fail('NOT_FOUND','文档不存在');
-  // 批量路径直接复用访问上下文里的权限映射：`mapPage` 每篇文档还要查一次
-  // 编辑者账号与协作者，`mapPageForList` 用的正是上下文里已装好的同一批数据，
-  // 判定字段（visibility / published / editorId / allowedUserIds / editorUserIds / deletedAt）完全一致。
-  const context=scope?.access ?? buildAccessContext({id:actor.userId});
-  const page=scope?.access ? mapPageForList(row,context) : mapPage(row);
-  let space=context.spaceMap.get(page.spaceId);
-  if (!space) { const raw=getSpaceRow(page.spaceId); if (raw) space=mapSpace(raw); }
-  if (!space || !canViewPageInContext(page,space,context) || (action==='edit' && !canEditPage(page,space,actor.userId))) fail('NOT_FOUND','文档不存在');
+  if (!row || !isManagedPageAvailable(pageId)) fail('NOT_FOUND','文档不存在');
+  const page=mapPage(row); const space=getSpaceRow(page.spaceId); const context=buildAccessContext({id:actor.userId});
+  if (!space || !canViewPageInContext(page,mapSpace(space),context) || (action==='edit' && !canEditPage(page,mapSpace(space),actor.userId))) fail('NOT_FOUND','文档不存在');
   return row;
 }
 function approvedDocumentSpace(actor: Actor, spaceId: string): void {
@@ -164,8 +154,8 @@ function notifyPage(pageId: string): void {
 export class CourseHostAdapter implements CourseHost {
   // Renderer is owned by the server composition root, never request input.
   constructor(private readonly renderIndex: IndexRenderer) {}
-  async assertLibrary(actor: Actor,libraryId: string,action: 'view'|'contribute'|'maintain',scope?: CourseHostScope): Promise<void> {assertLibrarySync(actor,libraryId,action,scope);}
-  async assertPage(actor: Actor,pageId:string,action:'view'|'edit',scope?: CourseHostScope): Promise<void> {assertPageSync(actor,pageId,action,scope);}
+  async assertLibrary(actor: Actor,libraryId: string,action: 'view'|'contribute'|'maintain'): Promise<void> {assertLibrarySync(actor,libraryId,action);}
+  async assertPage(actor: Actor,pageId:string,action:'view'|'edit'): Promise<void> {assertPageSync(actor,pageId,action);}
   createDocument(actor: Actor,input: DocumentInput): Promise<{pageId:string;revision:number}> {
     return this.runRegistrationTransaction(actor,writer=>writer.createDocument(input));
   }

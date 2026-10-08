@@ -16,9 +16,7 @@ import { useBuildWatcher } from '@/composables/useBuildWatcher';
 import CourseNavigation from '@/components/course-resources/CourseNavigation.vue';
 import ModuleReturnBar from '@/components/ModuleReturnBar.vue';
 import { useCourseNavigationContext } from '@/composables/course-resources/useCourseNavigationContext';
-import { loadCourseContext, prefetchCourseContext } from '@/composables/course-resources/course-context-cache';
-import { prefetchCoursePlaza } from '@/composables/course-resources/course-plaza-cache';
-import { api } from '@/services/api';
+import { loadCourseContext } from '@/composables/course-resources/course-context-cache';
 import '@/styles/course-topic.css';
 
 const route = useRoute();
@@ -27,23 +25,6 @@ const onboarding = useOnboardingStore();
 const navigationRoute = computed(() => ({ name: String(route.name), spaceId: route.params.spaceId as string | undefined, pageId: route.params.pageId as string | undefined }));
 /** 与页面视图共享同一份上下文缓存：同一次导航只请求一次，重复进入直接命中 */
 const { rootSpaceId: courseRootSpaceId, shellActive: showBusinessShell } = useCourseNavigationContext(navigationRoute, loadCourseContext);
-
-/**
- * 悬停左侧课程导航即预热目标页（侧栏只上报意图，预取逻辑留在这里）：
- * - 课程资料：根空间 `/context`，点击后不再出现「正在确认空间内容」。
- * - 资料广场：等 `/context` 拿到资料库后，再预热广场首屏列表 —— 广场列表要按全部
- *   资料逐条鉴权，是最慢的一次读，必须提前发。
- * 两级都幂等 + 请求合并，重复悬停不会放大请求量。
- */
-function warmCourseTarget(target: 'courses' | 'plaza') {
-  const rootSpaceId = courseRootSpaceId.value;
-  if (!rootSpaceId) return;
-  if (target === 'courses') { void prefetchCourseContext(rootSpaceId); return; }
-  void prefetchCourseContext(rootSpaceId).then(context => {
-    const libraryId = context?.library?.id;
-    if (libraryId) prefetchCoursePlaza(api, libraryId);
-  });
-}
 /** 部署了新版本时提示刷新，避免用户一直跑着旧代码以为改动没生效 */
 const { outdated: buildOutdated, reload: reloadBuild } = useBuildWatcher();
 const showOnboardingAi = computed(
@@ -88,7 +69,7 @@ const showMobileTabBar = computed(
 <template>
   <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar, 'iwiki-app--course': showBusinessShell }">
     <div class="iwiki-shell">
-      <CourseNavigation v-if="showBusinessShell" :root-space-id="courseRootSpaceId ?? undefined" :open="ui.sidebarMobileOpen" :warm="warmCourseTarget" @close="ui.closeSidebarMobile()" />
+      <CourseNavigation v-if="showBusinessShell" :root-space-id="courseRootSpaceId ?? undefined" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
       <AppRail v-else />
       <WikiTreeSidebar v-if="showSidebar" />
       <div

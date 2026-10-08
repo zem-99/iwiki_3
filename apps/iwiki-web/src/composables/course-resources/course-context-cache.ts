@@ -52,14 +52,9 @@ export function loadCourseContext(spaceId: string, pageId?: string): Promise<Cou
   return request;
 }
 
-/**
- * 预取：鼠标悬停 / 键盘聚焦年级卡片、课程卡、左侧导航时预热，点击后直接命中缓存。
- *
- * 返回 Promise 以便链式预热 —— 例如悬停「资料广场」时先拿到 library，再预热广场首屏。
- * 调用方可以忽略返回值；失败一律吞掉，不影响后续正常请求。
- */
-export function prefetchCourseContext(spaceId: string, pageId?: string): Promise<CourseContext | null> {
-  return loadCourseContext(spaceId, pageId).catch(() => null);
+/** 预取：鼠标悬停 / 键盘聚焦年级卡片、课程卡时预热，点击后直接命中缓存 */
+export function prefetchCourseContext(spaceId: string, pageId?: string): void {
+  void loadCourseContext(spaceId, pageId).catch(() => { /* 预取失败不影响后续正常请求 */ });
 }
 
 export function clearCourseContextCache(): void {

@@ -12,9 +12,19 @@ setFileBasePath((import.meta.env.VITE_API_BASE as string) || '/api');
 /** 与 setFileBasePath 同一来源的 API 前缀，给原生 fetch 用 */
 const API_BASE = (import.meta.env.VITE_API_BASE as string) || '/api';
 
-// 令牌读写单独成模块：缓存层只需账号标识，不该为此拉起整个 api（及 UI 组件）。
-export { getToken, setToken, clearToken } from './auth-token';
-import { getToken } from './auth-token';
+const TOKEN_KEY = 'iwiki-token';
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token: string) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearToken() {
+  localStorage.removeItem(TOKEN_KEY);
+}
 
 export class ApiError extends Error {
   status: number;

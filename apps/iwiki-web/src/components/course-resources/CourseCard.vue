@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router';
 import type { Course } from '@/types/course-resources';
 import { appPath } from '@/utils/app-path';
 import { interceptAppLink } from '@/utils/app-link';
-import { warmCourseDocumentView } from '@/utils/document-prefetch';
 
 const props = defineProps<{ course: Course; spaceId?: string; warm?: () => void }>();
 const emit = defineEmits<{ open: [course: Course] }>();
@@ -20,12 +19,8 @@ function openCourse(event: MouseEvent) {
   // 把已知课程对象带给文档页，先渲染页头再补齐详情
   interceptAppLink(event, () => router.push({ name: 'page', params: { spaceId: props.spaceId!, pageId: props.course.indexPageId }, state: { course: props.course } }));
 }
-/**
- * 悬停/聚焦即预取，点击后无需等待：
- * - 目标文档的 `/context`（由容器注入，避免卡片直接依赖数据层）；
- * - 课程文档页的路由分块 —— 懒加载分块排在数据请求之前串行下载，是最容易被忽略的一段。
- */
-function warmIntent() { warmCourseDocumentView(); props.warm?.(); }
+/** 悬停/聚焦即预取目标文档的上下文，点击后无需等待 */
+function warmIntent() { props.warm?.(); }
 </script>
 
 <template>
