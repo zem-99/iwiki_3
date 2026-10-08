@@ -217,3 +217,28 @@ test('encoded PDF filter names leave compressed payload bytes untouched', async 
     const officeResource = await f.resource('inert.docx', office()); const preview = await f.call('/resources/' + officeResource.id + '/preview'); assert.equal(preview.status, 200); assert.deepEqual(Buffer.from(await preview.arrayBuffer()), source);
   } finally { await f.close(); }
 });
+test('PDF scanner reaches encoded compressed metadata after an unfiltered stream', async () => {
+  const source = Buffer.concat([Buffer.from('%PDF-1.4\n1 0 obj << /Length 6 >>\nstream\nbenign\nendstream\nendobj\n'), encodedFilterPdf('/OpenAction 2 0 R')]);
+  const f = await fixture();
+  try { assert.equal((await f.upload('multiple-streams.pdf', source)).status, 400); assert.equal(readdirSync(f.root).length, 0); }
+  finally { await f.close(); }
+});
+test('reasonable-size streamless PDF validation completes without repeated suffix traversal', async () => {
+  // Half a MiB makes quadratic rescanning visible without nearing the upload cap.
+  // A child deadline prevents the old synchronous scanner from hanging the suite;
+  // 10 seconds allows wide scheduling/HTTP/SQLite variance for a linear scan.
+  const { spawn } = await import('node:child_process');
+  const output: string[] = [];
+  const childEnv: NodeJS.ProcessEnv = { ...process.env, MILITARY_STREAMLESS_CHILD: '1' }; delete childEnv.NODE_TEST_CONTEXT;
+  const child = spawn(process.execPath, ['--import', 'tsx', '--test', '--test-name-pattern=streamless PDF child fixture', import.meta.filename], { env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stdout.on('data', bytes => output.push(String(bytes))); child.stderr.on('data', bytes => output.push(String(bytes)));
+  const finished = new Promise<number | null>(resolve => child.once('close', resolve));
+  const timer = setTimeout(() => child.kill('SIGKILL'), 10000);
+  try { assert.equal(await finished, 0, output.join('')); assert.match(output.join(''), /STREAMLESS_VALIDATED_BYTES=524303/); } finally { clearTimeout(timer); child.kill(); }
+});
+test('streamless PDF child fixture', { skip: process.env.MILITARY_STREAMLESS_CHILD !== '1' }, async () => {
+  const source = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(512 * 1024, 0x20), Buffer.from('\n%%EOF')]);
+  const f = await fixture();
+  try { const response = await f.upload('streamless.pdf', source); assert.equal(response.status, 201); const receipt = await response.json(); const resource = await (await f.register(receipt.id)).json(); assert.deepEqual(Buffer.from(await (await f.call('/resources/' + resource.id + '/file')).arrayBuffer()), source); process.stdout.write('STREAMLESS_VALIDATED_BYTES=' + source.length + '\n'); }
+  finally { await f.close(); }
+});

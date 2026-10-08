@@ -18,12 +18,27 @@ function passivePdf(bytes: Buffer): void {
   const text = bytes.toString('latin1');
   if (unsafe(text)) fail(400, '不支持包含活动内容的 PDF');
   // Inspect compressed PDF object streams as well as plain object names.
-  for (const match of text.matchAll(/([^]*?)\bstream\r?\n([^]*?)\r?\nendstream/g)) {
+  // Delimiter searches advance monotonically; header slices are disjoint and
+  // missing stream/endstream delimiters terminate without rescanning suffixes.
+  let cursor = 0, headerStart = 0;
+  while (cursor < text.length) {
+    const streamStart = text.indexOf('stream', cursor);
+    if (streamStart === -1) break;
+    cursor = streamStart + 6;
+    if (streamStart > 0 && /\w/.test(text[streamStart - 1])) continue;
+    const payloadStart = text.startsWith('\r\n', cursor) ? cursor + 2 : text[cursor] === '\n' ? cursor + 1 : -1;
+    if (payloadStart === -1) continue;
+    const streamEnd = text.indexOf('\nendstream', payloadStart);
+    if (streamEnd === -1) break;
+    const header = text.slice(headerStart, streamStart);
+    const payloadEnd = text[streamEnd - 1] === '\r' ? streamEnd - 1 : streamEnd;
+    cursor = streamEnd + 10;
+    headerStart = cursor;
     // Decode names only in the stream header. The compressed payload must retain
     // every original byte, including any coincidental #xx sequence.
-    if (!/\/FlateDecode\b/.test(normalizeNames(match[1]))) continue;
+    if (!/\/FlateDecode\b/.test(normalizeNames(header))) continue;
     let decoded: Buffer;
-    try { decoded = inflateSync(Buffer.from(match[2], 'latin1'), { maxOutputLength: 16 * 1024 * 1024 }); }
+    try { decoded = inflateSync(bytes.subarray(payloadStart, payloadEnd), { maxOutputLength: 16 * 1024 * 1024 }); }
     catch { fail(400, 'PDF 压缩内容无效或过大'); }
     if (unsafe(decoded.toString('latin1'))) fail(400, '不支持包含活动内容的 PDF');
   }
