@@ -1,0 +1,184 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Database from 'better-sqlite3';
+import express from 'express';
+import type { AddressInfo } from 'node:net';
+import { mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import AdmZip from 'adm-zip';
+const routes = await import('../../routes/military-resources.js').catch(() => null);
+const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF');
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6kwAAAABJRU5ErkJggg==', 'base64');
+const draft = { title: ' 军事复习 100%_ ', kind: '复习笔记', year: 2026, note: '复习说明' };
+function office() { const zip = new AdmZip(); zip.addFile('[Content_Types].xml', Buffer.from('<Types/>')); zip.addFile('word/document.xml', Buffer.from('<document/>')); return zip.toBuffer(); }
+async function fixture(convertOffice: any = async () => ({ ok: false, error: 'unavailable' })) {
+  assert.ok(routes, 'Military resource router implementation required');
+  const directory = mkdtempSync(join(tmpdir(), 'iwiki-military-test-'));
+  const db = new Database(join(directory, 'test.db'));
+  db.pragma('foreign_keys=ON');
+  db.exec("CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT); INSERT INTO users VALUES ('owner','上传者'),('reader','阅读者'),('admin','管理员');");
+  const root = join(directory, 'private');
+  const app = express();
+  app.use('/api/military-resources', routes.createMilitaryResourcesRouter({ db, privateRoot: root, isAdmin: (id: string) => id === 'admin', convertOffice, authMiddleware: (req: any, _res: any, next: any) => { req.user = { id: req.headers.authorization?.slice(7) }; next(); } }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>(r => server.once('listening', r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/military-resources`;
+  const call = (path: string, actor = 'owner', method = 'GET', body?: unknown) => fetch(base + path, { method, headers: { Authorization: 'Bearer ' + actor, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const upload = (name = '军事.pdf', bytes: Buffer = PDF, actor = 'owner') => fetch(base + '/uploads', { method: 'POST', headers: { Authorization: 'Bearer ' + actor, 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(name) }, body: Buffer.from(bytes) });
+  const register = (uploadId: string, value = draft, actor = 'owner') => call('/resources', actor, 'POST', { ...value, uploadId });
+  const resource = async (name = '军事.pdf', bytes: Buffer = PDF) => { const receipt = await (await upload(name, bytes)).json(); return (await register(receipt.id)).json(); };
+  return { db, directory, root, base, server, call, upload, register, resource, close: async () => { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); db.close(); rmSync(directory, { recursive: true, force: true }); } };
+}
+test('all resource routes require an existing authenticated native user without organization certification', async () => {
+  const f = await fixture(); try {
+    for (const path of ['/resources', '/resources/missing/file', '/resources/missing/preview']) {
+      assert.equal((await fetch(f.base + path)).status, 401);
+      assert.equal((await f.call(path, 'ghost')).status, 401);
+    }
+    assert.equal((await f.upload('a.pdf', PDF, 'ghost')).status, 401);
+    assert.deepEqual(await (await f.call('/resources', 'reader')).json(), []);
+    assert.equal(f.db.prepare("SELECT 1 FROM sqlite_master WHERE name='organization_members'").get(), undefined);
+  } finally { await f.close(); }
+});
+test('receipt ownership, exact retry and changed metadata conflict persist atomically across restarts', async () => {
+  const f = await fixture(); try {
+    const receipt = await (await f.upload()).json();
+    assert.deepEqual(Object.keys(receipt).sort(), ['id', 'mime', 'originalName', 'sizeBytes']);
+    assert.equal((await f.register(receipt.id, draft, 'reader')).status, 404);
+    assert.equal((await f.call('/resources/' + receipt.id + '/file')).status, 404);
+    const initial = await f.register(receipt.id); assert.equal(initial.status, 201);
+    const record = await initial.json(); assert.equal(record.title, '军事复习 100%_'); assert.equal(record.authorName, '上传者'); assert.equal(record.authorId, 'owner'); assert.equal(record.version, 1); assert.equal(record.canManage, true);
+    assert.equal((await (await f.register(receipt.id)).json()).id, record.id);
+    assert.equal((await f.register(receipt.id, { ...draft, note: '不同' })).status, 409);
+    assert.equal((await f.register('forged')).status, 404);
+    const second = new Database(f.db.name);
+    try { const { MilitaryService } = await import('./service.js'); assert.equal(new MilitaryService(second).list('reader', {})[0].id, record.id); } finally { second.close(); }
+    assert.equal((f.db.prepare('SELECT count(*) AS n FROM military_resources').get() as any).n, 1);
+  } finally { await f.close(); }
+});
+test('owner/admin maintenance enforces versions and soft deletion blocks originals and retry', async () => {
+  const f = await fixture(); try {
+    const receipt = await (await f.upload()).json(); const record = await (await f.register(receipt.id)).json();
+    assert.equal((await f.call('/resources/' + record.id, 'reader', 'PUT', { ...draft, expectedVersion: 1 })).status, 403);
+    assert.equal((await f.call('/resources/' + record.id + '?expectedVersion=1', 'reader', 'DELETE')).status, 403);
+    const writes = await Promise.all(['one', 'two'].map(title => f.call('/resources/' + record.id, 'owner', 'PUT', { ...draft, title, expectedVersion: 1 })));
+    assert.deepEqual(writes.map(r => r.status).sort(), [200, 409]);
+    assert.equal((await f.call('/resources/' + record.id + '?expectedVersion=1', 'owner', 'DELETE')).status, 409);
+    assert.equal((await f.call('/resources/' + record.id, 'admin', 'PUT', { ...draft, expectedVersion: 2 })).status, 200);
+    assert.equal((await f.call('/resources/' + record.id + '?expectedVersion=3', 'admin', 'DELETE')).status, 200);
+    assert.equal((await f.call('/resources/' + record.id + '/file', 'reader')).status, 404);
+    assert.equal((await f.call('/resources/' + record.id + '/preview')).status, 404);
+    assert.equal((await f.register(receipt.id)).status, 404);
+    assert.deepEqual(await (await f.call('/resources')).json(), []);
+    assert.ok((f.db.prepare('SELECT deleted_at FROM military_resources WHERE id=?').get(record.id) as any).deleted_at);
+    assert.equal(readdirSync(f.root).length, 1);
+  } finally { await f.close(); }
+});
+test('original bytes and image/PDF preview use private verified files and escaped disposition', async () => {
+  const f = await fixture(); try {
+    const record = await f.resource('军事 "复习%.pdf');
+    const downloaded = await f.call('/resources/' + record.id + '/file', 'reader');
+    assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), PDF);
+    assert.equal(downloaded.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(downloaded.headers.get('cache-control'), 'private, no-store');
+    assert.equal(downloaded.headers.get('content-type'), 'application/pdf');
+    assert.match(downloaded.headers.get('content-disposition')!, /^attachment; filename="download"; filename\*=UTF-8''/);
+    assert.ok(!downloaded.headers.get('content-disposition')!.includes('"复习'));
+    assert.deepEqual(Buffer.from(await (await f.call('/resources/' + record.id + '/preview')).arrayBuffer()), PDF);
+    const image = await f.resource('photo.png', PNG);
+    const preview = await f.call('/resources/' + image.id + '/preview'); assert.equal(preview.headers.get('content-type'), 'image/png'); assert.deepEqual(Buffer.from(await preview.arrayBuffer()), PNG);
+    assert.equal(statSync(f.root).mode & 0o777, 0o700);
+    assert.ok(readdirSync(f.root).every(p => (statSync(join(f.root, p)).mode & 0o777) === 0o600));
+  } finally { await f.close(); }
+});
+test('strict metadata/query validation preserves literal wildcard search and capability flags', async () => {
+  const f = await fixture(); try {
+    const receipt = await (await f.upload()).json();
+    for (const bad of [{ title: '' }, { title: 'x'.repeat(201) }, { note: 'x'.repeat(2001) }, { note: null }, { kind: 'bad' }, { year: '2026' }, { year: 2101 }, { year: 1899 }, { year: 2026.5 }, { unexpected: true }]) assert.equal((await f.register(receipt.id, { ...draft, ...bad } as any)).status, 400, JSON.stringify(bad));
+    const record = await (await f.register(receipt.id)).json();
+    for (const query of ['kind=bad', 'kind=课件&kind=真题', 'search=a&search=b', 'search=' + 'x'.repeat(201), 'limit=0', 'limit=101', 'evil=true']) assert.equal((await f.call('/resources?' + query)).status, 400, query);
+    const found = await (await f.call('/resources?kind=' + encodeURIComponent('复习笔记') + '&search=' + encodeURIComponent('100%_'), 'reader')).json(); assert.equal(found[0].id, record.id); assert.equal(found[0].canManage, false); assert.equal(found[0].previewable, true);
+    assert.deepEqual(await (await f.call('/resources?search=' + encodeURIComponent("' OR 1=1 --"))).json(), []);
+    assert.deepEqual(await (await f.call('/resources?kind=' + encodeURIComponent('课件'))).json(), []);
+    assert.equal((await f.call('/resources/' + record.id + '?expectedVersion=1&evil=1', 'owner', 'DELETE')).status, 400);
+    assert.equal((await f.call('/resources/' + record.id, 'owner', 'PUT', { ...draft, expectedVersion: 0 })).status, 400);
+    const huge = await f.call('/resources', 'owner', 'POST', { ...draft, note: 'x'.repeat(33000), uploadId: receipt.id }); assert.equal(huge.status, 413); assert.equal(typeof (await huge.json()).error, 'string');
+    const malformed = await fetch(f.base + '/resources', { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: '{' }); assert.equal(malformed.status, 400);
+    assert.equal((await f.call('/resources/%ZZ/file')).status, 400);
+  } finally { await f.close(); }
+});
+test('verified format whitelist rejects active content, traversal, misleading extensions and oversize', async () => {
+  const f = await fixture(); try {
+    const macro = new AdmZip(office()); macro.addFile('word/vbaProject.bin', Buffer.from('macro'));
+    const activeZip = new AdmZip(); activeZip.addFile('evil.js', Buffer.from('alert(1)'));
+    const misleadingZip = new AdmZip(); misleadingZip.addFile('slides.pdf', Buffer.from('<script>evil</script>'));
+    const disguisedExecutable = new AdmZip(); disguisedExecutable.addFile('notes.txt', Buffer.from('MZ executable bytes'));
+    const fake = new AdmZip(); fake.addFile('plain.txt', Buffer.from('hello'));
+    const external = new AdmZip(office()); external.addFile('word/_rels/document.xml.rels', Buffer.from('<Relationship TargetMode="External" Target="http://evil"/>'));
+    for (const [name, bytes] of [['fake.pdf', Buffer.from('<script/>')], ['evil.svg', Buffer.from('<svg/>')], ['video.mp4', Buffer.from('0000ftyp00000000')], ['../a.pdf', PDF], ['empty.pdf', Buffer.alloc(0)], ['macro.docx', macro.toBuffer()], ['fake.docx', fake.toBuffer()], ['external.docx', external.toBuffer()], ['evil.zip', activeZip.toBuffer()], ['misleading.zip', misleadingZip.toBuffer()], ['disguised.zip', disguisedExecutable.toBuffer()], ['active.pdf', Buffer.from('%PDF-1.4 /OpenAction /JavaScript (alert(1))')]] as [string, Buffer][]) assert.equal((await f.upload(name, bytes)).status, 400, name);
+    assert.equal((await f.upload('huge.pdf', Buffer.alloc(50 * 1024 * 1024 + 1))).status, 413);
+    assert.equal((f.db.prepare('SELECT count(*) AS n FROM military_uploads').get() as any).n, 0);
+    assert.deepEqual(readdirSync(f.root), []);
+    assert.equal((await f.upload('notes.zip', fake.toBuffer())).status, 201);
+  } finally { await f.close(); }
+});
+test('parallel uploads enforce successful quota and separate request-specific originals', async () => {
+  const f = await fixture(); try {
+    const responses = await Promise.all(Array.from({ length: 6 }, (_, i) => f.upload(i + '.pdf')));
+    assert.deepEqual(responses.map(r => r.status).sort(), [201, 201, 201, 201, 201, 429]);
+    assert.equal(readdirSync(f.root).length, 5);
+    for (const path of readdirSync(f.root)) assert.deepEqual((await import('node:fs')).readFileSync(join(f.root, path)), PDF);
+    const receipt = await (await responses.find(r => r.status === 201)!).json(); const record = await (await f.register(receipt.id)).json();
+    assert.deepEqual(Buffer.from(await (await f.call('/resources/' + record.id + '/file')).arrayBuffer()), PDF);
+    assert.equal((await f.upload('other.pdf', PDF, 'reader')).status, 201);
+    f.db.prepare("UPDATE military_uploads SET created_at='2000-01-01T00:00:00.000Z' WHERE uploaded_by='owner'").run();
+    assert.equal((await f.upload('later.pdf')).status, 201);
+  } finally { await f.close(); }
+});
+test('failed receipt persistence cleans only its request-specific file and preserves registered originals', async () => {
+  const f = await fixture(); try {
+    const record = await f.resource();
+    f.db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON military_uploads BEGIN SELECT RAISE(ABORT,'injected failure'); END;");
+    assert.equal((await f.upload('failed.pdf', PDF, 'reader')).status, 500);
+    assert.equal(readdirSync(f.root).length, 1);
+    assert.deepEqual(Buffer.from(await (await f.call('/resources/' + record.id + '/file')).arrayBuffer()), PDF);
+  } finally { await f.close(); }
+});
+test('symlink and tampered originals are inaccessible and public/symlink storage roots are rejected', async () => {
+  const f = await fixture(); try {
+    const record = await f.resource(); const path = join(f.root, readdirSync(f.root)[0]); const secret = join(f.directory, 'secret.pdf'); writeFileSync(secret, PDF); unlinkSync(path); symlinkSync(secret, path);
+    assert.equal((await f.call('/resources/' + record.id + '/file')).status, 404); unlinkSync(path); writeFileSync(path, 'changed'); assert.equal((await f.call('/resources/' + record.id + '/file')).status, 404);
+    assert.throws(() => routes!.createMilitaryResourcesRouter({ db: f.db, privateRoot: f.root, forbiddenRoots: [f.directory], authMiddleware: (_q: any, _s: any, n: any) => n() }), /private/);
+    const alias = join(f.directory, 'alias'); symlinkSync(f.root, alias); assert.throws(() => routes!.createMilitaryResourcesRouter({ db: f.db, privateRoot: alias, authMiddleware: (_q: any, _s: any, n: any) => n() }), /symlink/);
+  } finally { await f.close(); }
+});
+test('Office converter fallback is typed while original remains downloadable', async () => {
+  const f = await fixture(); try {
+    const record = await f.resource('study.docx', office()); const preview = await f.call('/resources/' + record.id + '/preview'); assert.equal(preview.status, 503); assert.equal((await preview.json()).code, 'preview-unavailable'); assert.deepEqual(Buffer.from(await (await f.call('/resources/' + record.id + '/file')).arrayBuffer()), office());
+    const zip = new AdmZip(); zip.addFile('notes.txt', Buffer.from('hello')); const bundle = await f.resource('notes.zip', zip.toBuffer()); assert.equal(bundle.previewable, false); assert.equal((await f.call('/resources/' + bundle.id + '/preview')).status, 503);
+  } finally { await f.close(); }
+});
+test('Office conversion concurrency is bounded and atomic cached PDF survives converter loss', async () => {
+  let release!: () => void; let started!: () => void; const entered = new Promise<void>(r => { started = r; }); const gate = new Promise<void>(r => { release = r; }); let calls = 0;
+  const f = await fixture(async () => { calls++; started(); await gate; return { ok: true, pdf: PDF }; }); try {
+    const record = await f.resource('study.docx', office());
+    const a = f.call('/resources/' + record.id + '/preview'); await entered;
+    const b = f.call('/resources/' + record.id + '/preview');
+    while (calls < 2) await new Promise(r => setTimeout(r, 5));
+    const c = await f.call('/resources/' + record.id + '/preview', 'reader'); assert.equal(c.status, 429); release();
+    assert.equal((await a).status, 200); assert.equal((await b).status, 200);
+    const cached = await f.call('/resources/' + record.id + '/preview'); assert.deepEqual(Buffer.from(await cached.arrayBuffer()), PDF); assert.equal(calls, 2); assert.equal(readdirSync(f.root).filter(p => p.endsWith('.pdf-preview')).length, 1); assert.equal(readdirSync(f.root).some(p => p.endsWith('.tmp')), false);
+  } finally { release(); await f.close(); }
+});
+test('deletion during conversion prevents delivering preview bytes', async () => {
+  let release!: () => void; let entered!: () => void; const started = new Promise<void>(r => { entered = r; }); const gate = new Promise<void>(r => { release = r; });
+  const f = await fixture(async () => { entered(); await gate; return { ok: true, pdf: PDF }; }); try {
+    const record = await f.resource('study.docx', office()); const pending = f.call('/resources/' + record.id + '/preview'); await started; await f.call('/resources/' + record.id + '?expectedVersion=1', 'owner', 'DELETE'); release(); assert.equal((await pending).status, 404);
+  } finally { release(); await f.close(); }
+});
+test('active converted PDF is unavailable and is never published in the preview cache', async () => {
+  const f = await fixture(async () => ({ ok: true, pdf: Buffer.from('%PDF-1.4 /JavaScript (alert(1))') }));
+  try { const record = await f.resource('study.docx', office()); const response = await f.call('/resources/' + record.id + '/preview'); assert.equal(response.status, 503); assert.equal((await response.json()).code, 'preview-unavailable'); assert.equal(readdirSync(f.root).some(p => p.endsWith('.pdf-preview')), false); }
+  finally { await f.close(); }
+});
