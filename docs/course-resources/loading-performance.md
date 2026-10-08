@@ -110,3 +110,55 @@
 新增回归测试：`course-library-cache.test.ts`（播种 / 账号隔离 / 单库失效）、`course-plaza-cache.test.ts`（并发合并 / 键隔离 / 飞行中失效不回填 / 失败可重试）。前端全量 176 例 174 过，2 例失败与改动前完全一致（PDF worker 构建用例、`wiki.root-spaces`，均为既有 Windows 环境问题）。
 
 边界：**无缓存且未悬停**的首次进入仍需一次网络往返（本地 105–135 ms，公网叠加 RTT）；广场首屏的直接点击耗时由服务端读路径决定，需阶段二解决 —— 这是本节无法覆盖的部分。
+
+## 阶段二：服务端读路径消扇出（2026-10-08 四轮重做）
+
+阶段一让「悬停过的入口」实测 3 ms，但**直接点击资料广场**仍有 501 ms（本地全栈 24 课 / 240 资料）—— 瓶颈在服务端：`getPlaza → searchLibrary → 逐课程 queryCourse → 逐资料 assertPage`，而 `assertPage` 每次都要重建访问上下文（8 条全局查询，含全表 `pages` 扫描）+ 受管文档判定（5～6 次读库，含空间树上溯）；`resourceDto` 每份资料再查 2 次库；`listTeachers` 每门课重跑一遍。
+
+### 基准（`apps/iwiki-api/scripts/bench-course-query.ts`，40 门课 / 480 份资料，本机）
+
+| 接口 | 改动前 | 改动后 | 提升 |
+| --- | --- | --- | --- |
+| `GET /libraries/:id/resources`（资料广场） | 805.3 ms | **45.7 ms** | 17.6× |
+| `GET /libraries/:id/resources?（筛选）` | 793.7 ms | **35.7 ms** | 22× |
+| `GET /libraries/:id/courses` | 85.9 ms | **6.8 ms** | 12.6× |
+| `GET /courses/:id`（课程文档页） | 17.5 ms | **4.8 ms** | 3.6× |
+
+### 做法
+
+- **`CourseHostScope`**（`host-scope.ts`，只有 `import type`，`contracts.ts` 仍无运行时依赖）：一次读查询只构建一份访问上下文，沿 `assertPage` / `assertLibrary` 的**可选第四参数**传下去 —— 既有调用点一个不改。
+- **受管文档快照**（`createManagedPageSnapshot()`）：一次性装载库配置、空间树审批结果、登记页归属（只装登记索引页与资料页，按 400 个一批分块查询，不扫全表）。
+- **库判定 / 维护权 / 教师名册按 libraryId 记忆化**（含否定结果），并记忆已校验的操作账号。
+- **`resourceDto(db, row, known)`**：批量路径已握有课程与教师姓名时跳过重复查库。
+- **`assertPageSync` 在批量路径用 `mapPageForList(row, context)`**：权限判定所用字段（`deletedAt` / `published` / `editorId` / `editorUserIds` / `allowedUsers` / `allowedTeams`）与 `mapPage` 同源，省掉每篇文档的编辑者与协作者查询。
+
+### 等价性怎么证明（这次不靠"看着一样"）
+
+上一轮这批改动部署后出现「页面无法加载」被迫整体回滚，而回滚前未能取证、根因未定。因此本轮把「判定语义不变」变成可执行的断言：
+
+1. **快照 ≡ 逐条**：新增 `managed-page-snapshot.test.ts`，用覆盖 10 类边界状态的 fixture（正常索引页/正常资料页/已下架资料/资料页被删/资料页被搬出登记空间/索引页被删/库被停用/年级空间转私有/未登记普通页/不存在的页）逐条断言 `snapshot.isAvailable(id) === isManagedPageAvailable(id)`，并同时断言期望值（避免测试空转）；另断言审批状态与下架状态在**下一次快照**中被正确反映。
+2. **不改变文档权限判定**：`assertPage` 走的是同一套 `canViewPageCore`，只换数据来源。
+3. **失败兜底**：快照装载阶段抛任何异常都退化为逐条 `isManagedPageAvailable` —— 读路径优化没有能力影响鉴权本身。
+4. **全量回归**：课程模块 135 例失败集合与改动前**逐条一致**；后端全量失败集合同样逐条一致（35 例全为 Windows 既有失败，如 `O_NOFOLLOW`）。
+
+### 端到端（`scripts/measure-navigation.mjs`，本地全栈）
+
+| 步骤 | 阶段一 | 阶段一 + 阶段二 |
+| --- | --- | --- |
+| → 资料广场（**直接点击**） | 501 ms | **95 ms** |
+| → 资料广场（悬停预热后） | 3 ms | **3 ms** |
+| → 大一（首次 / 再次） | 105 / 4 ms | 6–90 / **5 ms** |
+| → 课程文档页（首次 / 再次） | 112 / 11 ms | 118 / **11 ms** |
+
+### 上线取证协议（吸取上一轮教训）
+
+阶段一、阶段二各自独立成提交，任一阶段出问题只需 `git revert` 该提交：
+
+1. 部署后先登录测试站，按「**首页 → 课程教学资源库 → 大一 → 课程卡 → 资料广场**」走一遍，确认三处内容都正常出现。
+2. 全程保持 DevTools 的 Console / Network（勾选 Preserve log）打开；若出现异常，**先保存 Console 报错与失败请求（URL + 状态码）再回滚** —— 上一轮就是因为没拿到登录态网页的这两份信息，才只能整批回滚并留下未定位的根因。
+3. 后端侧可对照 `/iwiki-api/health` 与 `GET /iwiki-api/course-resources/context?spaceId=<课程根空间>` 的响应码。
+
+### 已知边界
+
+- 广场首屏在 480 份资料下仍有 ~46 ms 服务端成本（按资料数线性但不含重复读库）；
+- 同一次请求内快照是只读视图：写路径（登记 / 下架）在下一次请求（新快照）生效，与改动前一致。

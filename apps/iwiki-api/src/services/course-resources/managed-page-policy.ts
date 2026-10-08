@@ -63,6 +63,79 @@ export function isManagedPageAvailable(pageId: string): boolean {
   const index = db.prepare('SELECT space_id,deleted_at FROM pages WHERE id=?').get(course.index_page_id) as {space_id:string;deleted_at:string|null}|undefined;
   return Boolean(page && index && !page.deleted_at && !index.deleted_at && page.space_id===target && index.space_id===target);
 }
+/**
+ * 一次读查询内复用的受管文档快照。
+ *
+ * `isManagedPageAvailable` 每次判定要读库 5～6 次（含空间树上溯），而课程列表与资料广场
+ * 会为**每一份资料**判定一次，于是读路径按资料数线性放大。这里把同一批数据一次性装进内存，
+ * 判定逻辑与 `isManagedPageAvailable` 完全一致，只是不再重复读同一批行。
+ *
+ * 只装载判定真正会用到的页：登记索引页 + 登记资料页；不扫描全表。
+ *
+ * 快照只是读路径优化：装载阶段出现任何异常都退化为逐条 `isManagedPageAvailable`
+ * （判定语义逐字相同，只是慢），避免真实数据里的边缘情况影响鉴权本身。
+ */
+export type ManagedPageSnapshot = { isAvailable(pageId: string): boolean };
+function chunk(values: string[], size = 400): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < values.length; i += size) out.push(values.slice(i, i + size));
+  return out;
+}
+export function createManagedPageSnapshot(): ManagedPageSnapshot {
+  try {
+    return buildManagedPageSnapshot();
+  } catch {
+    return { isAvailable: pageId => isManagedPageAvailable(pageId) };
+  }
+}
+function buildManagedPageSnapshot(): ManagedPageSnapshot {
+  const libraries = new Map<string, LibraryConfig>();
+  for (const { id } of db.prepare('SELECT id FROM course_libraries').all() as { id: string }[]) {
+    const library = readLibraryConfig(id);
+    if (library) libraries.set(id, library);
+  }
+  const approval = new Map<string, boolean>();
+  const approvedOf = (library: LibraryConfig, spaceId: string): boolean => {
+    const key = `${library.id}\u0000${spaceId}`;
+    const hit = approval.get(key);
+    if (hit !== undefined) return hit;
+    const value = isApprovedLibrarySpace(library, spaceId);
+    approval.set(key, value);
+    return value;
+  };
+  // 页 → 登记归属。索引页优先：一个页同时是索引页与资料页在模块内不会发生，
+  // 真出现时旧实现的 `SELECT ... WHERE index_page_id=? OR page_id=?` 结果本身也是未定义的。
+  const registered = new Map<string, { libraryId: string; grade: keyof LibraryConfig['gradeSpaceIds']; indexPageId: string; status: string | null }>();
+  const rows = db.prepare(`SELECT c.library_id AS libraryId,c.grade,c.index_page_id AS indexPageId,
+    r.page_id AS resourcePageId,r.status FROM course_courses c LEFT JOIN course_resources r ON r.course_id=c.id`).all() as
+    { libraryId: string; grade: keyof LibraryConfig['gradeSpaceIds']; indexPageId: string; resourcePageId: string | null; status: string | null }[];
+  for (const row of rows) {
+    if (!registered.has(row.indexPageId))
+      registered.set(row.indexPageId, { libraryId: row.libraryId, grade: row.grade, indexPageId: row.indexPageId, status: null });
+    if (row.resourcePageId && !registered.has(row.resourcePageId))
+      registered.set(row.resourcePageId, { libraryId: row.libraryId, grade: row.grade, indexPageId: row.indexPageId, status: row.status });
+  }
+  const pages = new Map<string, { spaceId: string; deletedAt: string | null }>();
+  const wanted = [...registered.keys()];
+  for (const group of chunk(wanted)) {
+    const placeholders = group.map(() => '?').join(',');
+    for (const row of db.prepare(`SELECT id,space_id AS spaceId,deleted_at AS deletedAt FROM pages WHERE id IN (${placeholders})`).all(...group) as
+      { id: string; spaceId: string; deletedAt: string | null }[])
+      pages.set(row.id, { spaceId: row.spaceId, deletedAt: row.deletedAt });
+  }
+  return {
+    isAvailable(pageId: string): boolean {
+      const entry = registered.get(pageId);
+      if (!entry) return true;
+      const library = libraries.get(entry.libraryId);
+      const target = library?.gradeSpaceIds[entry.grade];
+      if (!library?.enabled || !target || !approvedOf(library, target) || entry.status === 'removed') return false;
+      const page = pages.get(pageId);
+      const index = pages.get(entry.indexPageId);
+      return Boolean(page && index && !page.deletedAt && !index.deletedAt && page.spaceId === target && index.spaceId === target);
+    },
+  };
+}
 /** Public projection sources cannot inherit the triggering actor's privileged access. */
 export function isSharedAudiencePage(pageId: string): boolean {
   const row=db.prepare(`SELECT p.visibility,p.published,p.deleted_at,s.visibility AS space_visibility,s.is_personal
