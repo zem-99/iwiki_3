@@ -52,9 +52,9 @@ export function loadCourseContext(spaceId: string, pageId?: string): Promise<Cou
   return request;
 }
 
-/** 预取：鼠标悬停 / 键盘聚焦年级卡片时预热，点击后直接命中缓存 */
-export function prefetchCourseContext(spaceId: string): void {
-  void loadCourseContext(spaceId).catch(() => { /* 预取失败不影响后续正常请求 */ });
+/** 预取：鼠标悬停 / 键盘聚焦年级卡片、课程卡时预热，点击后直接命中缓存 */
+export function prefetchCourseContext(spaceId: string, pageId?: string): void {
+  void loadCourseContext(spaceId, pageId).catch(() => { /* 预取失败不影响后续正常请求 */ });
 }
 
 export function clearCourseContextCache(): void {

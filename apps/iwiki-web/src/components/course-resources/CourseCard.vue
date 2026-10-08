@@ -5,7 +5,7 @@ import type { Course } from '@/types/course-resources';
 import { appPath } from '@/utils/app-path';
 import { interceptAppLink } from '@/utils/app-link';
 
-const props = defineProps<{ course: Course; spaceId?: string }>();
+const props = defineProps<{ course: Course; spaceId?: string; warm?: () => void }>();
 const emit = defineEmits<{ open: [course: Course] }>();
 const router = useRouter();
 const imageFailed = ref(false);
@@ -16,13 +16,16 @@ const href = computed(() => props.spaceId && props.course.indexPageId
 /** 课程卡：有真实 href 时普通左键点击走路由内跳转，避免整页刷新 */
 function openCourse(event: MouseEvent) {
   if (!props.spaceId || !props.course.indexPageId) { emit('open', props.course); return; }
-  interceptAppLink(event, () => router.push({ name: 'page', params: { spaceId: props.spaceId!, pageId: props.course.indexPageId } }));
+  // 把已知课程对象带给文档页，先渲染页头再补齐详情
+  interceptAppLink(event, () => router.push({ name: 'page', params: { spaceId: props.spaceId!, pageId: props.course.indexPageId }, state: { course: props.course } }));
 }
+/** 悬停/聚焦即预取目标文档的上下文，点击后无需等待 */
+function warmIntent() { props.warm?.(); }
 </script>
 
 <template>
   <component :is="href ? 'a' : 'button'" :href="href" :type="href ? undefined : 'button'"
-    class="course-card" @click="openCourse($event)">
+    class="course-card" @click="openCourse($event)" @mouseenter="warmIntent" @focusin="warmIntent">
     <img v-if="course.coverUrl && !imageFailed" :src="course.coverUrl" alt="" class="course-card__image" @error="imageFailed = true" />
     <span class="course-card__name">{{ course.name }}</span>
   </component>

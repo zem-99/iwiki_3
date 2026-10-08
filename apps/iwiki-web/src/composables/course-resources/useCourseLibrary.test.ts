@@ -117,3 +117,22 @@ test('library_denial_cancels_concurrent_search_and_exposes_denied_status', async
 test('unknown_bytes_or_removed_status_cannot_enter_known_download_selection', async () => {
   const {scope,state}=setup(client({getCourse:async()=>detail('A',[resource('unknown','A',{sizeBytes:NaN}),resource('removed','A',{status:'removed'}),resource('zero','A',{sizeBytes:0})])}));await settle();await state.loadCourse('A');assert.deepEqual(state.downloadableIds.value,['zero']);state.toggleResource('unknown');state.toggleResource('removed');assert.equal(state.selectedCount.value,0);state.toggleResource('zero');assert.equal(state.selectedCount.value,1);assert.equal(state.selectedSizeBytes.value,0);scope.stop();
 });
+test('course_list_is_fetched_once_as_a_full_list_and_grade_switch_stays_local', async () => {
+  const listCalls: Array<string|undefined> = [];
+  const { scope, state } = setup(client({ listCourses: async (id, grade) => { listCalls.push(grade); return [course('A',id), course('B',id)]; } }));
+  await settle();
+  // 只取一次，且不带年级：年级过滤交给视图（CourseLibraryContent 按 activeGrade 过滤）
+  assert.deepEqual(listCalls, [undefined]);
+  assert.equal(state.courses.value.length, 2);
+  // 切年级不再触发任何请求，也不会回到 loading 中间态
+  await state.setGrade('大二');
+  assert.deepEqual(listCalls, [undefined]);
+  assert.equal(state.query.value.grade, '大二');
+  assert.equal(state.loading.value, false);
+  assert.equal(state.status.value, 'ready');
+  // 换回根视图同样不发请求
+  await state.setGrade(null);
+  assert.deepEqual(listCalls, [undefined]);
+  assert.equal(state.query.value.grade, null);
+  scope.stop();
+});

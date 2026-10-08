@@ -62,3 +62,18 @@
 - 请求收敛为 2 个：`Promise.all([listCourses(id), listTeachers(id)])`。
 - 弹窗的预选当前课程改为**等目录到位后再选**（`selectInitialCourse()`）：`selectCourse` 对不在列表里的课程会判成「资料库与课程上下文不一致」，先开窗后取数时不能再提前调用。
 - 回归测试：`CourseContributionLoading.test.ts`（目录未到位→锁定+提示；到位→解锁并预选当前课程）。
+
+## 全层级「点入即可见」（2026-10-08 三轮）
+
+用户反馈根空间、年级、课程文档页、成长专题四处仍有秒级延迟。逐条定位与处理：
+
+1. **根空间闪「正在加载课程资源…」**：`CourseLibraryContent.vue` 的提示条件是 `loading`，而根视图（`isHome`）只渲染年级入口与页脚，根本不使用课程列表——在等一个本页用不到的数据。改为 `loading && !isHome` 才提示。
+2. **进年级的秒级延迟**：`useCourseLibrary.setGrade` 原来直接 `loadLibrary(grade)`，进年级会**重发** library + `courses?grade=X` + teachers 三个请求；但课程列表本就由视图按 `activeGrade` 本地过滤（`CourseLibraryContent.vue` 的 `visibleCourses`），而进根空间时已经拉过全量。现在：课程列表**始终取一次全量**，`setGrade` 只改本地过滤条件 → 切年级 **0 请求、0 loading**。
+3. **课程文档页「正在加载课程资料…」**：课程卡点击时把已经拿到手的 `Course` 通过路由 `state` 带给文档页（`CourseCard.vue`、`SpaceDocumentList.openCourse`），页面用 `displayCourse = 真实详情 ?? 带过来的快照` **立即渲染页头**；资料列表未到位时由 `CourseDocumentContent` 的 `pending` 属性在资料区显示一行提示，替代整页空白。
+4. **成长板块 iframe 专题（保研／实习求职）**：新增 `utils/document-prefetch.ts`，在成长指南卡片悬停/聚焦时用 `rel="prefetch" as="document"` 预热 `knowledge/<topic>/index.html`（只预热文档本体，不执行目标应用，避免重复数据请求与副作用）。
+
+预取扩展：课程卡悬停/聚焦即预取该课程文档页的上下文（`prefetchCourseContext(spaceId, pageId)`，此前只支持按空间预取），课程页因此不再出现「正在确认空间内容」。
+
+回归测试：`useCourseLibrary.test.ts` 新增用例锁定「课程列表只取一次全量 + 切年级不发请求且不回到 loading」。
+
+边界：无缓存、无预取的**首次跨模块进入**仍需一次网络往返（公网 30–100ms 量级），这是网络下限；上述处理让模块内所有层级切换与悬停过的入口达到「点入即可见」。

@@ -97,6 +97,18 @@ const registeredResource = computed(() => courseState.allResources.value.find(re
 const courseSpaceId = computed(() => courseState.currentCourse.value ? courseContext.value?.library?.gradeSpaceIds[courseState.currentCourse.value.grade] : undefined);
 const teacherSpaceIds = ref<Record<string,string>>({});
 const courseNotice = ref(''), contributionOpen = ref(false), contributionLoading = ref(false), maintenanceOpen = ref(false), reportOpen = ref(false);
+/**
+ * 从课程卡点入时随路由 state 带过来的课程对象。课程页拿到它能立刻渲染页头与资料骨架，
+ * 不必等 `getCourse` 返回后才结束“正在加载课程资料…”。只在 indexPageId 与当前 pageId
+ * 一致时采用，避免历史 state 串到别的文档上。
+ */
+const seededCourse = ref<Course | null>(null);
+function readSeededCourse(): Course | null {
+  const carrier = (window.history.state as { course?: Course } | null)?.course;
+  return carrier && carrier.indexPageId && String(carrier.indexPageId) === String(route.params.pageId) ? carrier : null;
+}
+/** 课程页真正渲染所用的课程：真实详情优先，未到时用带过来的快照兜底 */
+const displayCourse = computed(() => courseState.currentCourse.value ?? seededCourse.value);
 const contributionCourses = ref<Course[]>([]), contributionTeachers = ref<Teacher[]>([]), reportResource = shallowRef<Resource | null>(null);
 const maintenanceSession = ref(0), downloadLoading = ref(false);
 const maintenanceCourse = shallowRef<Course | null>(null), maintenanceResource = shallowRef<Resource | null>(null);
@@ -121,6 +133,7 @@ watch([() => route.params.spaceId, () => route.params.pageId], () => {
   contributionGeneration++; contributionOpen.value = false; contributionLoading.value = false; maintenanceOpen.value = false; reportOpen.value = false;
   reportResource.value = null; courseNotice.value = ''; contributionCourses.value = []; contributionTeachers.value = []; teacherSpaceIds.value = {};
   maintenanceCourse.value = null; maintenanceResource.value = null; maintenanceTeachers.value = [];
+  seededCourse.value = readSeededCourse();
   void loadPageCourseContext();
 }, { immediate: true });
 watch([() => courseContext.value?.courseId, () => courseState.library.value?.id], ([id, libraryId]) => {
@@ -2175,7 +2188,7 @@ function formatReadTime(readAt: string): string {
           >
           <p v-if="courseContextLoading" class="doc-article__loading" role="status">正在确认文档内容…</p>
           <p v-else-if="courseContextError" class="doc-article__loading" role="alert">文档内容加载失败，请刷新重试。</p>
-          <CourseDocumentContent v-else-if="isRegisteredCourse && courseState.currentCourse.value" :course="courseState.currentCourse.value" :focused-kind="courseResourceRoute.focusedKind.value" :root-space-id="courseContext?.library?.rootSpaceId" @focus-kind-changed="courseResourceRoute.setFocusedKind" @view-changed="scheduleToc" :teachers="courseState.teachers.value" :resources="courseState.resources.value" :space-id="courseSpaceId" :teacher-space-ids="teacherSpaceIds" :selected-ids="courseState.selection.value.selectedIds" :downloadable-ids="courseState.downloadableIds.value" :year-options="courseState.yearOptions.value" :filters="courseState.filters.value" :notice="courseState.selection.value.notice || courseState.downloadNotice.value || undefined" :index-sync="courseState.indexSync.value ?? undefined" @filters-changed="courseState.setFilters" @toggle-resource="courseState.toggleResource" @clear-selection="courseState.clearSelection" @download="downloadCourseResources" @report="beginReport" @open-document="openCourseResource" />
+          <CourseDocumentContent v-else-if="isRegisteredCourse && displayCourse" :course="displayCourse" :focused-kind="courseResourceRoute.focusedKind.value" :root-space-id="courseContext?.library?.rootSpaceId" @focus-kind-changed="courseResourceRoute.setFocusedKind" @view-changed="scheduleToc" :teachers="courseState.teachers.value" :resources="courseState.resources.value" :space-id="courseSpaceId" :teacher-space-ids="teacherSpaceIds" :selected-ids="courseState.selection.value.selectedIds" :downloadable-ids="courseState.downloadableIds.value" :year-options="courseState.yearOptions.value" :filters="courseState.filters.value" :notice="courseState.selection.value.notice || courseState.downloadNotice.value || undefined" :index-sync="courseState.indexSync.value ?? undefined" :pending="!courseState.currentCourse.value" @filters-changed="courseState.setFilters" @toggle-resource="courseState.toggleResource" @clear-selection="courseState.clearSelection" @download="downloadCourseResources" @report="beginReport" @open-document="openCourseResource" />
           <p v-else-if="isRegisteredCourse" class="doc-article__loading" :role="!courseContext?.library || courseState.error.value ? 'alert' : 'status'">{{ !courseContext?.library ? '课程资源库不可用，课程索引保持只读。' : courseState.error.value || '正在加载课程资料…' }}</p>
           <p v-else-if="resolving && !page.content" class="doc-article__loading">正在加载文档…</p>
           <CanvasViewer v-else-if="page.pageType === 'canvas'" :config="page.pageConfig" />

@@ -12,8 +12,8 @@ type Filters = CourseFilters;
 const props = withDefaults(defineProps<{
   course: Course; teachers: Teacher[]; resources: Resource[]; spaceId?: string; rootSpaceId?: string; focusedKind?: ResourceKind | null;
   teacherSpaceIds?: Record<string,string>; selectedIds?: readonly string[]; downloadableIds?: readonly string[]; yearOptions?: readonly number[];
-  filters?: Filters; notice?: string; indexSync?: 'synced' | 'pending';
-}>(), { focusedKind: null, selectedIds: () => [], downloadableIds: () => [], filters: () => ({ teacherId: '', year: null, semester: '' }) });
+  filters?: Filters; notice?: string; indexSync?: 'synced' | 'pending'; pending?: boolean;
+}>(), { focusedKind: null, selectedIds: () => [], downloadableIds: () => [], filters: () => ({ teacherId: '', year: null, semester: '' }), pending: false });
 const emit = defineEmits<{ focusKindChanged: [kind: ResourceKind | null]; viewChanged: [];  filtersChanged: [filters: Filters]; toggleResource: [id: string]; clearSelection: []; download: [ids: string[]]; report: [resource: Resource]; openDocument: [resource: Resource] }>();
 const introduction = ref<HTMLElement>();
 const expanded = ref(false);
@@ -92,7 +92,7 @@ function fileLabel(resource: Resource) { return resource.originalName.split('.')
       <button v-else type="button" class="course-document__text-button" aria-label="返回课程总览" @click="focusKind(null)">← 返回课程总览</button>
     </header>
     <div class="course-document__body">
-      <section v-if="!focusedKind" class="course-document__teachers"><h2>任教老师</h2><div class="course-document__teacher-list"><template v-for="teacher in teachers" :key="teacher.id"><a v-if="teacher.pageId && teacherSpaceIds?.[teacher.id]" :href="pageHref(teacher.pageId,teacherSpaceIds[teacher.id])" @click="openPage($event, teacher.pageId, teacherSpaceIds[teacher.id])">{{ teacher.name }}</a><span v-else>{{ teacher.name }}</span></template><p v-if="!teachers.length">暂无登记的任教老师。</p></div></section>
+      <section v-if="!focusedKind" class="course-document__teachers"><h2>任教老师</h2><div class="course-document__teacher-list"><template v-for="teacher in teachers" :key="teacher.id"><a v-if="teacher.pageId && teacherSpaceIds?.[teacher.id]" :href="pageHref(teacher.pageId,teacherSpaceIds[teacher.id])" @click="openPage($event, teacher.pageId, teacherSpaceIds[teacher.id])">{{ teacher.name }}</a><span v-else>{{ teacher.name }}</span></template><p v-if="!teachers.length && !pending">暂无登记的任教老师。</p></div></section>
       <section :aria-label="focusedKind ? `${focusedKind}学期资料` : '学习资料'">
         <h2 v-if="!focusedKind" id="course-learning-heading">学习资料</h2>
         <div class="course-document__filters">
@@ -101,15 +101,15 @@ function fileLabel(resource: Resource) { return resource.originalName.split('.')
           <label>学期<select aria-label="学期" :value="filters.semester" @change="changeFilter('semester',$event)"><option value="">全部学期</option><option v-for="semester in ['秋','春','其他']" :key="semester" :value="semester">{{ semester }}</option></select></label>
           <label v-if="focusedKind">排序方式<select v-model="sort" aria-label="排序方式"><option value="default">{{ focusedKind === '课件' ? '按章节顺序' : '按教学年份 / 学期' }}</option><option value="uploaded">按上传时间（学期内）</option></select></label>
         </div>
-        <p v-if="indexSync === 'pending'" class="course-document__notice" role="status">课程索引正在同步，以下已登记资料仍可浏览。</p><p v-if="notice" class="course-document__notice" role="status">{{ notice }}</p>
+        <p v-if="indexSync === 'pending'" class="course-document__notice" role="status">课程索引正在同步，以下已登记资料仍可浏览。</p><p v-if="pending" class="course-document__notice" role="status">正在加载课程资料…</p><p v-if="notice" class="course-document__notice" role="status">{{ notice }}</p>
         <div v-if="selectedIds.length" class="course-document__selection" role="status"><span>已选择 {{ selectedResources.length }} 项 · {{ selectedSize }}</span><button type="button" @click="emit('clearSelection')">清空选择</button><button type="button" :disabled="!selectedResources.length" @click="selectedResources.length && emit('download',selectedResources.map(r => r.id))">下载所选资料</button></div>
-        <p v-if="focusedKind && !groups.length" class="course-document__empty">当前筛选下暂无{{ focusedKind }}资料，可调整筛选或返回课程总览。</p>
+        <p v-if="focusedKind && !groups.length && !pending" class="course-document__empty">当前筛选下暂无{{ focusedKind }}资料，可调整筛选或返回课程总览。</p>
         <component :is="focusedKind ? 'details' : 'section'" v-for="(group,index) in groups" :key="filterKey + ':' + group.key" :class="focusedKind ? 'course-document__period' : 'course-document__group'" :open="focusedKind && index === 0 ? true : undefined" :data-period="focusedKind ? group.key : undefined">
           <component :is="focusedKind ? 'summary' : 'div'" class="course-document__group-heading">
             <template v-if="focusedKind"><h2>{{ group.label }}</h2><span>（共 {{ group.total }} 个文件）</span><span v-if="index === 0" class="course-document__latest">最新资料学期</span></template>
             <template v-else><h3><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h11l3 3v15H5zM16 3v4h4M8 11h8M8 15h8" /></svg>{{ group.kind }}</h3><button type="button" class="course-document__view-more" :aria-label="`查看更多${group.kind}`" @click="focusKind(group.kind)">查看更多 <span aria-hidden="true">→</span><span class="course-document__group-count">（{{ group.total }}）</span></button></template>
           </component>
-          <p v-if="!group.resources.length" class="course-document__empty">暂无{{ group.kind }}资料。</p>
+          <p v-if="!group.resources.length && !pending" class="course-document__empty">暂无{{ group.kind }}资料。</p>
           <div class="course-document__resources">
             <div v-for="resource in group.resources" :key="resource.id" class="course-document__resource" :class="{ 'course-document__resource--selected': selectedIds.includes(resource.id) }" @mouseenter="showHover(resource,$event)" @mouseleave="hoverResource = null" @focusin="showHover(resource,$event)" @focusout="hoverResource = null">
               <input type="checkbox" :checked="selectedIds.includes(resource.id)" :disabled="!downloadableIds.includes(resource.id)" :aria-label="`选择${resource.title}`" @change="changeResourceSelection(resource.id,$event)" />

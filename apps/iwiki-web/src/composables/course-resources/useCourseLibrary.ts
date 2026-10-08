@@ -75,7 +75,9 @@ export function useCourseLibrary(libraryId: Ref<string>, client: CourseClient) {
     libraryStatus.value = id ? 'loading' : 'idle';
     if (!id) return;
     try {
-      const [config,items,people] = await Promise.all([client.getCourseLibrary(id),client.listCourses(id,grade ?? undefined),client.listTeachers(id)]);
+      // 始终取全量课程：年级切换由视图按 activeGrade 本地过滤（CourseLibraryContent:24），
+      // 一个资料库只请求一次课程列表，进年级不再重发同一批数据。
+      const [config,items,people] = await Promise.all([client.getCourseLibrary(id),client.listCourses(id),client.listTeachers(id)]);
       if (disposed || generation !== libraryGeneration || id !== libraryId.value) return;
       if (config.id !== id || !config.enabled) throw { status: 404 };
       library.value = config; if (searchToken === searchGeneration && !query.value.q) courses.value = items.filter(course => course.libraryId === id); libraryTeachers.value = people.filter(teacher => teacher.libraryId === id);
@@ -153,7 +155,13 @@ export function useCourseLibrary(libraryId: Ref<string>, client: CourseClient) {
   return { library: shallowReadonly(library), courses: shallowReadonly(courses), libraryTeachers: shallowReadonly(libraryTeachers), currentCourse,
     teachers, allResources, resources, yearOptions, downloadableIds, selection: readonly(selection), selectedResources, selectedCount, selectedSizeBytes,
     filters: readonly(filters), query: readonly(query), searchResult: shallowReadonly(searchResult), searchResources, indexSync, syncNotice, downloadNotice,
-    status, error, loading, loadLibrary, loadCourse, search, setGrade: (grade: Grade | null) => loadLibrary(grade), setFilters, toggleResource,
+    status, error, loading, loadLibrary, loadCourse, search,
+    /**
+     * 年级只影响本地过滤：全量课程已在 courses 中，切换年级不再触发任何请求，
+     * 因此也就不会出现“正在加载课程资源…”的中间态。
+     */
+    setGrade: (grade: Grade | null) => { if (query.value.grade !== grade || query.value.q) query.value = { grade, q: '' }; },
+    setFilters, toggleResource,
     clearSelection, setDownloadableIds, reconcileResources, downloadSelection, dispose };
 }
 export type CourseLibraryState = ReturnType<typeof useCourseLibrary>;

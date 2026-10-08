@@ -9,6 +9,8 @@ import {
   type ExperienceGuideDefinition, type ExperienceGuideKey,
 } from '@/constants/growth-experience';
 import { GROWTH_DOCUMENTS, growthGuideLocation } from '@/utils/growth-home';
+import { warmDocument } from '@/utils/document-prefetch';
+import { getAppBasePath } from '@/config/app-base';
 
 const props = withDefaults(defineProps<{ pages?: WikiPage[]; loading?: boolean; error?: string }>(), { pages: () => [], loading: false, error: '' });
 defineEmits<{ retry: [] }>();
@@ -18,6 +20,13 @@ const query = ref('');
 const selectedTopic = ref<ExperienceGuideKey | 'all'>('all');
 const activeTab = computed(() => route.query.tab === 'featured' ? 'featured' : 'guides');
 const guideTarget = (guide: ExperienceGuideDefinition) => growthGuideLocation(guide.key, props.pages);
+/**
+ * 保研 / 实习求职是 iframe 静态应用（`knowledge/<topic>/index.html`），冷加载有明显延迟。
+ * 悬停或键盘聚焦入口时先预热文档本体，点击后首屏更快。
+ */
+function warmGuide(key: ExperienceGuideKey) {
+  if (key === 'postgraduate' || key === 'career') warmDocument(`${getAppBasePath()}knowledge/${key}/index.html`);
+}
 function additionalGuides(guide: ExperienceGuideDefinition) {
   const pages = props.pages.filter(page => page.pageConfig?.[EXPERIENCE_GUIDE_CONFIG_KEY] === guide.key);
   return guide.key in GROWTH_DOCUMENTS ? pages : pages.slice(1);
@@ -83,7 +92,8 @@ function topicLabel(page: WikiPage) {
           >
             <component :is="guideTarget(guide) ? RouterLink : 'div'" class="guide-card"
               :class="[`guide-card--${guide.tone}`, { 'guide-card--pending': !guideTarget(guide) }]"
-              :to="guideTarget(guide)" :aria-disabled="!guideTarget(guide) ? 'true' : undefined">
+              :to="guideTarget(guide)" :aria-disabled="!guideTarget(guide) ? 'true' : undefined"
+              @mouseenter="warmGuide(guide.key)" @focusin="warmGuide(guide.key)">
             <span class="guide-card__icon" aria-hidden="true">
               <svg v-if="guide.icon === 'study'" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5-9-5Zm4 3.2V16c2.8 2.2 7.2 2.2 10 0v-4.8M21 9v6" /></svg>
               <svg v-else-if="guide.icon === 'document'" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></svg>

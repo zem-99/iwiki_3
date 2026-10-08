@@ -11,6 +11,8 @@ const props = withDefaults(defineProps<{
   loading?: boolean; error?: string | null; notice?: string | null; canContribute?: boolean; query?: string;
   /** 预热目标空间的课程上下文（由容器注入，避免卡片组件直接依赖数据层） */
   warmGrade?: (spaceId: string) => void;
+  /** 预热某门课程的文档页上下文（悬停课程卡时触发） */
+  warmCourse?: (course: Course) => void;
 }>(), { activeGrade: null, loading: false, canContribute: false, query: '' });
 const emit = defineEmits<{ selectGrade: [grade: Grade | null]; openCourse: [course: Course]; search: [query: string]; contribute: [] }>();
 const router = useRouter();
@@ -60,7 +62,8 @@ function warmGradeIntent(grade: Grade) {
     <div class="course-library__body">
       <p v-if="notice && !isHome" class="course-library__notice" role="status">{{ notice }}</p>
       <p v-if="error" class="course-library__notice" role="alert">{{ error }}</p>
-      <p v-else-if="loading" class="course-library__notice" role="status">正在加载课程资源…</p>
+      <!-- 根空间只渲染年级入口与页脚，不依赖课程列表，因此这里不等数据、也不显示加载提示 -->
+      <p v-else-if="loading && !isHome" class="course-library__notice" role="status">正在加载课程资源…</p>
       <div v-if="!activeGrade && !query.trim()" class="course-library__grades" aria-label="年级入口">
         <component :is="gradeHref(grade.name) ? 'a' : 'button'" v-for="grade in grades" :key="grade.name"
           :href="gradeHref(grade.name)" :type="gradeHref(grade.name) ? undefined : 'button'" class="course-library__grade-card"
@@ -76,7 +79,7 @@ function warmGradeIntent(grade: Grade) {
       <template v-else>
         <h2 v-if="query.trim()" class="course-library__results-heading">相关课程</h2>
         <div v-if="visibleCourses.length" class="course-library__courses" aria-label="课程列表">
-          <CourseCard v-for="course in visibleCourses" :key="course.id" :course="course" :space-id="gradeSpaceIds?.[course.grade]" @open="emit('openCourse', $event)" />
+          <CourseCard v-for="course in visibleCourses" :key="course.id" :course="course" :space-id="gradeSpaceIds?.[course.grade]" :warm="warmCourse ? () => warmCourse!(course) : undefined" @open="emit('openCourse', $event)" />
         </div>
         <p v-else-if="!loading && !error" class="course-library__notice">暂无可显示的课程。</p>
       </template>

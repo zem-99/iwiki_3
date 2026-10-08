@@ -54,7 +54,16 @@ async function openContribution() {
 }
 function courseSearch(q: string) { const library = registeredLibrary.value; if (library) void router.push({ name: 'search', query: { q, mode: 'courses', courseSpaceId: library.rootSpaceId } }); }
 function selectGrade(grade: Grade | null) { const library = registeredLibrary.value; const id = grade ? library?.gradeSpaceIds[grade] : library?.rootSpaceId; if (id) void router.push({ name: 'space', params: { spaceId: id } }); }
-function openCourse(course: Course) { const id = registeredLibrary.value?.gradeSpaceIds[course.grade]; if (id) void router.push({ name: 'page', params: { spaceId: id, pageId: course.indexPageId } }); }
+/** 悬停课程卡时预取该课程文档页的上下文：点击后页面不再等“正在确认空间内容” */
+function warmCourse(course: Course) {
+  const id = registeredLibrary.value?.gradeSpaceIds[course.grade];
+  if (id && course.indexPageId) prefetchCourseContext(id, course.indexPageId);
+}
+function openCourse(course: Course) {
+  const id = registeredLibrary.value?.gradeSpaceIds[course.grade];
+  // 把已知课程对象随路由 state 带给文档页，让它先渲染页头与骨架，再等真实详情补齐
+  if (id) void router.push({ name: 'page', params: { spaceId: id, pageId: course.indexPageId }, state: { course } });
+}
 function openContributionResource(resource: Resource) { const course = contributionCourses.value.find(c => c.id === resource.courseId); const id = ('grade' in resource ? registeredLibrary.value?.gradeSpaceIds[resource.grade as Grade] : undefined) ?? (course && registeredLibrary.value?.gradeSpaceIds[course.grade]); if (id) void router.push({ name: 'page', params: { spaceId: id, pageId: resource.pageId } }); }
 function courseCreated(course: Course) { if (course.libraryId !== courseLibraryId.value) return; contributionCourses.value = [...contributionCourses.value.filter(c => c.id !== course.id), course]; void courseState.loadLibrary(activeGrade.value); }
 function teacherCreated(teacher: Teacher) { if (teacher.libraryId === courseLibraryId.value) contributionTeachers.value = [...contributionTeachers.value.filter(t => t.id !== teacher.id), teacher]; }
@@ -192,7 +201,7 @@ function formatTime(iso: string) {
       :can-upload="registeredLibrary.enabled" :uploading="contributionLoading" @upload="openContribution" @filter="plazaState.setFilters" @paginate="plazaState.load" @retry="plazaState.load()" />
     <CourseLibraryContent v-else :courses="courseState.courses.value" :active-grade="activeGrade" :grade-space-ids="registeredLibrary.gradeSpaceIds"
       :loading="courseState.loading.value" :error="courseState.error.value" :notice="contributionNotice || courseState.downloadNotice.value"
-      :can-contribute="false" :query="courseState.query.value.q" :warm-grade="prefetchCourseContext" @select-grade="selectGrade" @open-course="openCourse" @search="courseSearch" @contribute="openContribution" />
+      :can-contribute="false" :query="courseState.query.value.q" :warm-grade="prefetchCourseContext" :warm-course="warmCourse" @select-grade="selectGrade" @open-course="openCourse" @search="courseSearch" @contribute="openContribution" />
     <CourseContributionModal v-model:open="contributionOpen" :client="api" :library="registeredLibrary" :courses="contributionCourses" :teachers="contributionTeachers"
       :options-loading="contributionLoading"
       @registered="registered" @course-created="courseCreated" @teacher-created="teacherCreated" @open-resource="openContributionResource" />
