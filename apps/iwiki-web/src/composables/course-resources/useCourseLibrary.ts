@@ -1,13 +1,22 @@
 import { computed, getCurrentScope, onScopeDispose, readonly, ref, shallowReadonly, shallowRef, watch, type Ref } from 'vue';
 import type { Course, CourseClient, CourseDetail, CourseSearchResult, Grade, LibraryDto, Resource, Semester, Teacher } from '@/types/course-resources';
 import { createSelectionState, reduceSelection } from '@/utils/course-resources-selection';
+import { rememberCourseLibrary, type CourseLibrarySnapshot } from './course-library-cache';
 export type CourseFilters = { teacherId: string; year: number | null; semester: Semester | '' };
 export type LibraryQuery = { grade: Grade | null; q: string };
 export type CourseQueryStatus = 'idle' | 'loading' | 'ready' | 'denied' | 'error';
 const emptyFilters = (): CourseFilters => ({ teacherId: '', year: null, semester: '' });
 
+export type CourseLibraryOptions = {
+    /**
+     * 挂载前已经加载过的同一资料库快照：同步上屏，避免跨路由返回时闪一次
+     * 「正在加载课程资源…」。只影响首帧，真实请求照发、结果回来覆盖。
+     * 不传（含全部单元测试）时行为与从前完全一致。
+     */
+    seed?: CourseLibrarySnapshot | null;
+};
 /** Query orchestration only. The injected client is the frozen T4 client; native mounting belongs to T8. */
-export function useCourseLibrary(libraryId: Ref<string>, client: CourseClient) {
+export function useCourseLibrary(libraryId: Ref<string>, client: CourseClient, options: CourseLibraryOptions = {}) {
   const library = shallowRef<LibraryDto | null>(null);
   const courses = shallowRef<Course[]>([]);
   const libraryTeachers = shallowRef<Teacher[]>([]);
@@ -66,6 +75,18 @@ export function useCourseLibrary(libraryId: Ref<string>, client: CourseClient) {
   }
   const reconcileSelection = () => { selection.value = reduceSelection(selection.value,{ type: 'resources-reconciled', eligibleIds: downloadableIds.value }); };
   const stopEligibilityWatch = watch(downloadableIds,reconcileSelection,{ flush: 'sync' });
+  /** 一次性播种：只用于首次挂载，之后由真实响应接管。 */
+  let pendingSeed = options.seed ?? null;
+  function applySeed(id: string): void {
+    const snapshot = pendingSeed;
+    pendingSeed = null;
+    if (!snapshot || snapshot.library.id !== id) return;
+    library.value = snapshot.library;
+    // 与真实响应同一套过滤：始终取全量课程，年级由视图本地过滤。
+    courses.value = snapshot.courses.filter(course => course.libraryId === id);
+    libraryTeachers.value = snapshot.teachers.filter(teacher => teacher.libraryId === id);
+    libraryStatus.value = 'ready';
+  }
   async function loadLibrary(grade: Grade | null = query.value.grade): Promise<void> {
     if (disposed) return;
     const generation = ++libraryGeneration, id = libraryId.value;
@@ -74,6 +95,9 @@ export function useCourseLibrary(libraryId: Ref<string>, client: CourseClient) {
     query.value = { grade, q: '' }; libraryError.value = null; searchError.value = null; searchStatus.value = 'idle';
     libraryStatus.value = id ? 'loading' : 'idle';
     if (!id) return;
+    // 同步回放上次成功结果：首帧即有课程卡，不再闪「正在加载课程资源…」。
+    // 状态仍会走完下面这次真实请求，所以 loading / denied / 权限语义不变。
+    applySeed(id);
     try {
       // 始终取全量课程：年级切换由视图按 activeGrade 本地过滤（CourseLibraryContent:24），
       // 一个资料库只请求一次课程列表，进年级不再重发同一批数据。
@@ -82,6 +106,8 @@ export function useCourseLibrary(libraryId: Ref<string>, client: CourseClient) {
       if (config.id !== id || !config.enabled) throw { status: 404 };
       library.value = config; if (searchToken === searchGeneration && !query.value.q) courses.value = items.filter(course => course.libraryId === id); libraryTeachers.value = people.filter(teacher => teacher.libraryId === id);
       libraryStatus.value = 'ready';
+      // 记住这次成功结果，供下次挂载播种（跨路由返回时首帧不闪加载态）。
+      rememberCourseLibrary({ library: config, courses: items.filter(course => course.libraryId === id), teachers: people.filter(teacher => teacher.libraryId === id) });
     } catch (reason) {
       if (disposed || generation !== libraryGeneration || id !== libraryId.value) return;
       ++courseGeneration; ++searchGeneration; clearCourse(null,true); library.value = null; courses.value = []; libraryTeachers.value = []; searchResult.value = null;

@@ -77,3 +77,36 @@
 回归测试：`useCourseLibrary.test.ts` 新增用例锁定「课程列表只取一次全量 + 切年级不发请求且不回到 loading」。
 
 边界：无缓存、无预取的**首次跨模块进入**仍需一次网络往返（公网 30–100ms 量级），这是网络下限；上述处理让模块内所有层级切换与悬停过的入口达到「点入即可见」。
+
+## 阶段一：前端缓存、并行与入口预热（2026-10-08 四轮重做）
+
+第四轮曾整体落地后因线上「页面无法加载」被回滚（`f82e101`），本轮按「先前端、后后端」分阶段重做。**本节只覆盖前端部分**；服务端读路径的扇出问题见下一节（阶段二）。
+
+| 现象（用户报告） | 出处 | 处理 |
+| --- | --- | --- |
+| 进年级闪「正在加载课程资源…」 | 进年级空间 = 视图重新挂载，`useCourseLibrary` 挂载即发 3 个请求（库配置 + 全量课程 + 教师） | 年级之间切换不再清空课程库状态（`SpaceView.vue` 的 `contextCovers`）+ 课程库快照播种（`course-library-cache.ts` + `useCourseLibrary` 的 `seed` 选项）|
+| 进课程卡「正在加载课程资料…」 | `PageView.vue` 等库快照（3 个请求）到位才发 `getCourse`，纯串行多一个往返 | 课程详情与库配置并行取（`/context` 一到就发 `getCourse`）+ 悬停课程卡预热 PageView 路由分块 |
+| 资料广场超长停顿 | 首屏列表是服务端最慢的一次读（见阶段二）；前端又无任何缓存 | 广场 SWR（`course-plaza-cache.ts`）+ 左侧导航悬停链式预热（`/context` → 广场首屏）|
+
+要点：
+
+1. **引擎选择**：缓存一律「stale-while-revalidate + 并发合并 + 写路径失效代次」，**真实请求照发**，只负责首帧不闪加载态 —— 因此 loading / denied / 权限语义与写路径可见性都不变（`useCourseLibrary` 不传 `seed` 时行为与从前逐字一致，既有单测不受影响）。
+2. **依赖方向**：`services/auth-token.ts` 把令牌读写单独成模块，缓存层只 import 它，不 import `services/api`（后者会连带拉进 UI 组件，令纯逻辑单测必须编译 `.vue`）；`services/api.ts` 原样再导出，既有调用点不变。
+3. **预热不跨层**：`document-prefetch.ts` 不 import 任何视图，PageView 分块加载器由 `router/index.ts` 注册；课程卡只调 `warmCourseDocumentView()`。
+4. **侧栏只上报意图**：`CourseNavigation` 新增 `warm` prop（与 `useCourseNavigationContext` 的依赖注入风格一致），预取用什么 client、怎么串联由 `WikiLayout` 决定。
+
+### 实测（`scripts/measure-navigation.mjs`，无头 Edge + CDP，本地全栈 24 门课 / 240 份资料）
+
+口径：从「触发点击」到「目标页面内容进入 DOM」。
+
+| 步骤 | 首次（无预热） | 再次进入 |
+| --- | --- | --- |
+| → 大一 | 105–260 ms | **4–6 ms** |
+| → C语言程序设计1（课程文档页） | 112–135 ms | **11–18 ms** |
+| → 课程资源 / 课程资料 | — | 3–7 ms |
+| → 资料广场（直接点击） | 501 ms（服务端读路径，见阶段二） | — |
+| → 资料广场（**侧栏悬停预热后**） | **3 ms** | — |
+
+新增回归测试：`course-library-cache.test.ts`（播种 / 账号隔离 / 单库失效）、`course-plaza-cache.test.ts`（并发合并 / 键隔离 / 飞行中失效不回填 / 失败可重试）。前端全量 176 例 174 过，2 例失败与改动前完全一致（PDF worker 构建用例、`wiki.root-spaces`，均为既有 Windows 环境问题）。
+
+边界：**无缓存且未悬停**的首次进入仍需一次网络往返（本地 105–135 ms，公网叠加 RTT）；广场首屏的直接点击耗时由服务端读路径决定，需阶段二解决 —— 这是本节无法覆盖的部分。
