@@ -16,7 +16,7 @@
 import { createServer } from 'node:http';
 import { connect as netConnect } from 'node:net';
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,7 +70,9 @@ async function startLocalStack() {
   if (!DATA || !UPLOADS) { console.error('本地模式需要 --data 与 --uploads'); process.exit(1); }
   // 后端 loadEnvFile() 里 .env 的优先级高于进程环境变量，且可用 IWIKI_ENV_FILE 换一个文件；
   // 于是复制真实 .env 再在末尾追加覆盖项（同一 key 后者胜），避免动到仓库里的 .env。
-  const envFile = join(mkdtempSync(join(tmpdir(), 'iwiki-measure-env-')), '.env');
+  const envDir = mkdtempSync(join(tmpdir(), 'iwiki-measure-env-'));
+  tempDirs.push(envDir);
+  const envFile = join(envDir, '.env');
   const original = existsSync(join(root, 'apps/iwiki-api/.env')) ? readFileSync(join(root, 'apps/iwiki-api/.env'), 'utf8') : '';
   writeFileSync(envFile, `${original}\nPORT=${API_PORT}\nIWIKI_DATA_DIR=${DATA}\nIWIKI_UPLOAD_DIR=${UPLOADS}\n`);
   const api = spawnChild(process.execPath, ['--import', 'tsx', 'apps/iwiki-api/src/index.ts'], {
@@ -139,10 +141,19 @@ const EDGE_CANDIDATES = [
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
 ];
 
+const tempDirs = [];
+function cleanupTempDirs() {
+  for (const dir of tempDirs.splice(0)) {
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* 被浏览器进程占用时留给系统清理 */ }
+  }
+}
+process.on('exit', cleanupTempDirs);
+
 async function launchEdge() {
   const exe = EDGE_CANDIDATES.find(existsSync);
   if (!exe) throw new Error('找不到 msedge.exe');
   const profile = mkdtempSync(join(tmpdir(), 'iwiki-measure-profile-'));
+  tempDirs.push(profile);
   spawnChild(exe, [
     '--headless=new', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync',
