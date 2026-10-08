@@ -13,13 +13,17 @@ export type OfficeConverter = typeof convertOfficeToPdf;
 const supported = new Set(['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.zip']);
 const activeExtension = /\.(?:exe|dll|com|scr|msi|bat|cmd|ps1|sh|js|mjs|vbs|html?|svg|jar|hta|lnk|docm|pptm|xlsm)$/i;
 function passivePdf(bytes: Buffer): void {
-  const unsafe = (text: string) => /\/(?:JavaScript|JS|Launch|OpenAction|AA|EmbeddedFile|RichMedia|XFA)\b/i.test(text.replace(/#([a-f0-9]{2})/gi, (_m, code) => String.fromCharCode(parseInt(code, 16))));
+  const normalizeNames = (text: string) => text.replace(/#([a-f0-9]{2})/gi, (_m, code) => String.fromCharCode(parseInt(code, 16)));
+  const unsafe = (text: string) => /\/(?:JavaScript|JS|Launch|OpenAction|AA|EmbeddedFile|RichMedia|XFA)\b/i.test(normalizeNames(text));
   const text = bytes.toString('latin1');
   if (unsafe(text)) fail(400, '不支持包含活动内容的 PDF');
   // Inspect compressed PDF object streams as well as plain object names.
-  for (const match of text.matchAll(/\/FlateDecode\b[^]*?stream\r?\n([^]*?)\r?\nendstream/g)) {
+  for (const match of text.matchAll(/([^]*?)\bstream\r?\n([^]*?)\r?\nendstream/g)) {
+    // Decode names only in the stream header. The compressed payload must retain
+    // every original byte, including any coincidental #xx sequence.
+    if (!/\/FlateDecode\b/.test(normalizeNames(match[1]))) continue;
     let decoded: Buffer;
-    try { decoded = inflateSync(Buffer.from(match[1], 'latin1'), { maxOutputLength: 16 * 1024 * 1024 }); }
+    try { decoded = inflateSync(Buffer.from(match[2], 'latin1'), { maxOutputLength: 16 * 1024 * 1024 }); }
     catch { fail(400, 'PDF 压缩内容无效或过大'); }
     if (unsafe(decoded.toString('latin1'))) fail(400, '不支持包含活动内容的 PDF');
   }

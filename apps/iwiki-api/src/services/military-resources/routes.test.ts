@@ -7,6 +7,7 @@ import { mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, unlinkSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
+import { deflateSync } from 'node:zlib';
 const routes = await import('../../routes/military-resources.js').catch(() => null);
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6kwAAAABJRU5ErkJggg==', 'base64');
@@ -181,4 +182,38 @@ test('active converted PDF is unavailable and is never published in the preview 
   const f = await fixture(async () => ({ ok: true, pdf: Buffer.from('%PDF-1.4 /JavaScript (alert(1))') }));
   try { const record = await f.resource('study.docx', office()); const response = await f.call('/resources/' + record.id + '/preview'); assert.equal(response.status, 503); assert.equal((await response.json()).code, 'preview-unavailable'); assert.equal(readdirSync(f.root).some(p => p.endsWith('.pdf-preview')), false); }
   finally { await f.close(); }
+});
+function encodedFilterPdf(metadata: string, level = 6): Buffer {
+  const compressed = deflateSync(Buffer.from(metadata), { level });
+  return Buffer.concat([Buffer.from(`%PDF-1.4\n1 0 obj << /Filter /Fl#61teDecode /Length ${compressed.length} >>\nstream\n`), compressed, Buffer.from('\nendstream\nendobj\n%%EOF')]);
+}
+test('encoded PDF filter names inspect compressed document actions during upload', async () => {
+  const f = await fixture();
+  try { const response = await f.upload('metadata.pdf', encodedFilterPdf('/OpenAction 2 0 R')); assert.equal(response.status, 400); assert.equal(readdirSync(f.root).length, 0); }
+  finally { await f.close(); }
+});
+test('encoded PDF filter names inspect compressed document actions in converted previews', async () => {
+  const f = await fixture(async () => ({ ok: true, pdf: encodedFilterPdf('/OpenAction 2 0 R') }));
+  try { const resource = await f.resource('notes.docx', office()); const response = await f.call('/resources/' + resource.id + '/preview'); assert.equal(response.status, 503); assert.equal((await response.json()).code, 'preview-unavailable'); assert.equal(readdirSync(f.root).some(p => p.endsWith('.pdf-preview')), false); }
+  finally { await f.close(); }
+});
+test('encoded PDF filter names reject compressed document actions in cached previews', async () => {
+  let unavailable = false;
+  const f = await fixture(async () => unavailable ? { ok: false } : { ok: true, pdf: PDF });
+  try {
+    const resource = await f.resource('notes.docx', office()); assert.equal((await f.call('/resources/' + resource.id + '/preview')).status, 200);
+    const cache = readdirSync(f.root).find(p => p.endsWith('.pdf-preview'))!; writeFileSync(join(f.root, cache), encodedFilterPdf('/OpenAction 2 0 R')); unavailable = true;
+    const response = await f.call('/resources/' + resource.id + '/preview'); assert.equal(response.status, 503); assert.equal((await response.json()).code, 'preview-unavailable');
+  } finally { await f.close(); }
+});
+test('encoded PDF filter names leave compressed payload bytes untouched', async () => {
+  // A stored zlib block retains this literal #xx byte sequence. Normalizing the
+  // compressed stream would corrupt its checksum even though its metadata is inert.
+  const source = encodedFilterPdf('benign opaque #41 metadata', 0);
+  const f = await fixture(async () => ({ ok: true, pdf: source }));
+  try {
+    const uploaded = await f.upload('inert.pdf', source); assert.equal(uploaded.status, 201); const receipt = await uploaded.json(); const registered = await (await f.register(receipt.id)).json();
+    assert.deepEqual(Buffer.from(await (await f.call('/resources/' + registered.id + '/file')).arrayBuffer()), source);
+    const officeResource = await f.resource('inert.docx', office()); const preview = await f.call('/resources/' + officeResource.id + '/preview'); assert.equal(preview.status, 200); assert.deepEqual(Buffer.from(await preview.arrayBuffer()), source);
+  } finally { await f.close(); }
 });
