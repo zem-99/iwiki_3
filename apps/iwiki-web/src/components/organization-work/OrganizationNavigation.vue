@@ -9,7 +9,7 @@ import type {OrganizationClient,OrganizationCatalog} from '@/types/organization-
 const props=defineProps<{open?:boolean;client?:OrganizationClient}>();const emit=defineEmits<{close:[]}>();
 function methodCreated(event:Event){const type=(event as CustomEvent<{id:string;name:string}>).detail;if(type?.id&&!catalog.value.methodTypes.some(t=>t.id===type.id))catalog.value.methodTypes.push(type);}
 const route=useRoute();const catalog=ref<OrganizationCatalog>({activityTypes:[],hosts:[],methodTypes:[]});const allowed=ref(false);const controller=new AbortController();
-const sidebar=ref<HTMLElement|null>(null);const modal=useOrganizationModal(()=>props.open===true,sidebar,()=>emit('close'));
+const sidebar=ref<HTMLElement|null>(null);const modal=useOrganizationModal(()=>props.open===true,sidebar,()=>emit('close'),{dismissBackdrop:()=>document.querySelector<HTMLElement>('[data-organization-dismiss-backdrop]')});
 const query=computed(()=>normalizeOrganizationQuery(route.query,catalog.value));
 function link(values:Record<string,string>){return {path:'/student-work',query:{section:query.value.section,browse:query.value.browse,...values}};}
 onMounted(async()=>{window.addEventListener('organization-method-type-created',methodCreated);try{const client=props.client||organizationApi;const access=await client.access(controller.signal);if(!access.allowed||controller.signal.aborted)return;catalog.value=await client.catalog(controller.signal);if(!controller.signal.aborted)allowed.value=true;}catch{allowed.value=false;}});onBeforeUnmount(()=>{controller.abort();window.removeEventListener('organization-method-type-created',methodCreated);});

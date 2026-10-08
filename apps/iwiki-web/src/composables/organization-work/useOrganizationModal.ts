@@ -3,12 +3,25 @@ import type { Ref } from 'vue';
 
 const FOCUS_CONTROLS = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function useOrganizationModal(open: () => boolean, container: Ref<HTMLElement | null>, onClose: () => void) {
+interface OrganizationModalOptions {
+  /** Pointer-only outside-close surface; the rest of the background stays inert. */
+  dismissBackdrop?: () => HTMLElement | null;
+}
+
+export function useOrganizationModal(open: () => boolean, container: Ref<HTMLElement | null>, onClose: () => void, options: OrganizationModalOptions = {}) {
   let returnFocus: HTMLElement | null = null;
   let background = new Map<HTMLElement, boolean>();
 
   function controls() {
-    return container.value ? Array.from(container.value.querySelectorAll<HTMLElement>(FOCUS_CONTROLS)) : [];
+    if (!container.value) return [];
+    return Array.from(container.value.querySelectorAll<HTMLElement>(FOCUS_CONTROLS)).filter(element => {
+      if (element.tabIndex < 0) return false;
+      for (let current: HTMLElement | null = element; current; current = current.parentElement) {
+        const style = window.getComputedStyle(current);
+        if (current.hidden || current.inert || style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+      }
+      return true;
+    });
   }
 
   function setBackground(active: boolean) {
@@ -16,12 +29,13 @@ export function useOrganizationModal(open: () => boolean, container: Ref<HTMLEle
     if (active) {
       background = new Map();
       const modal = container.value;
+      const dismissBackdrop = options.dismissBackdrop?.();
       const ancestors = new Set<HTMLElement>();
       for (let parent = modal?.parentElement; parent && parent !== document.body; parent = parent.parentElement)
         ancestors.add(parent);
       const apply = (element: HTMLElement) => {
         for (const child of Array.from(element.children)) {
-          if (!(child instanceof HTMLElement) || child === modal) continue;
+          if (!(child instanceof HTMLElement) || child === modal || child === dismissBackdrop) continue;
           if (ancestors.has(child)) {
             apply(child);
             continue;
@@ -39,6 +53,8 @@ export function useOrganizationModal(open: () => boolean, container: Ref<HTMLEle
 
   async function focusInitial() {
     await nextTick();
+    if (!open() || !container.value) return;
+    setBackground(true);
     const initial = controls()[0] ?? container.value;
     initial?.focus({ preventScroll: true });
   }
@@ -46,12 +62,12 @@ export function useOrganizationModal(open: () => boolean, container: Ref<HTMLEle
   watch(open, active => {
     if (active) {
       returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      setBackground(true);
       void focusInitial();
       return;
     }
     setBackground(false);
     void nextTick().then(() => {
+      if (open()) return;
       returnFocus?.focus({ preventScroll: true });
       returnFocus = null;
     });
@@ -63,6 +79,7 @@ export function useOrganizationModal(open: () => boolean, container: Ref<HTMLEle
   });
 
   function handleKeydown(event: KeyboardEvent) {
+    if (!open()) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       onClose();

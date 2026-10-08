@@ -79,6 +79,7 @@ const showMobileTabBar = computed(
       <div
         v-if="(showSidebar || showModuleShell) && ui.sidebarMobileOpen"
         class="iwiki-sidebar-backdrop"
+        :data-organization-dismiss-backdrop="isOrganizationWork ? '' : undefined"
         aria-hidden="true"
         @click="ui.closeSidebarMobile()"
       />

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, unlinkSync } from 'node:fs';
 import { open, rename, unlink, writeFile } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import AdmZip from 'adm-zip';
@@ -89,41 +89,72 @@ export class OrganizationFiles {
             fail(413, '文件超过 50 MiB');
         const type = mime(name, body), sha256 = createHash('sha256').update(body).digest('hex');
         const since = new Date(Date.now() - 60000).toISOString();
-        const count = this.service.db.prepare('SELECT COUNT(*) AS count FROM organization_files WHERE uploaded_by=? AND created_at>=?').get(actor, since) as {
-            count: number;
-        };
+        const count = this.service.db.prepare('SELECT COUNT(*) AS count FROM organization_files WHERE uploaded_by=? AND created_at>=?').get(actor, since) as { count: number };
         if (count.count >= 5)
             fail(429, '每分钟最多上传五个文件');
-        let createdBlob = false;
+        const staging = join(this.root, `${sha256}.${randomUUID()}.upload-tmp`);
+        const shared = join(this.root, sha256);
+        const id = randomUUID();
         try {
-            await writeFile(join(this.root, sha256), body, { flag: 'wx', mode: 0o600 });
-            createdBlob = true;
-        }
-        catch (e) {
-            if ((e as NodeJS.ErrnoException).code !== 'EEXIST')
-                throw e;
-            await this.original({ sha256, size: body.length });
-        }
-        this.service.requireAccess(actor);
-        const id = randomUUID(), createdAt = new Date().toISOString();
-        try {
+            // Bulk bytes stay request-private until publication and registration hold
+            // the same SQLite write lock. Another upload cannot register a source
+            // that this upload is still allowed to remove after failure.
+            await writeFile(staging, body, { flag: 'wx', mode: 0o600 });
             this.service.db.transaction(() => {
-                // Recheck inside the transaction: parallel completed uploads share the same quota.
-                const latest = this.service.db.prepare('SELECT COUNT(*) AS count FROM organization_files WHERE uploaded_by=? AND created_at>=?').get(actor, since) as {
-                    count: number;
-                };
+                this.service.requireAccess(actor);
+                const latest = this.service.db.prepare('SELECT COUNT(*) AS count FROM organization_files WHERE uploaded_by=? AND created_at>=?').get(actor, since) as { count: number };
                 if (latest.count >= 5)
                     fail(429, '每分钟最多上传五个文件');
-                this.service.db.prepare('INSERT OR IGNORE INTO organization_blobs(sha256,size) VALUES (?,?)').run(sha256, body.length);
-                this.service.db.prepare('INSERT INTO organization_files(id,name,type,size,sha256,uploaded_by,created_at) VALUES (?,?,?,?,?,?,?)').run(id, name, type, body.length, sha256, actor, createdAt);
-            })();
+                const registered = Boolean(this.service.db.prepare('SELECT 1 FROM organization_blobs WHERE sha256=?').get(sha256));
+                let createdBlob = false;
+                try {
+                    try {
+                        linkSync(staging, shared);
+                        createdBlob = true;
+                    }
+                    catch (e) {
+                        if ((e as NodeJS.ErrnoException).code !== 'EEXIST')
+                            throw e;
+                        this.originalSync({ sha256, size: body.length });
+                    }
+                    this.service.db.prepare('INSERT OR IGNORE INTO organization_blobs(sha256,size) VALUES (?,?)').run(sha256, body.length);
+                    this.service.db.prepare('INSERT INTO organization_files(id,name,type,size,sha256,uploaded_by,created_at) VALUES (?,?,?,?,?,?,?)').run(id, name, type, body.length, sha256, actor, new Date().toISOString());
+                }
+                catch (e) {
+                    // The immediate transaction and synchronous unlink keep the
+                    // reference check atomic with other upload registrations.
+                    // Preserve existing receipts, including a repaired source.
+                    if (createdBlob && !registered && !this.service.db.prepare('SELECT 1 FROM organization_files WHERE sha256=? LIMIT 1').get(sha256)) {
+                        try { unlinkSync(shared); } catch { /* Preserve the registration error. */ }
+                    }
+                    throw e;
+                }
+            }).immediate();
+            return this.service.fileDto({ id, name, type, size: body.length, sha256 });
+        }
+        finally {
+            await unlink(staging).catch(() => {});
+        }
+    }
+    private originalSync(row: { sha256: string; size: number }): void {
+        let file: number | undefined;
+        try {
+            file = openSync(join(this.root, row.sha256), constants.O_RDONLY | constants.O_NOFOLLOW);
+            if (!fstatSync(file).isFile())
+                fail(404, '文件不存在');
+            const bytes = readFileSync(file);
+            if (bytes.length !== row.size || createHash('sha256').update(bytes).digest('hex') !== row.sha256)
+                fail(404, '文件校验失败');
         }
         catch (e) {
-            if (createdBlob)
-                await unlink(join(this.root, sha256)).catch(() => {});
+            if ((e as NodeJS.ErrnoException).code === 'ENOENT' || (e as NodeJS.ErrnoException).code === 'ELOOP')
+                fail(404, '文件不存在');
             throw e;
         }
-        return this.service.fileDto({ id, name, type, size: body.length, sha256 });
+        finally {
+            if (file !== undefined)
+                closeSync(file);
+        }
     }
     private async secureRead(name: string) { if (!/^[a-f0-9]{64}(\.pdf-preview)?$/.test(name))
         fail(404, '文件不存在'); let file; try {
