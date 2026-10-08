@@ -7,7 +7,7 @@ export function useMilitaryResources(client:MilitaryClient,account:()=>string,fi
   const resources=ref<MilitaryResource[]>([]),loading=ref(false),listError=ref(''),notice=ref('');
   const formOpen=ref(false),editing=ref<MilitaryResource|null>(null),draft=reactive(emptyDraft());
   const file=ref<File|null>(null),receipt=ref<MilitaryUpload|null>(null),saving=ref(false),formError=ref('');
-  const deleting=ref(false),deleteError=ref('');
+  const pendingDelete=ref<MilitaryResource|null>(null),deleting=ref(false),deleteError=ref('');
   let listSequence=0,formSequence=0,deleteSequence=0;
   let listController:AbortController|undefined,formController:AbortController|undefined,deleteController:AbortController|undefined;
   let registrationDraft:MilitaryResourceDraft|null=null;
@@ -25,6 +25,20 @@ export function useMilitaryResources(client:MilitaryClient,account:()=>string,fi
     formOpen.value=true;notice.value='';
   }
   function discardReceipt() { if(saving.value)return;receipt.value=null;registrationDraft=null;file.value=null;formError.value=''; }
+  function closeDelete() {
+    deleteSequence++;
+    deleteController?.abort();
+    deleteController=undefined;
+    pendingDelete.value=null;
+    deleting.value=false;
+    deleteError.value='';
+  }
+  function openDelete(resource:MilitaryResource) {
+    closeDelete();
+    if(!resource.canManage||!account())return;
+    pendingDelete.value=resource;
+    notice.value='';
+  }
   function validate() {
     if(!draft.title.trim()||draft.title.trim().length>200)return '请填写不超过 200 字的资料标题。';
     if(draft.note.length>2000)return '补充说明最多 2000 字。';
@@ -52,14 +66,25 @@ export function useMilitaryResources(client:MilitaryClient,account:()=>string,fi
     finally{if(sequence===formSequence)saving.value=false;}
   }
   async function remove(resource:MilitaryResource) {
-    if(deleting.value||!resource.canManage||!account())return false;
-    const sequence=++deleteSequence,actor=account();deleteController?.abort();const controller=deleteController=new AbortController();deleting.value=true;deleteError.value='';
-    try{await client.remove(resource.id,resource.version,controller.signal);if(sequence!==deleteSequence||actor!==account())return false;notice.value='资料已从资料库移除。';void load();return true;}
-    catch(error){if(sequence===deleteSequence)deleteError.value=militaryError(error);return false;}
-    finally{if(sequence===deleteSequence)deleting.value=false;}
+    const selected=pendingDelete.value;
+    if(deleting.value||!resource.canManage||!account()||selected?.id!==resource.id||selected.version!==resource.version)return false;
+    const sequence=++deleteSequence,actor=account();
+    deleteController?.abort();
+    const controller=deleteController=new AbortController();
+    deleting.value=true;deleteError.value='';
+    const active=()=>sequence===deleteSequence&&actor===account()&&!controller.signal.aborted&&pendingDelete.value===selected;
+    try{
+      await client.remove(selected.id,selected.version,controller.signal);
+      if(!active())return false;
+      closeDelete();
+      notice.value='资料已从资料库移除。';
+      void load();
+      return true;
+    }catch(error){if(active())deleteError.value=militaryError(error);return false;}
+    finally{if(active())deleting.value=false;}
   }
-  watch(()=>[account(),filters().kind,filters().search],()=>{resources.value=[];void load();},{immediate:true});
-  watch(account,()=>{closeForm();deleteSequence++;deleteController?.abort();deleting.value=false;deleteError.value='';notice.value='';},{flush:'sync'});
+  watch(()=>[account(),filters().kind,filters().search],()=>{closeDelete();resources.value=[];void load();},{immediate:true});
+  watch(account,()=>{closeForm();closeDelete();notice.value='';},{flush:'sync'});
   onScopeDispose(()=>{listSequence++;formSequence++;deleteSequence++;listController?.abort();formController?.abort();deleteController?.abort();});
-  return {resources,loading,listError,notice,formOpen,editing,draft,file,receipt,saving,formError,deleting,deleteError,load,openForm,closeForm,discardReceipt,save,remove};
+  return {resources,loading,listError,notice,formOpen,editing,draft,file,receipt,saving,formError,pendingDelete,deleting,deleteError,load,openForm,closeForm,discardReceipt,save,openDelete,closeDelete,remove};
 }

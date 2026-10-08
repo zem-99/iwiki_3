@@ -69,6 +69,12 @@ test('real resource list exposes metadata and owner maintenance; failed form kee
     const title=document.querySelector('[aria-label="资料标题"]') as HTMLInputElement;title.value='新资料';title.dispatchEvent(new Event('input',{bubbles:true}));const file=document.querySelector('input[type=file]') as HTMLInputElement;
     Object.defineProperty(file,'files',{value:[new File(['pdf'],'notes.pdf')],configurable:true});file.dispatchEvent(new Event('change',{bubbles:true}));(document.querySelector('form.military-form') as HTMLFormElement).dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await flush();
     assert.equal(title.value,'新资料');assert.equal((title.closest('fieldset') as HTMLFieldSetElement).disabled,true);assert.match(document.body.textContent!,/原件已上传/);assert.match(document.body.textContent!,/登记失败/);assert.ok(button(document.body,'重试登记'));
+    // This happy-dom version only implements own-attribute :disabled. Model the
+    // browser's inherited fieldset state at that native-selector boundary.
+    for(const control of Array.from(title.closest('fieldset')!.querySelectorAll<HTMLElement>('input,select,textarea'))){const nativeMatches=control.matches.bind(control);control.matches=selector=>selector===':disabled'?(nativeMatches(selector)||(control.closest('fieldset') as HTMLFieldSetElement).disabled):nativeMatches(selector);}
+    const retry=button(document.body,'重试登记'),discard=button(document.body,'重新选择文件');
+    discard.focus();const tab=new dom.KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true});discard.dispatchEvent(tab as unknown as Event);assert.equal(tab.defaultPrevented,true);assert.equal(document.activeElement===retry,true,'forward Tab must wrap past the disabled fieldset to receipt retry');
+    const reverseTab=new dom.KeyboardEvent('keydown',{key:'Tab',shiftKey:true,bubbles:true,cancelable:true});retry.dispatchEvent(reverseTab as unknown as Event);assert.equal(reverseTab.defaultPrevented,true);assert.equal(document.activeElement===discard,true,'reverse Tab must wrap among usable actions only');
     button(document.body,'取消').click();await flush();assert.equal(document.querySelector('.military-form'),null);
   }finally{stop();}
   const readonly=await mount(ui.Resources,{accountId:'bob',selection:{section:'resources',group:militaryBank.groups[0].id,scope:'all',kind:''},client:client({listResources:async()=>[{...item,canManage:false}]})});
@@ -85,4 +91,23 @@ test('Office preview failure keeps authenticated original download actionable an
 test('owner removal requires confirmation before the versioned soft-delete action and restores its trigger',async()=>{
   let removed=false;const{host,stop}=await mount(ui.Resources,{accountId:'alice',selection:{section:'resources',group:militaryBank.groups[0].id,scope:'all',kind:''},client:client({listResources:async()=>removed?[]:[item],remove:async(id,version)=>{assert.equal(id,'r1');assert.equal(version,1);removed=true;}})});
   try{const trigger=button(host,'移除');trigger.focus();trigger.click();await flush();assert.equal(removed,false);assert.ok(document.querySelector('[aria-labelledby="military-delete-title"]'));button(document.body,'取消').click();await flush();assert.equal(removed,false);assert.equal(document.activeElement,trigger);trigger.click();await flush();button(document.body,'确认移除').click();await flush();assert.equal(removed,true);assert.equal(document.querySelector('[aria-labelledby="military-delete-title"]'),null);assert.match(host.textContent!,/暂时没有资料/);}finally{stop();}
+});
+
+for(const outcome of ['success','failure'] as const)test(`cancelled delayed deletion ${outcome} cannot affect a new selected resource`,async()=>{
+  const other={...item,id:'r2',title:'第二份资料',version:2};let firstSignal:AbortSignal|undefined;let finishFirst!:()=>void;let rejectFirst!:(reason:Error)=>void;let finishSecond!:()=>void;let removedSecond=false;
+  const{host,stop}=await mount(ui.Resources,{accountId:'alice',selection:{section:'resources',group:militaryBank.groups[0].id,scope:'all',kind:''},client:client({listResources:async()=>removedSecond?[item]:[item,other],remove:async(id,version,signal)=>{if(id==='r1'){assert.equal(version,1);firstSignal=signal;return new Promise<void>((resolve,reject)=>{finishFirst=resolve;rejectFirst=reject;});}assert.equal(id,'r2');assert.equal(version,2);return new Promise<void>(resolve=>{finishSecond=()=>{removedSecond=true;resolve();};});}})});
+  try{
+    button(host.querySelectorAll('article')[0],'移除').click();await flush();button(document.body,'确认移除').click();await flush();assert.ok(button(document.body,'正在移除…').disabled);
+    button(document.body,'取消').click();await flush();button(host.querySelectorAll('article')[1],'移除').click();await flush();
+    assert.equal(button(document.body,'确认移除').disabled,false,'new selection must not inherit cancelled busy state');assert.equal(firstSignal?.aborted,true);
+    button(document.body,'确认移除').click();await flush();assert.ok(button(document.body,'正在移除…').disabled);
+    if(outcome==='failure')rejectFirst(Error('第一份删除失败'));else finishFirst();await flush();
+    const dialog=document.querySelector('[aria-labelledby="military-delete-title"]')!;assert.match(dialog.textContent!,/第二份资料/);assert.doesNotMatch(dialog.textContent!,/第一份删除失败/);assert.ok(button(dialog,'正在移除…').disabled,'stale finally must not clear the new operation busy state');assert.doesNotMatch(host.textContent!,/资料已从资料库移除/);
+    finishSecond();await flush();assert.equal(document.querySelector('[aria-labelledby="military-delete-title"]'),null);assert.equal(host.querySelectorAll('article').length,1);
+  }finally{stop();}
+});
+
+test('a failed deletion error is cleared when its confirmation is cancelled and another resource is opened',async()=>{
+  const other={...item,id:'r2',title:'第二份资料'};const{host,stop}=await mount(ui.Resources,{accountId:'alice',selection:{section:'resources',group:militaryBank.groups[0].id,scope:'all',kind:''},client:client({listResources:async()=>[item,other],remove:async()=>{throw Error('第一份删除失败');}})});
+  try{button(host.querySelectorAll('article')[0],'移除').click();await flush();button(document.body,'确认移除').click();await flush();assert.match(document.querySelector('[aria-labelledby="military-delete-title"]')!.textContent!,/第一份删除失败/);button(document.body,'取消').click();await flush();button(host.querySelectorAll('article')[1],'移除').click();await flush();const dialog=document.querySelector('[aria-labelledby="military-delete-title"]')!;assert.match(dialog.textContent!,/第二份资料/);assert.doesNotMatch(dialog.textContent!,/第一份删除失败/);assert.equal(button(dialog,'确认移除').disabled,false);}finally{stop();}
 });

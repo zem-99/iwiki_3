@@ -117,3 +117,31 @@ test('open modals focus and wrap only controls visible through their ancestors',
     assert.equal(document.activeElement, first);
   } finally { app.unmount(); host.remove(); sidebar.remove(); }
 });
+
+test('modal focus ignores controls effectively disabled by a fieldset and retains the first legend exception', async () => {
+  const dom = new Window({ url: 'http://localhost/student-work' });
+  for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'Node', 'SVGElement'] as const)
+    Object.defineProperty(globalThis, name, { value: name === 'window' ? dom : dom[name as keyof Window], configurable: true });
+  const { createApp, h, nextTick, ref } = await import('vue');
+  const { useOrganizationModal } = await import('./useOrganizationModal');
+  const dialog = document.createElement('div');
+  dialog.innerHTML = '<fieldset disabled><legend><button id="legend">Legend action</button></legend><input id="locked"><select><option>Locked</option></select><textarea>Locked</textarea><button>Locked</button></fieldset><button id="retry">Retry</button><button id="last">Last action</button>';
+  // happy-dom's :disabled checks own attributes only. Match the browser selector
+  // semantics for this disabled fieldset, including its first-legend exception.
+  for(const control of Array.from(dialog.querySelectorAll<HTMLElement>('fieldset input,fieldset select,fieldset textarea,fieldset button'))){const nativeMatches=control.matches.bind(control);control.matches=selector=>{if(selector!==':disabled')return nativeMatches(selector);const fieldset=control.closest('fieldset') as HTMLFieldSetElement;return nativeMatches(selector)||(fieldset.disabled&&!fieldset.querySelector('legend')!.contains(control));};}
+  const host = document.createElement('div'), open = ref(false);
+  document.body.append(host, dialog);
+  let keydown!: (event: KeyboardEvent) => void;
+  const app = createApp({ setup() {
+    keydown = useOrganizationModal(() => open.value, { value: dialog } as any, () => { open.value = false; }).handleKeydown;
+    return () => h('div');
+  } });
+  try {
+    app.mount(host);open.value=true;await nextTick();await nextTick();
+    const legend=dialog.querySelector('#legend') as HTMLElement,last=dialog.querySelector('#last') as HTMLElement,retry=dialog.querySelector('#retry') as HTMLElement;
+    assert.equal(document.activeElement===legend,true,'first legend descendants remain usable');
+    last.focus();keydown(new dom.KeyboardEvent('keydown',{key:'Tab',cancelable:true}) as unknown as KeyboardEvent);assert.equal(document.activeElement===legend,true);
+    legend.focus();keydown(new dom.KeyboardEvent('keydown',{key:'Tab',shiftKey:true,cancelable:true}) as unknown as KeyboardEvent);assert.equal(document.activeElement===last,true);
+    legend.remove();last.focus();keydown(new dom.KeyboardEvent('keydown',{key:'Tab',cancelable:true}) as unknown as KeyboardEvent);assert.equal(document.activeElement===retry,true,'disabled fieldset children cannot become the wrap target');
+  } finally {app.unmount();host.remove();dialog.remove();}
+});

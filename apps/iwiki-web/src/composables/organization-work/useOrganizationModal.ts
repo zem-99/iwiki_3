@@ -15,7 +15,9 @@ export function useOrganizationModal(open: () => boolean, container: Ref<HTMLEle
   function controls() {
     if (!container.value) return [];
     return Array.from(container.value.querySelectorAll<HTMLElement>(FOCUS_CONTROLS)).filter(element => {
-      if (element.tabIndex < 0) return false;
+      // A disabled fieldset also disables its descendants (except its first
+      // legend). Own [disabled] attributes alone do not identify usable controls.
+      if (element.tabIndex < 0 || element.matches(':disabled')) return false;
       for (let current: HTMLElement | null = element; current; current = current.parentElement) {
         const style = window.getComputedStyle(current);
         if (current.hidden || current.inert || style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
