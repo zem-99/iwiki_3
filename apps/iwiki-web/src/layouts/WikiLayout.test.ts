@@ -32,6 +32,7 @@ async function render(path: string) {
     routes: [
       { path: '/student-work', name: 'student-work', component: { render: () => null } },
       { path: '/growth', name: 'growth', component: { render: () => null } },
+      { path: '/military', name: 'military', component: { render: () => null } },
       { path: '/space/:spaceId', name: 'space', component: { render: () => null } },
     ],
   });
@@ -54,3 +55,5 @@ test('ordinary library pages keep their existing layout padding', async () => {
 
 
 test("organization module uses its own integrated sidebar and the shared header/return canvas", async()=>{const html=await render("/student-work");assert.match(html,/iwiki-app--course/);assert.match(html,/iwiki-main--with-sidebar/);assert.doesNotMatch(html,/iwiki-app--tabbar/);});
+
+test('military module gets the integrated sidebar canvas without the mobile tab bar',async()=>{const html=await render('/military');assert.match(html,/iwiki-app--course/);assert.match(html,/iwiki-main--with-sidebar/);assert.doesNotMatch(html,/iwiki-app--tabbar/);});

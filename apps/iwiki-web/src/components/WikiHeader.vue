@@ -11,7 +11,7 @@ import { useStartNewDocument } from '@/composables/wiki/useStartNewDocument';
 import { useUserAvatar } from '@/composables/useUserAvatar';
 import CourseBrand from '@/components/course-resources/CourseBrand.vue';
 
-const props = defineProps<{ showSidebarToggle?: boolean; courseRootSpaceId?: string; businessShell?: boolean; organizationShell?: boolean }>();
+const props = defineProps<{ showSidebarToggle?: boolean; courseRootSpaceId?: string; businessShell?: boolean; organizationShell?: boolean; militaryShell?: boolean }>();
 
 const route = useRoute();
 const router = useRouter();
@@ -107,6 +107,7 @@ const ROUTE_TITLES: Record<string, string> = {
   research: '科研与项目',
   growth: '学生成长经验库',
   'student-work': '组织工作传承库',
+  military: '军理学习',
   postgraduate: '保研专题',
   career: '实习与求职',
   home: '首页',
@@ -238,8 +239,8 @@ function logout() {
         v-if="props.showSidebarToggle"
         type="button"
         class="wiki-header__icon-btn wiki-header__sidebar-btn"
-        :aria-label="organizationShell ? '打开组织工作导航' : businessShell ? '打开课程导航' : '打开文档目录'"
-        :aria-controls="organizationShell ? 'organization-navigation' : businessShell ? 'course-navigation' : undefined"
+        :aria-label="militaryShell ? '打开军理导航' : organizationShell ? '打开组织工作导航' : businessShell ? '打开课程导航' : '打开文档目录'"
+        :aria-controls="militaryShell ? 'military-navigation' : organizationShell ? 'organization-navigation' : businessShell ? 'course-navigation' : undefined"
         :aria-expanded="ui.sidebarMobileOpen"
         @click="ui.toggleSidebarMobile()"
       >
@@ -250,10 +251,11 @@ function logout() {
 
       <template v-if="businessShell">
         <CourseBrand :root-space-id="courseRootSpaceId" class="wiki-header__course-brand" />
-        <nav class="wiki-header__course-crumbs"  :aria-label="organizationShell ? '组织工作位置' : '课程位置'">
+        <nav class="wiki-header__course-crumbs"  :aria-label="militaryShell ? '军理位置' : organizationShell ? '组织工作位置' : '课程位置'">
           <span class="wiki-header__course-context">知识空间</span><span class="wiki-header__course-context wiki-header__course-sep">/</span>
-          <RouterLink :to="organizationShell ? { name: 'student-work' } : { name: 'space', params: { spaceId: courseRootSpaceId } }" class="wiki-header__course-root">{{ organizationShell ? '组织工作传承库' : '课程教学资源库' }}</RouterLink><span class="wiki-header__course-sep">/</span>
-          <strong v-if="organizationShell">{{ { plans: '策划案', methods: '工作方法', notices: '注意事项', media: '影像记录' }[String(route.query.section) as 'plans'] || '策划案' }}</strong>
+          <RouterLink :to="militaryShell ? { name: 'military' } : organizationShell ? { name: 'student-work' } : { name: 'space', params: { spaceId: courseRootSpaceId } }" class="wiki-header__course-root">{{ militaryShell ? '军理学习' : organizationShell ? '组织工作传承库' : '课程教学资源库' }}</RouterLink><span class="wiki-header__course-sep">/</span>
+          <strong v-if="militaryShell">{{ route.query.section==='resources' ? '资料上传' : route.query.scope==='wrong' ? '错题复习' : '选择题刷题' }}</strong>
+          <strong v-else-if="organizationShell">{{ { plans: '策划案', methods: '工作方法', notices: '注意事项', media: '影像记录' }[String(route.query.section) as 'plans'] || '策划案' }}</strong>
           <strong v-else>{{ route.name === 'space' && route.params.spaceId === courseRootSpaceId && route.query.view === 'plaza' ? '资料广场' : route.name === 'space' && route.params.spaceId === courseRootSpaceId ? '课程资料' : mobileTitle }}</strong>
         </nav>
       </template>

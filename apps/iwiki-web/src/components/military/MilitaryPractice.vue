@@ -1,0 +1,60 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { militaryBank } from '@/utils/military/bank';
+import { isGradeable } from '@/utils/military/grading';
+import { useMilitaryPractice } from '@/composables/military/useMilitaryPractice';
+import type { MilitaryQuery } from '@/composables/military/military-route';
+import type { MilitaryProgress } from '@/types/military';
+const props=defineProps<{accountId:string;selection:MilitaryQuery}>();
+const {progress,questions,current,index,choices,revealed,result,submittedChoices,lastCorrected,warning,stats,setType,setOrder,jump,reveal,redo,submit}=useMilitaryPractice(()=>props.accountId,()=>props.selection);
+const group=computed(()=>militaryBank.groups.find(g=>g.id===props.selection.group));
+const label=(index:number)=>String.fromCharCode(65+index);
+function typeChanged(event:Event){setType((event.target as HTMLSelectElement).value as MilitaryProgress['type']);}
+function orderChanged(event:Event){setOrder((event.target as HTMLSelectElement).value as MilitaryProgress['order']);}
+function selectSingle(event:Event){choices.value=[(event.target as HTMLInputElement).value];}
+</script>
+
+<template>
+  <section class="military-page military-practice" aria-label="选择题刷题">
+    <header class="military-heading"><div><p class="military-eyebrow">军理学习 / {{ selection.scope==='wrong'?'错题复习':'选择题刷题' }}</p><h1>{{ group?.title }}</h1></div><span class="military-muted">{{ questions.length }} 道选择题</span></header>
+    <div class="military-toolbar">
+      <label>题目类型<select aria-label="题目类型" :value="progress.type" @change="typeChanged"><option value="all">全部选择题</option><option value="single">仅单选</option><option value="multi">仅多选</option></select></label>
+      <label>练习顺序<select aria-label="练习顺序" :value="progress.order" @change="orderChanged"><option value="sequence">顺序练习</option><option value="random">随机练习</option></select></label>
+    </div>
+    <p class="military-progress" role="status">已做 {{ stats.done }} / {{ stats.total }} · 正确率 {{ stats.done?Math.round(stats.correct/stats.done*100):0 }}% · 错题 {{ stats.wrong }}</p>
+    <p class="military-muted">学习记录仅保存在当前浏览器，按登录账号区分。{{ stats.done===0?'还没有提交过可判分题目。':'' }}</p>
+    <p v-if="warning==='unavailable'" class="military-warning" role="status">浏览器存储不可用，仍可练习；本次记录无法在刷新后保留。</p>
+    <p v-else-if="warning==='invalid'" class="military-warning" role="status">部分旧记录无效，已忽略无法核对的内容。</p>
+    <section v-if="lastCorrected" class="military-answer" aria-label="上一道错题的答案与解析" aria-live="polite"><strong>上一道错题已答对，已从当前错题列表移除。</strong><p>第 {{ lastCorrected.number }} 题 · 正确答案：{{ lastCorrected.answer?.join('、') }}</p><p class="military-explanation">{{ lastCorrected.explanation || '原题未提供解析' }}</p></section>
+    <div v-if="!current" class="military-empty">{{ selection.scope==='wrong'?'当前筛选下没有错题。可切换章节 / 试卷继续练习。':'当前筛选没有题目，请切换题目类型。' }}</div>
+    <template v-else>
+      <form class="military-question" @submit.prevent="submit">
+        <fieldset :disabled="revealed||!isGradeable(current)">
+          <legend><span class="military-question__type">{{ current.type==='single'?'单选题':'多选题' }} · 第 {{ current.number }} 题</span><span class="military-question__stem">{{ current.stem }}</span></legend>
+          <p v-if="!current.options.length" class="military-warning">原题缺少选项。</p><p v-if="!current.answer" class="military-warning">原题缺少答案，无法判分，不计入学习进度和错题。</p>
+          <label v-for="(option,optionIndex) in current.options" :key="optionIndex" class="military-option" :class="{'military-option--selected':choices.includes(label(optionIndex))}">
+            <input v-if="current.type==='single'" :key="current.id+'single'+optionIndex" type="radio" :name="current.id" :value="label(optionIndex)" :checked="choices.includes(label(optionIndex))" @change="selectSingle">
+            <input v-else :key="current.id+'multi'+optionIndex" v-model="choices" type="checkbox" :value="label(optionIndex)">
+            <span><strong>{{ label(optionIndex) }}.</strong> {{ option }}</span>
+          </label>
+        </fieldset>
+        <div class="military-actions"><button class="military-primary" type="submit" :disabled="revealed||!choices.length||!isGradeable(current)">提交答案</button><button type="button" :disabled="revealed" @click="reveal">查看答案</button><button v-if="revealed" type="button" @click="redo">重做本题</button></div>
+      </form>
+      <section v-if="revealed" class="military-answer" aria-label="答案与解析" aria-live="polite">
+        <strong>{{ result===null?'已展示答案，未计入作答':result?'回答正确':'回答错误' }}</strong><p v-if="result!==null">你的选项：{{ submittedChoices.join('、') }}</p>
+        <p>正确答案：{{ current.answer?.join('、') || '原题未提供答案' }}</p><p class="military-explanation">{{ current.explanation || '原题未提供解析' }}</p>
+      </section>
+      <div class="military-pager"><button type="button" :disabled="index===0" @click="jump(index-1)">上一题</button><span>{{ index+1 }} / {{ questions.length }}</span><button type="button" :disabled="index===questions.length-1" @click="jump(index+1)">下一题</button></div>
+      <details class="military-card" open><summary>答题卡 <small>点击题号跳转；● 正确，○ 错题</small></summary><nav aria-label="答题卡" class="military-card__grid"><button v-for="(question,i) in questions" :key="question.id" type="button" :data-question-id="question.id" :aria-current="i===index?'step':undefined" :aria-label="`跳转第 ${i+1} 题${progress.attempts[question.id]?(progress.attempts[question.id].correct?'，已答对':'，错题'):''}`" @click="jump(i)">{{ i+1 }}<small v-if="progress.attempts[question.id]">{{ progress.attempts[question.id].correct?'●':'○' }}</small></button></nav></details>
+    </template>
+    <footer class="military-source">题库来源：<a :href="militaryBank.source.url" target="_blank" rel="noopener noreferrer">{{ militaryBank.source.author }}</a> · 导入 {{ militaryBank.source.importedOn }}。保留原题文本和已有解析。</footer>
+  </section>
+</template>
+
+<style scoped>
+.military-question{margin-top:26px}.military-question fieldset{padding:0;border:0;min-width:0}.military-question legend{width:100%;padding:0;margin-bottom:18px}.military-question__type{display:block;font-size:12px;color:var(--course-topic-blue);margin-bottom:12px}.military-question__stem{display:block;font-size:18px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:600}
+.military-option{display:flex;align-items:flex-start;gap:12px;margin:10px 0;padding:14px 16px;border:1px solid var(--course-topic-line);border-radius:6px;cursor:pointer;line-height:1.8;font-size:14px;overflow-wrap:anywhere}.military-option input{margin:5px 0 0;flex:none;accent-color:var(--course-topic-blue)}.military-option--selected{background:var(--course-topic-soft);border-color:#b7caee}.military-option span{white-space:pre-wrap}.military-option strong{margin-right:6px}.military-question fieldset:disabled .military-option{cursor:default}
+.military-progress{font-size:13px;color:var(--course-topic-ink);padding-top:10px}.military-answer{margin:22px 0;padding:20px;border-left:3px solid var(--course-topic-blue);background:var(--course-topic-wash);font-size:14px;line-height:1.8}.military-explanation{white-space:pre-wrap;overflow-wrap:anywhere}.military-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:26px 0;font-size:13px;color:var(--course-topic-muted)}
+.military-card{border-top:1px solid var(--course-topic-line);padding:20px 0}.military-card summary{font-size:14px;cursor:pointer}.military-card summary small{font-size:11px;color:var(--course-topic-muted);margin-left:10px}.military-card__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(43px,1fr));gap:7px;margin-top:18px}.military-card__grid button{position:relative;padding:8px 3px;min-height:36px}.military-card__grid button[aria-current=step]{background:var(--course-topic-soft);border-color:var(--course-topic-blue);color:var(--course-topic-blue)}.military-card__grid small{position:absolute;right:3px;top:1px;font-size:9px}.military-source{border-top:1px solid var(--course-topic-line);padding-top:18px;margin-top:20px;font-size:11px;line-height:1.8;color:var(--course-topic-muted)}.military-source a{color:var(--course-topic-blue)}
+@media(max-width:600px){.military-question__stem{font-size:16px}.military-option{padding:12px;font-size:13px}.military-card summary small{display:block;margin:7px 0 0 18px}}
+</style>

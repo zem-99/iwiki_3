@@ -15,6 +15,7 @@ import { useOnboardingStore } from '@/stores/onboarding';
 import { useBuildWatcher } from '@/composables/useBuildWatcher';
 import { api } from '@/services/api';
 import OrganizationNavigation from '@/components/organization-work/OrganizationNavigation.vue';
+import MilitaryNavigation from '@/components/military/MilitaryNavigation.vue';
 import CourseNavigation from '@/components/course-resources/CourseNavigation.vue';
 import ModuleReturnBar from '@/components/ModuleReturnBar.vue';
 import { useCourseNavigationContext } from '@/composables/course-resources/useCourseNavigationContext';
@@ -50,7 +51,8 @@ const showSidebar = computed(() =>
 );
 
 const isOrganizationWork = computed(() => route.name === 'student-work');
-const showModuleShell = computed(() => showBusinessShell.value || isOrganizationWork.value);
+const isMilitary = computed(() => route.name === 'military');
+const showModuleShell = computed(() => showBusinessShell.value || isOrganizationWork.value || isMilitary.value);
 
 const isDocPage = computed(() => route.name === 'page' || route.name === 'page-edit');
 const isKnowledgeTopic = computed(() => ['research', 'postgraduate', 'career'].includes(String(route.name)));
@@ -72,7 +74,8 @@ const showMobileTabBar = computed(
 <template>
   <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar, 'iwiki-app--course': showModuleShell }">
     <div class="iwiki-shell">
-      <OrganizationNavigation v-if="isOrganizationWork" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
+      <MilitaryNavigation v-if="isMilitary" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
+      <OrganizationNavigation v-else-if="isOrganizationWork" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
       <CourseNavigation v-else-if="showBusinessShell" :root-space-id="courseRootSpaceId ?? undefined" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
       <AppRail v-else />
       <WikiTreeSidebar v-if="showSidebar" />
@@ -80,11 +83,12 @@ const showMobileTabBar = computed(
         v-if="(showSidebar || showModuleShell) && ui.sidebarMobileOpen"
         class="iwiki-sidebar-backdrop"
         :data-organization-dismiss-backdrop="isOrganizationWork ? '' : undefined"
+        :data-military-dismiss-backdrop="isMilitary ? '' : undefined"
         aria-hidden="true"
         @click="ui.closeSidebarMobile()"
       />
       <div class="iwiki-column">
-        <WikiHeader :show-sidebar-toggle="showSidebar || showModuleShell" :business-shell="showModuleShell" :organization-shell="isOrganizationWork" :course-root-space-id="courseRootSpaceId ?? undefined" />
+        <WikiHeader :show-sidebar-toggle="showSidebar || showModuleShell" :business-shell="showModuleShell" :organization-shell="isOrganizationWork" :military-shell="isMilitary" :course-root-space-id="courseRootSpaceId ?? undefined" />
         <ModuleReturnBar v-if="route.name !== 'home'" />
         <main
           class="iwiki-main"

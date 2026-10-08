@@ -51,6 +51,7 @@ function openSection(section: HomeSection) {
         </span>
       </button>
     </div>
+    <button class="home__military" type="button" aria-label="进入军理学习" @click="router.push('/military')"><span aria-hidden="true">▤</span><strong>军理</strong><span>选择题练习与资料</span><span aria-hidden="true">→</span></button>
     <dialog ref="notice" class="home-notice" aria-labelledby="home-notice-title" aria-describedby="home-notice-description">
       <h2 id="home-notice-title">{{ pendingSection?.title }}</h2>
       <p id="home-notice-description">这个板块的内容正在筹备，开放后可以从这里进入。</p>
@@ -60,6 +61,7 @@ function openSection(section: HomeSection) {
 </template>
 
 <style scoped>
+.home__military{justify-self:center;display:flex;align-items:center;gap:12px;margin-top:20px;padding:12px 20px;border:1px solid #dce6fa;border-radius:9px;background:#f7f9ff;color:var(--iwiki-fg-secondary);font:inherit;font-size:12px;cursor:pointer;max-width:100%}.home__military strong{font-size:14px;color:#3567d5}.home__military:hover{background:#eaf1ff}.home__military:focus-visible{outline:3px solid var(--iwiki-primary);outline-offset:4px}
 .home__qa { width: min(100%,1040px); margin: 0 auto 24px; min-height: 106px; padding: 20px 30px; display:flex; align-items:center; gap:22px; text-align:left; border:1px solid #dbe3fb; border-radius:22px; background:linear-gradient(110deg,#f1f4ff,#f6f9ff 65%,#eef8fb); color:var(--iwiki-fg); cursor:pointer; transition:transform .18s,box-shadow .18s; }
 .home__qa:hover { transform:translateY(-2px); box-shadow:0 8px 22px #415ca112; }
 .home__qa:focus-visible { outline:3px solid var(--iwiki-primary); outline-offset:4px; }
