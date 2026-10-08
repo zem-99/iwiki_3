@@ -96,7 +96,7 @@ const isRegisteredCourse = computed(() => courseContext.value?.kind === 'course'
 const registeredResource = computed(() => courseState.allResources.value.find(resource => resource.id === courseContext.value?.resourceId) ?? null);
 const courseSpaceId = computed(() => courseState.currentCourse.value ? courseContext.value?.library?.gradeSpaceIds[courseState.currentCourse.value.grade] : undefined);
 const teacherSpaceIds = ref<Record<string,string>>({});
-const courseNotice = ref(''), contributionOpen = ref(false), maintenanceOpen = ref(false), reportOpen = ref(false);
+const courseNotice = ref(''), contributionOpen = ref(false), contributionLoading = ref(false), maintenanceOpen = ref(false), reportOpen = ref(false);
 const contributionCourses = ref<Course[]>([]), contributionTeachers = ref<Teacher[]>([]), reportResource = shallowRef<Resource | null>(null);
 const maintenanceSession = ref(0), downloadLoading = ref(false);
 const maintenanceCourse = shallowRef<Course | null>(null), maintenanceResource = shallowRef<Resource | null>(null);
@@ -118,7 +118,7 @@ async function loadPageCourseContext() {
 }
 watch([() => route.params.spaceId, () => route.params.pageId], () => {
   downloadSignal.abort(); downloadController.cancel(); downloadSignal = new AbortController();
-  contributionGeneration++; contributionOpen.value = false; maintenanceOpen.value = false; reportOpen.value = false;
+  contributionGeneration++; contributionOpen.value = false; contributionLoading.value = false; maintenanceOpen.value = false; reportOpen.value = false;
   reportResource.value = null; courseNotice.value = ''; contributionCourses.value = []; contributionTeachers.value = []; teacherSpaceIds.value = {};
   maintenanceCourse.value = null; maintenanceResource.value = null; maintenanceTeachers.value = [];
   void loadPageCourseContext();
@@ -141,14 +141,19 @@ async function refreshCourse() { const id = courseContext.value?.courseId; if (i
 async function openCourseContribution() {
   const id = courseLibraryId.value, generation = ++contributionGeneration;
   if (!id) return;
+  // 先开窗后取数：弹窗立即上屏并显示加载态，不再让用户等 6 连请求。
+  contributionOpen.value = true;
+  contributionLoading.value = true;
   try {
-    const [courses, teachers] = await Promise.all([Promise.all((['大一','大二','大三','大四','其他'] as Grade[]).map(grade => api.listCourses(id,grade))), api.listTeachers(id)]);
+    // listCourses 不带 grade 即全量，弹窗自己按年级分组：一次全量 + 一次教师列表即可。
+    const [courses, teachers] = await Promise.all([api.listCourses(id), api.listTeachers(id)]);
     if (generation !== contributionGeneration || id !== courseLibraryId.value) return;
-    contributionCourses.value = courses.flat();
+    contributionCourses.value = courses;
     const current = courseState.currentCourse.value;
     if (current && !contributionCourses.value.some(course => course.id === current.id)) contributionCourses.value.push(current);
-    contributionTeachers.value = teachers; contributionOpen.value = true;
+    contributionTeachers.value = teachers;
   } catch { if (generation === contributionGeneration) courseNotice.value = '贡献信息不可用，请重试。'; }
+  finally { if (generation === contributionGeneration) contributionLoading.value = false; }
 }
 function openCourseResource(resource: Resource) { const course = contributionCourses.value.find(c => c.id === resource.courseId) ?? courseState.currentCourse.value; const id = course && courseContext.value?.library?.gradeSpaceIds[course.grade]; if (id) void router.push({ name: 'page', params: { spaceId: id, pageId: resource.pageId } }); }
 function onCourseCreated(course: Course) { if (course.libraryId === courseLibraryId.value) contributionCourses.value = [...contributionCourses.value.filter(c => c.id !== course.id),course]; }
@@ -2538,6 +2543,7 @@ function formatReadTime(readAt: string): string {
   />
   <CourseContributionModal v-model:open="contributionOpen" :client="api" :library="courseContext?.library ?? null"
     :courses="contributionCourses" :teachers="contributionTeachers" :initial-course-id="courseContext?.courseId ?? undefined"
+    :options-loading="contributionLoading"
     @course-created="onCourseCreated" @teacher-created="onTeacherCreated" @registered="onCourseRegistered" @open-resource="openCourseResource" />
   <CourseMaintenanceModal v-if="maintenanceCourse && canView" :key="maintenanceSession" v-model:open="maintenanceOpen" :client="api"
     :library="courseContext?.library ?? null" :course="maintenanceCourse" :resource="maintenanceResource" :teachers="maintenanceTeachers" @saved="onCourseSaved" />

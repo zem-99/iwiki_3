@@ -42,12 +42,13 @@ async function openContribution() {
   if (!courseLibraryId.value || contributionLoading.value) return;
   const id = courseLibraryId.value, generation = ++contributionGeneration;
   contributionLoading.value = true; contributionNotice.value = '';
+  // 先开窗后取数：弹窗立即上屏并显示加载态，不再让用户等 6 连请求。
+  contributionOpen.value = true;
   try {
-    const [lists, teachers] = await Promise.all([
-      Promise.all((['大一','大二','大三','大四','其他'] as Grade[]).map(grade => api.listCourses(id, grade))), api.listTeachers(id),
-    ]);
+    // listCourses 不带 grade 即全量，弹窗自己按年级分组：一次全量 + 一次教师列表即可。
+    const [courses, teachers] = await Promise.all([api.listCourses(id), api.listTeachers(id)]);
     if (generation !== contributionGeneration || id !== courseLibraryId.value) return;
-    contributionCourses.value = lists.flat(); contributionTeachers.value = teachers; contributionOpen.value = true;
+    contributionCourses.value = courses; contributionTeachers.value = teachers;
   } catch { if (generation === contributionGeneration) contributionNotice.value = '上传表单加载失败，请重试。'; }
   finally { if (generation === contributionGeneration) contributionLoading.value = false; }
 }
@@ -193,6 +194,7 @@ function formatTime(iso: string) {
       :loading="courseState.loading.value" :error="courseState.error.value" :notice="contributionNotice || courseState.downloadNotice.value"
       :can-contribute="false" :query="courseState.query.value.q" :warm-grade="prefetchCourseContext" @select-grade="selectGrade" @open-course="openCourse" @search="courseSearch" @contribute="openContribution" />
     <CourseContributionModal v-model:open="contributionOpen" :client="api" :library="registeredLibrary" :courses="contributionCourses" :teachers="contributionTeachers"
+      :options-loading="contributionLoading"
       @registered="registered" @course-created="courseCreated" @teacher-created="teacherCreated" @open-resource="openContributionResource" />
   </template>
   <div v-else class="doc-list">

@@ -73,3 +73,23 @@ python3 scripts/prepare-materials.py /path/to/source /path/to/new-staging \
 ```
 
 将增量清单引用的 files/ 原件复制到 delta/files/ 后，使用相同资料库、账号和 dataset 参数试导入与应用。保留旧清单与增量清单，下一次比较使用两者合并的已发布清单；不能拿上次增量本身作为全部历史。若已导入的问答原文或回答变化，准备程序报错并要求审核，避免覆盖读者后续讨论。
+
+## 转义规则与链接修复（2026-10-08）
+
+导入的问答正文要按 Markdown 转义，但**链接必须原样保留**。早期实现（`material-intake.ts` 的 `markdown()`）对整个字符串统一转义，把 URL 里的 `.` 写成 `\.`、`_` 写成 `\_`；阅读端 markdown-it 的 linkify 遇到反斜杠后 host 校验截断，只把 `https://www` 认成完整地址：
+
+```html
+<!-- 早期数据渲染结果：整条链接只有一小截可点，且指向错误地址 -->
+<p>【线性代数】… <a href="https://www">https://www</a>.bilibili.com/video/BV1aW411Q7x1?share_source=copy_web&…</p>
+```
+
+现在 `escapeIntakeMarkdown()` 按 URL 区段切分，只转义链接之外的文本，链接区段逐字节保留（结尾标点不计入链接本体）；修复后同一条记录渲染为完整可点的 `<a href="https://www.bilibili.com/video/BV…?share_source=copy_web&vd_source=…">`。非链接文本的转义行为不变，防止 Markdown 语法注入。
+
+已导入的页面不会自动变化，需要在服务器上跑一次存量修复（默认 dry-run，`--apply` 才写入，走应用自身的 `appendRevision`，会留下一个正常修订）：
+
+```sh
+IWIKI_DATA_DIR=/root/SSE_Market/iWiki/data node --import tsx apps/iwiki-api/scripts/repair-intake-links.ts
+IWIKI_DATA_DIR=/root/SSE_Market/iWiki/data node --import tsx apps/iwiki-api/scripts/repair-intake-links.ts --apply
+```
+
+默认扫描 `page-intake-%` 且 `editor_mode='markdown'` 的页面，可用 `--page <id>` 只修指定页、`--actor <uid>` 指定修订署名。`unescapeIntakeMarkdown()` 只还原 URL 区段内的转义，正文其余部分不动。

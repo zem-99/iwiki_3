@@ -49,3 +49,16 @@
   - 从广场返回课程资料根：年级卡片 3 张，`/course-resources/context` 新增请求数为 0（缓存命中）。
   - 控制台无 pageerror，涉及的后端请求全部 200。
 - 已知遗留（本次未改动、非回归）：冷启动进入年级空间时，`SpaceView` 模板的 `v-if="!loading"` 门控会让 `SpaceDocumentList` 重新挂载，叠加 `setGrade` 触发，`libraries/:id`+`courses`+`teachers` 会多发两组。因为上下文已缓存，这段时间用户看不到阻塞提示。若后续要压掉，可让 `loadLibrary` 复用同一套 in-flight/TTL 去重，或让 `activeGrade` 的 watch 成为年级数据的唯一触发者。
+
+## 贡献弹窗的打开延迟（2026-10-08 二轮）
+
+出处：`views/PageView.vue` 的 `openCourseContribution()` 与 `components/SpaceDocumentList.vue` 的 `openContribution()`。
+
+原实现点击后并发 6 个请求（`大一/大二/大三/大四/其他` 各一次 `courses?grade=X` + 一次 `teachers`），**全部返回才 `contributionOpen = true`**。本地毫秒级看不出，跨公网时用户要盯着按钮等最慢的那个请求。而且 `listCourses` 不带 `grade` 就是全量，`CourseContributionModal` 本来就自己按年级分组，5 个年级请求是纯浪费。
+
+处理：
+
+- 点击立即开窗，弹窗内显示「正在加载课程与教师列表…」并锁定表单（`optionsLoading` prop 并入 `locked`），提交按钮同步禁用。
+- 请求收敛为 2 个：`Promise.all([listCourses(id), listTeachers(id)])`。
+- 弹窗的预选当前课程改为**等目录到位后再选**（`selectInitialCourse()`）：`selectCourse` 对不在列表里的课程会判成「资料库与课程上下文不一致」，先开窗后取数时不能再提前调用。
+- 回归测试：`CourseContributionLoading.test.ts`（目录未到位→锁定+提示；到位→解锁并预选当前课程）。
