@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 
 import { useWikiStore, type WikiPage } from '@/stores/wiki';
 import { api } from '@/services/api';
+import { loadCourseContext } from '@/composables/course-resources/course-context-cache';
 
 import DocCard from '@/components/DocCard.vue';
 import { PAGE_TYPE_OPTIONS } from '@/types/page-type';
@@ -137,7 +138,7 @@ watch([courseMode,() => route.query.courseSpaceId], async ([enabled,spaceId]) =>
   if (typeof spaceId !== 'string' || !spaceId) { courseError.value = '请从已登记的课程资源库进入课程搜索。'; return; }
   courseLoading.value = true;
   try {
-    const context = await api.getCourseContext(spaceId);
+    const context = await loadCourseContext(spaceId);
     if (seq !== contextSeq) return;
     if (!context.library) { courseError.value = '资料库不可用或无权访问。'; return; }
     courseContext.value = context;

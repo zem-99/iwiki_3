@@ -12,6 +12,7 @@ import type {
 import type { Course, CourseContext, Grade, Resource, Teacher, RegisterResult } from '@/types/course-resources';
 import { useCourseLibrary } from '@/composables/course-resources/useCourseLibrary';
 import { useCoursePlaza } from '@/composables/course-resources/useCoursePlaza';
+import { prefetchCourseContext } from '@/composables/course-resources/course-context-cache';
 import CoursePlazaContent from '@/components/course-resources/CoursePlazaContent.vue';
 import CourseLibraryContent from '@/components/course-resources/CourseLibraryContent.vue';
 import CourseContributionModal from '@/components/course-resources/CourseContributionModal.vue';
@@ -190,7 +191,7 @@ function formatTime(iso: string) {
       :can-upload="registeredLibrary.enabled" :uploading="contributionLoading" @upload="openContribution" @filter="plazaState.setFilters" @paginate="plazaState.load" @retry="plazaState.load()" />
     <CourseLibraryContent v-else :courses="courseState.courses.value" :active-grade="activeGrade" :grade-space-ids="registeredLibrary.gradeSpaceIds"
       :loading="courseState.loading.value" :error="courseState.error.value" :notice="contributionNotice || courseState.downloadNotice.value"
-      :can-contribute="false" :query="courseState.query.value.q" @select-grade="selectGrade" @open-course="openCourse" @search="courseSearch" @contribute="openContribution" />
+      :can-contribute="false" :query="courseState.query.value.q" :warm-grade="prefetchCourseContext" @select-grade="selectGrade" @open-course="openCourse" @search="courseSearch" @contribute="openContribution" />
     <CourseContributionModal v-model:open="contributionOpen" :client="api" :library="registeredLibrary" :courses="contributionCourses" :teachers="contributionTeachers"
       @registered="registered" @course-created="courseCreated" @teacher-created="teacherCreated" @open-resource="openContributionResource" />
   </template>

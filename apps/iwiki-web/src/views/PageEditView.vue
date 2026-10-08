@@ -11,7 +11,7 @@ import { SlButton, SlModal } from '@sse/ui';
 import { removeLocalDraft } from '@/services/local-draft';
 import { isPersonalSpace } from '@/composables/wiki/permission';
 import { useWikiUiStore } from '@/stores/wiki-ui';
-import { api } from '@/services/api';
+import { loadCourseContext } from '@/composables/course-resources/course-context-cache';
 
 const router = useRouter();
 const route = useRoute();
@@ -22,7 +22,7 @@ watch([() => route.params.spaceId, () => route.params.pageId], async ([spaceId, 
   courseContextReady.value = false; courseContextFailed.value = false; managedCourse.value = false;
   if (pageId === 'new') { courseContextReady.value = true; return; }
   try {
-    const context = await api.getCourseContext(String(spaceId), String(pageId));
+    const context = await loadCourseContext(String(spaceId), String(pageId));
     if (generation !== courseContextGeneration) return;
     managedCourse.value = context.kind === 'course';
     if (managedCourse.value) await router.replace({ name: 'page', params: { spaceId, pageId }, query: context.canMaintain ? { courseMaintain: '1' } : {} });

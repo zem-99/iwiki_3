@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import type { Course, Grade } from '@/types/course-resources';
 import { appPath } from '@/utils/app-path';
+import { interceptAppLink } from '@/utils/app-link';
 import CourseCard from './CourseCard.vue';
 
 const props = withDefaults(defineProps<{
   courses: Course[]; activeGrade?: Grade | null; gradeSpaceIds?: Partial<Record<Grade, string>>;
   loading?: boolean; error?: string | null; notice?: string | null; canContribute?: boolean; query?: string;
+  /** 预热目标空间的课程上下文（由容器注入，避免卡片组件直接依赖数据层） */
+  warmGrade?: (spaceId: string) => void;
 }>(), { activeGrade: null, loading: false, canContribute: false, query: '' });
 const emit = defineEmits<{ selectGrade: [grade: Grade | null]; openCourse: [course: Course]; search: [query: string]; contribute: [] }>();
+const router = useRouter();
 const searchText = ref(props.query);
 watch(() => props.query, query => { searchText.value = query; });
 const grades = [
@@ -21,6 +26,17 @@ const isHome = computed(() => !props.activeGrade && !props.query.trim());
 function gradeHref(grade: Grade) {
   const spaceId = props.gradeSpaceIds?.[grade];
   return spaceId ? appPath(`/space/${encodeURIComponent(spaceId)}`) : undefined;
+}
+/** 年级卡片：href 保留真实地址，普通左键点击走路由内跳转，避免整页刷新重新拉一遍数据 */
+function openGrade(event: MouseEvent, grade: Grade) {
+  const spaceId = props.gradeSpaceIds?.[grade];
+  if (!spaceId) { emit('selectGrade', grade); return; }
+  interceptAppLink(event, () => router.push({ name: 'space', params: { spaceId } }));
+}
+/** 悬停 / 聚焦即预热目标空间的课程上下文，点击后无需等待“正在确认空间内容” */
+function warmGradeIntent(grade: Grade) {
+  const spaceId = props.gradeSpaceIds?.[grade];
+  if (spaceId) props.warmGrade?.(spaceId);
 }
 </script>
 
@@ -48,7 +64,7 @@ function gradeHref(grade: Grade) {
       <div v-if="!activeGrade && !query.trim()" class="course-library__grades" aria-label="年级入口">
         <component :is="gradeHref(grade.name) ? 'a' : 'button'" v-for="grade in grades" :key="grade.name"
           :href="gradeHref(grade.name)" :type="gradeHref(grade.name) ? undefined : 'button'" class="course-library__grade-card"
-          @click="!gradeHref(grade.name) && emit('selectGrade', grade.name)">
+          @click="openGrade($event, grade.name)" @mouseenter="warmGradeIntent(grade.name)" @focusin="warmGradeIntent(grade.name)">
           <span class="course-library__grade-category">课程与复习资料</span>
           <span class="course-library__grade-name">{{ grade.name }}</span>
           <span class="course-library__grade-description">{{ grade.description }}</span>

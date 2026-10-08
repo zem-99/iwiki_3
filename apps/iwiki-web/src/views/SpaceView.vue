@@ -9,8 +9,8 @@ import SpaceDocumentList from '@/components/SpaceDocumentList.vue';
 import SpaceQuotaDialog from '@/components/SpaceQuotaDialog.vue';
 import { onCatalogChange } from '@/services/websocket-client';
 import type { TreeContextMenuItem } from '@/composables/wiki/tree-context-types';
-import { api } from '@/services/api';
 import type { CourseContext } from '@/types/course-resources';
+import { loadCourseContext, peekCourseContext } from '@/composables/course-resources/course-context-cache';
 import { isGrowthExperienceSpace } from '@/constants/growth-experience';
 
 const route = useRoute();
@@ -28,8 +28,12 @@ const contextError = ref(false);
 let contextGeneration = 0;
 watch(spaceId, async id => {
   const generation = ++contextGeneration;
-  courseContext.value = null; contextLoading.value = true; contextError.value = false;
-  try { const context = await api.getCourseContext(id); if (generation === contextGeneration) courseContext.value = context; }
+  // 命中缓存（含与左侧导航共享的结果）时同步上屏，不再显示“正在确认空间内容”
+  const cached = peekCourseContext(id);
+  courseContext.value = cached;
+  contextLoading.value = !cached;
+  contextError.value = false;
+  try { const context = await loadCourseContext(id); if (generation === contextGeneration) courseContext.value = context; }
   catch { if (generation === contextGeneration) contextError.value = true; }
   finally { if (generation === contextGeneration) contextLoading.value = false; }
 }, { immediate: true });

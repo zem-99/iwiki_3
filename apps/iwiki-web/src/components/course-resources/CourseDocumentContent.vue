@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import type { CourseFilters } from '@/composables/course-resources/useCourseLibrary';
 import type { Course, Resource, ResourceKind, Semester, Teacher } from '@/types/course-resources';
 import { courseOverviewGroups, courseSemesterGroups, type CourseResourceSort } from '@/utils/course-resources/resource-view';
 import { formatCourseFileSize as formatSize } from '@/utils/course-resources/file-size';
 import { appPath } from '@/utils/app-path';
+import { interceptAppLink } from '@/utils/app-link';
 import ResourceDetailsModal from './ResourceDetailsModal.vue';
 type Filters = CourseFilters;
 const props = withDefaults(defineProps<{
@@ -35,6 +37,14 @@ watch([groups, () => props.selectedIds], () => {
 }, {flush:'post'});
 function focusKind(kind: ResourceKind | null) { emit('focusKindChanged',kind); }
 function spaceHref(id: string) { return appPath(`/space/${encodeURIComponent(id)}`); }
+const router = useRouter();
+/** 面包屑（课程资源 / 年级）与教师、资料链接：href 保留，普通左键点击走路由内跳转 */
+function openSpace(event: MouseEvent, id: string) { interceptAppLink(event, () => router.push({ name: 'space', params: { spaceId: id } })); }
+function openPage(event: MouseEvent, pageId: string, spaceId: string) { interceptAppLink(event, () => router.push({ name: 'page', params: { spaceId, pageId } })); }
+function openResourceDocument(event: MouseEvent, resource: Resource) {
+  if (!props.spaceId) { emit('openDocument', resource); return; }
+  openPage(event, resource.pageId, props.spaceId);
+}
 const years = computed(() => props.yearOptions ?? [...new Set(props.resources.map(resource => resource.year))].sort((a,b) => b-a));
 const selectedResources = computed(() => props.resources.filter(r => props.selectedIds.includes(r.id) && props.downloadableIds.includes(r.id) && r.status === 'active'));
 const selectedSize = computed(() => formatSize(selectedResources.value.reduce((total,r) => total+r.sizeBytes,0)));
@@ -72,8 +82,8 @@ function fileLabel(resource: Resource) { return resource.originalName.split('.')
   <article class="course-document" :class="{ 'course-document--focused': focusedKind }">
     <header class="course-document__hero">
       <nav class="course-document__breadcrumbs" aria-label="课程资料路径">
-        <a v-if="rootSpaceId" :href="spaceHref(rootSpaceId)">课程资源</a><span v-else>课程资源</span><span aria-hidden="true">/</span>
-        <a v-if="spaceId" :href="spaceHref(spaceId)">{{ course.grade }}</a><span v-else>{{ course.grade }}</span><span aria-hidden="true">/</span>
+        <a v-if="rootSpaceId" :href="spaceHref(rootSpaceId)" @click="openSpace($event, rootSpaceId)">课程资源</a><span v-else>课程资源</span><span aria-hidden="true">/</span>
+        <a v-if="spaceId" :href="spaceHref(spaceId)" @click="openSpace($event, spaceId)">{{ course.grade }}</a><span v-else>{{ course.grade }}</span><span aria-hidden="true">/</span>
         <button v-if="focusedKind" type="button" @click="focusKind(null)">{{ course.name }}</button><span v-else aria-current="page">{{ course.name }}</span>
         <template v-if="focusedKind"><span aria-hidden="true">/</span><span aria-current="page">{{ focusedKind }}</span></template>
       </nav>
@@ -82,7 +92,7 @@ function fileLabel(resource: Resource) { return resource.originalName.split('.')
       <button v-else type="button" class="course-document__text-button" aria-label="返回课程总览" @click="focusKind(null)">← 返回课程总览</button>
     </header>
     <div class="course-document__body">
-      <section v-if="!focusedKind" class="course-document__teachers"><h2>任教老师</h2><div class="course-document__teacher-list"><template v-for="teacher in teachers" :key="teacher.id"><a v-if="teacher.pageId && teacherSpaceIds?.[teacher.id]" :href="pageHref(teacher.pageId,teacherSpaceIds[teacher.id])">{{ teacher.name }}</a><span v-else>{{ teacher.name }}</span></template><p v-if="!teachers.length">暂无登记的任教老师。</p></div></section>
+      <section v-if="!focusedKind" class="course-document__teachers"><h2>任教老师</h2><div class="course-document__teacher-list"><template v-for="teacher in teachers" :key="teacher.id"><a v-if="teacher.pageId && teacherSpaceIds?.[teacher.id]" :href="pageHref(teacher.pageId,teacherSpaceIds[teacher.id])" @click="openPage($event, teacher.pageId, teacherSpaceIds[teacher.id])">{{ teacher.name }}</a><span v-else>{{ teacher.name }}</span></template><p v-if="!teachers.length">暂无登记的任教老师。</p></div></section>
       <section :aria-label="focusedKind ? `${focusedKind}学期资料` : '学习资料'">
         <h2 v-if="!focusedKind" id="course-learning-heading">学习资料</h2>
         <div class="course-document__filters">
@@ -105,7 +115,7 @@ function fileLabel(resource: Resource) { return resource.originalName.split('.')
               <input type="checkbox" :checked="selectedIds.includes(resource.id)" :disabled="!downloadableIds.includes(resource.id)" :aria-label="`选择${resource.title}`" @change="changeResourceSelection(resource.id,$event)" />
               <span v-if="focusedKind && resource.sequence !== null" class="course-document__sequence" aria-label="顺序号">{{ String(resource.sequence).padStart(2,'0') }}</span>
               <span class="course-document__file" :data-format="fileLabel(resource)" aria-hidden="true"><svg viewBox="0 0 40 48" fill="none"><path d="M5 1h22l10 10v35H5z" fill="currentColor" opacity=".12"/><path d="M5 1h22l10 10v35H5zM27 1v10h10" stroke="currentColor"/></svg><b>{{ fileLabel(resource) }}</b></span>
-              <div class="course-document__resource-text"><component :is="pageHref(resource.pageId,spaceId) ? 'a' : 'button'" :href="pageHref(resource.pageId,spaceId)" :type="spaceId ? undefined : 'button'" class="course-document__resource-title" @click="!spaceId && emit('openDocument',resource)">{{ resource.title }}</component><span v-if="focusedKind">{{ teachers.find(t => t.id === resource.teacherId)?.name ?? '未指定教师' }} · {{ resource.createdAt.slice(0,10) }} UTC · {{ formatSize(resource.sizeBytes) }}</span><span v-else>{{ fileLabel(resource) }}</span></div>
+              <div class="course-document__resource-text"><component :is="pageHref(resource.pageId,spaceId) ? 'a' : 'button'" :href="pageHref(resource.pageId,spaceId)" :type="spaceId ? undefined : 'button'" class="course-document__resource-title" @click="openResourceDocument($event,resource)">{{ resource.title }}</component><span v-if="focusedKind">{{ teachers.find(t => t.id === resource.teacherId)?.name ?? '未指定教师' }} · {{ resource.createdAt.slice(0,10) }} UTC · {{ formatSize(resource.sizeBytes) }}</span><span v-else>{{ fileLabel(resource) }}</span></div>
               <div class="course-document__resource-actions"><button v-if="focusedKind" type="button" class="course-document__download" :aria-label="`下载${resource.title}原文件`" :disabled="!downloadableIds.includes(resource.id)" @click="downloadableIds.includes(resource.id) && emit('download',[resource.id])"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></svg></button><button type="button" class="course-document__more" :aria-label="`${resource.title}资料详情`" aria-haspopup="dialog" @click="openDetails(resource)">•••</button></div>
             </div>
           </div>

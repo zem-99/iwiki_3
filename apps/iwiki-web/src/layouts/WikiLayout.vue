@@ -13,17 +13,18 @@ import PageCreateMenu from '@/components/PageCreateMenu.vue';
 import DraftResumeModal from '@/components/DraftResumeModal.vue';
 import { useOnboardingStore } from '@/stores/onboarding';
 import { useBuildWatcher } from '@/composables/useBuildWatcher';
-import { api } from '@/services/api';
 import CourseNavigation from '@/components/course-resources/CourseNavigation.vue';
 import ModuleReturnBar from '@/components/ModuleReturnBar.vue';
 import { useCourseNavigationContext } from '@/composables/course-resources/useCourseNavigationContext';
+import { loadCourseContext } from '@/composables/course-resources/course-context-cache';
 import '@/styles/course-topic.css';
 
 const route = useRoute();
 const ui = useWikiUiStore();
 const onboarding = useOnboardingStore();
 const navigationRoute = computed(() => ({ name: String(route.name), spaceId: route.params.spaceId as string | undefined, pageId: route.params.pageId as string | undefined }));
-const { rootSpaceId: courseRootSpaceId, shellActive: showBusinessShell } = useCourseNavigationContext(navigationRoute, api.getCourseContext);
+/** 与页面视图共享同一份上下文缓存：同一次导航只请求一次，重复进入直接命中 */
+const { rootSpaceId: courseRootSpaceId, shellActive: showBusinessShell } = useCourseNavigationContext(navigationRoute, loadCourseContext);
 /** 部署了新版本时提示刷新，避免用户一直跑着旧代码以为改动没生效 */
 const { outdated: buildOutdated, reload: reloadBuild } = useBuildWatcher();
 const showOnboardingAi = computed(

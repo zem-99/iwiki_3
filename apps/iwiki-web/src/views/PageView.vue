@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useCourseResourceRoute } from '@/composables/course-resources/useCourseResourceRoute';
+import { loadCourseContext, peekCourseContext } from '@/composables/course-resources/course-context-cache';
 import { useCourseReadingPanels } from '@/composables/course-resources/useCourseReadingPanels';
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { onPageContentChange } from '@/services/websocket-client';
@@ -107,10 +108,11 @@ const courseResourceRoute = useCourseResourceRoute(route, router, () => {
   downloadSignal.abort(); downloadController.cancel(); downloadSignal = new AbortController();
   scheduleToc();
 });
-async function loadCourseContext() {
+async function loadPageCourseContext() {
   const generation = ++courseContextGeneration, spaceId = String(route.params.spaceId), pageId = String(route.params.pageId);
-  courseContext.value = null; courseContextLoading.value = true; courseContextError.value = false;
-  try { const context = await api.getCourseContext(spaceId, pageId); if (generation === courseContextGeneration) courseContext.value = context; }
+  const cached = peekCourseContext(spaceId, pageId);
+  courseContext.value = cached; courseContextLoading.value = !cached; courseContextError.value = false;
+  try { const context = await loadCourseContext(spaceId, pageId); if (generation === courseContextGeneration) courseContext.value = context; }
   catch { if (generation === courseContextGeneration) courseContextError.value = true; }
   finally { if (generation === courseContextGeneration) courseContextLoading.value = false; }
 }
@@ -119,7 +121,7 @@ watch([() => route.params.spaceId, () => route.params.pageId], () => {
   contributionGeneration++; contributionOpen.value = false; maintenanceOpen.value = false; reportOpen.value = false;
   reportResource.value = null; courseNotice.value = ''; contributionCourses.value = []; contributionTeachers.value = []; teacherSpaceIds.value = {};
   maintenanceCourse.value = null; maintenanceResource.value = null; maintenanceTeachers.value = [];
-  void loadCourseContext();
+  void loadPageCourseContext();
 }, { immediate: true });
 watch([() => courseContext.value?.courseId, () => courseState.library.value?.id], ([id, libraryId]) => {
   if (id && libraryId && libraryId === courseLibraryId.value) void courseState.loadCourse(id);

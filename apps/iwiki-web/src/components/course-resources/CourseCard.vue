@@ -1,20 +1,28 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import type { Course } from '@/types/course-resources';
 import { appPath } from '@/utils/app-path';
+import { interceptAppLink } from '@/utils/app-link';
 
 const props = defineProps<{ course: Course; spaceId?: string }>();
-defineEmits<{ open: [course: Course] }>();
+const emit = defineEmits<{ open: [course: Course] }>();
+const router = useRouter();
 const imageFailed = ref(false);
 watch(() => props.course.coverUrl, () => { imageFailed.value = false; });
 const href = computed(() => props.spaceId && props.course.indexPageId
   ? appPath(`/space/${encodeURIComponent(props.spaceId)}/page/${encodeURIComponent(props.course.indexPageId)}`)
   : undefined);
+/** 课程卡：有真实 href 时普通左键点击走路由内跳转，避免整页刷新 */
+function openCourse(event: MouseEvent) {
+  if (!props.spaceId || !props.course.indexPageId) { emit('open', props.course); return; }
+  interceptAppLink(event, () => router.push({ name: 'page', params: { spaceId: props.spaceId!, pageId: props.course.indexPageId } }));
+}
 </script>
 
 <template>
   <component :is="href ? 'a' : 'button'" :href="href" :type="href ? undefined : 'button'"
-    class="course-card" @click="!href && $emit('open', course)">
+    class="course-card" @click="openCourse($event)">
     <img v-if="course.coverUrl && !imageFailed" :src="course.coverUrl" alt="" class="course-card__image" @error="imageFailed = true" />
     <span class="course-card__name">{{ course.name }}</span>
   </component>
