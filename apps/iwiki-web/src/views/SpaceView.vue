@@ -26,10 +26,22 @@ const courseContext = shallowRef<CourseContext | null>(null);
 const contextLoading = ref(true);
 const contextError = ref(false);
 let contextGeneration = 0;
+/**
+ * 同一资料库的根空间 / 年级空间之间切换时，上一份上下文依然成立。
+ *
+ * 只按 `peekCourseContext(id)` 判断的话，没悬停过（触屏、键盘直达、或悬停时请求还在飞）
+ * 就会瞬时把 courseContext 置空 → 下游 `courseLibraryId` 变 '' → 课程库状态被清空并重新
+ * 发 3 个请求 → 年级页闪一次「正在加载课程资源…」。这里把「新空间仍属于当前资料库」
+ * 也算命中，年级之间来回切不再触发任何重载。
+ */
+function contextCovers(context: CourseContext | null, id: string): boolean {
+  const library = context?.library;
+  return Boolean(library && (library.rootSpaceId === id || Object.values(library.gradeSpaceIds).includes(id)));
+}
 watch(spaceId, async id => {
   const generation = ++contextGeneration;
   // 命中缓存（含与左侧导航共享的结果）时同步上屏，不再显示“正在确认空间内容”
-  const cached = peekCourseContext(id);
+  const cached = peekCourseContext(id) ?? (contextCovers(courseContext.value, id) ? courseContext.value : null);
   courseContext.value = cached;
   contextLoading.value = !cached;
   contextError.value = false;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useCourseResourceRoute } from '@/composables/course-resources/useCourseResourceRoute';
 import { loadCourseContext, peekCourseContext } from '@/composables/course-resources/course-context-cache';
+import { invalidateCourseLibrary } from '@/composables/course-resources/course-library-cache';
 import { useCourseReadingPanels } from '@/composables/course-resources/useCourseReadingPanels';
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { onPageContentChange } from '@/services/websocket-client';
@@ -136,8 +137,16 @@ watch([() => route.params.spaceId, () => route.params.pageId], () => {
   seededCourse.value = readSeededCourse();
   void loadPageCourseContext();
 }, { immediate: true });
-watch([() => courseContext.value?.courseId, () => courseState.library.value?.id], ([id, libraryId]) => {
-  if (id && libraryId && libraryId === courseLibraryId.value) void courseState.loadCourse(id);
+/**
+ * 课程详情与库配置并行取。
+ *
+ * 旧写法要等 `courseState.library.value`（3 个请求的库快照）到位才发 `getCourse`，
+ * 而 `getCourse` 只需要 courseId，libraryId 仅用于一致性校验——它在 `/context`
+ * 回来时就已知。改成一等 context 到达就发，省掉一整个串行往返。
+ * 代价：库快照未到前 `downloadableIds` 为空，多选框会有约一个往返的禁用态。
+ */
+watch([() => courseContext.value?.courseId, courseLibraryId], ([id, libraryId]) => {
+  if (id && libraryId) void courseState.loadCourse(id);
 });
 watch(() => courseState.teachers.value, async teachers => {
   const generation = ++teacherGeneration, context = courseLibraryId.value;
@@ -150,7 +159,13 @@ watch(() => courseState.teachers.value, async teachers => {
 });
 watch(() => [courseState.currentCourse.value?.id, courseState.filters.value.teacherId, courseState.filters.value.year, courseState.filters.value.semester], () => { reportOpen.value = false; reportResource.value = null; });
 watch(() => courseState.allResources.value, resources => { if (reportResource.value && !resources.some(resource => resource.id === reportResource.value?.id)) { reportOpen.value = false; reportResource.value = null; } });
-async function refreshCourse() { const id = courseContext.value?.courseId; if (id) await courseState.loadCourse(id); await retryLoad(); }
+async function refreshCourse() {
+  // 课程/资料被改动过：先作废库快照，避免下次回到年级空间时播种出改动前的列表。
+  invalidateCourseLibrary(courseLibraryId.value);
+  const id = courseContext.value?.courseId;
+  if (id) await courseState.loadCourse(id);
+  await retryLoad();
+}
 async function openCourseContribution() {
   const id = courseLibraryId.value, generation = ++contributionGeneration;
   if (!id) return;

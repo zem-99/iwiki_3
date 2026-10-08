@@ -13,6 +13,8 @@ import type { Course, CourseContext, Grade, Resource, Teacher, RegisterResult } 
 import { useCourseLibrary } from '@/composables/course-resources/useCourseLibrary';
 import { useCoursePlaza } from '@/composables/course-resources/useCoursePlaza';
 import { prefetchCourseContext } from '@/composables/course-resources/course-context-cache';
+import { invalidateCoursePlaza } from '@/composables/course-resources/course-plaza-cache';
+import { peekCourseLibrary } from '@/composables/course-resources/course-library-cache';
 import CoursePlazaContent from '@/components/course-resources/CoursePlazaContent.vue';
 import CourseLibraryContent from '@/components/course-resources/CourseLibraryContent.vue';
 import CourseContributionModal from '@/components/course-resources/CourseContributionModal.vue';
@@ -22,7 +24,11 @@ const router = useRouter();
 const route = useRoute();
 const registeredLibrary = computed(() => props.courseContext?.kind === 'library' ? props.courseContext.library : null);
 const courseLibraryId = computed(() => registeredLibrary.value?.id ?? '');
-const courseState = useCourseLibrary(courseLibraryId, api);
+/**
+ * 挂载时回放上次成功加载的库快照：从课程文档页返回年级空间会重新挂载本组件，
+ * 有快照时首帧就渲染课程卡，不再闪「正在加载课程资源…」。真实请求照发。
+ */
+const courseState = useCourseLibrary(courseLibraryId, api, { seed: peekCourseLibrary(registeredLibrary.value?.id) });
 const isPlaza = computed(() => Boolean(registeredLibrary.value && props.spaceId === registeredLibrary.value.rootSpaceId && route.query.view === 'plaza'));
 const plazaState = useCoursePlaza(courseLibraryId, isPlaza, api);
 const activeGrade = computed(() => {
@@ -67,7 +73,7 @@ function openCourse(course: Course) {
 function openContributionResource(resource: Resource) { const course = contributionCourses.value.find(c => c.id === resource.courseId); const id = ('grade' in resource ? registeredLibrary.value?.gradeSpaceIds[resource.grade as Grade] : undefined) ?? (course && registeredLibrary.value?.gradeSpaceIds[course.grade]); if (id) void router.push({ name: 'page', params: { spaceId: id, pageId: resource.pageId } }); }
 function courseCreated(course: Course) { if (course.libraryId !== courseLibraryId.value) return; contributionCourses.value = [...contributionCourses.value.filter(c => c.id !== course.id), course]; void courseState.loadLibrary(activeGrade.value); }
 function teacherCreated(teacher: Teacher) { if (teacher.libraryId === courseLibraryId.value) contributionTeachers.value = [...contributionTeachers.value.filter(t => t.id !== teacher.id), teacher]; }
-function registered(result: RegisterResult) { if (!contributionCourses.value.some(c => c.id === result.resource.courseId)) return; contributionNotice.value = result.indexSync === 'pending' ? '资料已登记，课程索引待同步。' : '资料已登记。'; void courseState.loadLibrary(activeGrade.value); if (isPlaza.value) void plazaState.load(1); }
+function registered(result: RegisterResult) { if (!contributionCourses.value.some(c => c.id === result.resource.courseId)) return; contributionNotice.value = result.indexSync === 'pending' ? '资料已登记，课程索引待同步。' : '资料已登记。'; void courseState.loadLibrary(activeGrade.value); if (isPlaza.value) { invalidateCoursePlaza(courseLibraryId.value); void plazaState.load(1); } }
 
 const PAGE_SIZE = 20;
 

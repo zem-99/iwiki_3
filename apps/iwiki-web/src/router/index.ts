@@ -3,12 +3,20 @@ import { getAppBasePath } from '@/config/app-base';
 import { getToken } from '@/services/api';
 import { HOME_PATH } from '@/constants/home-sections';
 import { redirectLegacyGrowth } from '@/utils/growth-home';
+import { registerCourseDocumentViewLoader } from '@/utils/document-prefetch';
 import {
   isOAuthPending,
   isPublicPath,
   markOAuthPending,
   hasOAuthCallbackParams,
 } from '@/composables/auth/oauth-guard';
+
+/**
+ * 把「课程文档页」这一懒加载分块的入口交给预热工具（见 utils/document-prefetch.ts）。
+ * 只有路由层知道 PageView 的位置，因此由这里注册；组件层悬停课程卡时直接调用
+ * `warmCourseDocumentView()`，不必自己 import 任何视图。
+ */
+registerCourseDocumentViewLoader(() => import('@/views/PageView.vue'));
 
 const router = createRouter({
   history: createWebHistory(getAppBasePath()),
