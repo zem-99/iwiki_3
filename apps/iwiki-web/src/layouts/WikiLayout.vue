@@ -43,13 +43,14 @@ watch(
 /** 文档场景才带上下文侧栏；设置类页面用整幅画布 */
 const showSidebar = computed(() =>
   !showBusinessShell.value &&
-  ['spaces', 'my-documents', 'team-templates', 'page', 'page-edit', 'space', 'space-catalog', 'growth-experience'].includes(
+  ['spaces', 'my-documents', 'team-templates', 'page', 'page-edit', 'space', 'space-catalog'].includes(
     String(route.name)
   )
 );
 
 const isDocPage = computed(() => route.name === 'page' || route.name === 'page-edit');
 const isKnowledgeTopic = computed(() => ['research', 'postgraduate', 'career'].includes(String(route.name)));
+const isGrowthHome = computed(() => route.name === 'growth');
 
 /**
  * 移动端底部标签栏：只在「浏览型」页面出现。
@@ -82,6 +83,7 @@ const showMobileTabBar = computed(
         <main
           class="iwiki-main"
           :class="{
+            'iwiki-main--flush': isGrowthHome,
             'iwiki-main--home': route.name === 'home',
             'iwiki-main--topic': isKnowledgeTopic,
             'iwiki-main--doc': isDocPage,
@@ -163,6 +165,10 @@ const showMobileTabBar = computed(
   padding: 1.5rem 0 2.5rem;
 }
 .iwiki-main--with-sidebar {
+  padding: 0;
+  background: var(--iwiki-card);
+}
+.iwiki-main--flush {
   padding: 0;
   background: var(--iwiki-card);
 }

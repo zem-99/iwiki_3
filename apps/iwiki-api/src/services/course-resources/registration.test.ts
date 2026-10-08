@@ -9,7 +9,7 @@ process.env.IWIKI_UPLOAD_DIR=mkdtempSync(join(tmpdir(),'iwiki-t3-registration-up
 console.log('T3 isolated directories',process.env.IWIKI_DATA_DIR,process.env.IWIKI_UPLOAD_DIR);
 const {db,initSchema}=await import('../../db/init.js');initSchema();
 const {CourseHostAdapter}=await import('./host-adapter.js');
-const {getCourse,updateCourse}=await import('./repository.js');
+const {getCourse,updateCourse,listResourceRows}=await import('./repository.js');
 const registration=await import('./registration.js').catch(()=>null);
 const projection=await import('./projection.js').catch(()=>null);
 const syncModule=await import('./sync.js').catch(()=>null);
@@ -33,6 +33,19 @@ function recordFaultEvidence(courseId:string,indexPageId:string,stage:string){
  console.log('T3 fault database evidence',JSON.stringify({stage,courseId,resources:db.prepare('SELECT id,page_id,version,status,contributor_id FROM course_resources WHERE course_id=? ORDER BY id').all(courseId),history:db.prepare("SELECT entity_type,entity_id,version,actor_id FROM course_history WHERE entity_id=? OR entity_id IN (SELECT id FROM course_resources WHERE course_id=?) ORDER BY entity_type,version").all(courseId,courseId),sync:db.prepare('SELECT * FROM course_index_sync WHERE course_id=?').get(courseId)}));
  console.log('T3 fault native index history evidence',JSON.stringify({stage,indexPageId,revisions:db.prepare('SELECT rev_no,editor_uid,is_snapshot,length(full_content) AS snapshot_bytes,length(reverse_diff) AS diff_bytes FROM wiki_revision WHERE page_id=? ORDER BY rev_no').all(indexPageId),currentContent:(db.prepare('SELECT content FROM pages WHERE id=?').get(indexPageId) as {content:string}).content}));
 }
+
+test('trusted offline intake can register a batch while ordinary contributions retain their rate limit',async()=>{
+ const {host,sync}=setup();
+ const platform:AttachmentPlatform={validateContribution:async(a,u)=>({filename:u.filename,sizeBytes:10,verifiedUploaderId:a.userId}),resolveAuthorized:async()=>{throw new Error('unused');}};
+ const bulk=registration!.createCourseRegistrationService({db,host,platform,sync,clock:()=>new Date(clockMs),rateLimitPerMinute:Infinity});
+ const course=await newCourse(bulk);
+ for(let n=0;n<6;n++)await bulk.registerResource(actor,input(course.id,{title:'Bulk '+n}));
+ assert.equal(listResourceRows(db,course.id).length,6);
+ clockMs+=61000;
+ const ordinary=registration!.createCourseRegistrationService({db,host,platform,sync,clock:()=>new Date(clockMs)});
+ for(let n=0;n<5;n++)await ordinary.registerResource(actor,input(course.id,{title:'Ordinary '+n}));
+ await assert.rejects(ordinary.registerResource(actor,input(course.id,{title:'Overflow'})),{code:'RATE_LIMITED'});
+});
 
 test('duplicate_final_check_requires_note',async()=>{
  const {service}=setup();const course=await newCourse(service);const pending=input(course.id);assert.deepEqual(await service.precheckResource(actor,pending),{duplicates:[]});

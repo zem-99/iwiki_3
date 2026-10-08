@@ -170,6 +170,7 @@ const headSub = computed(() => {
 const knowledgeBases = computed(() =>
   wiki
     .getRootSharedSpaces()
+    .filter(s => !isGrowthExperienceSpace(s))
     .slice()
     .sort((a, b) => a.name.localeCompare(b.name, 'zh'))
 );
@@ -180,6 +181,7 @@ const myKnowledgeBases = computed(() =>
     .filter(
       (s) =>
         !s.isPersonal &&
+        !isGrowthExperienceSpace(s) &&
         (s.isRoot ?? !s.parentId) &&
         s.ownerId === wiki.currentUser.id &&
         wiki.canViewSpace(s)
@@ -439,11 +441,6 @@ function openKnowledgeBase(spaceId: string) {
     name: isGrowthExperienceSpace(target) ? 'growth-experience' : 'space',
     params: { spaceId },
   });
-}
-
-function openGrowthExperience() {
-  ui.closeSidebarMobile();
-  void router.push({ name: 'spaces', query: { view: 'growth-experience' } });
 }
 
 function nodeToTarget(node: BranchNode): TreeContextTarget {
@@ -742,28 +739,6 @@ async function onHeadAdd(e: MouseEvent) {
       <nav class="wiki-tree__nav" aria-label="文档目录" @contextmenu="onRootContextMenu">
         <!-- 首页：知识库列表（不展示任何文件内容/目录树） -->
         <ul v-if="isHome" class="kb-list">
-          <li>
-            <button
-              type="button"
-              class="kb-item"
-              :class="{ 'kb-item--active': route.query.view === 'growth-experience' }"
-              title="成长经验"
-              @click="openGrowthExperience"
-            >
-              <span class="kb-item__icon" aria-hidden="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
-                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                </svg>
-              </span>
-              <span class="kb-item__label">成长经验</span>
-              <span class="kb-item__chevron" aria-hidden="true">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                  <path d="M9 18l6-6-6-6" />
-                </svg>
-              </span>
-            </button>
-          </li>
           <li v-for="s in knowledgeBases" :key="s.id">
             <button
               type="button"

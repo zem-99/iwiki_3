@@ -691,7 +691,10 @@ export const api = {
     );
   },
 
-  getQaQuestions() { return request<{ questions: QaQuestion[] }>('/qa/questions'); },
+  getQaQuestions(options?: { q?: string; status?: 'all'|'open'|'answered'; limit?: number; offset?: number }) {
+    const query=options ? '?'+new URLSearchParams(Object.entries(options).map(([key,value])=>[key,String(value)])).toString() : '';
+    return request<{ questions: QaQuestion[]; total?: number; limit: number; offset?: number }>('/qa/questions'+query);
+  },
   getTopicDiscussions(topic: string) { return request<{ comments: TopicComment[] }>(`/topics/${encodeURIComponent(topic)}/discussions`); },
   getResearchModule(module: ResearchModuleId) { return request<ResearchModuleResponse>(`/topics/research/modules/${encodeURIComponent(module)}`); },
   createTopicDiscussion(topic: string, input: TopicCommentInput) { return request<{ comment: TopicComment }>(`/topics/${encodeURIComponent(topic)}/discussions`, { method: 'POST', body: JSON.stringify(input) }); },

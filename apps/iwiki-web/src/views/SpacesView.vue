@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
 import { useWikiUiStore } from '@/stores/wiki-ui';
 import { useSpacesHome } from '@/composables/wiki/useSpacesHome';
@@ -10,13 +10,10 @@ import WikiTreeContextMenu from '@/components/WikiTreeContextMenu.vue';
 import type { TreeContextMenuItem } from '@/composables/wiki/tree-context-types';
 import { useFavoriteStore } from '@/stores/wiki/useFavoriteStore';
 import { useRecentReadStore } from '@/stores/wiki/useRecentReadStore';
-import GrowthExperienceView from '@/views/GrowthExperienceView.vue';
-import { isGrowthExperienceSpace } from '@/constants/growth-experience';
 
 type TabKey = 'recent' | 'owned' | 'shared';
 
 const ui = useWikiUiStore();
-const route = useRoute();
 const router = useRouter();
 const { wiki, recentRead, formatReadTime, openPage } = useSpacesHome();
 const { showModal: showCreate, name: newName, openModal, closeModal, submit: createSpace } =
@@ -24,13 +21,6 @@ const { showModal: showCreate, name: newName, openModal, closeModal, submit: cre
 const { startNewDocument, starting } = useStartNewDocument();
 const favoriteStore = useFavoriteStore();
 const recentReadStore = useRecentReadStore();
-const growthExperienceSpace = computed(() =>
-  wiki.getRootSharedSpaces().find((space) => isGrowthExperienceSpace(space))
-);
-const showGrowthExperience = computed(
-  () => route.query.view === 'growth-experience' || Boolean(growthExperienceSpace.value)
-);
-
 const tab = ref<TabKey>('recent');
 const RECENT_PAGE_SIZE = 8;
 const recentPage = ref(1);
@@ -239,12 +229,7 @@ const greetingHint = computed(() => {
 </script>
 
 <template>
-  <GrowthExperienceView
-    v-if="showGrowthExperience"
-    :space-id-override="growthExperienceSpace?.id"
-    embedded
-  />
-  <div v-else class="home iwiki-animate-in">
+  <div class="home iwiki-animate-in">
     <div class="home__inner">
       <header class="home__head">
         <div class="home__head-main">

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/services/api';
 import { topicDiscussionForFrame } from '@/utils/topic-discussion-bridge';
+import { growthFrameLocation } from '@/utils/growth-home';
 import type { TopicCommentInput, ResearchModuleId } from '@/types/qa';
 import { getAppBasePath } from '@/config/app-base';
 import { normalizeTopicHash, type KnowledgeTopic } from '@/constants/knowledge-topics';
@@ -35,6 +36,8 @@ async function receiveTopicMessage(event: MessageEvent) {
   if (event.source !== frame.value?.contentWindow || event.origin !== 'null') return;
   const data = event.data;
   if (!data || typeof data !== 'object') return;
+  const growthTarget = growthFrameLocation(props.topic, data, route.query.space);
+  if (growthTarget) { await router.push(growthTarget); return; }
   if (data.type === 'iwiki-discussion-request') {
     if (typeof data.requestId !== 'string' || data.requestId.length > 80 || !['list','create','resolve','qa','research-module'].includes(data.action)) return;
     const target = event.source as Window;

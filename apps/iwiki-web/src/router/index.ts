@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import { getAppBasePath } from '@/config/app-base';
 import { getToken } from '@/services/api';
 import { HOME_PATH } from '@/constants/home-sections';
+import { redirectLegacyGrowth } from '@/utils/growth-home';
 import {
   isOAuthPending,
   isPublicPath,
@@ -94,7 +95,7 @@ const router = createRouter({
         {
           path: 'space/:spaceId/experience',
           name: 'growth-experience',
-          component: () => import('@/views/GrowthExperienceView.vue'),
+          redirect: to => redirectLegacyGrowth(to)!,
         },
         {
           path: 'space/:spaceId/assignments',
@@ -151,6 +152,9 @@ router.beforeEach((to) => {
   if (to.path === '/oauth/callback') {
     markOAuthPending();
   }
+
+  const growthRedirect = redirectLegacyGrowth(to);
+  if (growthRedirect) return growthRedirect;
 
   if (isPublicPath(to.path) || to.meta.public) return true;
   if (to.name === 'not-found') return true;

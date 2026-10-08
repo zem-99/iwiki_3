@@ -2,6 +2,7 @@
 (() => {
   if (!window.parent || window.parent === window) return;
   const research = location.pathname.includes('/research/');
+  const growth = /\/(?:postgraduate|career)\//.test(location.pathname);
   const pattern = research
     ? /^#\/(?:(?:directions|teachers|meetings|groups|materials)|(?:direction|teacher|paper|course)\/[a-zA-Z0-9_.%~-]+(?:\?comment=[a-zA-Z0-9_.%~-]+)?)$/
     : /^#[a-zA-Z][a-zA-Z0-9_-]*$/;
@@ -57,8 +58,38 @@
     event.stopImmediatePropagation();
     publish('iwiki-topic-share');
   }, true);
+  function addGrowthNavigation() {
+    if (!growth || document.querySelector('[data-growth-navigation]')) return;
+    const outline = document.querySelector('aside.outline');
+    if (!outline) return;
+    const nav = document.createElement('div');
+    nav.setAttribute('role', 'navigation');
+    nav.dataset.growthNavigation = '';
+    nav.setAttribute('aria-label', '成长经验功能区');
+    const prefix = location.pathname.split('/knowledge/')[0];
+    for (const [tab, label] of [['guides', '成长经验'], ['featured', '精华帖子']]) {
+      const link = document.createElement('a');
+      link.dataset.growthTab = tab;
+      link.href = `${prefix}/growth${tab === 'featured' ? '?tab=featured' : ''}`;
+      link.textContent = label;
+      if (tab === 'guides') link.setAttribute('aria-current', 'page');
+      link.addEventListener('click', event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        parent.postMessage({ type: 'iwiki-growth-navigate', tab }, location.origin);
+      });
+      nav.append(link);
+    }
+    outline.prepend(nav);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addGrowthNavigation, { once: true });
+  else addGrowthNavigation();
   const style = document.createElement('style');
-  style.textContent = '.brand{display:none!important}';
+  style.textContent = `.brand{display:none!important}
+    [data-growth-navigation]{display:grid;gap:4px;margin:0 0 20px;padding-bottom:16px;border-bottom:1px solid #e4e9f0}
+    [data-growth-navigation] a{display:block;margin:0;padding:10px 12px;border:0;border-radius:6px;color:#61718a;font-size:14px;text-decoration:none}
+    [data-growth-navigation] a[aria-current]{background:#eaf1ff;color:#3567d5;font-weight:600}
+    [data-growth-navigation] a:focus-visible{outline:2px solid #3567d5;outline-offset:2px}`;
   document.head.append(style);
   publish('iwiki-topic-hash');
 })();
