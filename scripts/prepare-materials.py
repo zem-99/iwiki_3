@@ -20,9 +20,31 @@ COURSES = {'C语言': 'C语言程序设计', '习概': '习近平新时代中国
            'JAVA': 'Java程序设计', '初级实训': '软件工程初级实训', '人工智能课程': '人工智能',
            '人工智能3': '人工智能（三）', '编译原理理论': '编译原理', '数据库': '数据库系统原理'}
 COURSES['医用物理学'] = '大学物理'
+COURSES.update({'物理备考': '大学物理', '高数下备考': '高等数学（下）',
+                '程序设计Ⅱ CPP': '程序设计II（C++）', '软工导论': '软件工程导论'})
 KNOWN_TEACHERS = {'Java程序设计': '王乐球', '软件工程初级实训': '王乐球',
                   '数据库系统原理': '李涛涛、江山（课程负责人）'}
 MAX_FILE = 50 * 1024 * 1024
+
+def incremental_manifest(current, previous):
+    """Skip content already published; metadata/path changes never overwrite edits."""
+    existing = {(row['course'], row['sha256']) for row in previous['resources']}
+    questions = {row['id']: row for row in previous['questions']}
+    for row in current['questions']:
+        if row['id'] in questions and row != questions[row['id']]:
+            raise ValueError('Existing question changed; review before replacing: '+row['id'])
+    resources = [row.copy() for row in current['resources'] if (row['course'], row['sha256']) not in existing]
+    last_sequence = {}
+    for row in previous['resources']:
+        last_sequence[row['course']] = max(last_sequence.get(row['course'], 0), row.get('sequence') or 0)
+    for row in resources:
+        if row.get('kind') == '课件':
+            last_sequence[row['course']] = last_sequence.get(row['course'], 0)+1
+            row['sequence'] = last_sequence[row['course']]
+    new_questions = [row for row in current['questions'] if row['id'] not in questions]
+    return dict(current, resources=resources, questions=new_questions, incremental={
+        'resourcesSkipped': len(current['resources'])-len(resources),
+        'questionsSkipped': len(current['questions'])-len(new_questions)})
 
 def load_questions(root):
     records = {}
@@ -38,7 +60,9 @@ def load_questions(root):
         if row.get('status') != 'visible' or row['id'] in hidden:
             continue
         clean = {field: str(row.get(field) or '').strip() for field in fields}
-        clean['created_at'] = datetime.fromisoformat(clean['created_at'].replace('Z','+00:00')).isoformat()
+        timestamp = clean['created_at'].replace('Z','+00:00')
+        if re.search(r'[+-]\d{2}$', timestamp): timestamp += ':00'
+        clean['created_at'] = datetime.fromisoformat(timestamp).isoformat()
         if not clean['id'] or not clean['question']:
             raise ValueError('Question identifier/content missing')
         if clean['id'] in records and records[clean['id']] != clean:
@@ -78,6 +102,7 @@ def prepare(root, output):
     output.mkdir(parents=True, exist_ok=True)
     (output/'files').mkdir(exist_ok=True)
     resources, dedup, omitted = [], {}, []
+    loose_packages = {}
 
     def add(data, name, context, origin):
         extension = Path(name).suffix.lower()
@@ -113,10 +138,13 @@ def prepare(root, output):
                     xml = ET.fromstring(slides.read('ppt/slides/slide1.xml'))
                     cover = ' '.join(node.text for node in xml.iter() if node.tag.endswith('}t') and node.text)
         year_match = re.search(r'(?<!\d)(20\d\d)(?!\d)', name) or re.search(r'(20\d\d)\s*年', cover)
-        year = int(year_match[1]) if year_match else 2026
-        kind = '真题' if re.search('真题|考试题', origin) else '课件' if re.search(r'课件|理论课/|第.讲|第\d+讲|chapter|lecture|Course-\d|New 第|第.周实验|算法分析|编译原理|医用物理学', origin, re.I) else '其他'
+        short_year = re.search(r'(?<!\d)(\d{2})年(?:春|秋|上|下)', name)
+        year = int(year_match[1]) if year_match else 2000+int(short_year[1]) if short_year else 2026
+        exam = re.search(r'真题|考试题|往年实验题', origin) or re.search(r'期[中末](?!复习|范围|知识|总结)|试卷|试题|考试答案|[AB]卷|小测', name, re.I)
+        lecture = re.search(r'课件|理论课/|第[零一二三四五六七八九十百\d]+讲|chapter|lecture|Course-\d|New 第|第.周实验|算法分析|编译原理|医用物理学|医物ppt', origin, re.I)
+        kind = '真题' if exam else '课件' if lecture and extension in {'.pdf','.pptx','.ppt','.docx','.doc'} else '其他'
         note = '来源：'+origin
-        if not year_match: note += '\n原资料未标注年份，2026 为本次收录年份。'
+        if not year_match and not short_year: note += '\n原资料未标注年份，2026 为本次收录年份。'
         item = dict(file='files/'+filename, sha256=digest, extension=extension, originalName=Path(name).name,
                     mime=mimetypes.guess_type(name)[0] or 'application/octet-stream', title=title,
                     grade=grade, semester=semester, course=course, year=year, kind=kind, note=note,
@@ -157,10 +185,44 @@ def prepare(root, output):
                     bundle.writestr(info, contents)
             add(buffer.getvalue(), Path(origin).stem+'_实验与示例源码.zip', context, origin+'（源码包）')
 
+    def package_key(relative, context):
+        """Keep small subtitle fragments out of the reading list; retain merged transcripts."""
+        parts = relative.parts
+        if 'CPP网课字幕' in parts:
+            index = parts.index('CPP网课字幕')
+            provider = parts[index+1] if len(parts)>index+2 else '课程'
+            if relative.suffix.lower()=='.md' and re.search(r'merged_course|合并文稿', relative.name, re.I):
+                return None
+            base = PurePosixPath(*parts[:index+2])
+            return (str(base), provider+'_网课字幕与文稿', str(relative.relative_to(base)))
+        if context[2]=='概率论与数理统计' and '03_外部课程材料' in parts:
+            index = parts.index('03_外部课程材料')
+            section = parts[index+1] if len(parts)>index+2 else '课程'
+            if '按课程清洗文稿' in section:
+                return None
+            if '按章切分' in section or '原始字幕' in section:
+                group = parts[index+2] if len(parts)>index+3 else section
+                base = PurePosixPath(*parts[:index+3])
+                return (str(base), group+'_网课字幕与文稿', str(relative.relative_to(base)))
+        if relative.suffix.lower() in SOURCE | {'.srt', '.vtt'}:
+            base = PurePosixPath(*parts[:3]) if len(parts)>3 else PurePosixPath(*parts[:2])
+            suffix = '网课字幕与文稿' if relative.suffix.lower() in {'.srt','.vtt'} else '实验与示例源码'
+            return (str(base)+'/'+suffix, base.name+'_'+suffix, str(relative.relative_to(base)))
+        return None
+
     for file in sorted(root.rglob('*'), key=natural):
         if not file.is_file() or file.name.startswith('.') or len(file.relative_to(root).parts) < 2: continue
         if file.is_symlink(): raise ValueError('Source symlink: '+str(file))
         relative = file.relative_to(root); context = location(relative); extension = file.suffix.lower()
+        if any(part.startswith('.') or part=='__MACOSX' for part in relative.parts): continue
+        if context[2]=='概率论与数理统计' and len(relative.parts)>2 and relative.parts[2]=='scripts':
+            omitted.append({'source':str(relative),'reason':'processing scripts and old preparation backups'}); continue
+        package = package_key(relative, context)
+        if package and extension in DOCUMENTS | SOURCE | {'.srt','.vtt'}:
+            key, title, name = package
+            entry = loose_packages.setdefault(key, {'title':title,'context':context,'files':[]})
+            entry['files'].append((checked_name(name), file.read_bytes(), str(relative)))
+            continue
         if extension in DOCUMENTS: add(file.read_bytes(), file.name, context, str(relative))
         elif extension == '.zip': archive(file.read_bytes(), context, str(relative))
         elif extension == '.rar':
@@ -173,6 +235,15 @@ def prepare(root, output):
                     if entry.is_symlink(): raise ValueError('RAR symlink')
                     if entry.is_file() and entry.suffix.lower() in DOCUMENTS:
                         add(entry.read_bytes(), entry.name, context, str(relative)+'/'+str(entry.relative_to(directory)))
+        else:
+            omitted.append({'source':str(relative),'reason':'runtime/install/cache or unrelated format'})
+    for key, package in sorted(loose_packages.items()):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer,'w',zipfile.ZIP_DEFLATED) as archive:
+            for name, data, origin in sorted(package['files']):
+                info=zipfile.ZipInfo(name,(2026,1,1,0,0,0));info.compress_type=zipfile.ZIP_DEFLATED
+                archive.writestr(info,data)
+        add(buffer.getvalue(), package['title']+'.zip', package['context'], key+'（学习包）')
     resources.sort(key=lambda row: (row['grade'], row['course'], natural(row['title'])))
     counts = {}
     for row in resources:
@@ -184,6 +255,13 @@ def prepare(root, output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path); parser.add_argument('output', type=Path)
+    parser.add_argument('--previous', type=Path, help='Previously published manifest; never overwrite its metadata')
+    parser.add_argument('--incremental-manifest', type=Path, help='Write only additions to this manifest')
     args = parser.parse_args(); result = prepare(args.source, args.output)
+    if args.previous:
+        if not args.incremental_manifest: parser.error('--incremental-manifest is required with --previous')
+        result=incremental_manifest(result,json.loads(args.previous.read_text(encoding='utf8')))
+        args.incremental_manifest.parent.mkdir(parents=True,exist_ok=True)
+        args.incremental_manifest.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf8')
     print(json.dumps({'resources': len(result['resources']), 'questions': len(result['questions']),
                       'courses': len({r['course'] for r in result['resources']}), 'omitted': len(result['omitted'])}, ensure_ascii=False))
