@@ -12,7 +12,7 @@ test('course entry uses the visible public root and never a private, personal or
 });
 
 test('missing or ambiguous entries stay on the home page instead of picking a random library', () => {
-  assert.equal(resolveHomeDestination('student-work', []), null);
+  assert.equal(resolveHomeDestination('student-work', []), '/student-work');
   assert.equal(resolveHomeDestination('courses', [
     { id: 'one', name: '课程资料库', visibility: 'public' },
     { id: 'two', name: '课程教学资源库', visibility: 'public' },

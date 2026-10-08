@@ -7,7 +7,7 @@ import { loadEnvFile } from './config/load-env.js';
 import { db, initSchema } from './db/init.js';
 import { ensureNotificationsTable } from './db/notifications-init.js';
 import { seedDatabase } from './db/seed.js';
-import { ensureBootstrapAdmins } from './services/platform-admin.js';
+import { ensureBootstrapAdmins, isPlatformAdmin } from './services/platform-admin.js';
 import { ensureDefaultTeam } from './services/default-team.js';
 import authRoutes from './routes/auth.js';
 import spacesRoutes from './routes/spaces.js';
@@ -27,6 +27,7 @@ import codeWikiRoutes from './routes/code-wiki.js';
 import uploadsRoutes from './routes/uploads.js';
 import { authMiddleware } from './middleware/auth.js';
 import { createCourseResourcesRouter } from './routes/course-resources.js';
+import { createOrganizationWorkRouter } from './routes/organization-work.js';
 import { CourseHostAdapter } from './services/course-resources/host-adapter.js';
 import { renderCourseIndex } from './services/course-resources/projection.js';
 import { createCourseSyncService } from './services/course-resources/sync.js';
@@ -135,9 +136,9 @@ if (corsOrigins?.length) {
 // 设置中间件
 const hostJsonParser = express.json({ limit: '2mb' });
 app.use((req, res, next) => {
-  // Course requests keep concurrency/audit protection below, then use the module's
-  // authenticated parser/error boundary. Ordinary routes retain the host parser.
-  if (/^\/api\/course-resources(?:\/|$)/i.test(req.path)) next();
+  // Private module requests keep concurrency/audit protection below, then use their
+  // authenticated parser/error boundaries. Ordinary routes retain the host parser.
+  if (/^\/api\/(?:course-resources|organization-work)(?:\/|$)/i.test(req.path)) next();
   else hostJsonParser(req, res, next);
 });
 
@@ -179,6 +180,7 @@ app.use('/api/tokens', tokensRoutes);
 app.use('/api/code-wiki', codeWikiRoutes);
 app.use('/api/uploads', uploadsRoutes);
 app.use('/api/course-resources', createCourseResourcesRouter({ query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, uploadHandler: courseAttachments?.uploadHandler ?? ((_req, _res, next) => { void unavailableAttachment().catch(next); }), fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler }));
+app.use('/api/organization-work', createOrganizationWorkRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'organization-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/glossary', glossaryRoutes);
 app.use('/api', commentsRoutes);

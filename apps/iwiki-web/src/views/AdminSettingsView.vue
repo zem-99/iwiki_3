@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OrganizationCertificates from '@/components/organization-work/OrganizationCertificates.vue';
 import { ref, watch } from 'vue';
 import { useAdminSettings } from '@/composables/admin/useAdminSettings';
 import { useAuditLogs } from '@/composables/admin/useAuditLogs';
@@ -123,7 +124,8 @@ type SectionKey =
   | 'audit'
   | 'codewiki-quota'
   | 'codewiki-git'
-  | 'pages';
+  | 'pages'
+  | 'organization-members';
 
 const activeSection = ref<SectionKey>('users');
 
@@ -133,6 +135,7 @@ const navGroups: { label: string; items: { key: SectionKey; label: string }[] }[
     items: [
       { key: 'users', label: '已登录用户' },
       { key: 'admins', label: '平台管理员' },
+      { key: 'organization-members', label: '组织工作成员认证' },
     ],
   },
   {
@@ -203,6 +206,7 @@ watch(activeSection, (section) => {
       </nav>
 
       <div class="admin-content">
+        <section v-if="activeSection === 'organization-members'" class="admin-section iwiki-surface"><OrganizationCertificates /></section>
         <section v-show="activeSection === 'users'" class="admin-section iwiki-surface">
           <header class="admin-section__head">
             <h2 class="admin-section__title">已登录用户</h2>

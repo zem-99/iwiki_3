@@ -14,6 +14,7 @@ import DraftResumeModal from '@/components/DraftResumeModal.vue';
 import { useOnboardingStore } from '@/stores/onboarding';
 import { useBuildWatcher } from '@/composables/useBuildWatcher';
 import { api } from '@/services/api';
+import OrganizationNavigation from '@/components/organization-work/OrganizationNavigation.vue';
 import CourseNavigation from '@/components/course-resources/CourseNavigation.vue';
 import ModuleReturnBar from '@/components/ModuleReturnBar.vue';
 import { useCourseNavigationContext } from '@/composables/course-resources/useCourseNavigationContext';
@@ -48,6 +49,9 @@ const showSidebar = computed(() =>
   )
 );
 
+const isOrganizationWork = computed(() => route.name === 'student-work');
+const showModuleShell = computed(() => showBusinessShell.value || isOrganizationWork.value);
+
 const isDocPage = computed(() => route.name === 'page' || route.name === 'page-edit');
 const isKnowledgeTopic = computed(() => ['research', 'postgraduate', 'career'].includes(String(route.name)));
 const isGrowthHome = computed(() => route.name === 'growth');
@@ -59,26 +63,27 @@ const isGrowthHome = computed(() => route.name === 'growth');
  */
 const showMobileTabBar = computed(
   () =>
-    !showBusinessShell.value &&
+    !showModuleShell.value &&
     !ui.searchOpen &&
     !['page', 'page-edit', 'page-conflict', 'research', 'postgraduate', 'career'].includes(String(route.name))
 );
 </script>
 
 <template>
-  <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar, 'iwiki-app--course': showBusinessShell }">
+  <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar, 'iwiki-app--course': showModuleShell }">
     <div class="iwiki-shell">
-      <CourseNavigation v-if="showBusinessShell" :root-space-id="courseRootSpaceId ?? undefined" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
+      <OrganizationNavigation v-if="isOrganizationWork" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
+      <CourseNavigation v-else-if="showBusinessShell" :root-space-id="courseRootSpaceId ?? undefined" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
       <AppRail v-else />
       <WikiTreeSidebar v-if="showSidebar" />
       <div
-        v-if="(showSidebar || showBusinessShell) && ui.sidebarMobileOpen"
+        v-if="(showSidebar || showModuleShell) && ui.sidebarMobileOpen"
         class="iwiki-sidebar-backdrop"
         aria-hidden="true"
         @click="ui.closeSidebarMobile()"
       />
       <div class="iwiki-column">
-        <WikiHeader :show-sidebar-toggle="showSidebar || showBusinessShell" :business-shell="showBusinessShell" :course-root-space-id="courseRootSpaceId ?? undefined" />
+        <WikiHeader :show-sidebar-toggle="showSidebar || showModuleShell" :business-shell="showModuleShell" :organization-shell="isOrganizationWork" :course-root-space-id="courseRootSpaceId ?? undefined" />
         <ModuleReturnBar v-if="route.name !== 'home'" />
         <main
           class="iwiki-main"
@@ -87,8 +92,8 @@ const showMobileTabBar = computed(
             'iwiki-main--home': route.name === 'home',
             'iwiki-main--topic': isKnowledgeTopic,
             'iwiki-main--doc': isDocPage,
-            'iwiki-main--with-sidebar': showSidebar || showBusinessShell,
-            'iwiki-main--course': showBusinessShell,
+            'iwiki-main--with-sidebar': showSidebar || showModuleShell,
+            'iwiki-main--course': showModuleShell,
             'iwiki-main--search': ui.searchOpen,
             'iwiki-main--tabbar': showMobileTabBar,
           }"

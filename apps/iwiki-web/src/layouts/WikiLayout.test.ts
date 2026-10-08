@@ -30,6 +30,7 @@ async function render(path: string) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/student-work', name: 'student-work', component: { render: () => null } },
       { path: '/growth', name: 'growth', component: { render: () => null } },
       { path: '/space/:spaceId', name: 'space', component: { render: () => null } },
     ],
@@ -50,3 +51,6 @@ test('ordinary library pages keep their existing layout padding', async () => {
   const html = await render('/space/library-root');
   assert.doesNotMatch(html, /class="iwiki-main iwiki-main--flush/);
 });
+
+
+test("organization module uses its own integrated sidebar and the shared header/return canvas", async()=>{const html=await render("/student-work");assert.match(html,/iwiki-app--course/);assert.match(html,/iwiki-main--with-sidebar/);assert.doesNotMatch(html,/iwiki-app--tabbar/);});

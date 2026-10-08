@@ -49,6 +49,7 @@ const router = createRouter({
         { path: 'qa', name: 'qa', component: () => import('@/views/QaView.vue') },
         { path: 'home', name: 'home', component: () => import('@/views/HomeView.vue') },
         { path: 'research', name: 'research', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'research' } },
+        { path: 'student-work', name: 'student-work', component: () => import('@/views/organization-work/OrganizationWorkView.vue') },
         { path: 'growth', name: 'growth', component: () => import('@/views/GrowthView.vue') },
         { path: 'growth/postgraduate', name: 'postgraduate', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'postgraduate' } },
         { path: 'growth/career', name: 'career', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'career' } },
