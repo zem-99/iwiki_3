@@ -183,10 +183,46 @@ test('active converted PDF is unavailable and is never published in the preview 
   try { const record = await f.resource('study.docx', office()); const response = await f.call('/resources/' + record.id + '/preview'); assert.equal(response.status, 503); assert.equal((await response.json()).code, 'preview-unavailable'); assert.equal(readdirSync(f.root).some(p => p.endsWith('.pdf-preview')), false); }
   finally { await f.close(); }
 });
-function encodedFilterPdf(metadata: string, level = 6): Buffer {
+function encodedFilterPdf(metadata: string, level = 6, startEol = '\n', endEol = startEol): Buffer {
   const compressed = deflateSync(Buffer.from(metadata), { level });
-  return Buffer.concat([Buffer.from(`%PDF-1.4\n1 0 obj << /Filter /Fl#61teDecode /Length ${compressed.length} >>\nstream\n`), compressed, Buffer.from('\nendstream\nendobj\n%%EOF')]);
+  return Buffer.concat([Buffer.from(`%PDF-1.4\n1 0 obj << /Filter /Fl#61teDecode /Length ${compressed.length} >>\nstream${startEol}`), compressed, Buffer.from(`${endEol}endstream\nendobj\n%%EOF`)]);
 }
+const pdfCrDelimiters = [['LF/CR', '\n', '\r'], ['CR/LF', '\r', '\n'], ['CR/CR', '\r', '\r']] as const;
+test('PDF CR stream delimiters reject compressed document actions in uploads', async () => {
+  const f = await fixture();
+  try {
+    for (const [label, start, end] of [['LF/LF', '\n', '\n'], ['CRLF/CRLF', '\r\n', '\r\n'], ...pdfCrDelimiters]) assert.equal((await f.upload('metadata.pdf', encodedFilterPdf('/OpenAction 2 0 R', 6, start, end))).status, 400, label);
+    assert.equal(readdirSync(f.root).length, 0);
+  } finally { await f.close(); }
+});
+test('PDF CR stream delimiters reject compressed document actions in converted previews', async () => {
+  for (const [label, start, end] of pdfCrDelimiters) {
+    const f = await fixture(async () => ({ ok: true, pdf: encodedFilterPdf('/OpenAction 2 0 R', 6, start, end) }));
+    try { const resource = await f.resource('notes.docx', office()); const response = await f.call('/resources/' + resource.id + '/preview'); assert.equal(response.status, 503, label); assert.equal((await response.json()).code, 'preview-unavailable'); assert.equal(readdirSync(f.root).some(p => p.endsWith('.pdf-preview')), false); }
+    finally { await f.close(); }
+  }
+});
+test('PDF CR stream delimiters reject compressed document actions in cached previews', async () => {
+  for (const [label, start, end] of pdfCrDelimiters) {
+    let unavailable = false; const f = await fixture(async () => unavailable ? { ok: false } : { ok: true, pdf: PDF });
+    try {
+      const resource = await f.resource('notes.docx', office()); assert.equal((await f.call('/resources/' + resource.id + '/preview')).status, 200);
+      const cache = readdirSync(f.root).find(p => p.endsWith('.pdf-preview'))!; writeFileSync(join(f.root, cache), encodedFilterPdf('/OpenAction 2 0 R', 6, start, end)); unavailable = true;
+      const response = await f.call('/resources/' + resource.id + '/preview'); assert.equal(response.status, 503, label); assert.equal((await response.json()).code, 'preview-unavailable');
+    } finally { await f.close(); }
+  }
+});
+test('PDF CR stream delimiters preserve inert original and converted/cached preview bytes', async () => {
+  for (const [label, start, end] of pdfCrDelimiters) {
+    const source = encodedFilterPdf('benign opaque #41 metadata', 0, start, end); const f = await fixture(async () => ({ ok: true, pdf: source }));
+    try {
+      const response = await f.upload('inert.pdf', source); assert.equal(response.status, 201, label); const resource = await (await f.register((await response.json()).id)).json();
+      assert.deepEqual(Buffer.from(await (await f.call('/resources/' + resource.id + '/file')).arrayBuffer()), source, label);
+      const converted = await f.resource('inert.docx', office());
+      for (let i = 0; i < 2; i++) { const preview = await f.call('/resources/' + converted.id + '/preview'); assert.equal(preview.status, 200, label); assert.deepEqual(Buffer.from(await preview.arrayBuffer()), source, label); }
+    } finally { await f.close(); }
+  }
+});
 test('encoded PDF filter names inspect compressed document actions during upload', async () => {
   const f = await fixture();
   try { const response = await f.upload('metadata.pdf', encodedFilterPdf('/OpenAction 2 0 R')); assert.equal(response.status, 400); assert.equal(readdirSync(f.root).length, 0); }

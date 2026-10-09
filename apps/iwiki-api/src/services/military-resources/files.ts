@@ -26,13 +26,16 @@ function passivePdf(bytes: Buffer): void {
     if (streamStart === -1) break;
     cursor = streamStart + 6;
     if (streamStart > 0 && /\w/.test(text[streamStart - 1])) continue;
-    const payloadStart = text.startsWith('\r\n', cursor) ? cursor + 2 : text[cursor] === '\n' ? cursor + 1 : -1;
+    const payloadStart = text.startsWith('\r\n', cursor) ? cursor + 2 : text[cursor] === '\n' || text[cursor] === '\r' ? cursor + 1 : -1;
     if (payloadStart === -1) continue;
-    const streamEnd = text.indexOf('\nendstream', payloadStart);
+    let streamEnd = text.indexOf('endstream', payloadStart);
+    while (streamEnd !== -1 && text[streamEnd - 1] !== '\n' && text[streamEnd - 1] !== '\r') streamEnd = text.indexOf('endstream', streamEnd + 9);
     if (streamEnd === -1) break;
     const header = text.slice(headerStart, streamStart);
-    const payloadEnd = text[streamEnd - 1] === '\r' ? streamEnd - 1 : streamEnd;
-    cursor = streamEnd + 10;
+    // PDF permits LF, CRLF, or CR EOL markers. Exclude only that marker,
+    // keeping the original payload bytes and monotonically advancing searches.
+    const payloadEnd = text[streamEnd - 1] === '\n' && text[streamEnd - 2] === '\r' ? streamEnd - 2 : streamEnd - 1;
+    cursor = streamEnd + 9;
     headerStart = cursor;
     // Decode names only in the stream header. The compressed payload must retain
     // every original byte, including any coincidental #xx sequence.
