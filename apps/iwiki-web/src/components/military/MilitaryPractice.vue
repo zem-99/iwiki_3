@@ -15,7 +15,17 @@ function groupChanged(event:Event){void router.push({path:'/military',query:mili
 const label=(index:number)=>String.fromCharCode(65+index);
 function typeChanged(event:Event){setType((event.target as HTMLSelectElement).value as MilitaryProgress['type']);}
 function orderChanged(event:Event){setOrder((event.target as HTMLSelectElement).value as MilitaryProgress['order']);}
-function selectSingle(event:Event){choices.value=[(event.target as HTMLInputElement).value];}
+function selectSingle(event:Event){
+  if(revealed.value)return;
+  choices.value=[(event.target as HTMLInputElement).value];
+  submit();
+}
+function optionFeedback(value:string){
+  const question=current.value;
+  if(!revealed.value||!question||!isGradeable(question))return null;
+  if(question.answer!.includes(value))return 'correct';
+  return submittedChoices.value.includes(value)?'incorrect':null;
+}
 </script>
 
 <template>
@@ -31,25 +41,26 @@ function selectSingle(event:Event){choices.value=[(event.target as HTMLInputElem
       <label>练习顺序<select aria-label="练习顺序" :value="progress.order" @change="orderChanged"><option value="sequence">顺序练习</option><option value="random">随机练习</option></select></label>
     </div>
     <p class="military-progress" role="status">已做 {{ stats.done }} / {{ stats.total }} · 正确率 {{ stats.done?Math.round(stats.correct/stats.done*100):0 }}% · 错题 {{ stats.wrong }}</p>
-    <p class="military-muted">学习记录仅保存在当前浏览器，按登录账号区分。{{ stats.done===0?'还没有提交过可判分题目。':'' }}</p>
+    <p class="military-muted">学习记录仅保存在当前浏览器，按登录账号区分。{{ stats.done===0?'还没有完成过可判分题目。':'' }}</p>
     <p v-if="warning==='unavailable'" class="military-warning" role="status">浏览器存储不可用，仍可练习；本次记录无法在刷新后保留。</p>
     <p v-else-if="warning==='invalid'" class="military-warning" role="status">部分旧记录无效，已忽略无法核对的内容。</p>
-    <section v-if="lastCorrected" class="military-answer" aria-label="上一道错题的答案与解析" aria-live="polite"><strong>上一道错题已答对，已从当前错题列表移除。</strong><p>第 {{ lastCorrected.number }} 题 · 正确答案：{{ lastCorrected.answer?.join('、') }}</p><p class="military-explanation">{{ lastCorrected.explanation || '原题未提供解析' }}</p></section>
+    <section v-if="lastCorrected" class="military-answer military-answer--correct" aria-label="上一道错题的答案与解析" aria-live="polite"><strong>上一道错题已答对，已从当前错题列表移除。</strong><p>第 {{ lastCorrected.number }} 题 · 正确答案：{{ lastCorrected.answer?.join('、') }}</p><p class="military-explanation">{{ lastCorrected.explanation || '原题未提供解析' }}</p></section>
     <div v-if="!current" class="military-empty">{{ selection.scope==='wrong'?'当前筛选下没有错题。可切换章节 / 试卷继续练习。':'当前筛选没有题目，请切换题目类型。' }}</div>
     <div v-else class="military-practice__body">
       <form class="military-question" @submit.prevent="submit">
         <fieldset :disabled="revealed||!isGradeable(current)">
           <legend><span class="military-question__type">{{ current.type==='single'?'单选题':'多选题' }} · 第 {{ current.number }} 题</span><span class="military-question__stem">{{ current.stem }}</span></legend>
           <p v-if="!current.options.length" class="military-warning">原题缺少选项。</p><p v-if="!current.answer" class="military-warning">原题缺少答案，无法判分，不计入学习进度和错题。</p>
-          <label v-for="(option,optionIndex) in current.options" :key="optionIndex" class="military-option" :class="{'military-option--selected':choices.includes(label(optionIndex))}">
+          <label v-for="(option,optionIndex) in current.options" :key="optionIndex" class="military-option" :class="{'military-option--selected':choices.includes(label(optionIndex)),'military-option--correct':optionFeedback(label(optionIndex))==='correct','military-option--incorrect':optionFeedback(label(optionIndex))==='incorrect'}">
             <input v-if="current.type==='single'" :key="current.id+'single'+optionIndex" type="radio" :name="current.id" :value="label(optionIndex)" :checked="choices.includes(label(optionIndex))" @change="selectSingle">
             <input v-else :key="current.id+'multi'+optionIndex" v-model="choices" type="checkbox" :value="label(optionIndex)">
-            <span><strong>{{ label(optionIndex) }}.</strong> {{ option }}</span>
+            <span class="military-option__text"><strong>{{ label(optionIndex) }}.</strong> {{ option }}</span>
+            <span v-if="optionFeedback(label(optionIndex))" class="military-option__feedback">{{ optionFeedback(label(optionIndex))==='correct'?'✓ 正确答案':'× 选错了' }}</span>
           </label>
         </fieldset>
-        <div class="military-actions"><button class="military-primary" type="submit" :disabled="revealed||!choices.length||!isGradeable(current)">提交答案</button><button type="button" :disabled="revealed" @click="reveal">查看答案</button><button v-if="revealed" type="button" @click="redo">重做本题</button></div>
+        <div class="military-actions"><button v-if="current.type==='multi'" class="military-primary" type="submit" :disabled="revealed||!choices.length||!isGradeable(current)">提交答案</button><button type="button" :disabled="revealed" @click="reveal">查看答案</button><button v-if="revealed" type="button" @click="redo">重做本题</button></div>
       </form>
-      <section v-if="revealed" class="military-answer" aria-label="答案与解析" aria-live="polite">
+      <section v-if="revealed" class="military-answer" :class="{'military-answer--correct':result===true,'military-answer--incorrect':result===false}" aria-label="答案与解析" aria-live="polite">
         <strong>{{ result===null?'已展示答案，未计入作答':result?'回答正确':'回答错误' }}</strong><p v-if="result!==null">你的选项：{{ submittedChoices.join('、') }}</p>
         <p>正确答案：{{ current.answer?.join('、') || '原题未提供答案' }}</p><p class="military-explanation">{{ current.explanation || '原题未提供解析' }}</p>
       </section>
@@ -65,7 +76,8 @@ function selectSingle(event:Event){choices.value=[(event.target as HTMLInputElem
 
 .military-question{margin-top:26px}.military-question fieldset{padding:0;border:0;min-width:0}.military-question legend{width:100%;padding:0;margin-bottom:18px}.military-question__type{display:block;font-size:12px;color:var(--course-topic-blue);margin-bottom:12px}.military-question__stem{display:block;font-size:18px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:600}
 .military-option{display:flex;align-items:flex-start;gap:12px;margin:10px 0;padding:14px 16px;border:1px solid var(--course-topic-line);border-radius:6px;cursor:pointer;line-height:1.8;font-size:14px;overflow-wrap:anywhere}.military-option input{margin:5px 0 0;flex:none;accent-color:var(--course-topic-blue)}.military-option--selected{background:var(--course-topic-soft);border-color:#b7caee}.military-option span{white-space:pre-wrap}.military-option strong{margin-right:6px}.military-question fieldset:disabled .military-option{cursor:default}
-.military-progress{font-size:13px;color:var(--course-topic-ink);padding-top:10px}.military-answer{margin:22px 0;padding:20px;border-left:3px solid var(--course-topic-blue);background:var(--course-topic-wash);font-size:14px;line-height:1.8}.military-explanation{white-space:pre-wrap;overflow-wrap:anywhere}.military-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:26px 0;font-size:13px;color:var(--course-topic-muted)}
+.military-option__text{flex:1;min-width:0}.military-option .military-option__feedback{align-self:center;flex:none;font-size:12px;font-weight:600;white-space:nowrap}.military-option--correct{background:#edf8f1;border-color:#93c9a5;color:#226541}.military-option--incorrect{background:#fff0f0;border-color:#e8aaaa;color:#982e2e}.military-option--correct input{accent-color:#226541}.military-option--incorrect input{accent-color:#982e2e}
+.military-progress{font-size:13px;color:var(--course-topic-ink);padding-top:10px}.military-answer{margin:22px 0;padding:20px;border-left:3px solid var(--course-topic-blue);background:var(--course-topic-wash);font-size:14px;line-height:1.8}.military-answer--correct{background:#edf8f1;border-color:#3d9159;color:#226541}.military-answer--incorrect{background:#fff0f0;border-color:#c45252;color:#982e2e}.military-explanation{white-space:pre-wrap;overflow-wrap:anywhere}.military-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:26px 0;font-size:13px;color:var(--course-topic-muted)}
 .military-card{border-top:1px solid var(--course-topic-line);padding:20px 0}.military-card summary{font-size:14px;cursor:pointer}.military-card summary small{font-size:11px;color:var(--course-topic-muted);margin-left:10px}.military-card__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(43px,1fr));gap:7px;margin-top:18px}.military-card__grid button{position:relative;padding:8px 3px;min-height:36px}.military-card__grid button[aria-current=step]{background:var(--course-topic-soft);border-color:var(--course-topic-blue);color:var(--course-topic-blue)}.military-card__grid small{position:absolute;right:3px;top:1px;font-size:9px}.military-source{border-top:1px solid var(--course-topic-line);padding-top:18px;margin-top:20px;font-size:11px;line-height:1.8;color:var(--course-topic-muted)}.military-source a{color:var(--course-topic-blue)}
 @media(max-width:600px){.military-question__stem{font-size:16px}.military-option{padding:12px;font-size:13px}.military-card summary small{display:block;margin:7px 0 0 18px}}
 </style>

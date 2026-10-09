@@ -34,17 +34,17 @@ test('actual practice controls distinguish single/multi, show plain question tex
   const{host,stop}=await mount(ui.Practice,props);
   try{
     const radios=host.querySelectorAll('input[type=radio]');assert.ok(radios.length>=2);assert.ok(radios[0].closest('label')?.textContent);
-    button(host,'查看答案').click();await flush();assert.match(host.textContent!,/已做 0/);assert.match(host.textContent!,/正确答案/);assert.equal(button(host,'提交答案').disabled,true);
+    button(host,'查看答案').click();await flush();assert.match(host.textContent!,/已做 0/);assert.match(host.textContent!,/正确答案/);assert.equal(host.querySelector('button[type=submit]'),null);
     button(host,'重做本题').click();const select=host.querySelector('[aria-label="题目类型"]') as HTMLSelectElement;select.value='multi';select.dispatchEvent(new Event('change',{bubbles:true}));await flush();
     assert.ok(host.querySelectorAll('input[type=checkbox]').length>=2);assert.equal(host.querySelectorAll('input[type=radio]').length,0);
-    const choice=host.querySelector('input[type=checkbox]') as HTMLInputElement;choice.click();await flush();button(host,'提交答案').click();await flush();assert.match(host.textContent!,/已做 1/);
+    const choice=host.querySelector('input[type=checkbox]') as HTMLInputElement;choice.click();await flush();assert.match(host.textContent!,/已做 0/);button(host,'提交答案').click();await flush();assert.match(host.textContent!,/已做 1/);
   }finally{stop();}
 });
 
 test('incomplete source questions identify missing fields and disable grading but allow reveal',async()=>{
   dom.localStorage.clear();const q=militaryBank.questions.find(q=>!q.options.length)!;
   const{host,stop}=await mount(ui.Practice,{accountId:'alice',selection:{section:'practice',group:q.groupId,scope:'all',kind:''}});
-  try{const card=host.querySelector(`[data-question-id="${q.id}"]`) as HTMLButtonElement;assert.ok(card);card.click();await flush();assert.match(host.textContent!,/缺少选项/);assert.match(host.textContent!,/缺少答案/);assert.equal(button(host,'提交答案').disabled,true);button(host,'查看答案').click();await flush();assert.match(host.textContent!,/已做 0/);}finally{stop();}
+  try{const card=host.querySelector(`[data-question-id="${q.id}"]`) as HTMLButtonElement;assert.ok(card);card.click();await flush();assert.match(host.textContent!,/缺少选项/);assert.match(host.textContent!,/缺少答案/);assert.equal(host.querySelector('button[type=submit]'),null);button(host,'查看答案').click();await flush();assert.match(host.textContent!,/已做 0/);}finally{stop();}
 });
 
 test('mobile navigation has exactly two main functions, closes on selection/Escape/backdrop and restores focus; desktop Tab exits',async()=>{
@@ -144,5 +144,46 @@ test('the sidebar keeps only the two module functions on both practice and resou
     await router.push('/military?section=resources&kind=真题');await flush();
     assert.deepEqual(links(),['选择题刷题','资料广场']);
     assert.equal(host.querySelector('[data-section="resources"]')?.getAttribute('aria-current'),'page');
+  }finally{stop();}
+});
+
+
+for(const answer of ['A','B'])test(`single option ${answer} immediately grades once and shows semantic color feedback`,async()=>{
+  dom.localStorage.clear();const{host,stop}=await mount(ui.Practice,{accountId:'instant',selection:{section:'practice',group:'ch1',scope:'all',kind:''}});
+  try{
+    assert.equal(host.querySelector('button[type=submit]'),null);
+    (host.querySelector(`input[value="${answer}"]`) as HTMLInputElement).click();await flush();
+    assert.match(host.textContent!,/已做 1/);
+    const panel=host.querySelector('[aria-label="答案与解析"]')!;
+    assert.ok(panel);assert.match(panel.textContent!,answer==='A'?/回答正确/:/回答错误/);
+    assert.match(panel.textContent!,/国防的主体/);
+    assert.ok(panel.classList.contains(answer==='A'?'military-answer--correct':'military-answer--incorrect'));
+    assert.ok(host.querySelector('input[value="A"]')!.closest('label')!.classList.contains('military-option--correct'));
+    if(answer==='B')assert.ok(host.querySelector('input[value="B"]')!.closest('label')!.classList.contains('military-option--incorrect'));
+    assert.equal((host.querySelector('fieldset') as HTMLFieldSetElement).disabled,true);
+    // Dispatch a duplicate event without happy-dom clicking through a disabled fieldset.
+    (host.querySelector(`input[value="${answer}"]`) as HTMLInputElement).dispatchEvent(new Event('change',{bubbles:true}));await flush();
+    assert.match(panel.textContent!,answer==='A'?/回答正确/:/回答错误/);assert.match(host.textContent!,/已做 1/);
+    button(host,'重做本题').click();await flush();assert.equal(host.querySelector('[aria-label="答案与解析"]'),null);
+    (host.querySelector('input[value="A"]') as HTMLInputElement).click();await flush();assert.match(host.textContent!,/正确率 100%/);assert.match(host.textContent!,/错题 0/);
+    button(host,'下一题').click();await flush();assert.equal(host.querySelector('[aria-label="答案与解析"]'),null);assert.equal(host.querySelectorAll('.military-option--correct,.military-option--incorrect').length,0);
+  }finally{stop();}
+});
+
+test('multi options remain editable and ungraded until explicit submission, then show error colors',async()=>{
+  dom.localStorage.clear();const{host,stop}=await mount(ui.Practice,{accountId:'instant-multi',selection:{section:'practice',group:'ch1',scope:'all',kind:''}});
+  try{
+    const type=host.querySelector('[aria-label="题目类型"]') as HTMLSelectElement;type.value='multi';type.dispatchEvent(new Event('change',{bubbles:true}));await flush();
+    (host.querySelector('input[value="A"]') as HTMLInputElement).click();await flush();
+    assert.match(host.textContent!,/已做 0/);assert.equal(host.querySelector('[aria-label="答案与解析"]'),null);
+    assert.equal((host.querySelector('fieldset') as HTMLFieldSetElement).disabled,false);assert.equal(button(host,'提交答案').disabled,false);
+    button(host,'提交答案').click();await flush();
+    assert.match(host.textContent!,/回答错误/);assert.match(host.textContent!,/已做 1/);assert.match(host.textContent!,/错题 1/);
+    assert.ok(host.querySelector('[aria-label="答案与解析"]')!.classList.contains('military-answer--incorrect'));
+    assert.ok(host.querySelector('input[value="B"]')!.closest('label')!.classList.contains('military-option--correct'));
+    button(host,'重做本题').click();await flush();
+    for(const value of ['A','B','C','D']){(host.querySelector(`input[value="${value}"]`) as HTMLInputElement).click();await flush();}
+    assert.match(host.textContent!,/错题 1/);assert.equal(host.querySelector('[aria-label="答案与解析"]'),null);
+    button(host,'提交答案').click();await flush();assert.match(host.textContent!,/回答正确/);assert.match(host.textContent!,/已做 1/);assert.match(host.textContent!,/错题 0/);
   }finally{stop();}
 });
