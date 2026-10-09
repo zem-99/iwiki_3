@@ -30,6 +30,7 @@ page.run('private', 'shared', 'Secret title', 'private', 'owner', 1, null);
 page.run('group-page', 'group', 'Group secret title', 'public', 'owner', 1, null);
 page.run('draft', 'shared', 'Draft secret title', 'public', 'owner', 0, null);
 page.run('deleted', 'shared', 'Deleted secret title', 'public', 'owner', 1, '2026-01-02');
+db.prepare("UPDATE research_meetings SET valid_until='2999-12-31'").run();
 
 const app = express();
 app.use(express.json());
@@ -59,9 +60,16 @@ const topicBody = (extra: Record<string, unknown> = {}) => ({
   hash: '#/teacher/wu', title: '导师介绍', content: '真实讨论', quote: '引用的正文', ...extra,
 });
 
-test('reserved research module interfaces require login and expose only explicit empty modules',async()=>{
+test('research meetings expose seeded schedules while other reserved modules remain empty',async()=>{
   assert.equal((await call('/topics/research/modules/meetings','')).status,401);
-  for(const [id,title] of [['meetings','组会橱窗'],['groups','科研组'],['materials','科研宣传资料']]) {
+  const meetings=await call('/topics/research/modules/meetings','reader');
+  assert.equal(meetings.status,200);
+  assert.equal(meetings.json.module.status,'available');
+  assert.equal(meetings.json.module.items.length,2);
+  assert.equal(meetings.json.module.items[0].title,'26秋季 第一次大组会');
+  assert.equal(meetings.json.module.items[1].title,'2026秋季学期 智能服务小分队组会');
+  assert.equal('createdByUserId' in meetings.json.module.items[0],false);
+  for(const [id,title] of [['groups','科研组'],['materials','科研宣传资料']]) {
     const result=await call(`/topics/research/modules/${id}`,'reader');
     assert.equal(result.status,200);
     assert.deepEqual(result.json,{module:{id,title,status:'reserved',items:[]}});

@@ -8,15 +8,18 @@ import {
   listTopicDiscussions, setTopicDiscussionResolved, topicCommentForClient,
 } from '../services/topic-discussions.js';
 import { listQaQuestions, queryQaQuestions, QA_QUESTION_LIMIT } from '../services/qa-questions.js';
+import { db } from '../db/init.js';
+import { listPublicResearchMeetings } from '../services/research-meetings.js';
 
 const router = Router();
 
-// Reserved, authenticated integration points; publication and data contracts await the PRD.
+// Authenticated integration points. Only public meeting schedules are available today.
 router.get('/topics/research/modules/:module', authMiddleware, (req, res) => {
   const titles: Record<string,string> = {meetings:'组会橱窗',groups:'科研组',materials:'科研宣传资料'};
   const id = req.params.module;
   if (!Object.hasOwn(titles,id)) { res.status(404).json({error:'科研栏目不存在'}); return; }
-  res.json({module:{id,title:titles[id],status:'reserved',items:[]}});
+  const items = id === 'meetings' ? listPublicResearchMeetings(db) : [];
+  res.json({module:{id,title:titles[id],status:id === 'meetings' ? 'available' : 'reserved',items}});
 });
 
 router.get('/qa/questions', authMiddleware, (req, res) => {

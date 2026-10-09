@@ -47,8 +47,9 @@ async function receiveTopicMessage(event: MessageEvent) {
       if (data.action === 'research-module') {
         if (topic !== 'research' || !['meetings','groups','materials'].includes(data.module)) throw new Error('科研栏目不存在');
         const response = await api.getResearchModule(data.module as ResearchModuleId);
-        // Only public module metadata crosses the opaque-origin frame boundary.
-        const module = {id:data.module,title:response.module.title,status:response.module.status,items:[]};
+        const module = response.module.status === 'available'
+          ? {id:data.module,title:response.module.title,status:response.module.status,items:response.module.items}
+          : {id:data.module,title:response.module.title,status:response.module.status,items:[]};
         target.postMessage({type:'iwiki-discussion-response',requestId:data.requestId,result:{module}},'*');
         return;
       }
