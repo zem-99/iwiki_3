@@ -158,6 +158,37 @@
 2. 全程保持 DevTools 的 Console / Network（勾选 Preserve log）打开；若出现异常，**先保存 Console 报错与失败请求（URL + 状态码）再回滚** —— 上一轮就是因为没拿到登录态网页的这两份信息，才只能整批回滚并留下未定位的根因。
 3. 后端侧可对照 `/iwiki-api/health` 与 `GET /iwiki-api/course-resources/context?spaceId=<课程根空间>` 的响应码。
 
+### 2026-10-09 线上事故：课程文档页永挂「正在加载课程资料…」
+
+部署两阶段后，从年级页点课程卡进入课程文档页时永远停在「正在加载课程资料…」。
+
+**根因**在阶段一改写的 `PageView.vue` 的详情触发 watch：
+
+```ts
+watch([() => courseContext.value?.courseId, courseLibraryId], ([id, libraryId]) => {
+  if (id && libraryId) void courseState.loadCourse(id);
+});           // ← 缺 { immediate: true }
+```
+
+悬停预取命中时，`peekCourseContext` 在**组件 setup 期间**就把 `courseContext` 同步赋值，
+等这个 watch 注册时两个数据源已经是终值 —— 不再发生任何「变化」→ watch 永不触发 →
+`GET /courses/:id` 永远发不出去 → `detail` 恒为 null → `pending` 恒为真。
+
+- 旧代码的第二个数据源是 `courseState.library`（异步到达），所以总能触发一次；
+  `useCourseLibrary` 内部的 `loadLibrary` watch 一直带着 `{ immediate: true }`，那才是正确范式 —— 这次改写漏掉了它。
+- **为什么本地端到端没拦住**：`scripts/measure-navigation.mjs` 的课程页等待条件是
+  `!!document.querySelector('.course-document')`，而 **pending 骨架也渲染这个类**，于是“第二次进入 11ms”是把「骨架出现」当成了「内容出现」的假通过。
+- **为什么不是后端**：干净浏览器里复现同一条链路，`context` 200（courseId/kind 正确）、`GET /courses/:id` 200（22.9 KB 完整）、全部请求 200，页面正常渲染。
+- Network 里的 **304 是干扰项**：Express 的 ETag 协商缓存，浏览器会自动与缓存合并后以 200 交给 JS，与本次故障无关。
+
+处理：
+
+1. watch 加 `{ immediate: true }`，让「注册时上下文已就位」和「上下文稍后到达」两条路径都成立。
+2. 结构化课程视图补上错误可见性：`:pending="!currentCourse && !error"`，并把 `courseState.error` 并入 `notice` —— 详情取不到时显示错误而不是永远转圈（这次故障被掩盖这么久，正是这个盲区）。
+3. 修掉 e2e 的假通过：课程页等待条件改为「内容上屏 **且** 无『正在加载课程资料』提示」。
+
+验证（本地全栈，诚实判据）：第一次进课程卡 138 ms、第二次 20 ms（此前 11 ms 是骨架）；资料广场 43 ms、悬停预热后 3 ms；前端 176 例 174 过不变。
+
 ### 已知边界
 
 - 广场首屏在 480 份资料下仍有 ~46 ms 服务端成本（按资料数线性但不含重复读库）；

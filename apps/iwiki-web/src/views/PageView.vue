@@ -144,10 +144,16 @@ watch([() => route.params.spaceId, () => route.params.pageId], () => {
  * 而 `getCourse` 只需要 courseId，libraryId 仅用于一致性校验——它在 `/context`
  * 回来时就已知。改成一等 context 到达就发，省掉一整个串行往返。
  * 代价：库快照未到前 `downloadableIds` 为空，多选框会有约一个往返的禁用态。
+ *
+ * `immediate: true` 必须有：悬停预取命中时 `courseContext` 在 setup 期间就被同步
+ * 赋值（peekCourseContext 命中），等 watch 注册时两个数据源已经是终值——没有
+ * `immediate` 就再也不会触发，`getCourse` 永远发不出去，页面永挂
+ * 「正在加载课程资料…」（2026-10-09 线上事故根因）。loadLibrary 的内部 watch
+ * 一直带着 immediate，因此库快照从未受此影响；那才是正确范式。
  */
 watch([() => courseContext.value?.courseId, courseLibraryId], ([id, libraryId]) => {
   if (id && libraryId) void courseState.loadCourse(id);
-});
+}, { immediate: true });
 watch(() => courseState.teachers.value, async teachers => {
   const generation = ++teacherGeneration, context = courseLibraryId.value;
   const mappings: Record<string,string> = {};
@@ -2203,7 +2209,7 @@ function formatReadTime(readAt: string): string {
           >
           <p v-if="courseContextLoading" class="doc-article__loading" role="status">正在确认文档内容…</p>
           <p v-else-if="courseContextError" class="doc-article__loading" role="alert">文档内容加载失败，请刷新重试。</p>
-          <CourseDocumentContent v-else-if="isRegisteredCourse && displayCourse" :course="displayCourse" :focused-kind="courseResourceRoute.focusedKind.value" :root-space-id="courseContext?.library?.rootSpaceId" @focus-kind-changed="courseResourceRoute.setFocusedKind" @view-changed="scheduleToc" :teachers="courseState.teachers.value" :resources="courseState.resources.value" :space-id="courseSpaceId" :teacher-space-ids="teacherSpaceIds" :selected-ids="courseState.selection.value.selectedIds" :downloadable-ids="courseState.downloadableIds.value" :year-options="courseState.yearOptions.value" :filters="courseState.filters.value" :notice="courseState.selection.value.notice || courseState.downloadNotice.value || undefined" :index-sync="courseState.indexSync.value ?? undefined" :pending="!courseState.currentCourse.value" @filters-changed="courseState.setFilters" @toggle-resource="courseState.toggleResource" @clear-selection="courseState.clearSelection" @download="downloadCourseResources" @report="beginReport" @open-document="openCourseResource" />
+          <CourseDocumentContent v-else-if="isRegisteredCourse && displayCourse" :course="displayCourse" :focused-kind="courseResourceRoute.focusedKind.value" :root-space-id="courseContext?.library?.rootSpaceId" @focus-kind-changed="courseResourceRoute.setFocusedKind" @view-changed="scheduleToc" :teachers="courseState.teachers.value" :resources="courseState.resources.value" :space-id="courseSpaceId" :teacher-space-ids="teacherSpaceIds" :selected-ids="courseState.selection.value.selectedIds" :downloadable-ids="courseState.downloadableIds.value" :year-options="courseState.yearOptions.value" :filters="courseState.filters.value" :notice="courseState.selection.value.notice || courseState.downloadNotice.value || courseState.error.value || undefined" :index-sync="courseState.indexSync.value ?? undefined" :pending="!courseState.currentCourse.value && !courseState.error.value" @filters-changed="courseState.setFilters" @toggle-resource="courseState.toggleResource" @clear-selection="courseState.clearSelection" @download="downloadCourseResources" @report="beginReport" @open-document="openCourseResource" />
           <p v-else-if="isRegisteredCourse" class="doc-article__loading" :role="!courseContext?.library || courseState.error.value ? 'alert' : 'status'">{{ !courseContext?.library ? '课程资源库不可用，课程索引保持只读。' : courseState.error.value || '正在加载课程资料…' }}</p>
           <p v-else-if="resolving && !page.content" class="doc-article__loading">正在加载文档…</p>
           <CanvasViewer v-else-if="page.pageType === 'canvas'" :config="page.pageConfig" />

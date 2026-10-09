@@ -256,13 +256,13 @@ async function main() {
   const byText = (text, scope, wait) => ({ kind: 'click', text, scope, wait });
   const clickSteps = [
     byText('大一', '.course-library__grades', `!!document.querySelector('.course-card')`),
-    byText('C语言程序设计1', '.course-library__courses', `!!document.querySelector('.course-document')`),
+    byText('C语言程序设计1', '.course-library__courses', `!!document.querySelector('.course-document') && ![...document.querySelectorAll('.course-document__notice')].some(el => el.textContent.includes('正在加载课程资料'))`),
     byText('课程资源', '.course-document__breadcrumbs', `!!document.querySelector('.course-library__grades')`),
     // 注意：加载态本身也用 .plaza__empty（"正在整理资料列表…"），必须等到真实列表或空态标题
     byText('资料广场', '.course-navigation__items', `!!document.querySelector('.plaza__rows') || !!document.querySelector('.plaza__empty h3')`),
     byText('课程资料', '.course-navigation__items', `!!document.querySelector('.course-library__grades')`),
     byText('大一', '.course-library__grades', `!!document.querySelector('.course-card')`),
-    byText('C语言程序设计1', '.course-library__courses', `!!document.querySelector('.course-document')`),
+    byText('C语言程序设计1', '.course-library__courses', `!!document.querySelector('.course-document') && ![...document.querySelectorAll('.course-document__notice')].some(el => el.textContent.includes('正在加载课程资料'))`),
   ];
 
   console.log(`\n环境：${origin}${dist ? '（本地全栈）' : ''}`);
