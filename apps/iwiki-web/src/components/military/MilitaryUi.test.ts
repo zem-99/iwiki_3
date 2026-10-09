@@ -25,7 +25,7 @@ const bundle=await build({stdin:{contents:"export {default as Practice} from './
 const ui=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 const flush=async()=>{await new Promise(resolve=>setImmediate(resolve));await nextTick();};
 function button(host:Element,text:string){const result=Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.trim()===text);assert.ok(result,`missing button ${text}`);return result;}
-async function mount(component:any,props:any){const host=document.createElement('div');document.body.append(host);const app=createApp({render:()=>h(component,props)});const router=createRouter({history:createMemoryHistory(),routes:[{path:'/military',component:{render:()=>null}}]});await router.push('/military');app.use(router);app.mount(host);await flush();return{host,stop:()=>{app.unmount();host.remove();}};}
+async function mount(component:any,props:any){const host=document.createElement('div');document.body.append(host);const app=createApp({render:()=>h(component,props)});const router=createRouter({history:createMemoryHistory(),routes:[{path:'/military',component:{render:()=>null}}]});await router.push('/military');app.use(router);app.mount(host);await flush();return{host,router,stop:()=>{app.unmount();host.remove();}};}
 const item:MilitaryResource={id:'r1',title:'复习提纲',kind:'复习笔记',year:2026,note:'原件',originalName:'notes.pdf',mime:'application/pdf',sizeBytes:1024,authorId:'alice',authorName:'Alice',createdAt:'2026-10-08T08:00:00Z',updatedAt:'2026-10-08T08:00:00Z',version:1,canManage:true,previewable:true};
 const client=(overrides:Partial<MilitaryClient>={}):MilitaryClient=>({listResources:async()=>[item],upload:async()=>({id:'receipt',originalName:'notes.pdf',mime:'application/pdf',sizeBytes:1024}),register:async()=>item,update:async()=>({...item,version:2}),remove:async()=>{},file:async()=>new Blob(['pdf'],{type:'application/pdf'}),...overrides});
 
@@ -110,4 +110,39 @@ for(const outcome of ['success','failure'] as const)test(`cancelled delayed dele
 test('a failed deletion error is cleared when its confirmation is cancelled and another resource is opened',async()=>{
   const other={...item,id:'r2',title:'第二份资料'};const{host,stop}=await mount(ui.Resources,{accountId:'alice',selection:{section:'resources',group:militaryBank.groups[0].id,scope:'all',kind:''},client:client({listResources:async()=>[item,other],remove:async()=>{throw Error('第一份删除失败');}})});
   try{button(host.querySelectorAll('article')[0],'移除').click();await flush();button(document.body,'确认移除').click();await flush();assert.match(document.querySelector('[aria-labelledby="military-delete-title"]')!.textContent!,/第一份删除失败/);button(document.body,'取消').click();await flush();button(host.querySelectorAll('article')[1],'移除').click();await flush();const dialog=document.querySelector('[aria-labelledby="military-delete-title"]')!;assert.match(dialog.textContent!,/第二份资料/);assert.doesNotMatch(dialog.textContent!,/第一份删除失败/);assert.equal(button(dialog,'确认移除').disabled,false);}finally{stop();}
+});
+
+
+test('practice chapter and wrong-review controls in content route to the selected bank and preserve scope',async()=>{
+  dom.localStorage.clear();
+  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/military',component:{render:()=>null}}]});
+  await router.push('/military?section=practice&group=ch1&scope=all');
+  const host=document.createElement('div');document.body.append(host);
+  const app=createApp({render:()=>h(ui.Practice,{accountId:'alice',selection:{section:'practice',group:router.currentRoute.value.query.group||'ch1',scope:router.currentRoute.value.query.scope||'all',kind:''}})});
+  app.use(router);app.mount(host);await flush();
+  try{
+    const group=host.querySelector('[aria-label="章节或试卷"]') as HTMLSelectElement;
+    assert.ok(group,'bank selection must be available in the main content');
+    group.value='paperA';group.dispatchEvent(new Event('change',{bubbles:true}));await flush();
+    assert.equal(router.currentRoute.value.query.group,'paperA');assert.match(host.querySelector('h1')!.textContent!,/A卷/);
+    const wrong=Array.from(host.querySelectorAll('a')).find(a=>a.textContent==='错题复习');assert.ok(wrong);wrong.click();await flush();
+    assert.equal(router.currentRoute.value.query.scope,'wrong');assert.equal(router.currentRoute.value.query.group,'paperA');assert.match(host.textContent!,/当前筛选下没有错题/);
+    group.value='ch2';group.dispatchEvent(new Event('change',{bubbles:true}));await flush();
+    assert.equal(router.currentRoute.value.query.group,'ch2');assert.equal(router.currentRoute.value.query.scope,'wrong');
+    const all=Array.from(host.querySelectorAll('a')).find(a=>a.textContent==='全部练习');assert.ok(all);all.click();await flush();
+    assert.equal(router.currentRoute.value.query.scope,'all');assert.ok(host.querySelector('.military-question'));
+    router.back();await flush();assert.equal(router.currentRoute.value.query.scope,'wrong');assert.match(host.textContent!,/当前筛选下没有错题/);
+    router.back();await flush();assert.equal(router.currentRoute.value.query.group,'paperA');assert.match(host.querySelector('h1')!.textContent!,/A卷/);
+  }finally{app.unmount();host.remove();}
+});
+
+test('the sidebar keeps only the two module functions on both practice and resource deep links',async()=>{
+  const{host,router,stop}=await mount(ui.Navigation,{});
+  try{
+    const links=()=>Array.from(host.querySelectorAll('nav a')).map(a=>a.textContent?.trim());
+    assert.deepEqual(links(),['选择题刷题','资料广场']);
+    await router.push('/military?section=resources&kind=真题');await flush();
+    assert.deepEqual(links(),['选择题刷题','资料广场']);
+    assert.equal(host.querySelector('[data-section="resources"]')?.getAttribute('aria-current'),'page');
+  }finally{stop();}
 });

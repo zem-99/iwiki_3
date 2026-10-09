@@ -19,7 +19,7 @@ const preview=ref<MilitaryResource|null>(null);
 const previewDialog=ref<HTMLElement|null>(null),deleteDialog=ref<HTMLElement|null>(null);
 const previewModal=useOrganizationModal(()=>preview.value!==null,previewDialog,()=>preview.value=null);
 const deleteModal=useOrganizationModal(()=>pendingDelete.value!==null,deleteDialog,state.closeDelete);
-const heading=computed(()=>props.selection.kind||'军理资料库');
+const heading=computed(()=>props.selection.kind||'资料广场');
 watch(()=>props.accountId,()=>{preview.value=null;search.value='';appliedSearch.value='';},{flush:'sync'});
 watch(()=>[props.selection.kind,appliedSearch.value],()=>{preview.value=null;});
 function kindChanged(event:Event){const kind=(event.target as HTMLSelectElement).value;void router.push({path:'/military',query:{section:'resources',...(kind?{kind}:{})}});}
@@ -29,7 +29,7 @@ async function confirmDelete(){const selected=pendingDelete.value;if(!selected)r
 </script>
 <template>
   <section class="military-page" aria-label="军理资料库">
-    <header class="military-heading"><div><p class="military-eyebrow">军理学习 / 资料上传</p><h1>{{ heading }}</h1></div><button type="button" class="military-primary" @click="state.openForm()">上传资料</button></header>
+    <header class="military-heading"><div><p class="military-eyebrow">军理学习 / 资料广场</p><h1>{{ heading }}</h1></div><button type="button" class="military-primary" @click="state.openForm()">上传资料</button></header>
     <form class="military-toolbar" @submit.prevent="appliedSearch=search.trim()"><label>资料类型<select aria-label="筛选资料类型" :value="selection.kind" @change="kindChanged"><option value="">全部资料</option><option v-for="kind in MILITARY_KINDS" :key="kind" :value="kind">{{ kind }}</option></select></label><label class="military-search">搜索资料<input v-model="search" aria-label="搜索资料" type="search" maxlength="200" placeholder="标题、说明或文件名"></label><button type="submit">搜索</button></form>
     <p v-if="notice" class="military-muted" role="status">{{ notice }}</p>
     <p v-if="loading" class="military-muted" role="status">正在加载资料…</p>

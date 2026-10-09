@@ -254,7 +254,7 @@ function logout() {
         <nav class="wiki-header__course-crumbs"  :aria-label="militaryShell ? '军理位置' : organizationShell ? '组织工作位置' : '课程位置'">
           <span class="wiki-header__course-context">知识空间</span><span class="wiki-header__course-context wiki-header__course-sep">/</span>
           <RouterLink :to="militaryShell ? { name: 'military' } : organizationShell ? { name: 'student-work' } : { name: 'space', params: { spaceId: courseRootSpaceId } }" class="wiki-header__course-root">{{ militaryShell ? '军理学习' : organizationShell ? '组织工作传承库' : '课程教学资源库' }}</RouterLink><span class="wiki-header__course-sep">/</span>
-          <strong v-if="militaryShell">{{ route.query.section==='resources' ? '资料上传' : route.query.scope==='wrong' ? '错题复习' : '选择题刷题' }}</strong>
+          <strong v-if="militaryShell">{{ route.query.section==='resources' ? '资料广场' : route.query.scope==='wrong' ? '错题复习' : '选择题刷题' }}</strong>
           <strong v-else-if="organizationShell">{{ { plans: '策划案', methods: '工作方法', notices: '注意事项', media: '影像记录' }[String(route.query.section) as 'plans'] || '策划案' }}</strong>
           <strong v-else>{{ route.name === 'space' && route.params.spaceId === courseRootSpaceId && route.query.view === 'plaza' ? '资料广场' : route.name === 'space' && route.params.spaceId === courseRootSpaceId ? '课程资料' : mobileTitle }}</strong>
         </nav>

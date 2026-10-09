@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useRouter } from 'vue-router';
 import { militaryBank } from '@/utils/military/bank';
 import { isGradeable } from '@/utils/military/grading';
 import { useMilitaryPractice } from '@/composables/military/useMilitaryPractice';
-import type { MilitaryQuery } from '@/composables/military/military-route';
+import { militaryRouteQuery, type MilitaryQuery } from '@/composables/military/military-route';
 import type { MilitaryProgress } from '@/types/military';
 const props=defineProps<{accountId:string;selection:MilitaryQuery}>();
 const {progress,questions,current,index,choices,revealed,result,submittedChoices,lastCorrected,warning,stats,setType,setOrder,jump,reveal,redo,submit}=useMilitaryPractice(()=>props.accountId,()=>props.selection);
 const group=computed(()=>militaryBank.groups.find(g=>g.id===props.selection.group));
+const router=useRouter();
+const categories=[{id:'chapter',title:'章节'},{id:'paper',title:'期末真题'},{id:'appendix',title:'回忆卷'}];
+function groupChanged(event:Event){void router.push({path:'/military',query:militaryRouteQuery({...props.selection,group:(event.target as HTMLSelectElement).value})});}
 const label=(index:number)=>String.fromCharCode(65+index);
 function typeChanged(event:Event){setType((event.target as HTMLSelectElement).value as MilitaryProgress['type']);}
 function orderChanged(event:Event){setOrder((event.target as HTMLSelectElement).value as MilitaryProgress['order']);}
@@ -17,7 +21,12 @@ function selectSingle(event:Event){choices.value=[(event.target as HTMLInputElem
 <template>
   <section class="military-page military-practice" aria-label="选择题刷题">
     <header class="military-heading"><div><p class="military-eyebrow">军理学习 / {{ selection.scope==='wrong'?'错题复习':'选择题刷题' }}</p><h1>{{ group?.title }}</h1></div><span class="military-muted">{{ questions.length }} 道选择题</span></header>
+    <nav class="military-scope" aria-label="练习范围">
+      <RouterLink :to="{path:'/military',query:militaryRouteQuery({...selection,scope:'all'})}" :aria-current="selection.scope==='all'?'page':undefined">全部练习</RouterLink>
+      <RouterLink :to="{path:'/military',query:militaryRouteQuery({...selection,scope:'wrong'})}" :aria-current="selection.scope==='wrong'?'page':undefined">错题复习</RouterLink>
+    </nav>
     <div class="military-toolbar">
+      <label class="military-group">章节 / 试卷<select aria-label="章节或试卷" :value="selection.group" @change="groupChanged"><optgroup v-for="category in categories" :key="category.id" :label="category.title"><option v-for="bankGroup in militaryBank.groups.filter(g=>g.category===category.id)" :key="bankGroup.id" :value="bankGroup.id">{{ bankGroup.title }} · {{ bankGroup.count }}题</option></optgroup></select></label>
       <label>题目类型<select aria-label="题目类型" :value="progress.type" @change="typeChanged"><option value="all">全部选择题</option><option value="single">仅单选</option><option value="multi">仅多选</option></select></label>
       <label>练习顺序<select aria-label="练习顺序" :value="progress.order" @change="orderChanged"><option value="sequence">顺序练习</option><option value="random">随机练习</option></select></label>
     </div>
@@ -27,7 +36,7 @@ function selectSingle(event:Event){choices.value=[(event.target as HTMLInputElem
     <p v-else-if="warning==='invalid'" class="military-warning" role="status">部分旧记录无效，已忽略无法核对的内容。</p>
     <section v-if="lastCorrected" class="military-answer" aria-label="上一道错题的答案与解析" aria-live="polite"><strong>上一道错题已答对，已从当前错题列表移除。</strong><p>第 {{ lastCorrected.number }} 题 · 正确答案：{{ lastCorrected.answer?.join('、') }}</p><p class="military-explanation">{{ lastCorrected.explanation || '原题未提供解析' }}</p></section>
     <div v-if="!current" class="military-empty">{{ selection.scope==='wrong'?'当前筛选下没有错题。可切换章节 / 试卷继续练习。':'当前筛选没有题目，请切换题目类型。' }}</div>
-    <template v-else>
+    <div v-else class="military-practice__body">
       <form class="military-question" @submit.prevent="submit">
         <fieldset :disabled="revealed||!isGradeable(current)">
           <legend><span class="military-question__type">{{ current.type==='single'?'单选题':'多选题' }} · 第 {{ current.number }} 题</span><span class="military-question__stem">{{ current.stem }}</span></legend>
@@ -46,12 +55,14 @@ function selectSingle(event:Event){choices.value=[(event.target as HTMLInputElem
       </section>
       <div class="military-pager"><button type="button" :disabled="index===0" @click="jump(index-1)">上一题</button><span>{{ index+1 }} / {{ questions.length }}</span><button type="button" :disabled="index===questions.length-1" @click="jump(index+1)">下一题</button></div>
       <details class="military-card" open><summary>答题卡 <small>点击题号跳转；● 正确，○ 错题</small></summary><nav aria-label="答题卡" class="military-card__grid"><button v-for="(question,i) in questions" :key="question.id" type="button" :data-question-id="question.id" :aria-current="i===index?'step':undefined" :aria-label="`跳转第 ${i+1} 题${progress.attempts[question.id]?(progress.attempts[question.id].correct?'，已答对':'，错题'):''}`" @click="jump(i)">{{ i+1 }}<small v-if="progress.attempts[question.id]">{{ progress.attempts[question.id].correct?'●':'○' }}</small></button></nav></details>
-    </template>
+    </div>
     <footer class="military-source">题库来源：<a :href="militaryBank.source.url" target="_blank" rel="noopener noreferrer">{{ militaryBank.source.author }}</a> · 导入 {{ militaryBank.source.importedOn }}。保留原题文本和已有解析。</footer>
   </section>
 </template>
 
 <style scoped>
+.military-scope{display:flex;gap:8px;margin-bottom:20px}.military-scope a{padding:8px 15px;border-radius:6px;color:var(--course-topic-muted);font-size:13px;text-decoration:none}.military-scope a[aria-current=page]{color:var(--course-topic-blue);background:var(--course-topic-soft);font-weight:600}.military-scope a:hover{background:var(--course-topic-wash)}.military-group{flex:1;min-width:220px}.military-group select{width:100%}@media(max-width:600px){.military-group{flex-basis:100%;min-width:0}}
+
 .military-question{margin-top:26px}.military-question fieldset{padding:0;border:0;min-width:0}.military-question legend{width:100%;padding:0;margin-bottom:18px}.military-question__type{display:block;font-size:12px;color:var(--course-topic-blue);margin-bottom:12px}.military-question__stem{display:block;font-size:18px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:600}
 .military-option{display:flex;align-items:flex-start;gap:12px;margin:10px 0;padding:14px 16px;border:1px solid var(--course-topic-line);border-radius:6px;cursor:pointer;line-height:1.8;font-size:14px;overflow-wrap:anywhere}.military-option input{margin:5px 0 0;flex:none;accent-color:var(--course-topic-blue)}.military-option--selected{background:var(--course-topic-soft);border-color:#b7caee}.military-option span{white-space:pre-wrap}.military-option strong{margin-right:6px}.military-question fieldset:disabled .military-option{cursor:default}
 .military-progress{font-size:13px;color:var(--course-topic-ink);padding-top:10px}.military-answer{margin:22px 0;padding:20px;border-left:3px solid var(--course-topic-blue);background:var(--course-topic-wash);font-size:14px;line-height:1.8}.military-explanation{white-space:pre-wrap;overflow-wrap:anywhere}.military-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:26px 0;font-size:13px;color:var(--course-topic-muted)}

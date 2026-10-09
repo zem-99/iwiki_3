@@ -12,56 +12,130 @@ export const MAX_UPLOAD = 50 * 1024 * 1024;
 export type OfficeConverter = typeof convertOfficeToPdf;
 const supported = new Set(['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.zip']);
 const activeExtension = /\.(?:exe|dll|com|scr|msi|bat|cmd|ps1|sh|js|mjs|vbs|html?|svg|jar|hta|lnk|docm|pptm|xlsm)$/i;
+type PdfToken = { value: string; start: number; end: number };
+const pdfSpace = /[\x00\t\n\f\r ]/;
+const pdfDelimiter = /[\x00\t\n\f\r ()<>\[\]{}\/%]/;
+const activePdfName = /^\/(?:JavaScript|JS|Launch|OpenAction|AA|EmbeddedFile|RichMedia|XFA)$/i;
+function pdfToken(text: string, state: { cursor: number }): PdfToken | undefined {
+  while (state.cursor < text.length) {
+    const c = text[state.cursor];
+    if (pdfSpace.test(c)) { state.cursor++; continue; }
+    if (c === '%') {
+      if (state.cursor === 0 && text.startsWith('%PDF-')) { while (state.cursor < text.length && !pdfSpace.test(text[state.cursor])) state.cursor++; }
+      else while (state.cursor < text.length && !/[\r\n]/.test(text[state.cursor])) state.cursor++;
+      continue;
+    }
+    const start = state.cursor++;
+    if (c === '(') {
+      let depth = 1;
+      while (state.cursor < text.length && depth) {
+        const next = text[state.cursor++];
+        if (next === '\\') { if (state.cursor < text.length) state.cursor++; }
+        else if (next === '(') depth++;
+        else if (next === ')') depth--;
+      }
+      if (depth) fail(400, 'PDF 字符串无效');
+      return { value: '()', start, end: state.cursor };
+    }
+    if (c === '<' && text[state.cursor] !== '<') {
+      while (state.cursor < text.length && text[state.cursor] !== '>') state.cursor++;
+      if (state.cursor === text.length) fail(400, 'PDF 字符串无效');
+      state.cursor++;
+      return { value: '<>', start, end: state.cursor };
+    }
+    if ((c === '<' || c === '>') && text[state.cursor] === c) state.cursor++;
+    else if (c === '/' || !pdfDelimiter.test(c)) while (state.cursor < text.length && !pdfDelimiter.test(text[state.cursor])) state.cursor++;
+    const raw = text.slice(start, state.cursor);
+    return { value: c === '/' ? raw.replace(/#([a-f0-9]{2})/gi, (_m, code) => String.fromCharCode(parseInt(code, 16))) : raw, start, end: state.cursor };
+  }
+}
 function passivePdf(bytes: Buffer): void {
-  const normalizeNames = (text: string) => text.replace(/#([a-f0-9]{2})/gi, (_m, code) => String.fromCharCode(parseInt(code, 16)));
-  const unsafe = (text: string) => /\/(?:JavaScript|JS|Launch|OpenAction|AA|EmbeddedFile|RichMedia|XFA)\b/i.test(normalizeNames(text));
-  const text = bytes.toString('latin1');
-  if (unsafe(text)) fail(400, '不支持包含活动内容的 PDF');
-  // Header slices and non-Flate delimiter searches advance monotonically.
-  // Flate payloads are binary: an embedded EOL + "endstream" is not a boundary.
-  let cursor = 0, headerStart = 0;
-  while (cursor < text.length) {
-    const streamStart = text.indexOf('stream', cursor);
-    if (streamStart === -1) break;
-    cursor = streamStart + 6;
-    if (streamStart > 0 && /\w/.test(text[streamStart - 1])) continue;
-    const payloadStart = text.startsWith('\r\n', cursor) ? cursor + 2 : text[cursor] === '\n' || text[cursor] === '\r' ? cursor + 1 : -1;
-    if (payloadStart === -1) continue;
-    const header = normalizeNames(text.slice(headerStart, streamStart));
-    let streamEnd: number;
-    if (/\/FlateDecode\b/.test(header)) {
-      // Only use an unambiguous direct integer. An indirect N G R reference,
-      // nested/duplicate Length entries, or other unsupported header syntax
-      // uses Flate's own EOD instead; this scanner is not an xref resolver.
-      const lengthName = /\/Length\b/g;
-      const entry = lengthName.exec(header);
-      const direct = entry && !lengthName.exec(header)
-        ? /^[ \t\r\n]*([+-]?\d+)[ \t\r\n]*(?=\/|>>)/.exec(header.slice(entry.index + entry[0].length))
-        : null;
-      const length = direct ? Number(direct[1]) : undefined;
-      if (length !== undefined && (!Number.isSafeInteger(length) || length < 0 || length > bytes.length - payloadStart)) fail(400, 'PDF 压缩内容无效或过大');
-      let decoded: Buffer, consumed: number;
+  const text = bytes.toString('latin1'), state = { cursor: 0 };
+  const binaryObjects = new Set<string>();
+  const streams: { object: string; entries: Map<string, string[]>; payload: Buffer }[] = [];
+  let previous: string[] = [], object = '', dictionary: string[] = [], dictionaryDepth = 0;
+  let decodedTotal = 0;
+  const inspect = (value: string) => {
+    if (activePdfName.test(value)) fail(400, '不支持包含活动内容的 PDF');
+    // Ciphertext is not inspectable. A reading copy must be decrypted before
+    // upload; this validator never treats an encryption flag as permission to skip.
+    if (value === '/Encrypt') fail(400, '不支持加密 PDF，请先解密后上传');
+    previous.push(value); if (previous.length > 4) previous.shift();
+    if (/^\/(?:FontFile[23]?|ICCBased)$/.test(previous[0] ?? '') && /^\d+$/.test(previous[1] ?? '') && /^\d+$/.test(previous[2] ?? '') && previous[3] === 'R') binaryObjects.add(previous[1] + ' ' + previous[2]);
+  };
+  const inspectPayload = (payload: Buffer) => {
+    const source = payload.toString('latin1'), position = { cursor: 0 }; previous = [];
+    for (let token = pdfToken(source, position); token; token = pdfToken(source, position)) inspect(token.value);
+  };
+  while (state.cursor < text.length) {
+    const token = pdfToken(text, state); if (!token) break;
+    inspect(token.value);
+    if (token.value === 'obj' && /^\d+$/.test(previous[previous.length - 3] ?? '') && /^\d+$/.test(previous[previous.length - 2] ?? '')) object = previous[previous.length - 3] + ' ' + previous[previous.length - 2];
+    if (token.value === '<<') { if (dictionaryDepth === 0) dictionary = []; dictionaryDepth++; }
+    if (dictionaryDepth > 0) dictionary.push(token.value);
+    if (token.value === '>>') dictionaryDepth--;
+    if (token.value !== 'stream') continue;
+    const payloadStart = text.startsWith('\r\n', state.cursor) ? state.cursor + 2 : text[state.cursor] === '\n' || text[state.cursor] === '\r' ? state.cursor + 1 : -1;
+    if (payloadStart === -1 || dictionaryDepth !== 0 || dictionary[0] !== '<<' || dictionary.at(-1) !== '>>') fail(400, 'PDF 流结构无效');
+    // Read only the stream dictionary's own entries. Nested DecodeParms names
+    // cannot change its Type/Subtype/Filter or provide a false Length.
+    const entries = new Map<string, string[]>(); let depth = 0;
+    for (let i = 0; i < dictionary.length; i++) {
+      const value = dictionary[i];
+      if (value === '<<' || value === '[') depth++;
+      else if (value === '>>' || value === ']') depth--;
+      else if (depth === 1 && value.startsWith('/')) {
+        if (entries.has(value)) fail(400, 'PDF 流字典重复条目');
+        let end = i + 1, nested = 0;
+        for (; end < dictionary.length; end++) {
+          const next = dictionary[end];
+          if (nested === 0 && (next === '>>' || next.startsWith('/')) && end > i + 1) break;
+          if (next === '<<' || next === '[') nested++;
+          else if (next === '>>' || next === ']') { if (!nested) break; nested--; }
+        }
+        entries.set(value, dictionary.slice(i + 1, end)); i = end - 1;
+      }
+    }
+    const lengthValue = entries.get('/Length');
+    const length = lengthValue?.length === 1 && /^[+-]?\d+$/.test(lengthValue[0]) ? Number(lengthValue[0]) : undefined;
+    if (length !== undefined && (!Number.isSafeInteger(length) || length < 0 || length > bytes.length - payloadStart)) fail(400, 'PDF 压缩内容无效或过大');
+    const filters = entries.get('/Filter') ?? [], flate = filters.length === 1 && filters[0] === '/FlateDecode';
+    const type = entries.get('/Type')?.[0], subtype = entries.get('/Subtype')?.[0];
+    const image = type !== '/ObjStm' && subtype === '/Image';
+    let payload: Buffer, payloadEnd: number;
+    if (flate) {
+      let consumed: number;
       try {
-        // Node's info result includes actual input consumption. For unresolved
-        // lengths zlib stops at EOD, so no marker retries or suffix re-inflation
-        // are needed. Keep original Buffer bytes, including literal #xx.
+        // Flate EOD resolves indirect lengths without repeated suffix inflation;
+        // the original encoded Buffer is never normalized or rewritten.
         const result = inflateSync(bytes.subarray(payloadStart, length === undefined ? bytes.length : payloadStart + length), { maxOutputLength: 16 * 1024 * 1024, info: true }) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
-        decoded = result.buffer; consumed = result.engine.bytesWritten;
+        payload = result.buffer; consumed = result.engine.bytesWritten;
       } catch { fail(400, 'PDF 压缩内容无效或过大'); }
       if (!Number.isSafeInteger(consumed) || consumed <= 0 || (length !== undefined && consumed !== length)) fail(400, 'PDF 压缩内容无效或过大');
-      // ISO 32000-1 7.3.8.2: Length counts encoded bytes; an optional EOL
-      // before endstream is outside that extent. Verify only this exact endpoint.
-      const payloadEnd = payloadStart + consumed;
-      streamEnd = text.startsWith('\r\n', payloadEnd) ? payloadEnd + 2 : text[payloadEnd] === '\r' || text[payloadEnd] === '\n' ? payloadEnd + 1 : payloadEnd;
-      if (!text.startsWith('endstream', streamEnd) || !/[\s/<>\[\](){}%]|^$/.test(text[streamEnd + 9] ?? '')) fail(400, 'PDF 压缩内容无效或过大');
-      if (unsafe(decoded.toString('latin1'))) fail(400, '不支持包含活动内容的 PDF');
+      decodedTotal += payload.length;
+      if (decodedTotal > 200 * 1024 * 1024) fail(400, 'PDF 压缩内容无效或过大');
+      payloadEnd = payloadStart + consumed;
     } else {
-      streamEnd = text.indexOf('endstream', payloadStart);
-      while (streamEnd !== -1 && text[streamEnd - 1] !== '\n' && text[streamEnd - 1] !== '\r') streamEnd = text.indexOf('endstream', streamEnd + 9);
-      if (streamEnd === -1) break;
+      if (type === '/ObjStm' && filters.length) fail(400, 'PDF 对象流过滤器不受支持');
+      // Opaque bytes require an exact extent; searching for endstream inside
+      // JPEG/font data can mistake a random byte sequence for PDF syntax.
+      if (length === undefined && image) fail(400, 'PDF 二进制流长度无法验证');
+      payloadEnd = length === undefined ? text.indexOf('endstream', payloadStart) : payloadStart + length;
+      if (length === undefined) while (payloadEnd !== -1 && text[payloadEnd - 1] !== '\n' && text[payloadEnd - 1] !== '\r') payloadEnd = text.indexOf('endstream', payloadEnd + 9);
+      if (payloadEnd === -1) fail(400, 'PDF 流结构无效');
+      payload = bytes.subarray(payloadStart, payloadEnd);
     }
-    cursor = streamEnd + 9;
-    headerStart = cursor;
+    const streamEnd = text.startsWith('\r\n', payloadEnd) ? payloadEnd + 2 : text[payloadEnd] === '\r' || text[payloadEnd] === '\n' ? payloadEnd + 1 : payloadEnd;
+    if (!text.startsWith('endstream', streamEnd) || (text[streamEnd + 9] !== undefined && !pdfDelimiter.test(text[streamEnd + 9]))) fail(400, 'PDF 压缩内容无效或过大');
+    if (!image && type !== '/XRef') streams.push({ object, entries, payload });
+    state.cursor = streamEnd + 9; dictionary = []; previous = [];
+  }
+  // Object streams contain PDF dictionaries, even when someone adds a fake
+  // font/image marker. Inspect them first to discover compressed font/color-profile refs.
+  for (const stream of streams) if (stream.entries.get('/Type')?.[0] === '/ObjStm') inspectPayload(stream.payload);
+  for (const stream of streams) {
+    if (stream.entries.get('/Type')?.[0] === '/ObjStm' || binaryObjects.has(stream.object)) continue;
+    inspectPayload(stream.payload);
   }
 }
 function passiveArchive(bytes: Buffer, budget = { size: 0 }, depth = 0): void {

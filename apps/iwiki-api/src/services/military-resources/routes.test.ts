@@ -346,3 +346,49 @@ test('PDF binary stream extent rejects inconsistent Length/EOD and missing endpo
     assert.equal(readdirSync(f.root).length, 0);
   } finally { await f.close(); }
 });
+
+function binaryPdf(dictionary: string, payload: Buffer, following = ''): Buffer {
+  return Buffer.concat([Buffer.from(`%PDF-1.7\n1 0 obj << ${dictionary} /Length ${payload.length} >>\nstream\n`), payload, Buffer.from(`\nendstream\nendobj\n${following}\n%%EOF`)]);
+}
+test('PDF JPEG payload action-like bytes and delimiter decoys preserve original and preview bytes', async () => {
+  const payload = Buffer.from('\xff\xd8binary/JS\x00/AA\nendstream\n/Launch\xff\xd9', 'latin1');
+  const source = binaryPdf('/Type /XObject /Subtype /Image /Filter /DCTDecode', payload), f = await fixture();
+  try {
+    const response = await f.upload('scan.pdf', source); assert.equal(response.status, 201);
+    const record = await (await f.register((await response.json()).id)).json();
+    for (const endpoint of ['file', 'preview']) { const download = await f.call('/resources/' + record.id + '/' + endpoint); assert.equal(download.status, 200); assert.deepEqual(Buffer.from(await download.arrayBuffer()), source); }
+  } finally { await f.close(); }
+});
+test('PDF embedded font program action-like bytes preserve converted and cached preview bytes', async () => {
+  const program = Buffer.from('\x00\x01font/AA\x00/JS\x00/Launch #41', 'latin1');
+  const source = binaryPdf('/Filter /FlateDecode /Length1 ' + program.length, deflateSync(program, { level: 0 }), '2 0 obj << /Type /FontDescriptor /FontFile2 1 0 R >> endobj'); let available = true;
+  const f = await fixture(async () => available ? { ok: true, pdf: source } : { ok: false });
+  try {
+    assert.equal((await f.upload('font.pdf', source)).status, 201);
+    const record = await f.resource('font.docx', office());
+    for (let i = 0; i < 2; i++) { const preview = await f.call('/resources/' + record.id + '/preview'); assert.equal(preview.status, 200); assert.deepEqual(Buffer.from(await preview.arrayBuffer()), source); available = false; }
+  } finally { await f.close(); }
+});
+test('PDF literal strings hex strings and comments are data rather than executable names', async () => {
+  const source = Buffer.from('%PDF-1.7\n% /JS /Launch stream\n1 0 obj << /Title (reading /AA and \\(nested\\) /JavaScript) /Subject <2f4a53> >> endobj\n%%EOF');
+  const f = await fixture();
+  try { const response = await f.upload('quoted.pdf', source); assert.equal(response.status, 201); const record = await (await f.register((await response.json()).id)).json(); assert.deepEqual(Buffer.from(await (await f.call('/resources/' + record.id + '/file')).arrayBuffer()), source); }
+  finally { await f.close(); }
+});
+test('PDF stream dictionaries and compressed object streams still reject executable names around opaque data', async () => {
+  const f = await fixture();
+  try {
+    const image = binaryPdf('/Subtype /Image /Filter /DCTDecode', Buffer.from('\xff\xd8\nendstream\n/JS\xff\xd9', 'latin1'));
+    const activeObject = binaryPdf('/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode', deflateSync(Buffer.from('2 0 << /S /Java#53cript /J#53 (alert(1)) >>')));
+    const sources = [binaryPdf('/Subtype /Image /Filter /DCTDecode /AA << /O 2 0 R >>', Buffer.from('image')), Buffer.concat([image, Buffer.from('\n2 0 obj << /OpenAction 3 0 R >> endobj')]), Buffer.concat([image, activeObject])];
+    for (const source of sources) { const response = await f.upload('active.pdf', source); assert.equal(response.status, 400); assert.match((await response.json()).error, /活动内容/); }
+    assert.equal(readdirSync(f.root).length, 0);
+  } finally { await f.close(); }
+});
+test('PDF referenced ICC color profiles remain binary data during original validation', async () => {
+  const profile = Buffer.from('\x00\x00\x02\x78ICC acsp\x00/JS\x00(\xff', 'latin1');
+  const source = binaryPdf('/N 3 /Alternate /DeviceRGB /Filter /FlateDecode', deflateSync(profile), '2 0 obj << /ColorSpace [/ICCBased 1 0 R] >> endobj');
+  const f = await fixture();
+  try { const upload = await f.upload('color-profile.pdf', source); assert.equal(upload.status, 201); const record = await (await f.register((await upload.json()).id)).json(); assert.deepEqual(Buffer.from(await (await f.call('/resources/' + record.id + '/file')).arrayBuffer()), source); }
+  finally { await f.close(); }
+});
