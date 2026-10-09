@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Resource } from '@/types/course-resources';
-import { courseOverviewGroups, courseSemesterGroups, parseCourseResourceKind } from './resource-view';
+import { courseKindResources, courseOverviewGroups, courseSemesterGroups, parseCourseResourceKind } from './resource-view';
 const item=(id:string,year:number,semester:Resource['semester']='秋',sequence=1,createdAt='2026-10-05',kind:Resource['kind']='课件')=>({id,courseId:'c',status:'active',year,semester,sequence,createdAt,kind} as Resource);
 
 test('overview has three fixed types with four real previews and full counts, without term nesting',()=>{
@@ -23,4 +23,15 @@ test('focused type exposes every real semester in calendar order and sorts witho
 test('focus query accepts only known scalar types and ignores arrays or arbitrary parameters',()=>{
  assert.equal(parseCourseResourceKind('课件'),'课件');assert.equal(parseCourseResourceKind('其他'),'其他');
  assert.equal(parseCourseResourceKind('2026秋'),null);assert.equal(parseCourseResourceKind(['课件']),null);assert.equal(parseCourseResourceKind(undefined),null);
+});
+test('the view-more preview lists every file of a type in exactly the order and scope of the four cards',()=>{
+ const removed=item('removed',2026);removed.status='removed';
+ const resources=[...Array.from({length:6},(_,i)=>item('r'+i,2026,'秋',i+1)),item('exam',2025,'春',1,'2025-02-01','真题'),removed];
+ const byKind=courseKindResources(resources);const groups=courseOverviewGroups(resources);const preview=groups.find(g=>g.kind==='课件')!;
+ assert.deepEqual(byKind.get('课件')!.map(r=>r.id),['r0','r1','r2','r3','r4','r5']);
+ assert.equal(byKind.get('课件')!.length,preview.total);
+ assert.deepEqual(byKind.get('课件')!.slice(0,4).map(r=>r.id),preview.resources.map(r=>r.id));
+ assert.deepEqual(byKind.get('真题')!.map(r=>r.id),['exam']);
+ assert.deepEqual(byKind.get('其他'),[]);
+ assert.equal(byKind.get('课件')!.some(r=>r.id==='removed'),false,'non-active files must not reach the preview');
 });

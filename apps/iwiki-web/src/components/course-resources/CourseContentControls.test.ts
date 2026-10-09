@@ -83,6 +83,29 @@ test('contribution requires a grade before course selection and clearly reuses a
  }finally{app.unmount();container.remove();}
 });
 
+test('the view-more dropdown mounts on intent, previews every file of its type and jumps to the document',async()=>{
+ const resources=Array.from({length:6},(_,i)=>({...resource,id:'lesson'+i,title:'课件'+i,originalName:`slide${i}.pptx`,sequence:i+1,createdAt:`2026-10-0${6-i}T00:00:00Z`}));
+ const opened:string[]=[];const focus=ref<string|null>(null);
+ const container=window.document.createElement('div');window.document.body.append(container);
+ const app=createApp({render:()=>h(Content,{course,resources,teachers:[{id:'t',name:'陈老师'}],focusedKind:focus.value,onFocusKindChanged:(kind:string|null)=>{focus.value=kind;},onOpenDocument:(r:{id:string})=>opened.push(r.id)})});
+ try{app.mount(container as unknown as Element);await flush();
+ assert.equal(container.querySelectorAll('.course-document__resource').length,4,'overview keeps previewing four cards');
+ assert.equal(container.querySelector('.course-document__view-more-panel'),null,'the dropdown must stay unmounted until the user shows intent');
+ const trigger=container.querySelector('[aria-label="查看更多课件"]') as unknown as InstanceType<typeof window.HTMLButtonElement>;
+ assert.equal(trigger.getAttribute('aria-expanded'),'false');
+ trigger.dispatchEvent(new window.Event('focusin',{bubbles:true}));await flush();
+ const panel=container.querySelector('.course-document__view-more-panel');assert.ok(panel,'focusing the trigger opens the dropdown');
+ const items=Array.from(panel!.querySelectorAll('.course-document__view-more-item'));
+ assert.deepEqual(items.map(x=>x.textContent),['PPTX课件0','PPTX课件1','PPTX课件2','PPTX课件3','PPTX课件4','PPTX课件5']);
+ assert.equal(trigger.getAttribute('aria-expanded'),'true');assert.equal(items.length,6);
+ (items[4] as unknown as HTMLButtonElement).click();await flush();
+ assert.deepEqual(opened,['lesson4']);
+ const wrap=container.querySelector('.course-document__view-more-wrap')!;
+ wrap.dispatchEvent(new window.Event('mouseleave',{bubbles:false}));await flush();
+ assert.equal(container.querySelector('.course-document__view-more-panel'),null,'leaving the container closes the dropdown');
+ }finally{app.unmount();container.remove();}
+});
+
 test('a live overview update clears selections displaced beyond its four visible cards',async()=>{
  const entries=ref(Array.from({length:4},(_,i)=>({...resource,id:'old'+i,title:'已有'+i})));
  const selected=ref<string[]>([]);let clears=0;

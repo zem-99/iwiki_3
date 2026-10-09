@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router';
 import type { CourseFilters } from '@/composables/course-resources/useCourseLibrary';
 import type { Course, Resource, ResourceKind, Semester, Teacher } from '@/types/course-resources';
-import { courseOverviewGroups, courseSemesterGroups, type CourseResourceSort } from '@/utils/course-resources/resource-view';
+import { courseKindResources, courseOverviewGroups, courseSemesterGroups, type CourseResourceSort } from '@/utils/course-resources/resource-view';
 import { formatCourseFileSize as formatSize } from '@/utils/course-resources/file-size';
 import { appPath } from '@/utils/app-path';
 import { interceptAppLink } from '@/utils/app-link';
@@ -36,6 +36,20 @@ watch([groups, () => props.selectedIds], () => {
   if (props.selectedIds.some(id => !visible.has(id))) emit('clearSelection');
 }, {flush:'post'});
 function focusKind(kind: ResourceKind | null) { emit('focusKindChanged',kind); }
+/**
+ * 「查看更多」的下拉预览：鼠标悬停 / 键盘聚焦时在按钮下方展开该类型的全部文件，
+ * 面板按需挂载（总览本身要保持轻量，不能为每种类型预先渲染整份清单）。
+ */
+const kindResources = computed(() => courseKindResources(props.resources));
+const openMoreKind = ref<ResourceKind | null>(null);
+function openMore(kind: ResourceKind) { openMoreKind.value = kind; }
+function closeMore(kind: ResourceKind) { if (openMoreKind.value === kind) openMoreKind.value = null; }
+/** 焦点移到面板内的条目时不能收起，只有真正离开整个容器才关闭 */
+function closeMoreOnFocusOut(kind: ResourceKind, event: FocusEvent) {
+  const wrap = event.currentTarget as HTMLElement | null;
+  const next = event.relatedTarget as Node | null;
+  if (!wrap || !next || !wrap.contains(next)) closeMore(kind);
+}
 function spaceHref(id: string) { return appPath(`/space/${encodeURIComponent(id)}`); }
 const router = useRouter();
 /** 面包屑（课程资源 / 年级）与教师、资料链接：href 保留，普通左键点击走路由内跳转 */
@@ -58,9 +72,10 @@ function showHover(resource: Resource, event: Event) {
 }
 const detailResource = ref<Resource | null>(null);
 const detailsOpen = ref(false);
-watch(() => [props.course.id, props.focusedKind, props.filters.teacherId, props.filters.year, props.filters.semester], () => { detailsOpen.value = false; detailResource.value = null; hoverResource.value = null; });
+watch(() => [props.course.id, props.focusedKind, props.filters.teacherId, props.filters.year, props.filters.semester], () => { detailsOpen.value = false; detailResource.value = null; hoverResource.value = null; openMoreKind.value = null; });
 watch(() => props.resources, resources => {
   hoverResource.value = null;
+  openMoreKind.value = null;
   if (!detailResource.value) return;
   const visible = resources.find(resource => resource.id === detailResource.value?.id && resource.status === 'active');
   detailResource.value = visible ?? null;
@@ -107,7 +122,15 @@ function fileLabel(resource: Resource) { return resource.originalName.split('.')
         <component :is="focusedKind ? 'details' : 'section'" v-for="(group,index) in groups" :key="filterKey + ':' + group.key" :class="focusedKind ? 'course-document__period' : 'course-document__group'" :open="focusedKind && index === 0 ? true : undefined" :data-period="focusedKind ? group.key : undefined">
           <component :is="focusedKind ? 'summary' : 'div'" class="course-document__group-heading">
             <template v-if="focusedKind"><h2>{{ group.label }}</h2><span>（共 {{ group.total }} 个文件）</span><span v-if="index === 0" class="course-document__latest">最新资料学期</span></template>
-            <template v-else><h3><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h11l3 3v15H5zM16 3v4h4M8 11h8M8 15h8" /></svg>{{ group.kind }}</h3><button type="button" class="course-document__view-more" :aria-label="`查看更多${group.kind}`" @click="focusKind(group.kind)">查看更多 <span aria-hidden="true">→</span><span class="course-document__group-count">（{{ group.total }}）</span></button></template>
+            <template v-else><h3><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h11l3 3v15H5zM16 3v4h4M8 11h8M8 15h8" /></svg>{{ group.kind }}</h3>
+              <div class="course-document__view-more-wrap" @mouseenter="openMore(group.kind)" @mouseleave="closeMore(group.kind)" @focusin="openMore(group.kind)" @focusout="closeMoreOnFocusOut(group.kind, $event)" @keydown.escape="closeMore(group.kind)">
+                <button type="button" class="course-document__view-more" :aria-label="`查看更多${group.kind}`" aria-haspopup="true" :aria-expanded="openMoreKind === group.kind" @click="focusKind(group.kind)">查看更多 <span aria-hidden="true">→</span><span class="course-document__group-count">（{{ group.total }}）</span></button>
+                <div v-if="openMoreKind === group.kind" class="course-document__view-more-panel" role="group" :aria-label="`${group.kind}文件预览`">
+                  <button v-for="resource in (kindResources.get(group.kind) ?? [])" :key="resource.id" type="button" class="course-document__view-more-item" @click="openResourceDocument($event, resource)"><span class="course-document__view-more-format">{{ fileLabel(resource) }}</span><span class="course-document__view-more-title">{{ resource.title }}</span></button>
+                  <p v-if="!(kindResources.get(group.kind) ?? []).length" class="course-document__view-more-empty">暂无{{ group.kind }}资料。</p>
+                </div>
+              </div>
+            </template>
           </component>
           <p v-if="!group.resources.length && !pending" class="course-document__empty">暂无{{ group.kind }}资料。</p>
           <div class="course-document__resources">
@@ -136,7 +159,7 @@ function fileLabel(resource: Resource) { return resource.originalName.split('.')
 .course-document__body { padding: 0 28px 26px; }.course-document h2 { margin: 18px 0 12px; padding: 0; border: 0; color: var(--course-topic-ink); font-size: var(--course-section-size); font-weight: 650; line-height: 1.4; }.course-document__teacher-list { display: flex; flex-wrap: wrap; gap: 10px; color: #718198; }.course-document__teacher-list>span,.course-document__teacher-list>a { padding: 6px 12px; background: #fff; border: 1px solid var(--course-topic-line); border-radius: 6px; color: #617694; text-decoration: none; }
 .course-document__filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); align-items: end; gap: 12px; padding: 12px 16px; background: var(--course-topic-wash); border: 1px solid var(--course-topic-line); border-radius: 7px; margin-bottom: 16px; }.course-document__filters label { display: flex; flex-direction: column; align-items: stretch; min-width: 0; gap: 6px; font-size: 14px; color: #617694; }.course-document__filters select { width: 100%; min-width: 0; height: 40px; padding: 0 10px; border: 1px solid var(--course-topic-line); border-radius: 8px; background: #fff; color: #617694; font: inherit; font-size: var(--course-body-size); }
 .course-document__notice,.course-document__empty { color: var(--course-topic-muted); font-size: 15px; padding: 14px 18px; margin: 0; }.course-document__selection { display: flex; flex-wrap: wrap; align-items: center; gap: 15px; background: var(--course-topic-soft); padding: 12px 18px; border-radius: 6px; margin: 12px 0; font-size: 15px; }.course-document__selection button { border: 1px solid #b8ccef; background: #fff; padding: 7px 12px; border-radius: 8px; color: var(--course-topic-blue); font: inherit; cursor: pointer; }.course-document__selection button:disabled { opacity: .5; }
-.course-document__group { container: course-resource-period / inline-size; border: 1px solid var(--course-topic-line); border-radius: 7px; background: #fff; overflow: hidden; margin-bottom: 16px;  }.course-document__group h3 { display: flex; gap: 10px; align-items: center; margin: 0; padding: 12px 16px; color: var(--course-topic-ink); font-size: var(--course-group-size); font-weight: 600; line-height: 1.4; background: var(--course-topic-soft); }.course-document__group h3 svg { width: 22px; height: 22px; color: var(--course-topic-blue); flex: none; }
+.course-document__group { container: course-resource-period / inline-size; border: 1px solid var(--course-topic-line); border-radius: 7px; background: #fff; overflow: visible; margin-bottom: 16px;  }.course-document__group h3 { display: flex; gap: 10px; align-items: center; margin: 0; padding: 12px 16px; color: var(--course-topic-ink); font-size: var(--course-group-size); font-weight: 600; line-height: 1.4; background: var(--course-topic-soft); }.course-document__group h3 svg { width: 22px; height: 22px; color: var(--course-topic-blue); flex: none; }
 .course-document__period { container: course-resource-period / inline-size; padding: 0; margin: 0 0 16px; border: 1px solid var(--course-topic-line); border-radius: 6px; background: #fff; overflow: hidden; }.course-document__period + .course-document__period { border-top: 1px solid var(--course-topic-line); }.course-document__period summary { font-size: var(--course-body-size); color: var(--course-topic-blue); cursor: pointer; padding: 14px 18px; background: #f8faff; }.course-document__period summary span { color: var(--course-topic-muted); font-size: var(--course-aux-size); margin-left: 8px; }
 .course-document__resources { display: grid; grid-template-columns: repeat(var(--course-card-columns,4),minmax(0,1fr)); gap: 12px; padding: 12px 16px; }.course-document__resource { display: flex; align-items: center; min-width: 0; min-height: 72px; gap: 10px; padding: 12px 11px; background: #fff; border: 1px solid var(--course-topic-line); border-radius: 6px;  }.course-document__resource--selected { border-color: var(--course-topic-blue); background: #fafcff; }.course-document__resource input { accent-color: var(--course-topic-blue); width: 18px; height: 18px; margin: 0; flex: none; }
 .course-document__file { position: relative; width: 34px; height: 43px; flex: none; color: var(--course-topic-blue); }.course-document__file[data-format="PPTX"],.course-document__file[data-format="PPT"] { color: #f45633; }.course-document__file[data-format="PDF"] { color: #ee3440; }.course-document__file[data-format="ZIP"] { color: #42a345; }.course-document__file svg { width: 100%; height: 100%; }.course-document__file b { position: absolute; left: 0; right: 0; top: 19px; font-size: 12px; text-align: center; }
@@ -154,10 +177,19 @@ function fileLabel(resource: Resource) { return resource.originalName.split('.')
 .course-document__title-row { display: flex; align-items: center; gap: 20px; min-width: 0; }
 .course-document__title-row h1 { min-width: 0; overflow-wrap: anywhere; }
 .course-document__cover { width: 160px; height: 92px; object-fit: cover; border-radius: 8px; }
-.course-document__group-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; background: var(--course-topic-soft); }
+/* 分组容器不再裁剪（否则「查看更多」下拉被截断），头部软底色需要自己带圆角补回来 */
+.course-document__group-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; background: var(--course-topic-soft); border-radius: 6px 6px 0 0; }
 .course-document__group-heading h3 { flex: 1; }
-.course-document__view-more { display: inline-flex; gap: 6px; align-items: center; margin-right: 16px; min-height: 40px; padding: 6px; border: 0; background: transparent; color: var(--course-topic-blue); font: inherit; font-size: 14px; cursor: pointer; }
+.course-document__view-more-wrap { position: relative; display: inline-flex; margin-right: 16px; }
+.course-document__view-more { display: inline-flex; gap: 6px; align-items: center; min-height: 40px; padding: 6px; border: 0; background: transparent; color: var(--course-topic-blue); font: inherit; font-size: 14px; cursor: pointer; }
 .course-document__group-count { font-size: 13px; }
+/* 下拉面板：约 5 条高度，超出走滚轮；宽度固定，条目为横向长方形，点击直跳文档 */
+.course-document__view-more-panel { position: absolute; top: 100%; right: 0; z-index: 130; display: flex; flex-direction: column; gap: 6px; width: min(320px,74vw); max-height: 246px; padding: 10px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--course-topic-line); border-radius: 7px; background: #fff; box-shadow: 0 8px 22px rgb(38 75 126 / 16%); }
+.course-document__view-more-item { display: flex; align-items: center; gap: 8px; flex: none; height: 40px; padding: 0 10px; border: 1px solid var(--course-topic-line); border-radius: 5px; background: var(--course-topic-wash); color: #465f82; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.course-document__view-more-item:hover { border-color: #b8ccef; background: #eef4ff; }
+.course-document__view-more-format { flex: none; min-width: 34px; color: #718198; font-size: 11px; letter-spacing: .3px; }
+.course-document__view-more-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.course-document__view-more-empty { margin: 0; padding: 6px 2px; color: var(--course-topic-muted); font-size: 13px; }
 .course-document__period > summary { list-style: none; }
 .course-document__period > summary::-webkit-details-marker { display: none; }
 .course-document__period > summary::before { content: '›'; display: inline-block; width: 14px; font-size: 25px; line-height: 1; }
