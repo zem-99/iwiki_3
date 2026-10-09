@@ -1,0 +1,82 @@
+{
+  "sourceCommit": "39e9ea0c9965a63a4ca57b4d9076e81ebc4e003b",
+  "snapshotSHA256": "1584ca5fc6e75a55d5fac25da55386e2f20b0f2ec31aaaa3eab988e51b1e5a75",
+  "logicalSHA256": "8f8d2b73c8e11bf20aeb4d8313b5595a4e746a9cfe193e325279b30df96f46cf",
+  "assets": [
+    {
+      "name": "muvhr20m-16a1e890944e.png",
+      "bytes": 969865,
+      "sha256": "09435887f7aaa402d0dbd4b49fe1c52b0baa8c60a3bdf46336844f642d8c648a"
+    },
+    {
+      "name": "muvhr2rw-02e4380a33bb.jpg",
+      "bytes": 206796,
+      "sha256": "4f1ce5a5d6f4272c2320ff5de06258203875623e5a9dd04e6d3346a094f64650"
+    },
+    {
+      "name": "muvi6838-4c38ce837339.jpg",
+      "bytes": 82617,
+      "sha256": "053fc91858b70717786fec81dbdde033b688fb2c86b3c1ac1fff588a6ea24189"
+    },
+    {
+      "name": "muvi685e-8a99e30806ec.jpg",
+      "bytes": 109858,
+      "sha256": "efa3bb6b492b02a1e97b8a3155e9ea60e3546aea4547be1bbd2c7de96b3f86e4"
+    },
+    {
+      "name": "muvi686j-32320e925f8c.jpg",
+      "bytes": 57093,
+      "sha256": "2b7cadf6d0a7d5c73f16001b6e655c6b244436e828348b602795427719722200"
+    },
+    {
+      "name": "muvi687q-09c338f2ede0.jpg",
+      "bytes": 92131,
+      "sha256": "542b3696c6867d230d2a3317653ba20310dae8a86fe32f89a9e6370fe9da22f0"
+    },
+    {
+      "name": "muvi688f-906d22716a54.jpg",
+      "bytes": 84085,
+      "sha256": "3eb60e4c1b2a72994007362aa329c8d3733ab1df234ebaf6ac691959f0e2d6f4"
+    },
+    {
+      "name": "muvi6891-2196fc24661b.jpg",
+      "bytes": 49648,
+      "sha256": "6ef1cf85940e200714811cb65d3836d70a24ffdd6128163f7cb767671edd7dd2"
+    },
+    {
+      "name": "muvi689g-56d811a4c19b.jpg",
+      "bytes": 87315,
+      "sha256": "2af0752bbda478a911c7587dff38b35369e04949c6992e4f91fd1d3f271da841"
+    },
+    {
+      "name": "muvi68a8-3bb393111e1b.jpg",
+      "bytes": 94008,
+      "sha256": "f74531764452db9c2a6a223d3c15ccc28f724ae03769b9001e9bded0c58b737b"
+    },
+    {
+      "name": "muvi68au-08f959e646ba.jpg",
+      "bytes": 92064,
+      "sha256": "89de8c8826004de484be7e84d20be711af113daabaef193662bd21c63efcb2d0"
+    },
+    {
+      "name": "muvi68bh-d3069b73e5d5.jpg",
+      "bytes": 105482,
+      "sha256": "8a0cdaf22f0e52d7d12917100c626560e7ac17814a1c431067bea9ca4a390cd2"
+    },
+    {
+      "name": "muvs3hu2-ba246ee04ef3.png",
+      "bytes": 1088602,
+      "sha256": "7aac75e0cacea8985557f795401073f3fab2d37c35287efcbd54488d86193236"
+    },
+    {
+      "name": "muvs5l1m-eb662fa31a41.webp",
+      "bytes": 81252,
+      "sha256": "cbcb769317aeb1732dfd4ec9cbaf7bfc4bfde86f5b697724593d0cfe869144ab"
+    },
+    {
+      "name": "smart-bed-huang-han-source.docx",
+      "bytes": 601448,
+      "sha256": "5d1186fe0920228bc1bac367702bcfea9a31daa0122125b2031d7f41d9ef1865"
+    }
+  ]
+}
