@@ -278,3 +278,71 @@ test('streamless PDF child fixture', { skip: process.env.MILITARY_STREAMLESS_CHI
   try { const response = await f.upload('streamless.pdf', source); assert.equal(response.status, 201); const receipt = await response.json(); const resource = await (await f.register(receipt.id)).json(); assert.deepEqual(Buffer.from(await (await f.call('/resources/' + resource.id + '/file')).arrayBuffer()), source); process.stdout.write('STREAMLESS_VALIDATED_BYTES=' + source.length + '\n'); }
   finally { await f.close(); }
 });
+
+function extentPdf(lengthKind: 'direct' | 'indirect', endEol = '\n'): Buffer {
+  // Stored Flate blocks retain both misleading delimiter sequences and #xx
+  // literally. Neither PDF syntax nor name normalization may consume these bytes.
+  const compressed = deflateSync(Buffer.from('benign\rendstream still inert\nendstream #41 metadata'), { level: 0 });
+  return Buffer.concat([
+    Buffer.from(`%PDF-1.4\n1 0 obj << /Filter /Fl#61teDecode /Length ${lengthKind === 'direct' ? compressed.length : '2 0 R'} >>\nstream\n`),
+    compressed,
+    Buffer.from(`${endEol}endstream\nendobj\n${lengthKind === 'indirect' ? '2 0 obj\n' + compressed.length + '\nendobj\n' : ''}%%EOF`),
+  ]);
+}
+for (const lengthKind of ['direct', 'indirect'] as const) {
+  test(`PDF binary stream extent preserves ${lengthKind} Length uploads and original previews`, async () => {
+    for (const endEol of ['\n', '\r', '\r\n', '']) {
+      const source = extentPdf(lengthKind, endEol), f = await fixture();
+      try {
+        const upload = await f.upload('inert.pdf', source); assert.equal(upload.status, 201);
+        const record = await (await f.register((await upload.json()).id)).json();
+        for (const endpoint of ['file', 'preview']) {
+          const response = await f.call('/resources/' + record.id + '/' + endpoint);
+          assert.equal(response.status, 200); assert.deepEqual(Buffer.from(await response.arrayBuffer()), source);
+        }
+      } finally { await f.close(); }
+    }
+  });
+  test(`PDF binary stream extent preserves ${lengthKind} Length converted and cached preview bytes`, async () => {
+    const source = extentPdf(lengthKind); let available = true;
+    const f = await fixture(async () => available ? { ok: true, pdf: source } : { ok: false });
+    try {
+      const record = await f.resource('inert.docx', office());
+      const converted = await f.call('/resources/' + record.id + '/preview');
+      assert.equal(converted.status, 200); assert.deepEqual(Buffer.from(await converted.arrayBuffer()), source);
+      available = false;
+      const cached = await f.call('/resources/' + record.id + '/preview');
+      assert.equal(cached.status, 200); assert.deepEqual(Buffer.from(await cached.arrayBuffer()), source);
+    } finally { await f.close(); }
+  });
+  test(`PDF binary stream extent accepts preexisting ${lengthKind} Length preview caches without conversion`, async () => {
+    const source = extentPdf(lengthKind), f = await fixture();
+    try {
+      const record = await f.resource('inert.docx', office());
+      const upload = f.db.prepare('SELECT id FROM military_uploads').get() as { id: string };
+      writeFileSync(join(f.root, upload.id + '.pdf-preview'), source);
+      const response = await f.call('/resources/' + record.id + '/preview');
+      assert.equal(response.status, 200); assert.deepEqual(Buffer.from(await response.arrayBuffer()), source);
+    } finally { await f.close(); }
+  });
+  test(`PDF binary stream extent reaches actions after ${lengthKind} Length binary data`, async () => {
+    const source = Buffer.concat([extentPdf(lengthKind), encodedFilterPdf('/OpenAction 2 0 R')]), f = await fixture();
+    try { const response = await f.upload('metadata.pdf', source); assert.equal(response.status, 400); assert.match((await response.json()).error, /活动内容/); assert.equal(readdirSync(f.root).length, 0); }
+    finally { await f.close(); }
+  });
+}
+test('PDF binary stream extent rejects inconsistent Length/EOD and missing endpoint delimiters', async () => {
+  const source = encodedFilterPdf('benign #41 metadata', 0), text = source.toString('latin1');
+  const length = Number(/\/Length (\d+)/.exec(text)![1]);
+  const f = await fixture();
+  try {
+    for (const value of [0, length - 1, length + 1, 9007199254740992]) {
+      const malformed = Buffer.from(text.replace('/Length ' + length, '/Length ' + value), 'latin1');
+      assert.equal((await f.upload('invalid.pdf', malformed)).status, 400, 'Length ' + value);
+    }
+    const end = source.lastIndexOf(Buffer.from('\nendstream'));
+    const missing = Buffer.concat([source.subarray(0, end), Buffer.from('\nendobj\n%%EOF')]);
+    assert.equal((await f.upload('missing-end.pdf', missing)).status, 400);
+    assert.equal(readdirSync(f.root).length, 0);
+  } finally { await f.close(); }
+});

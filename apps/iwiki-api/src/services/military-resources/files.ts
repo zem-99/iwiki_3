@@ -17,9 +17,8 @@ function passivePdf(bytes: Buffer): void {
   const unsafe = (text: string) => /\/(?:JavaScript|JS|Launch|OpenAction|AA|EmbeddedFile|RichMedia|XFA)\b/i.test(normalizeNames(text));
   const text = bytes.toString('latin1');
   if (unsafe(text)) fail(400, '不支持包含活动内容的 PDF');
-  // Inspect compressed PDF object streams as well as plain object names.
-  // Delimiter searches advance monotonically; header slices are disjoint and
-  // missing stream/endstream delimiters terminate without rescanning suffixes.
+  // Header slices and non-Flate delimiter searches advance monotonically.
+  // Flate payloads are binary: an embedded EOL + "endstream" is not a boundary.
   let cursor = 0, headerStart = 0;
   while (cursor < text.length) {
     const streamStart = text.indexOf('stream', cursor);
@@ -28,22 +27,41 @@ function passivePdf(bytes: Buffer): void {
     if (streamStart > 0 && /\w/.test(text[streamStart - 1])) continue;
     const payloadStart = text.startsWith('\r\n', cursor) ? cursor + 2 : text[cursor] === '\n' || text[cursor] === '\r' ? cursor + 1 : -1;
     if (payloadStart === -1) continue;
-    let streamEnd = text.indexOf('endstream', payloadStart);
-    while (streamEnd !== -1 && text[streamEnd - 1] !== '\n' && text[streamEnd - 1] !== '\r') streamEnd = text.indexOf('endstream', streamEnd + 9);
-    if (streamEnd === -1) break;
-    const header = text.slice(headerStart, streamStart);
-    // PDF permits LF, CRLF, or CR EOL markers. Exclude only that marker,
-    // keeping the original payload bytes and monotonically advancing searches.
-    const payloadEnd = text[streamEnd - 1] === '\n' && text[streamEnd - 2] === '\r' ? streamEnd - 2 : streamEnd - 1;
+    const header = normalizeNames(text.slice(headerStart, streamStart));
+    let streamEnd: number;
+    if (/\/FlateDecode\b/.test(header)) {
+      // Only use an unambiguous direct integer. An indirect N G R reference,
+      // nested/duplicate Length entries, or other unsupported header syntax
+      // uses Flate's own EOD instead; this scanner is not an xref resolver.
+      const lengthName = /\/Length\b/g;
+      const entry = lengthName.exec(header);
+      const direct = entry && !lengthName.exec(header)
+        ? /^[ \t\r\n]*([+-]?\d+)[ \t\r\n]*(?=\/|>>)/.exec(header.slice(entry.index + entry[0].length))
+        : null;
+      const length = direct ? Number(direct[1]) : undefined;
+      if (length !== undefined && (!Number.isSafeInteger(length) || length < 0 || length > bytes.length - payloadStart)) fail(400, 'PDF 压缩内容无效或过大');
+      let decoded: Buffer, consumed: number;
+      try {
+        // Node's info result includes actual input consumption. For unresolved
+        // lengths zlib stops at EOD, so no marker retries or suffix re-inflation
+        // are needed. Keep original Buffer bytes, including literal #xx.
+        const result = inflateSync(bytes.subarray(payloadStart, length === undefined ? bytes.length : payloadStart + length), { maxOutputLength: 16 * 1024 * 1024, info: true }) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
+        decoded = result.buffer; consumed = result.engine.bytesWritten;
+      } catch { fail(400, 'PDF 压缩内容无效或过大'); }
+      if (!Number.isSafeInteger(consumed) || consumed <= 0 || (length !== undefined && consumed !== length)) fail(400, 'PDF 压缩内容无效或过大');
+      // ISO 32000-1 7.3.8.2: Length counts encoded bytes; an optional EOL
+      // before endstream is outside that extent. Verify only this exact endpoint.
+      const payloadEnd = payloadStart + consumed;
+      streamEnd = text.startsWith('\r\n', payloadEnd) ? payloadEnd + 2 : text[payloadEnd] === '\r' || text[payloadEnd] === '\n' ? payloadEnd + 1 : payloadEnd;
+      if (!text.startsWith('endstream', streamEnd) || !/[\s/<>\[\](){}%]|^$/.test(text[streamEnd + 9] ?? '')) fail(400, 'PDF 压缩内容无效或过大');
+      if (unsafe(decoded.toString('latin1'))) fail(400, '不支持包含活动内容的 PDF');
+    } else {
+      streamEnd = text.indexOf('endstream', payloadStart);
+      while (streamEnd !== -1 && text[streamEnd - 1] !== '\n' && text[streamEnd - 1] !== '\r') streamEnd = text.indexOf('endstream', streamEnd + 9);
+      if (streamEnd === -1) break;
+    }
     cursor = streamEnd + 9;
     headerStart = cursor;
-    // Decode names only in the stream header. The compressed payload must retain
-    // every original byte, including any coincidental #xx sequence.
-    if (!/\/FlateDecode\b/.test(normalizeNames(header))) continue;
-    let decoded: Buffer;
-    try { decoded = inflateSync(bytes.subarray(payloadStart, payloadEnd), { maxOutputLength: 16 * 1024 * 1024 }); }
-    catch { fail(400, 'PDF 压缩内容无效或过大'); }
-    if (unsafe(decoded.toString('latin1'))) fail(400, '不支持包含活动内容的 PDF');
   }
 }
 function passiveArchive(bytes: Buffer, budget = { size: 0 }, depth = 0): void {
