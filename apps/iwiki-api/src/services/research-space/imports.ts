@@ -3,6 +3,8 @@ import { nanoid } from 'nanoid';
 import { db } from '../../db/init.js';
 import { ResearchSpaceError } from './errors.js';
 import { insertDomainEvent } from './projects-competitions-common.js';
+import { assertResearchScopedPage } from './page-bindings.js';
+import { validateMeetingDate, validateMeetingTimezone } from './meetings.js';
 
 type Row = Record<string, unknown>;
 type Kind = 'professors'|'directions'|'groups'|'meetings'|'competitions'|'activities'|'projects'|'recruitments'|'teamPosts'|'knowledgeRefs';
@@ -57,14 +59,32 @@ export function importEnvelope(input:unknown,actor:string,dryRun=true,database:D
   let env:Envelope|undefined;
   try{
     env=validate(input,errors);source=env.sourceSystem;schemaVersion=env.schemaVersion;
+    for(const [i,row] of ((env.meetings as Row[]|undefined)??[]).entries()){
+      const path=`meetings[${i}]`;
+      const prior=database.prepare('SELECT * FROM research_meeting_schedules WHERE source_system=? AND external_key=?').get(source,String(row.externalKey)) as Row|undefined;
+      try{
+        const timezoneValue=hasOwn(row,'timezone')?row.timezone:prior?.timezone??'Asia/Shanghai';
+        const addError=(field:string,validate:()=>unknown)=>{try{validate();}catch(e){errors.push({path:`${path}.${field}`,message:e instanceof Error?e.message:'is invalid'});}};
+        addError('timezone',()=>validateMeetingTimezone(timezoneValue));
+        const validFrom=hasOwn(row,'validFrom')?row.validFrom:prior?.valid_from;
+        const validUntil=hasOwn(row,'validUntil')?row.validUntil:prior?.valid_until;
+        const parseDate=(field:string,value:unknown):string|null|undefined=>{try{return validateMeetingDate(value,field);}catch(e){errors.push({path:`${path}.${field}`,message:e instanceof Error?e.message:'is invalid'});return undefined;}};
+        const from=parseDate('validFrom',validFrom);
+        const until=parseDate('validUntil',validUntil);
+        if(typeof from==='string'&&typeof until==='string'&&from>until)errors.push({path:`${path}.validUntil`,message:'validUntil cannot precede validFrom'});
+      }catch(e){
+        const field=e instanceof ResearchSpaceError&&typeof e.details?.field==='string'?e.details.field:undefined;
+        errors.push({path:field?`${path}.${field}`:path,message:e instanceof Error?e.message:'is invalid'});
+      }
+    }
     for(const [i,row] of ((env.activities as Row[]|undefined)??[]).entries()){
       const prior=database.prepare('SELECT page_id,status FROM research_activities WHERE source_system=? AND external_key=?').get(source,String(row.externalKey)) as {page_id:string|null;status:string}|undefined;
       const pageId=row.pageId===undefined?prior?.page_id:row.pageId;
       const status=String(row.status??prior?.status??'draft');
       if(status==='published'&&(typeof pageId!=='string'||!pageId.trim())) errors.push({path:`activities[${i}].pageId`,message:'published activity requires a bound public universal document pageId'});
-      else if(pageId!=null&&!database.prepare("SELECT 1 FROM pages WHERE id=? AND page_type='universal' AND visibility='public' AND deleted_at IS NULL").get(pageId)) errors.push({path:`activities[${i}].pageId`,message:'must reference a public universal document'});
+      else if(pageId!=null)try{assertResearchScopedPage(String(pageId),database);}catch(e){errors.push({path:`activities[${i}].pageId`,message:e instanceof Error?e.message:'must reference the configured research Space'});}
     }
-    for(const [i,row] of ((env.projects as Row[]|undefined)??[]).entries()) if(row.pageId!=null&&!database.prepare("SELECT 1 FROM pages WHERE id=? AND page_type='universal' AND visibility='public' AND deleted_at IS NULL").get(row.pageId)) errors.push({path:`projects[${i}].pageId`,message:'must reference a public universal document'});
+    for(const [i,row] of ((env.projects as Row[]|undefined)??[]).entries()) if(row.pageId!=null)try{assertResearchScopedPage(String(row.pageId),database);}catch(e){errors.push({path:`projects[${i}].pageId`,message:e instanceof Error?e.message:'must reference the configured research Space'});}
   }catch(e){errors.push({path:'$',message:e instanceof Error?e.message:'Invalid envelope'});}
   if(env){
     const operations:Array<{kind:Kind;row:Row;path:string;external:string;id:string;prior?:Row;values:Array<[string,unknown]>}>=[];

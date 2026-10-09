@@ -20,6 +20,7 @@ let baseUrl = '';
 before(async () => {
   await new Promise<void>((resolve) => server.once('listening', resolve));
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/research-space`;
+  process.env.RESEARCH_PROFESSOR_SPACE_ID = 'space-route-c13r';
   initSchema();
   db.prepare('INSERT INTO users (id,name) VALUES (?,?),(?,?),(?,?),(?,?),(?,?),(?,?)').run('admin-route-c06','Admin','prof-route-c06','Professor','student-route-c06','Student','student-b-route-c13r','Student B','publisher-route-c13r','Publisher A','publisher-b-route-c13r','Publisher B');
   db.prepare("INSERT INTO research_space_role_memberships(user_id,role,added_by,created_at) VALUES(?,'content_publisher',?,?),(?,'content_publisher',?,?)").run('publisher-route-c13r','admin-route-c06',new Date().toISOString(),'publisher-b-route-c13r','admin-route-c06',new Date().toISOString());
@@ -30,6 +31,9 @@ before(async () => {
   db.prepare('INSERT INTO teams(id,name) VALUES(?,?)').run('team-route-c13r','Research');
   db.prepare('INSERT INTO spaces(id,team_id,name,updated_at) VALUES(?,?,?,?)').run('space-route-c13r','team-route-c13r','Research',now);
   db.prepare('INSERT INTO pages(id,space_id,title,editor_id,updated_at,page_type,visibility) VALUES(?,?,?,?,?,?,?)').run('page-route-c13r','space-route-c13r','Activity','publisher-route-c13r',now,'universal','public');
+  db.prepare('INSERT INTO teams(id,name) VALUES(?,?)').run('team-route-outside-c13r','Outside');
+  db.prepare("INSERT INTO spaces(id,team_id,name,visibility,updated_at,is_personal) VALUES('space-route-outside-c13r','team-route-outside-c13r','Outside','public',?,0)").run(now);
+  db.prepare("INSERT INTO pages(id,space_id,title,editor_id,updated_at,page_type,visibility) VALUES('page-route-outside-c13r','space-route-outside-c13r','Outside Activity','publisher-route-c13r',?,'universal','public')").run(now);
 });
 after(async () => {
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -70,6 +74,7 @@ test('publisher capability, required activity document, republish and project op
   const missingDocument = await request('/activities', 'publisher-route-c13r', 'POST', { title: 'Missing page', activityType: 'activity' });
   assert.equal(missingDocument.status, 400);
   assert.equal((await request('/activities', 'publisher-route-c13r', 'POST', { title: 'Implicit type is invalid', activityType: 'other', pageId: 'page-route-c13r' })).status, 400);
+  assert.equal((await request('/activities', 'publisher-route-c13r', 'POST', { title: 'Outside research scope', activityType: 'activity', pageId: 'page-route-outside-c13r' })).status, 400);
   const activity = await request('/activities', 'publisher-route-c13r', 'POST', { title: 'Bound activity', activityType: 'activity', pageId: 'page-route-c13r', summary: 'A concise promo', status: 'published' });
   assert.equal(activity.status, 201,JSON.stringify(activity.json));
   assert.equal((activity.json as { pageId: string }).pageId, 'page-route-c13r');
@@ -162,6 +167,11 @@ test('project recruitment publishing is atomic and accepts an optional universal
   assert.equal((withoutPage.json as { project: { status: string; pageId: string | null } }).project.status, 'active');
   assert.equal((withoutPage.json as { project: { pageId: string | null } }).project.pageId, null);
   assert.equal((withoutPage.json as { recruitment: { status: string } }).recruitment.status, 'published');
+
+  const outsideScope = await request('/project-recruitments', 'admin-route-c06', 'POST', {
+    professorId: 'professor-route-c06', title: 'Outside scope project recruitment', pageId: 'page-route-outside-c13r',
+  });
+  assert.equal(outsideScope.status, 400, JSON.stringify(outsideScope.json));
 
   const withPage = await request('/project-recruitments', 'admin-route-c06', 'POST', {
     professorId: 'professor-route-c06', title: 'Document project recruitment', pageId: 'page-route-c13r',

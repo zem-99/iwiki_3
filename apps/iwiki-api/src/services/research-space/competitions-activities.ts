@@ -5,6 +5,8 @@ import type { ActivityDto, CompetitionDto, PageResult } from './types.js';
 import { ACTIVITY_STATUSES, ACTIVITY_TYPES, COMPETITION_STATUSES } from './status.js';
 import { ResearchSpaceError } from './errors.js';
 import { getActivityContent } from './content-completion.js';
+import { assertResearchScopedPage, findResearchScopedPage } from './page-bindings.js';
+import { getResearchDocumentConfig } from './config.js';
 import {
   assertDateOrder,
   assertVersion,
@@ -46,7 +48,7 @@ const mapCompetition = (row: CompetitionRow): CompetitionDto => ({
 });
 
 function mapActivity(row: ActivityRow, database: Database.Database, actorUserId: string): ActivityDto {
-  const page = database.prepare("SELECT p.id,p.space_id FROM pages p WHERE p.id=? AND p.page_type='universal' AND p.visibility='public' AND p.deleted_at IS NULL").get(row.page_id) as { id: string; space_id: string } | undefined;
+  const page = row.page_id ? findResearchScopedPage(row.page_id, database) : null;
   if (!page) throw new ResearchSpaceError('NOT_FOUND', '活动关联的万能文档暂不可用');
   const content = getActivityContent(row.external_key);
   return {
@@ -167,7 +169,14 @@ export function listActivities(query: ActivityListQuery, actorUserId: string, da
   // Legacy C15 activity imports may predate the required public universal-page
   // binding. Keep such rows out of every feed instead of letting one bad row
   // make the whole list fail while mapActivity resolves document URLs.
-  clauses.push("EXISTS (SELECT 1 FROM pages p WHERE p.id=research_activities.page_id AND p.page_type='universal' AND p.visibility='public' AND p.deleted_at IS NULL)");
+  const researchScope = getResearchDocumentConfig().professorSpaceId;
+  if (researchScope) {
+    clauses.push(`EXISTS (SELECT 1 FROM pages p JOIN spaces s ON s.id=p.space_id
+      WHERE p.id=research_activities.page_id AND p.space_id=? AND p.page_type='universal'
+        AND p.visibility='public' AND p.deleted_at IS NULL
+        AND s.visibility='public' AND s.is_personal=0)`);
+    params.push(researchScope);
+  } else clauses.push('0');
   const type = queryText(query.type, 'type'); if (type) { clauses.push('activity_type = ?'); params.push(enumValue(type, 'type', ACTIVITY_TYPES)); }
   const source = queryText(query.source, 'source'); if (source) { clauses.push("source_name LIKE ? ESCAPE '\\'"); params.push(`%${escapeLike(source)}%`); }
   const q = queryText(query.q, 'q'); if (q) { const p = `%${escapeLike(q)}%`; clauses.push("(title LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\')"); params.push(p, p); }
@@ -200,8 +209,7 @@ function validateActivityTransition(from: ActivityDto['status'], to: ActivityDto
 export function createActivity(input: Record<string, unknown>, actorUserId: string, database: Database.Database = researchDb): ActivityDto {
   requireResearchPublisher(actorUserId, database);
   const pageId = text(input.pageId, 'pageId', { required: true, max: 200 });
-  const page = database.prepare("SELECT id FROM pages WHERE id=? AND page_type='universal' AND visibility='public' AND deleted_at IS NULL").get(pageId);
-  if (!page) throw new ResearchSpaceError('VALIDATION_ERROR', 'pageId 必须指向可公开访问的万能文档');
+  assertResearchScopedPage(pageId, database);
   const id = newId('activity'); const now = nowIso();
   const starts = isoDateTime(input.startsAt, 'startsAt'); const ends = isoDateTime(input.endsAt, 'endsAt'); assertDateOrder(starts, ends, 'startsAt', 'endsAt');
   const status = enumValue(input.status, 'status', ACTIVITY_STATUSES, 'draft');
@@ -233,7 +241,7 @@ export function updateActivity(id: string, input: Record<string, unknown>, actor
     ? current.status
     : current.status === 'cancelled' && status !== 'cancelled' ? null : current.cancelled_from_status;
   const pageId = input.pageId === undefined ? current.page_id : text(input.pageId, 'pageId', { required: true, max: 200 });
-  if (!database.prepare("SELECT 1 FROM pages WHERE id=? AND page_type='universal' AND visibility='public' AND deleted_at IS NULL").get(pageId)) throw new ResearchSpaceError('VALIDATION_ERROR', 'pageId 必须指向可公开访问的万能文档');
+  if (pageId) assertResearchScopedPage(pageId, database);
   const starts = input.startsAt === undefined ? current.starts_at : isoDateTime(input.startsAt, 'startsAt');
   const ends = input.endsAt === undefined ? current.ends_at : isoDateTime(input.endsAt, 'endsAt'); assertDateOrder(starts, ends, 'startsAt', 'endsAt');
   database.prepare(`UPDATE research_activities SET title=?,activity_type=?,source_name=?,summary=?,details=?,detail_url=?,page_id=?,starts_at=?,ends_at=?,

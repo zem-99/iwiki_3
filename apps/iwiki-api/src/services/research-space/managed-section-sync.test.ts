@@ -27,6 +27,7 @@ const {
   getProfessorDocument,
 } = await import('./universal-document-adapter.js');
 const {
+  enqueueOpenProjectProjectionRepairs,
   listResearchSyncLogs,
   retryResearchSyncEvent,
   runResearchDocumentSyncCycle,
@@ -373,4 +374,110 @@ test('invalid managed boundary fails closed, preserves the document, and succeed
     .get(event.id) as { count: number }).count, 1);
   assert.equal((db.prepare('SELECT result FROM research_sync_logs WHERE event_id = ?')
     .get(event.id) as { result: string }).result, 'succeeded');
+});
+
+test('sync cycle requires both configured identifiers before touching recoverable work', async () => {
+  db.prepare(`
+    INSERT INTO research_recruitments
+      (id, professor_id, title, deadline_at, status, published_at, version,
+       created_at, updated_at, created_by)
+    VALUES ('recruitment-config-gate', 'prof-c14', 'Expired before configuration',
+            '2026-01-01', 'published', ?, 1, ?, ?, 'admin-c14')
+  `).run(fixedNow, fixedNow, fixedNow);
+  db.prepare(`
+    INSERT INTO research_domain_events
+      (id, event_type, aggregate_type, aggregate_id, aggregate_version, professor_id,
+       operation, status, attempt_count, available_at, created_at)
+    VALUES
+      ('event-config-pending', 'professor.renamed', 'professor', 'prof-c14', 1,
+       'prof-c14', 'rename', 'pending', 0, ?, ?),
+      ('event-config-leased', 'professor.renamed', 'professor', 'prof-c14', 2,
+       'prof-c14', 'rename', 'processing', 1, ?, ?)
+  `).run(new Date(0).toISOString(), fixedNow, new Date(0).toISOString(), fixedNow);
+  const originalSpace = process.env.RESEARCH_PROFESSOR_SPACE_ID;
+  const originalActor = process.env.RESEARCH_SYNC_ACTOR_USER_ID;
+  try {
+    delete process.env.RESEARCH_PROFESSOR_SPACE_ID;
+    assert.deepEqual(await runResearchDocumentSyncCycle({ at: fixedNow }), {
+      processed: 0, failed: 0, rescheduled: 0,
+    });
+    process.env.RESEARCH_PROFESSOR_SPACE_ID = originalSpace!;
+    delete process.env.RESEARCH_SYNC_ACTOR_USER_ID;
+    assert.deepEqual(await runResearchDocumentSyncCycle({ at: fixedNow }), {
+      processed: 0, failed: 0, rescheduled: 0,
+    });
+    assert.equal((db.prepare("SELECT status FROM research_domain_events WHERE id='event-config-pending'")
+      .get() as { status: string }).status, 'pending');
+    assert.equal((db.prepare("SELECT status FROM research_domain_events WHERE id='event-config-leased'")
+      .get() as { status: string }).status, 'processing');
+    assert.equal((db.prepare("SELECT status FROM research_recruitments WHERE id='recruitment-config-gate'")
+      .get() as { status: string }).status, 'published');
+  } finally {
+    process.env.RESEARCH_PROFESSOR_SPACE_ID = originalSpace!;
+    process.env.RESEARCH_SYNC_ACTOR_USER_ID = originalActor!;
+    db.prepare("DELETE FROM research_domain_events WHERE id IN ('event-config-pending','event-config-leased')")
+      .run();
+    db.prepare("DELETE FROM research_recruitments WHERE id='recruitment-config-gate'").run();
+  }
+});
+
+test('out-of-scope projection repairs fail once without repair-event churn', async () => {
+  db.prepare('INSERT INTO teams(id,name) VALUES(?,?)').run('outside-team-c14', 'Outside');
+  db.prepare(`
+    INSERT INTO spaces(id,team_id,name,visibility,updated_at,is_personal)
+    VALUES ('space-outside-c14','outside-team-c14','Outside','public',?,0)
+  `).run(fixedNow);
+  db.prepare(`
+    INSERT INTO pages(id,space_id,title,content,editor_id,visibility,page_type,updated_at)
+    VALUES ('page-outside-project-c14','space-outside-c14','Outside project','## 开放项目',
+            'admin-c14','public','universal',?)
+  `).run(fixedNow);
+  db.prepare('INSERT INTO users(id,name) VALUES(?,?)').run('outside-binding-prof-user-c14', 'Outside Professor');
+  db.prepare(`
+    INSERT INTO research_professors(id,user_id,name,created_at,updated_at,created_by,updated_by)
+    VALUES ('outside-binding-prof-c14','outside-binding-prof-user-c14','Outside Binding',
+            ?,?, 'admin-c14','admin-c14')
+  `).run(fixedNow, fixedNow);
+  db.prepare(`
+    INSERT INTO research_professor_document_bindings
+      (professor_id,document_id,status,created_at,updated_at,created_by)
+    VALUES ('outside-binding-prof-c14','page-outside-project-c14','active',?,?,'admin-c14')
+  `).run(fixedNow, fixedNow);
+
+  const first = await runResearchDocumentSyncCycle({ at: fixedNow });
+  assert.equal(first.failed, 1);
+  assert.equal((db.prepare(`
+    SELECT COUNT(*) AS count FROM research_domain_events
+     WHERE professor_id='outside-binding-prof-c14'
+       AND operation='recruitment.reconcile-open-projects'
+  `).get() as { count: number }).count, 1);
+
+  const second = await runResearchDocumentSyncCycle({ at: fixedNow });
+  assert.deepEqual(second, { processed: 0, failed: 0, rescheduled: 0 });
+  assert.equal((db.prepare(`
+    SELECT COUNT(*) AS count FROM research_domain_events
+     WHERE professor_id='outside-binding-prof-c14'
+       AND operation='recruitment.reconcile-open-projects'
+  `).get() as { count: number }).count, 1);
+
+  db.prepare("UPDATE pages SET content='## 项目与竞赛动态' WHERE id='page-outside-project-c14'").run();
+  db.prepare(`
+    INSERT INTO research_projects(id,title,status,version,created_at,updated_at,created_by,updated_by)
+    VALUES ('failed-repair-project-c14','Failed repair project','active',1,?,?, 'admin-c14','admin-c14')
+  `).run(fixedNow, fixedNow);
+  db.prepare(`
+    INSERT INTO research_project_professors(project_id,professor_id,role,sort_order,created_at)
+    VALUES ('failed-repair-project-c14','outside-binding-prof-c14','lead',0,?)
+  `).run(fixedNow);
+  assert.equal((db.prepare(`
+    SELECT status FROM research_domain_events
+     WHERE professor_id='outside-binding-prof-c14'
+       AND operation='recruitment.reconcile-open-projects'
+  `).get() as { status: string }).status, 'failed');
+  assert.equal(enqueueOpenProjectProjectionRepairs(db, fixedNow), 0);
+  assert.equal((db.prepare(`
+    SELECT COUNT(*) AS count FROM research_domain_events
+     WHERE professor_id='outside-binding-prof-c14'
+       AND operation='recruitment.reconcile-open-projects'
+  `).get() as { count: number }).count, 1);
 });

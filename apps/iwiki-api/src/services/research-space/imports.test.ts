@@ -66,6 +66,32 @@ test('invalid references fail the complete envelope without writing domain rows'
   assert.equal((db.prepare('SELECT COUNT(*) n FROM research_activities WHERE source_system=?').get('page-less-activity') as {n:number}).n,0);
 });
 
+test('imported meeting schedules use the same timezone and date validators',()=>{
+  const groups=[{externalKey:'schedule-group',kind:'lab',name:'Schedule validation group'}];
+  const meeting={externalKey:'schedule-meeting',group:'schedule-group',weekday:2,startTime:'10:00',endTime:'11:00',meetingMode:'offline'};
+  const invalidTimezone=importEnvelope({schemaVersion:1,sourceSystem:'meeting-timezone',groups,meetings:[{...meeting,timezone:'Moon/Sea'}]},'admin-c15',false);
+  assert.ok(invalidTimezone.errors.some(e=>e.path==='meetings[0].timezone'),JSON.stringify(invalidTimezone.errors));
+  const invalidDates=importEnvelope({schemaVersion:1,sourceSystem:'meeting-dates',groups,meetings:[{...meeting,timezone:'Asia/Shanghai',validFrom:'2026-13-01',validUntil:'soon'}]},'admin-c15',false);
+  assert.ok(invalidDates.errors.some(e=>e.path==='meetings[0].validFrom'),JSON.stringify(invalidDates.errors));
+  assert.ok(invalidDates.errors.some(e=>e.path==='meetings[0].validUntil'),JSON.stringify(invalidDates.errors));
+  assert.equal((db.prepare("SELECT COUNT(*) n FROM research_groups WHERE source_system IN ('meeting-timezone','meeting-dates')").get() as {n:number}).n,0);
+});
+
+test('imported project and activity Page bindings stay in configured research scope',()=>{
+  const oldScope=process.env.RESEARCH_PROFESSOR_SPACE_ID;
+  db.prepare('INSERT INTO teams(id,name) VALUES(?,?)').run('import-outside-team','Outside');
+  db.prepare("INSERT INTO spaces(id,team_id,name,visibility,updated_at,is_personal) VALUES('import-research-scope','import-outside-team','Research','public',?,0),('import-public-scope','import-outside-team','Public','public',?,0)").run('2026-10-09','2026-10-09');
+  db.prepare("INSERT INTO pages(id,space_id,title,editor_id,updated_at,page_type,visibility) VALUES('import-outside-page','import-public-scope','Outside','admin-c15','2026-10-09','universal','public')").run();
+  process.env.RESEARCH_PROFESSOR_SPACE_ID='import-research-scope';
+  try {
+    const result=importEnvelope({schemaVersion:1,sourceSystem:'scoped-import-pages',professors:[{externalKey:'scoped-professor',name:'Scoped Import Professor'}],projects:[{externalKey:'import-project',title:'Scoped project',professors:'scoped-professor',pageId:'import-outside-page'}],projectProfessors:[{project:'import-project',professor:'scoped-professor',role:'lead'}],activities:[{externalKey:'import-activity',title:'Scoped activity',activityType:'activity',pageId:'import-outside-page'}]},'admin-c15',false);
+    assert.equal(result.status,'failed');
+    assert.ok(result.errors.some(e=>e.path==='projects[0].pageId'),JSON.stringify(result.errors));
+    assert.ok(result.errors.some(e=>e.path==='activities[0].pageId'),JSON.stringify(result.errors));
+    assert.equal((db.prepare("SELECT COUNT(*) n FROM research_projects WHERE source_system='scoped-import-pages'").get() as {n:number}).n,0);
+  } finally { oldScope===undefined?delete process.env.RESEARCH_PROFESSOR_SPACE_ID:process.env.RESEARCH_PROFESSOR_SPACE_ID=oldScope; }
+});
+
 test('a SQL constraint failure rolls back every domain row in the envelope',()=>{
   const duplicate={schemaVersion:1,sourceSystem:'transaction-fixture',professors:[{externalKey:'should-rollback',name:'Not persisted'}],directions:[{externalKey:'duplicate-name',name:'Fixture Direction'}]};
   const result=importEnvelope(duplicate,'admin-c15',false);

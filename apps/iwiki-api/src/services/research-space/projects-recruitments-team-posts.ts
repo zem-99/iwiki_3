@@ -5,6 +5,7 @@ import { buildPageResult } from './pagination.js';
 import { PROJECT_PROFESSOR_ROLES, PROJECT_STATUSES, RECRUITMENT_STATUSES, TEAM_POST_STATUSES, TEAM_POST_TARGET_TYPES } from './status.js';
 import { ResearchSpaceError } from './errors.js';
 import { getSmartBedContent } from './content-completion.js';
+import { assertResearchScopedPage, findResearchScopedPage, researchPageHref } from './page-bindings.js';
 import {
   assertDateOrder, assertVersion, enumValue, escapeLike, expectedVersion, httpUrl,
   insertDomainEvent, integer, isoDate, isoDateTime, newId, nowIso, optionalText, parseJsonStringArray,
@@ -38,8 +39,8 @@ function canEditProject(database: Database.Database, row: ProjectRow, userId: st
 }
 
 function mapProject(database: Database.Database, row: ProjectRow, actorUserId: string): ProjectDto {
-  const page = row.page_id ? database.prepare("SELECT id,space_id FROM pages WHERE id=? AND page_type='universal' AND visibility='public' AND deleted_at IS NULL").get(row.page_id) as { id: string; space_id: string } | undefined : undefined;
-  const documentUrl = page ? `/space/${encodeURIComponent(page.space_id)}/page/${encodeURIComponent(page.id)}` : null;
+  const page = row.page_id ? findResearchScopedPage(row.page_id, database) : null;
+  const documentUrl = researchPageHref(row.page_id, database);
   const smartBed = row.external_key === 'c16-smart-bed-huang-han' ? getSmartBedContent() : null;
   return { id: row.id, title: row.title, summary: row.summary, details: row.details, status: row.status, professors: projectProfessors(database, row.id), startsOn: row.starts_on, endsOn: row.ends_on, href: makeHref('project', row.id), pageId: page?.id ?? null, documentUrl,
     tags: smartBed?.tags ?? [],
@@ -142,7 +143,7 @@ export function createProject(input: Record<string, unknown>, userId: string, da
   if (!isResearchPublisher(userId, database) && status !== 'planned') throw new ResearchSpaceError('FORBIDDEN', '导师本人只能创建 planned 项目');
   const run = database.transaction(() => {
     const pageId = input.pageId == null ? null : text(input.pageId, 'pageId', { max: 200 });
-    if (pageId && !database.prepare("SELECT 1 FROM pages WHERE id=? AND page_type='universal' AND visibility='public' AND deleted_at IS NULL").get(pageId)) throw new ResearchSpaceError('VALIDATION_ERROR', 'pageId 必须指向可公开访问的万能文档');
+    if (pageId) assertResearchScopedPage(pageId, database);
     database.prepare(`INSERT INTO research_projects (id,title,summary,details,status,starts_on,ends_on,detail_url,page_id,sort_order,source_system,external_key,version,created_at,updated_at,created_by,updated_by)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)`).run(id, text(input.title, 'title', { required: true, max: 200 }), text(input.summary, 'summary'), text(input.details, 'details'), status, starts, ends, httpUrl(input.detailUrl, 'detailUrl'), pageId, integer(input.sortOrder, 'sortOrder'), text(input.sourceSystem, 'sourceSystem', { max: 100 }) || 'manual', optionalText(input.externalKey, 'externalKey', 200), now, now, userId, userId);
     replaceProjectProfessors(database, id, entries, now);
@@ -168,7 +169,7 @@ export function updateProject(id: string, input: Record<string, unknown>, userId
   const previousProfessorIds = associations ? (database.prepare('SELECT professor_id FROM research_project_professors WHERE project_id=?').all(id) as Array<{ professor_id: string }>).map((row) => row.professor_id) : [];
   const run = database.transaction(() => {
     const pageId = input.pageId === undefined ? current.page_id : input.pageId == null ? null : text(input.pageId, 'pageId', { max: 200 });
-    if (pageId && !database.prepare("SELECT 1 FROM pages WHERE id=? AND page_type='universal' AND visibility='public' AND deleted_at IS NULL").get(pageId)) throw new ResearchSpaceError('VALIDATION_ERROR', 'pageId 必须指向可公开访问的万能文档');
+    if (pageId) assertResearchScopedPage(pageId, database);
     database.prepare(`UPDATE research_projects SET title=?,summary=?,details=?,status=?,starts_on=?,ends_on=?,detail_url=?,page_id=?,sort_order=?,version=?,updated_at=?,updated_by=? WHERE id=?`).run(
       input.title === undefined ? current.title : text(input.title, 'title', { required: true, max: 200 }), input.summary === undefined ? current.summary : text(input.summary, 'summary'), input.details === undefined ? current.details : text(input.details, 'details'), status, starts, ends, input.detailUrl === undefined ? current.detail_url : httpUrl(input.detailUrl, 'detailUrl'), pageId, input.sortOrder === undefined ? (database.prepare('SELECT sort_order FROM research_projects WHERE id=?').get(id) as { sort_order: number }).sort_order : integer(input.sortOrder, 'sortOrder'), nextVersion, now, userId, id,
     );
@@ -444,9 +445,9 @@ function mapTeamPost(database: Database.Database, row: TeamPostRow, userId: stri
     if (item) target = { id: item.group_key, label: item.competition_name, href: null };
   }
   if (associationType === 'ACTIVITY_POST' && row.target_id) {
-    const item = database.prepare(`SELECT a.id,a.title,a.page_id,p.space_id FROM research_activities a
-      LEFT JOIN pages p ON p.id=a.page_id AND p.visibility='public' AND p.deleted_at IS NULL WHERE a.id=? AND a.status='published'`).get(row.target_id) as { id: string; title: string; page_id: string | null; space_id: string | null } | undefined;
-    if (item) target = { id: item.id, label: item.title, href: item.page_id && item.space_id ? `/space/${encodeURIComponent(item.space_id)}/page/${encodeURIComponent(item.page_id)}` : null };
+    const item = database.prepare(`SELECT id,title,page_id FROM research_activities
+      WHERE id=? AND status='published'`).get(row.target_id) as { id: string; title: string; page_id: string | null } | undefined;
+    if (item) target = { id: item.id, label: item.title, href: researchPageHref(item.page_id, database) };
   }
   const roles = database.prepare('SELECT role_key AS key,label FROM research_team_post_roles WHERE team_post_id=? ORDER BY sort_order,role_key').all(row.id) as Array<{ key: string; label: string }>;
   const expired = row.status === 'open' && row.expires_at !== null && row.expires_at < nowIso();

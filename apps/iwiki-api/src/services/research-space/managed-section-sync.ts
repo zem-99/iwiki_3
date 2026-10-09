@@ -400,9 +400,10 @@ export async function runResearchDocumentSyncCycle(
   options: { database?: Database.Database; batchSize?: number; at?: string } = {},
 ): Promise<SyncCycleResult> {
   const database = options.database ?? db;
-  const actorUserId = getResearchDocumentConfig().syncActorUserId;
+  const config = getResearchDocumentConfig();
+  const actorUserId = config.syncActorUserId;
   const result: SyncCycleResult = { processed: 0, failed: 0, rescheduled: 0 };
-  if (!actorUserId) return result;
+  if (!actorUserId || !config.professorSpaceId) return result;
   const at = options.at ?? nowIso();
   endExpiredRecruitments(database, at);
   recoverInterruptedResearchSyncEvents(database);
@@ -435,7 +436,7 @@ export function enqueueOpenProjectProjectionRepairs(database: Database.Database 
     const shouldShow = openProjectsForProfessor(row.professor_id, database).length > 0;
     if (!hasLegacyHeading && hasCurrentHeading === shouldShow) continue;
     const pending = database.prepare(`SELECT 1 FROM research_domain_events
-      WHERE professor_id=? AND status IN ('pending','processing')
+      WHERE professor_id=? AND status IN ('pending','processing','failed')
         AND (event_type LIKE 'project.%' OR operation LIKE 'recruitment.%') LIMIT 1`).get(row.professor_id);
     if (pending) continue;
     insertDomainEvent({
@@ -470,7 +471,8 @@ export function notifyResearchDocumentSyncWorker(): void {
 
 export function startResearchDocumentSyncWorker(): void {
   if (workerTimer) return;
-  recoverInterruptedResearchSyncEvents();
+  const config = getResearchDocumentConfig();
+  if (config.professorSpaceId && config.syncActorUserId) recoverInterruptedResearchSyncEvents();
   const configured = Number(process.env.RESEARCH_SYNC_POLL_MS);
   const pollMs = Number.isFinite(configured) && configured >= 250 ? configured : DEFAULT_POLL_MS;
   workerTimer = setInterval(notifyResearchDocumentSyncWorker, pollMs);

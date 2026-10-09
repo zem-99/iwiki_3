@@ -44,6 +44,18 @@ test('invalid timezone is rejected at the scheduling boundary', () => {
   assert.throws(() => createMeetingSchedule({...base,timezone:'Moon/Sea'},'dates-admin',db), /timezone/);
 });
 
+test('invalid persisted timezones are excluded from public SQL pagination', () => {
+  const invalid = createMeetingSchedule({...base, topic:'Invalid stored timezone',validFrom:'2026-10-01',validUntil:'2026-10-09'},'dates-admin',db);
+  db.prepare('UPDATE research_meeting_schedules SET timezone=? WHERE id=?').run('Moon/Sea',invalid.id);
+  try {
+    at('2026-10-09T10:00:00Z', () => {
+      assert.ok(!listMeetingSchedules({pagination},'dates-student',db).items.some(item=>item.id===invalid.id));
+    });
+  } finally {
+    db.prepare('UPDATE research_meeting_schedules SET timezone=? WHERE id=?').run('Asia/Shanghai',invalid.id);
+  }
+});
+
 test('legacy topic endpoint projects canonical schedules and never reintroduces seeded meetings',()=>{
   at('2026-10-13T04:00:00Z',()=>{
     const canonical=listMeetingSchedules({pagination},'dates-student',db).items.map(item=>item.id).sort();
