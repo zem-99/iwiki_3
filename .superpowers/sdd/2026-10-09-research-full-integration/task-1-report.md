@@ -127,3 +127,68 @@ Exit 0 after removing whitespace-only fixture artifacts, before the API commit.
 - Root ruling: Task 3 archives the September 17 first plenary notice (`status='inactive'`) while preserving snapshot `validUntil='2026-10-09'`; smart-bed project is imported completed. API date fixes retain October 9/October 12 source metadata and canonical rows take precedence over minimal compatibility seeds.
 - Original image/upload references require Task 3's separate 14-asset import. Bundled backend source prose/JSON/workbook availability does not install live upload files.
 - Full live deployment, data/role provisioning and browser interaction are outside this task. No live database writes, deployments, pushes, PRs, frontend edits, or subagents were performed.
+
+## Fix round 1
+
+Base: `06598a7`. API fix commit: `1f88ccd` (`Fix research scope and sync validation`).
+
+Changed API paths:
+
+- `apps/iwiki-api/src/services/research-space/page-bindings.ts` (new)
+- `apps/iwiki-api/src/services/research-space/competitions-activities.ts`
+- `apps/iwiki-api/src/services/research-space/projects-recruitments-team-posts.ts`
+- `apps/iwiki-api/src/services/research-space/showcase.ts`
+- `apps/iwiki-api/src/services/research-space/imports.ts`
+- `apps/iwiki-api/src/services/research-space/meetings.ts`
+- `apps/iwiki-api/src/services/research-space/managed-section-sync.ts`
+- `apps/iwiki-api/src/routes/research-space-projects.test.ts`
+- `apps/iwiki-api/src/services/research-space/imports.test.ts`
+- `apps/iwiki-api/src/services/research-space/managed-section-sync.test.ts`
+- `apps/iwiki-api/src/services/research-space/meeting-dates.test.ts`
+- `apps/iwiki-api/src/services/research-space/projects-recruitments-team-posts.test.ts`
+- `apps/iwiki-api/src/services/research-space/showcase-scoping.test.ts` (new)
+
+Implementation summary:
+
+- Added one shared fail-closed helper for configured, public, non-personal, universal research Page lookups, href projection, and assertions; reused it for activities, projects, imports, showcase references, professor bindings, and teaching-course links.
+- Required both `RESEARCH_PROFESSOR_SPACE_ID` and `RESEARCH_SYNC_ACTOR_USER_ID` before recovery, recruitment expiry, repair enqueueing, processing, and worker startup recovery. Added failed repair events to open-repair de-duplication.
+- Exported the meeting date/timezone validators and reused them for imported meetings. Imported timezone, `validFrom`, and `validUntil` now validate independently; date ordering is checked only when both values parse.
+- Replaced the public meeting SQL calendar callback with a fail-closed `research_meeting_is_unexpired(timezone,validUntil)` predicate, so invalid persisted timezones are excluded rather than treated as indefinitely future.
+- Gave the invalid persisted-timezone meeting fixture an explicit validity window so it is present for the exclusion assertion without contaminating the later legacy count.
+- Set the legacy project/activity service fixture's configured research Space to its existing shared public Space; route and import fixtures retain explicit outside-scope rejection.
+
+Verification:
+
+```sh
+cd apps/iwiki-api && node --import tsx --test src/services/research-space/managed-section-sync.test.ts src/routes/research-space-projects.test.ts src/services/research-space/showcase-scoping.test.ts src/services/research-space/meeting-dates.test.ts src/services/research-space/imports.test.ts
+```
+
+Exit 0: `tests 27, pass 27, fail 0`.
+
+```sh
+cd apps/iwiki-api && node --import tsx --test src/services/research-space/imports.test.ts src/services/research-space/meeting-dates.test.ts
+```
+
+Exit 0 after the two targeted fixes: `tests 14, pass 14, fail 0`.
+
+```sh
+node --import tsx --test apps/iwiki-api/src/db/research-space-schema.test.ts apps/iwiki-api/src/routes/research-space*.test.ts apps/iwiki-api/src/routes/research-space/*.test.ts apps/iwiki-api/src/services/research-space/*.test.ts apps/iwiki-api/src/services/research-meetings.test.ts > /tmp/fix-round1-research-tests.log 2>&1
+```
+
+The first full run exposed four legacy fixtures that had not configured a research Space. After aligning that fixture, the fresh run exited 0: `tests 88, pass 88, fail 0`.
+
+```sh
+node --import tsx --test apps/iwiki-api/src/services/course-resources/schema.test.ts apps/iwiki-api/src/services/organization-work/schema.test.ts apps/iwiki-api/src/services/military-resources/schema.test.ts apps/iwiki-api/src/services/permission.test.ts > /tmp/fix-round1-baseline-tests.log 2>&1
+```
+
+Exit 0: `tests 52, pass 52, fail 0`.
+
+```sh
+npm run build:api > /tmp/fix-round1-build.log 2>&1
+```
+
+The first build found the nullable carried-forward activity Page type (`TS2345`). After guarding the new assertion to run only for a non-null Page ID, the fresh build exited 0 through `tsc && node scripts/copy-research-data.mjs`.
+
+`git diff --check` and `git diff --cached --check` exited 0 before commit. Only the explicit task-owned API files above were committed; report files, deployment, live data, and environment files were not committed or changed at runtime.
+
+Correction: this report-only artifact is committed separately in a follow-up report commit.
