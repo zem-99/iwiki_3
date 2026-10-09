@@ -23,3 +23,20 @@ test('supplemental timeline links resolve imported Pages only within configured 
   db.prepare("UPDATE pages SET visibility='private' WHERE id='new-activity-page'").run();
   assert.equal(node()?.documentUrl,null);
 });
+test('supplemental timeline requires the shared universal Page predicate and configured public Space',()=>{
+  process.env.RESEARCH_PROFESSOR_SPACE_ID='new-research-scope';
+  db.prepare("UPDATE pages SET visibility='public',page_type='document' WHERE id='new-activity-page'").run();
+  assert.equal(node()?.documentUrl,null);
+  db.prepare("UPDATE pages SET page_type='universal' WHERE id='new-activity-page'").run();
+  assert.equal(node()?.documentUrl,'/space/new-research-scope/page/new-activity-page');
+  process.env.RESEARCH_PROFESSOR_SPACE_ID='different-scope';
+  assert.equal(node()?.documentUrl,null);
+  process.env.RESEARCH_PROFESSOR_SPACE_ID='new-research-scope';
+  db.prepare("UPDATE spaces SET is_personal=1 WHERE id='new-research-scope'").run();
+  assert.equal(node()?.documentUrl,null);
+  db.prepare("UPDATE spaces SET is_personal=0,visibility='private' WHERE id='new-research-scope'").run();
+  assert.equal(node()?.documentUrl,null);
+  db.prepare("UPDATE spaces SET visibility='public' WHERE id='new-research-scope'").run();
+  db.prepare("UPDATE pages SET deleted_at='2026-10-09' WHERE id='new-activity-page'").run();
+  assert.equal(node()?.documentUrl,null);
+});

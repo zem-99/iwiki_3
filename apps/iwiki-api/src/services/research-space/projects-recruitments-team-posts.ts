@@ -233,10 +233,17 @@ export function getRecruitment(id: string, userId: string, database: Database.Da
   return mapRecruitment(database, row, userId);
 }
 
-function validateRecruitmentLinks(input: Record<string, unknown>, professorId: string, database: Database.Database) {
+function assertLinkedProjectOwner(database: Database.Database, projectId: string | null, actorUserId: string): void {
+  if (projectId && !canEditProject(database, getProjectRow(database, projectId), actorUserId)) {
+    throw new ResearchSpaceError('FORBIDDEN', '仅项目发布者或科研管理员可关联或变更项目招募');
+  }
+}
+
+function validateRecruitmentLinks(input: Record<string, unknown>, professorId: string, database: Database.Database, actorUserId: string) {
   const projectId = optionalText(input.projectId, 'projectId', 100); const competitionId = optionalText(input.competitionId, 'competitionId', 100);
   if (projectId) {
     const row = getProjectRow(database, projectId);
+    assertLinkedProjectOwner(database, projectId, actorUserId);
     if (!projectProfessors(database, projectId).some((item) => item.id === professorId)) throw new ResearchSpaceError('VALIDATION_ERROR', '关联项目必须包含负责导师');
     if (row.status === 'cancelled') throw new ResearchSpaceError('VALIDATION_ERROR', '不能关联已取消项目');
   }
@@ -270,7 +277,7 @@ export function createRecruitment(input: Record<string, unknown>, userId: string
   const professorId = text(input.professorId, 'professorId', { required: true, max: 100 });
   professor(database, professorId);
   if (!isResearchPublisher(userId, database)) requireCanManageProfessor(professorId, userId, database);
-  const links = validateRecruitmentLinks(input, professorId, database); const id = newId('recruitment'); const now = nowIso();
+  const links = validateRecruitmentLinks(input, professorId, database, userId); const id = newId('recruitment'); const now = nowIso();
   database.prepare(`INSERT INTO research_recruitments (id,professor_id,project_id,competition_id,title,summary,details,requirements,contact,needed_roles_json,deadline_at,status,version,created_at,updated_at,created_by,updated_by)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,'draft',1,?,?,?,?)`).run(id, professorId, links.projectId, links.competitionId, text(input.title, 'title', { required: true, max: 200 }), text(input.summary, 'summary'), text(input.details, 'details'), text(input.requirements, 'requirements'), text(input.contact, 'contact'), JSON.stringify(stringArray(input.neededRoles, 'neededRoles')), isoDate(input.deadlineAt, 'deadlineAt'), now, now, userId, userId);
   return getRecruitment(id, userId, database);
@@ -354,9 +361,10 @@ export function updatePublishedProjectRecruitment(
 
 export function updateRecruitment(id: string, input: Record<string, unknown>, userId: string, database: Database.Database = researchDb): RecruitmentDto {
   const current = getRecruitmentRow(database, id); if (!canEditRecruitment(database, current, userId)) throw new ResearchSpaceError('FORBIDDEN', '仅负责导师或科研管理员可修改');
+  assertLinkedProjectOwner(database, current.project_id, userId);
   assertVersion(current.version, expectedVersion(input.expectedVersion));
   if (current.status === 'ended' || current.status === 'withdrawn') throw new ResearchSpaceError('INVALID_TRANSITION', '已结束或撤回的招募不可修改');
-  const links = validateRecruitmentLinks({ projectId: input.projectId === undefined ? current.project_id : input.projectId, competitionId: input.competitionId === undefined ? current.competition_id : input.competitionId }, current.professor_id, database);
+  const links = validateRecruitmentLinks({ projectId: input.projectId === undefined ? current.project_id : input.projectId, competitionId: input.competitionId === undefined ? current.competition_id : input.competitionId }, current.professor_id, database, userId);
   const nextVersion = current.version + 1; const now = nowIso(); const publishedContentChanged = current.status === 'published' && ['title','summary','details','requirements','contact','neededRoles','deadlineAt','projectId','competitionId'].some((key) => input[key] !== undefined);
   const tx = database.transaction(() => {
     database.prepare(`UPDATE research_recruitments SET project_id=?,competition_id=?,title=?,summary=?,details=?,requirements=?,contact=?,needed_roles_json=?,deadline_at=?,version=?,updated_at=?,updated_by=? WHERE id=?`).run(
@@ -370,6 +378,7 @@ export function updateRecruitment(id: string, input: Record<string, unknown>, us
 
 function transitionRecruitment(id: string, action: 'publish' | 'end' | 'withdraw', userId: string, database: Database.Database): RecruitmentDto {
   const current = getRecruitmentRow(database, id); if (!canEditRecruitment(database, current, userId)) throw new ResearchSpaceError('FORBIDDEN', '仅负责导师或科研管理员可修改');
+  assertLinkedProjectOwner(database, current.project_id, userId);
   const target = action === 'publish' ? 'published' : action === 'end' ? 'ended' : 'withdrawn';
   if (current.status === target) return mapRecruitment(database, current, userId);
   const allowed = (current.status === 'draft' && (target === 'published' || target === 'withdrawn')) || (current.status === 'published' && (target === 'ended' || target === 'withdrawn'));
@@ -392,6 +401,8 @@ function syncLinkedProjectStatus(
   occurredAt: string,
 ): void {
   if (!recruitment.project_id) return;
+  // Expiry is an explicit system operation; every human path must own the project.
+  if (actorUserId !== null) assertLinkedProjectOwner(database, recruitment.project_id, actorUserId);
   const project = getProjectRow(database, recruitment.project_id);
   let status: ProjectDto['status'] | null = null;
   if (target === 'published' && project.status === 'planned') status = 'active';
