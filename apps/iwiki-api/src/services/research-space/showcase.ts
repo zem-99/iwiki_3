@@ -8,6 +8,7 @@ import type Database from 'better-sqlite3';
 import { db } from '../../db/init.js';
 import { firstRealDirectionText, getDirectionSupplement } from './direction-content.js';
 import { getActivityContent, getSmartBedContent } from './content-completion.js';
+import { findResearchScopedPage, researchPageHref } from './page-bindings.js';
 
 type AnyRecord = Record<string, any>;
 type TeachingCourseBinding = { name: string; documentId: string | null };
@@ -146,41 +147,41 @@ function loadSourceData() {
 
 function sourceData() { return cached ??= loadSourceData(); }
 
-function pageHref(pageId: string | null, spaceId: string | null): string | null {
-  return pageId && spaceId ? `/space/${encodeURIComponent(spaceId)}/page/${encodeURIComponent(pageId)}` : null;
+function pageHref(pageId: string | null, database: Database.Database): string | null {
+  return researchPageHref(pageId, database);
 }
 
 function pageForRef(type: string, key: string, database: Database.Database) {
-  return database.prepare(`SELECT kr.target_document_id pageId, p.space_id spaceId
-    FROM research_knowledge_refs kr LEFT JOIN pages p ON p.id=kr.target_document_id
-    WHERE kr.ref_type=? AND kr.ref_key=? AND kr.is_enabled=1 AND p.deleted_at IS NULL`).get(type, key) as
+  const reference = database.prepare(`SELECT kr.target_document_id pageId
+    FROM research_knowledge_refs kr WHERE kr.ref_type=? AND kr.ref_key=? AND kr.is_enabled=1`).get(type, key) as
     { pageId: string; spaceId: string } | undefined;
+  if (!reference) return undefined;
+  const page = findResearchScopedPage(reference.pageId, database);
+  return page ? { pageId: page.id, spaceId: page.space_id } : undefined;
 }
 
 function paperDto(p: AnyRecord, database: Database.Database) {
   const target = pageForRef('other', `paper:${p.key}`, database);
-  return { ...p, href: pageHref(target?.pageId ?? null, target?.spaceId ?? null) };
+  return { ...p, href: pageHref(target?.pageId ?? null, database) };
 }
 
 function directionTarget(id: string, database: Database.Database) {
   const target = pageForRef('research_direction', id, database);
-  return pageHref(target?.pageId ?? null, target?.spaceId ?? null);
+  return pageHref(target?.pageId ?? null, database);
 }
 
 function professorTarget(id: string, database: Database.Database) {
-  const row = database.prepare(`SELECT b.document_id pageId,p.space_id spaceId FROM research_professor_document_bindings b
-    JOIN pages p ON p.id=b.document_id WHERE b.professor_id=? AND b.status='active' AND p.deleted_at IS NULL`).get(id) as
-    { pageId: string; spaceId: string } | undefined;
-  return pageHref(row?.pageId ?? null, row?.spaceId ?? null);
+  const row = database.prepare(`SELECT b.document_id pageId FROM research_professor_document_bindings b
+    WHERE b.professor_id=? AND b.status='active'`).get(id) as { pageId: string } | undefined;
+  return pageHref(row?.pageId ?? null, database);
 }
 
 function teachingCoursesForProfessor(name: string, database: Database.Database) {
   return (teachingCoursesByProfessor[name] ?? []).map((course) => {
     const page = course.documentId
-      ? database.prepare("SELECT id,space_id FROM pages WHERE id=? AND deleted_at IS NULL AND page_type='universal'")
-        .get(course.documentId) as { id: string; space_id: string } | undefined
+      ? findResearchScopedPage(course.documentId, database)
       : undefined;
-    return { name: course.name, href: pageHref(page?.id ?? null, page?.space_id ?? null), documentId: course.documentId };
+    return { name: course.name, href: pageHref(page?.id ?? null, database), documentId: course.documentId };
   });
 }
 
@@ -222,11 +223,12 @@ export function openProjectsForProfessor(professorId: string, database: Database
      ORDER BY project.sort_order, project.updated_at DESC, project.id
   `).all(professorId).map((value) => {
     const row = value as { id: string; title: string; page_id: string | null; space_id: string | null };
+    const page = row.page_id ? findResearchScopedPage(row.page_id, database) : null;
     return {
       id: row.id,
       title: row.title,
-      href: row.page_id && row.space_id
-        ? `/space/${encodeURIComponent(row.space_id)}/page/${encodeURIComponent(row.page_id)}`
+      href: page
+        ? `/space/${encodeURIComponent(page.space_id)}/page/${encodeURIComponent(page.id)}`
         : `/research/projects/${encodeURIComponent(row.id)}`,
     };
   });

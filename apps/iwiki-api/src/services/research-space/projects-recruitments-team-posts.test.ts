@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 const dataDir = mkdtempSync(join(tmpdir(), 'iwiki-c06-'));
 process.env.IWIKI_DATA_DIR = dataDir;
+process.env.RESEARCH_PROFESSOR_SPACE_ID = 'space-c06';
 const { db, initSchema } = await import('../../db/init.js');
 const service = await import('./projects-recruitments-team-posts.js');
 const publicCatalog = await import('./competitions-activities.js');

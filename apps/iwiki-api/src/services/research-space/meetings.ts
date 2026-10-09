@@ -17,12 +17,14 @@ const meetingSelect = `SELECT m.*,g.kind group_kind,g.name group_name,g.status g
 function groupRow(id:string,d:Database.Database):GroupRow { const r=d.prepare('SELECT * FROM research_groups WHERE id=?').get(id) as GroupRow|undefined; if(!r) throw new ResearchSpaceError('NOT_FOUND','课题组或实验室不存在'); return r; }
 function meetingRow(id:string,d:Database.Database):MeetingRow { const r=d.prepare(`${meetingSelect} WHERE m.id=?`).get(id) as MeetingRow|undefined; if(!r) throw new ResearchSpaceError('NOT_FOUND','组会不存在'); return r; }
 function admin(userId:string,d:Database.Database) { if(!isResearchAdmin(userId,d)) throw new ResearchSpaceError('FORBIDDEN','需要科研空间管理员权限'); }
-function date(value:unknown,field:string):string|null { if(value==null||value==='')return null; const v=text(value,field,{max:10}); const parsed=new Date(`${v}T00:00:00.000Z`); if(!/^\d{4}-\d\d-\d\d$/.test(v)||Number.isNaN(parsed.valueOf())||parsed.toISOString().slice(0,10)!==v)throw validationError(`${field} 必须为 YYYY-MM-DD`,{field}); return v; }
-function timezone(value:unknown):string {
+export function validateMeetingDate(value:unknown,field:string):string|null { if(value==null||value==='')return null; const v=text(value,field,{max:10}); const parsed=new Date(`${v}T00:00:00.000Z`); if(!/^\d{4}-\d\d-\d\d$/.test(v)||Number.isNaN(parsed.valueOf())||parsed.toISOString().slice(0,10)!==v)throw validationError(`${field} 必须为 YYYY-MM-DD`,{field}); return v; }
+export function validateMeetingTimezone(value:unknown):string {
  const v=text(value,'timezone',{required:true,max:100});
  try { meetingCalendarDate(v); } catch { throw validationError('timezone 必须为有效的 IANA 时区',{field:'timezone'}); }
  return v;
 }
+function date(value:unknown,field:string):string|null { return validateMeetingDate(value,field); }
+function timezone(value:unknown):string { return validateMeetingTimezone(value); }
 function time(value:unknown,field:string):string { const v=text(value,field,{required:true,max:5}); if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v))throw validationError(`${field} 必须为 HH:mm`,{field}); return v; }
 
 export function listResearchGroups(query:{kind?:unknown;status?:unknown;q?:unknown;pagination:Pagination},userId:string,d:Database.Database=db){
@@ -51,10 +53,10 @@ export function listMeetingSchedules(
   const params: unknown[] = [];
   if (!adminView) {
     const instant = new Date();
-    d.function('research_meeting_today', (timezone: string) => {
-      try { return meetingCalendarDate(timezone, instant); } catch { return '9999-12-31'; }
+    d.function('research_meeting_is_unexpired', (timezone: string, validUntil: string | null) => {
+      return meetingIsUnexpired(validUntil, timezone, instant) ? 1 : 0;
     });
-    where.push("m.status='active' AND m.is_public=1 AND g.status='active' AND (m.valid_until IS NULL OR m.valid_until>=research_meeting_today(m.timezone))");
+    where.push("m.status='active' AND m.is_public=1 AND g.status='active' AND research_meeting_is_unexpired(m.timezone,m.valid_until)=1");
   }
   const status = queryText(query.status, 'status');
   if (status) {
