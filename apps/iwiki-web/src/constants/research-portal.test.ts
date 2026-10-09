@@ -52,17 +52,18 @@ test('document deep links keep original content and return to the directory',asy
 
 test('reserved research modules are separate sidebar routes and read their adapter without creating documents',async()=>{
   const requested:string[]=[];
-  const w=fixture('#/meetings',{loadModule:async(id:string)=>{requested.push(id);return {module:{id,title:{meetings:'组会橱窗',groups:'科研组',materials:'科研宣传资料'}[id as 'meetings'],status:'reserved',items:[]}};}});
+  const w=fixture('#/meetings',{loadModule:async(id:string)=>{requested.push(id);return {module:{id,title:{meetings:'组会橱窗'}[id as 'meetings'],status:'reserved',items:[]}};}});
   try {
     await tick();assert.equal(w.document.querySelector('h1')?.textContent,'组会橱窗');
     assert.deepEqual(requested,['meetings']);
     assert.ok(w.document.querySelector('.research-reserved')?.textContent?.includes('内容正在准备'));
     assert.equal(w.document.querySelector('[data-action="upload"]'),null);
     assert.equal(w.document.querySelector('[data-action="general-question"]'),null);
-    for(const id of ['directions','teachers','meetings','groups','materials']) assert.ok(w.document.querySelector(`#module-navigation a[href="#/${id}"]`));
-    w.location.hash='#/groups';await tick();assert.equal(w.document.querySelector('h1')?.textContent,'科研组');
-    w.location.hash='#/materials';await tick();assert.equal(w.document.querySelector('h1')?.textContent,'科研宣传资料');
-    assert.deepEqual(requested,['meetings','groups','materials']);
+    for(const id of ['directions','teachers','meetings']) assert.ok(w.document.querySelector(`#module-navigation a[href="#/${id}"]`));
+    // 「科研组」「科研宣传资料」尚无内容，入口已下线：不再出现在导航里，旧链接优雅降级
+    for(const id of ['groups','materials']) assert.equal(w.document.querySelector(`#module-navigation a[href="#/${id}"]`),null);
+    w.location.hash='#/groups';await tick();assert.ok(w.document.querySelector('.empty-state')?.textContent?.includes('还未收录'));
+    assert.deepEqual(requested,['meetings']);
   } finally {await w.happyDOM.abort();}
 });
 
@@ -74,6 +75,6 @@ test('a module loader failure is visible and a late result cannot replace the ne
     resolveModule({module:{id:'meetings',title:'组会橱窗',status:'reserved',items:[]}});await tick();
     assert.equal(w.document.querySelector('h1')?.textContent,'研究方向');
   } finally {await w.happyDOM.abort();}
-  const failed=fixture('#/groups',{loadModule:async()=>{throw new Error('网络不可用');}});
+  const failed=fixture('#/meetings',{loadModule:async()=>{throw new Error('网络不可用');}});
   try {await tick();assert.ok(failed.document.querySelector('[role="status"]')?.textContent?.includes('暂时无法读取'));assert.ok(failed.document.querySelector('[data-action="retry-module"]'));}finally {await failed.happyDOM.abort();}
 });

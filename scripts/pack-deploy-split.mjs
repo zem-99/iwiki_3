@@ -121,6 +121,12 @@ writeFileSync(
 
 Nginx 部署:
   1. 把 html/ 拷到 /usr/share/nginx/html 或 /opt/iwiki-web
+     必须整目录替换并清掉上一次的旧文件，例如：
+       rsync -a --delete html/ /usr/share/nginx/html/
+     或先 rm -rf /usr/share/nginx/html/* 再拷贝。
+     原因：assets/ 带一年 immutable 缓存，保留旧 hash 的 JS 会让部署前就打开的
+     标签页继续跑旧界面（用户会先看到旧页面再跳回新版）；清掉旧文件后，旧会话一旦
+     请求失效 chunk 就会触发前端自动重载，直接进入新版本。
   2. 修改 nginx.conf 里 server_name、proxy_pass
   3. sudo cp nginx.conf /etc/nginx/conf.d/iwiki.conf
   4. sudo nginx -t && sudo systemctl reload nginx

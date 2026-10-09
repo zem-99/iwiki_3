@@ -9,6 +9,7 @@ process.env.IWIKI_DATA_DIR=mkdtempSync(join(tmpdir(),'iwiki-intake-db-'));
 process.env.IWIKI_UPLOAD_DIR=mkdtempSync(join(tmpdir(),'iwiki-intake-public-'));
 const {db,initSchema}=await import('../db/init.js');initSchema();
 const {importMaterialDataset}=await import('./material-intake.js');
+const {escapeIntakeMarkdown,unescapeIntakeMarkdown}=await import('./material-intake.js');
 db.prepare("INSERT INTO users(id,name) VALUES ('intake-owner','Account')").run();
 db.prepare("INSERT INTO teams(id,name) VALUES ('intake-team','Team')").run();
 for(const [id,parent] of [['intake-root',null],['intake-grade','intake-root']]) db.prepare("INSERT INTO spaces(id,team_id,name,visibility,updated_at,owner_id,parent_id) VALUES (?,'intake-team',?,'public','2026-10-08','intake-owner',?)").run(id,id,parent);
@@ -35,4 +36,21 @@ test('intake creates native course originals and answered questions; reruns neve
  const {platform}=await createCourseAttachmentPlatform({db,host:new CourseHostAdapter(renderCourseIndex),publicUploadRoot:process.env.IWIKI_UPLOAD_DIR!});
  const resolved=await platform.resolveAuthorized(options.actor,resource.id);
  assert.equal(resolved.sizeBytes,data.length);
+});
+test('intake escaping keeps URLs byte-for-byte so the reader can linkify the whole address',()=>{
+  const url='https://www.bilibili.com/video/BV1aW411Q7x1?share_source=copy_web&vd_source=6be993da69e1066ed709831e28f446';
+  const answer='【线性代数】数学视频【宋浩老师】 '+url;
+  const escaped=escapeIntakeMarkdown(answer);
+  // URL 原样保留：早期实现会写成 https://www\.bilibili\.com/...，linkify 只认出 https://www
+  assert.ok(escaped.endsWith(url));
+  assert.ok(!escaped.includes('\\.'));
+  assert.ok(!escaped.includes('\\_'));
+  assert.equal(escaped.replace(url,'').trimEnd(),'【线性代数】数学视频【宋浩老师】');
+  // 链接之外的文本仍照旧转义，防止 markdown 语法注入
+  assert.equal(escapeIntakeMarkdown('*强调* 与 # 标题'),'\\*强调\\* 与 \\# 标题');
+  // 结尾标点不属于链接本体
+  assert.equal(escapeIntakeMarkdown('见 https://example.com/a。'),'见 https://example.com/a。');
+  // 存量数据可被还原（修复脚本使用同一函数）
+  assert.equal(unescapeIntakeMarkdown('见 https://www\\.bilibili\\.com/x?share\\_source=copy\\_web'),'见 https://www.bilibili.com/x?share_source=copy_web');
+  assert.equal(unescapeIntakeMarkdown(escapeIntakeMarkdown(answer)),answer);
 });

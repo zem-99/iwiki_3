@@ -1,16 +1,25 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import type { Grade, ResourceKind, PlazaResource, PlazaQuery } from '@/types/course-resources';
 import { formatCourseFileSize } from '@/utils/course-resources/file-size';
 import { appPath } from '@/utils/app-path';
+import { interceptAppLink } from '@/utils/app-link';
 const props = defineProps<{ resources: PlazaResource[]; total: number; page: number; pageSize: number; loading: boolean; error: string | null; notice: string; filters: PlazaQuery; canUpload: boolean; uploading?: boolean; gradeSpaceIds: Partial<Record<Grade, string>> }>();
 const emit = defineEmits<{ upload: []; filter: [filters: PlazaQuery]; paginate: [page: number]; retry: [] }>();
+const router = useRouter();
 const searchText = ref(props.filters.q ?? '');
 watch(() => props.filters.q, q => { searchText.value = q ?? ''; });
 function changeFilter(event: Event, key: 'grade' | 'kind') { emit('filter', { [key]: (event.target as HTMLSelectElement).value as Grade | ResourceKind | '' }); }
 function resourceHref(resource: PlazaResource) {
   const spaceId = props.gradeSpaceIds[resource.grade];
   return spaceId ? appPath(`/space/${encodeURIComponent(spaceId)}/page/${encodeURIComponent(resource.pageId)}`) : undefined;
+}
+/** 资料行：href 保留，普通左键点击走路由内跳转，避免整页刷新 */
+function openResource(event: MouseEvent, resource: PlazaResource) {
+  const spaceId = props.gradeSpaceIds[resource.grade];
+  if (!spaceId) return;
+  interceptAppLink(event, () => router.push({ name: 'page', params: { spaceId, pageId: resource.pageId } }));
 }
 function date(value: string) { const d = new Date(value); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('zh-CN'); }
 </script>
@@ -33,7 +42,7 @@ function date(value: string) { const d = new Date(value); return Number.isNaN(d.
       <div v-else-if="!resources.length" class="plaza__empty"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M11 6h18l8 8v28H11zM29 6v9h8M18 25h12M18 31h8"/></svg><h3>{{ filters.q || filters.grade || filters.kind ? '没有找到符合条件的资料' : '好资料，从你的分享开始' }}</h3><p>{{ filters.q || filters.grade || filters.kind ? '试试其他关键词或筛选条件。' : '课件、真题、复习笔记，都可以在这里分享。' }}</p></div>
       <template v-else>
         <div class="plaza__columns" aria-hidden="true"><span>资料 / 所属课程</span><span>教学学期</span><span>文件大小</span><span>上传时间</span></div>
-        <ul class="plaza__rows"><li v-for="resource in resources" :key="resource.id"><a :href="resourceHref(resource)" class="plaza__row">
+        <ul class="plaza__rows"><li v-for="resource in resources" :key="resource.id"><a :href="resourceHref(resource)" class="plaza__row" @click="openResource($event, resource)">
           <span class="plaza__main"><span class="plaza__file-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4"/></svg></span><span class="plaza__copy"><strong>{{ resource.title }}</strong><span>{{ resource.grade }} · {{ resource.courseName }} <span class="plaza__kind">{{ resource.kind }}</span></span></span></span>
           <span class="plaza__semester">{{ resource.year }} · {{ resource.semester }}季</span><span class="plaza__size">{{ formatCourseFileSize(resource.sizeBytes) }}</span><time :datetime="resource.createdAt">{{ date(resource.createdAt) }}</time>
         </a></li></ul>

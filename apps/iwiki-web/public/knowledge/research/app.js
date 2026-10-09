@@ -239,12 +239,12 @@
     const actions={direction:'进入方向文档',teacher:'查看导师文档',paper:'阅读论文解读',course:'打开课程知识页'};
     return `<section class="continue-exploring" aria-labelledby="continue-title"><div class="continue-heading"><div><span>NEXT</span><h2 id="continue-title">继续探索</h2></div><p>根据当前内容整理的下一步阅读，不展示无解释的关系清单。</p></div><div class="continue-grid">${items.map(r=>{const {kind,id}=splitKey(r.key),e=getEntity(kind,id);return `<a class="continue-card" href="${href(kind,id)}" data-entity="${r.key}"><span class="continue-type">${icon(iconFor(kind))}${typeLabels[kind]}</span><h3>${esc(e.name)}</h3><p>${esc(reasons[kind])}</p><strong>${actions[kind]} ${icon('arrow')}</strong></a>`;}).join('')}</div></section>`;
   }
+  /* 「科研组」「科研宣传资料」为早期规划预留栏目，尚无确定的数据、权限与发布流程，
+     空入口会误导使用者，故不再展示（后端预留接口保留，见 docs/research/portal-navigation.md）。 */
   const portalSections = [
     {id:'directions',title:'研究方向',icon:'network'},
     {id:'teachers',title:'导师资料',icon:'user'},
-    {id:'meetings',title:'组会橱窗',icon:'message'},
-    {id:'groups',title:'科研组',icon:'network'},
-    {id:'materials',title:'科研宣传资料',icon:'file'}
+    {id:'meetings',title:'组会橱窗',icon:'message'}
   ];
   const isPortal = () => portalSections.some(section=>section.id===current.kind);
   let moduleRequest = 0;

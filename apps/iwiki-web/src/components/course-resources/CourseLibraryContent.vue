@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import type { Course, Grade } from '@/types/course-resources';
 import { appPath } from '@/utils/app-path';
+import { interceptAppLink } from '@/utils/app-link';
 import CourseCard from './CourseCard.vue';
 
 const props = withDefaults(defineProps<{
   courses: Course[]; activeGrade?: Grade | null; gradeSpaceIds?: Partial<Record<Grade, string>>;
   loading?: boolean; error?: string | null; notice?: string | null; canContribute?: boolean; query?: string;
+  /** 预热目标空间的课程上下文（由容器注入，避免卡片组件直接依赖数据层） */
+  warmGrade?: (spaceId: string) => void;
+  /** 预热某门课程的文档页上下文（悬停课程卡时触发） */
+  warmCourse?: (course: Course) => void;
 }>(), { activeGrade: null, loading: false, canContribute: false, query: '' });
 const emit = defineEmits<{ selectGrade: [grade: Grade | null]; openCourse: [course: Course]; search: [query: string]; contribute: [] }>();
+const router = useRouter();
 const searchText = ref(props.query);
 watch(() => props.query, query => { searchText.value = query; });
 const grades = [
@@ -22,10 +29,21 @@ function gradeHref(grade: Grade) {
   const spaceId = props.gradeSpaceIds?.[grade];
   return spaceId ? appPath(`/space/${encodeURIComponent(spaceId)}`) : undefined;
 }
+/** 年级卡片：href 保留真实地址，普通左键点击走路由内跳转，避免整页刷新重新拉一遍数据 */
+function openGrade(event: MouseEvent, grade: Grade) {
+  const spaceId = props.gradeSpaceIds?.[grade];
+  if (!spaceId) { emit('selectGrade', grade); return; }
+  interceptAppLink(event, () => router.push({ name: 'space', params: { spaceId } }));
+}
+/** 悬停 / 聚焦即预热目标空间的课程上下文，点击后无需等待“正在确认空间内容” */
+function warmGradeIntent(grade: Grade) {
+  const spaceId = props.gradeSpaceIds?.[grade];
+  if (spaceId) props.warmGrade?.(spaceId);
+}
 </script>
 
 <template>
-  <section class="course-library" :class="{ 'course-library--grade': activeGrade, 'course-library--home': isHome }" :aria-busy="loading">
+  <section class="course-library" :class="{ 'course-library--grade': activeGrade, 'course-library--home': isHome, 'course-library--search': Boolean(query.trim()) }" :aria-busy="loading">
     <div class="course-library__hero">
       <div v-if="activeGrade" class="course-library__breadcrumb"><button type="button" @click="emit('selectGrade', null)">课程资源</button><span>/</span><span>{{ activeGrade }}</span></div>
       <p class="course-library__eyebrow">课程教学资源库 / 课程资料</p>
@@ -44,11 +62,12 @@ function gradeHref(grade: Grade) {
     <div class="course-library__body">
       <p v-if="notice && !isHome" class="course-library__notice" role="status">{{ notice }}</p>
       <p v-if="error" class="course-library__notice" role="alert">{{ error }}</p>
-      <p v-else-if="loading" class="course-library__notice" role="status">正在加载课程资源…</p>
+      <!-- 根空间只渲染年级入口与页脚，不依赖课程列表，因此这里不等数据、也不显示加载提示 -->
+      <p v-else-if="loading && !isHome" class="course-library__notice" role="status">正在加载课程资源…</p>
       <div v-if="!activeGrade && !query.trim()" class="course-library__grades" aria-label="年级入口">
         <component :is="gradeHref(grade.name) ? 'a' : 'button'" v-for="grade in grades" :key="grade.name"
           :href="gradeHref(grade.name)" :type="gradeHref(grade.name) ? undefined : 'button'" class="course-library__grade-card"
-          @click="!gradeHref(grade.name) && emit('selectGrade', grade.name)">
+          @click="openGrade($event, grade.name)" @mouseenter="warmGradeIntent(grade.name)" @focusin="warmGradeIntent(grade.name)">
           <span class="course-library__grade-category">课程与复习资料</span>
           <span class="course-library__grade-name">{{ grade.name }}</span>
           <span class="course-library__grade-description">{{ grade.description }}</span>
@@ -60,7 +79,7 @@ function gradeHref(grade: Grade) {
       <template v-else>
         <h2 v-if="query.trim()" class="course-library__results-heading">相关课程</h2>
         <div v-if="visibleCourses.length" class="course-library__courses" aria-label="课程列表">
-          <CourseCard v-for="course in visibleCourses" :key="course.id" :course="course" :space-id="gradeSpaceIds?.[course.grade]" @open="emit('openCourse', $event)" />
+          <CourseCard v-for="course in visibleCourses" :key="course.id" :course="course" :space-id="gradeSpaceIds?.[course.grade]" :warm="warmCourse ? () => warmCourse!(course) : undefined" @open="emit('openCourse', $event)" />
         </div>
         <p v-else-if="!loading && !error" class="course-library__notice">暂无可显示的课程。</p>
       </template>
@@ -75,7 +94,9 @@ function gradeHref(grade: Grade) {
 .course-library__actions { display: flex; align-items: center; gap: 12px; }.course-library__search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 12px; background: #fff; border: 1px solid var(--course-topic-line); border-radius: 6px; height: 40px; box-sizing: border-box; }.course-library__search svg { width: 15px; height: 15px; flex: none; color: #94a0b1; }.course-library__search input { border: 0; background: none; outline: none; color: var(--course-topic-ink); font: inherit; font-size: 12px; flex: 1; min-width: 0; }.course-library__search input::placeholder { color: #a2acba; }.course-library__search:focus-within { outline: 2px solid #789de9; outline-offset: 2px; }.course-library__search button { border: 0; background: #f1f5fc; color: var(--course-topic-blue); padding: 6px 12px; border-radius: 4px; font: inherit; font-size: 11px; cursor: pointer; }
 .course-library__contribute { display: flex; align-items: center; gap: 7px; padding: 9px 14px; border: 0; border-radius: 5px; color: #fff; background: var(--course-topic-blue); font: inherit; font-size: 12px; cursor: pointer; }.course-library__contribute svg { width: 17px; height: 17px; }.course-library__status { min-height: 20px; padding-top: 10px; }.course-library__status p { margin: 0; color: var(--course-topic-muted); font-size: 12px; line-height: 1.8; }
 .course-library__body { padding: 12px clamp(28px,4vw,68px) 65px; }.course-library__grades { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; border-top: 1px solid var(--course-topic-line); padding-top: 28px; }.course-library__grade-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding: 20px; min-height: 172px; box-sizing: border-box; border: 1px solid #e4eaf3; border-radius: 7px; background: #f8faff; color: #465f82; text-decoration: none; text-align: left; font: inherit; cursor: pointer; transition: border-color .15s,background .15s; }.course-library__grade-category { color: #a2adbd; font-size: 10px; }.course-library__grade-name { margin-top: 12px; font-size: 21px; font-weight: 680; line-height: 1.6; letter-spacing: -.6px; }.course-library__grade-description { margin-top: 5px; color: #8291a7; font-size: 12px; line-height: 1.9; }.course-library__grade-link { margin-top: 20px; color: #6c87b0; font-size: 11px; }.course-library__grade-arrow { position: absolute; right: 20px; bottom: 20px; color: #a7b7cf; }.course-library__grade-arrow svg { width: 15px; height: 15px; }.course-library__grade-card:hover { border-color: #b8ccef; background: #eef4ff; }.course-library__footer { margin: 22px 0 0; color: #a3b0c3; font-size: 10px; line-height: 1.9; }
-.course-library__breadcrumb { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; color: #96a0ae; font-size: 12px; }.course-library__breadcrumb button { padding: 0; background: none; border: 0; color: #5f6e85; font: inherit; cursor: pointer; }.course-library--grade .course-library__body { padding-top: 26px; }.course-library__courses { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }.course-library__results-heading { margin: 0 0 20px; font-size: 21px; font-weight: 680; color: #2e3e56; }.course-library__notice { color: #8390a4; font-size: 13px; line-height: 2; padding: 16px 0; }.course-library :focus-visible { outline: 2px solid #789de9; outline-offset: 4px; }
+.course-library__breadcrumb { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; color: #96a0ae; font-size: 12px; }.course-library__breadcrumb button { padding: 0; background: none; border: 0; color: #5f6e85; font: inherit; cursor: pointer; }.course-library__grade .course-library__body { padding-top: 26px; }.course-library__courses { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }.course-library__results-heading { margin: 0 0 20px; font-size: 21px; font-weight: 680; color: #2e3e56; }.course-library__notice { color: #8390a4; font-size: 13px; line-height: 2; padding: 16px 0; }.course-library :focus-visible { outline: 2px solid #789de9; outline-offset: 4px; }
+/* 搜索结果页只有课程卡片 + 后续的「相关资料」，min-height:100% 会把自身撑满宿主容器，在读屏顺序上把「相关资料」推到视口外很远；搜索态收紧为内容高度。 */
+.course-library--search { min-height: 0; }
 @media(max-width:1200px) { .course-library__hero { padding: 28px 28px 0; }.course-library__body { padding: 12px 28px 65px; }.course-library__grade-card { padding: 17px; }.course-library__grade-arrow { right: 17px; bottom: 20px; }.course-library__courses { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media(max-width:650px) { .course-library__hero { padding: 24px 23px 0; }.course-library h1 { font-size: 27px; letter-spacing: -.7px; }.course-library__subtitle { font-size: 12px; }.course-library__body { padding: 12px 23px 65px; }.course-library__grades,.course-library__courses { grid-template-columns: 1fr; }.course-library__grade-card { min-height: 144px; }.course-library__grade-name { font-size: 20px; }.course-library__grade-description { font-size: 12px; }.course-library__grade-link { margin-top: 14px; }.course-library__search input { font-size: 12px; }.course-library__search { gap: 8px; } }
 @media(prefers-reduced-motion:reduce) { .course-library__grade-card { transition: none; } }

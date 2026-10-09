@@ -48,15 +48,12 @@ test('contribution exposes accurate bytes, live character counts and a truthful 
  }finally{app.unmount();container.remove();}
 });
 
-test('overview previews switch to the full focused semester view and return without nesting the two layouts',async()=>{
- const focus=ref<string|null>(null);const selected=ref<string[]>([]);
+test('focused semester view still sorts every file and returns to the compact overview',async()=>{
+ const focus=ref<string|null>('课件');const selected=ref<string[]>([]);
  const resources=Array.from({length:6},(_,i)=>({...resource,id:'lesson'+i,title:'课件'+i,year:i<3?2026:i<5?2025:2024,sequence:i<3?3-i:i<5?i-2:1,createdAt:`2026-10-0${6-i}T00:00:00Z`}));
  const container=window.document.createElement('div');window.document.body.append(container);
  const app=createApp({render:()=>h(Content,{course,resources,teachers:[{id:'t',name:'陈老师'}],focusedKind:focus.value,selectedIds:selected.value,downloadableIds:resources.map(r=>r.id),onFocusKindChanged:(kind:string|null)=>{focus.value=kind;selected.value=[];},onToggleResource:(id:string)=>{selected.value=[id];}})});
  try{app.mount(container as unknown as Element);await flush();
- assert.equal(container.querySelectorAll('.course-document__group').length,3);assert.equal(container.querySelectorAll('details').length,0);assert.equal(container.querySelectorAll('.course-document__resource').length,4);
- assert.equal(container.querySelectorAll('.course-document__sequence,.course-document__download').length,0,'overview must remain lightweight');
- const more=container.querySelector('[aria-label="查看更多课件"]') as unknown as HTMLButtonElement;assert.ok(more);more.click();await flush();
  assert.equal(focus.value,'课件');assert.match(container.querySelector('h1')!.textContent!,/数学.*课件/);
  const periods=container.querySelectorAll('details');assert.equal(periods.length,3);assert.equal(periods[0].hasAttribute('open'),true);assert.equal(periods[1].hasAttribute('open'),false);assert.equal(container.querySelectorAll('.course-document__resource').length,6);
  assert.match(periods[0].querySelector('summary')!.textContent!,/2026.*秋.*3/);assert.match(periods[2].querySelector('summary')!.textContent!,/2024.*秋.*1/);
@@ -80,6 +77,35 @@ test('contribution requires a grade before course selection and clearly reuses a
  grade.value='大二';grade.dispatchEvent(new window.Event('change',{bubbles:true}));await flush();assert.equal(select.value,'');assert.match(select.textContent!,/物理/);assert.doesNotMatch(select.textContent!,/数学/);
  const create=Array.from(container.querySelectorAll('button')).find(x=>x.textContent?.includes('新建课程'))!;create.click();await flush();const name=container.querySelector('#new-course-name') as InstanceType<typeof window.HTMLInputElement>;name.value='数学';name.dispatchEvent(new window.Event('input',{bubbles:true}));await flush();
  Array.from(container.querySelectorAll('button')).find(x=>x.textContent?.includes('创建并选择'))!.click();await flush();assert.equal(created[0].grade,'大二');assert.equal(grade.value,'大一');assert.equal(select.value,'c');assert.match(container.textContent!,/同名课程已存在/);assert.equal(course.grade,'大一');
+ }finally{app.unmount();container.remove();}
+});
+
+test('overview expands every active file in place, preserves other groups and clears hidden selections on collapse',async()=>{
+ const focus=ref<string|null>(null),selected=ref<string[]>([]),filters=ref({teacherId:'',year:null,semester:''});
+ const lessons=Array.from({length:6},(_,i)=>({...resource,id:'lesson'+i,title:'课件'+i,sequence:i+1}));
+ const resources=[...lessons,{...resource,id:'removed',status:'removed',title:'已移除'},...Array.from({length:5},(_,i)=>({...resource,id:'paper'+i,kind:'真题',title:'真题'+i}))];
+ const opened:string[]=[];let clears=0;
+ const container=window.document.createElement('div');window.document.body.append(container);
+ const app=createApp({render:()=>h(Content,{course,resources,teachers:[],focusedKind:focus.value,filters:filters.value,selectedIds:selected.value,downloadableIds:lessons.map(r=>r.id),onFocusKindChanged:(kind:string|null)=>{focus.value=kind;},onOpenDocument:(r:{id:string})=>opened.push(r.id),onToggleResource:(id:string)=>{selected.value=[id];},onClearSelection:()=>{clears++;selected.value=[];}})});
+ try{app.mount(container as unknown as Element);await flush();
+ const group=()=>Array.from(container.querySelectorAll('.course-document__group')).find(g=>g.querySelector('h3')?.textContent==='课件')!;
+ assert.equal(group().querySelectorAll('.course-document__resource').length,4);
+ const trigger=container.querySelector('[aria-label="展开课件"]') as unknown as HTMLButtonElement;assert.ok(trigger);
+ assert.equal(trigger.getAttribute('aria-expanded'),'false');
+ trigger.click();await flush();
+ assert.equal(focus.value,null,'expand must not navigate to a different course view');
+ assert.equal(trigger.getAttribute('aria-expanded'),'true');
+ assert.deepEqual(Array.from(group().querySelectorAll('.course-document__resource-title')).map(x=>x.textContent),['课件0','课件1','课件2','课件3','课件4','课件5']);
+ assert.equal(container.querySelectorAll('.course-document__resource').length,10,'other kinds remain compact');
+ (group().querySelectorAll('.course-document__resource-title')[4] as unknown as HTMLButtonElement).click();await flush();assert.deepEqual(opened,['lesson4']);
+ selected.value=['lesson4'];await flush();assert.equal(clears,0,'visible expanded selection must remain selected');
+ (container.querySelector('[aria-label="收起课件"]') as unknown as HTMLButtonElement).click();await flush();
+ assert.equal(group().querySelectorAll('.course-document__resource').length,4);assert.deepEqual(selected.value,[]);assert.equal(clears,1);
+ (container.querySelector('[aria-label="展开课件"]') as unknown as HTMLButtonElement).click();await flush();
+ (container.querySelector('[aria-label="展开真题"]') as unknown as HTMLButtonElement).click();await flush();
+ assert.equal(container.querySelectorAll('.course-document__resource').length,11);
+ filters.value={teacherId:'t',year:null,semester:''};await flush();
+ assert.equal(container.querySelectorAll('.course-document__resource').length,8,'a new filter starts with compact groups');
  }finally{app.unmount();container.remove();}
 });
 

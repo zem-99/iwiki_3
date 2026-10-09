@@ -19,7 +19,40 @@ export type MaterialManifest = {
   questions:Array<{id:string;category:string;sub_category:string;question:string;answer:string;created_at:string}>;
 };
 const digest=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
-const markdown=(value:string)=>value.replace(/[\\`*_{}[\]()#+.!|<>~]/g,'\\$&');
+const MARKDOWN_SPECIALS=/[\\`*_{}[\]()#+.!|<>~]/g;
+/** 结尾标点不属于链接本体，交回普通文本一起转义。 */
+const TRAILING_PUNCTUATION=/[.,;:!?)\]}>，。；：！？）】》、]+$/;
+const escapeSpecials=(value:string)=>value.replace(MARKDOWN_SPECIALS,'\\$&');
+/**
+ * 转义 Markdown 语法字符，但**链接必须原样保留**：阅读端 markdown-it 的 linkify 遇到
+ * `https://www\.bilibili\.com/...` 只会把 `https://www` 认成完整地址（host 校验在 `\` 处截断），
+ * 结果整条链接只剩一小截可点、且指向错误地址。所以按 URL 区段切分，只转义链接之外的文本。
+ */
+export function escapeIntakeMarkdown(value:string):string {
+  let out='',cursor=0;
+  for(const match of value.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
+    const start=match.index ?? 0;
+    const url=match[0].replace(TRAILING_PUNCTUATION,'');
+    out+=escapeSpecials(value.slice(cursor,start))+url;
+    cursor=start+url.length;
+  }
+  return out+escapeSpecials(value.slice(cursor));
+}
+const markdown=escapeIntakeMarkdown;
+/**
+ * 反转义：把**早期导入写入的** URL 区段里的 `\.`、`\_` 等还原。
+ * 仅供存量数据修复脚本使用（see apps/iwiki-api/scripts/repair-intake-links.ts），导入路径不要调用。
+ */
+export function unescapeIntakeMarkdown(value:string):string {
+  let out='',cursor=0;
+  for(const match of value.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) {
+    const start=match.index ?? 0;
+    const url=match[0].replace(/\\([\\`*_{}[\]()#+.!|<>~])/g,'$1');
+    out+=value.slice(cursor,start)+url;
+    cursor=start+match[0].length;
+  }
+  return out+value.slice(cursor);
+}
 
 /** Operator-only intake. HTTP uploads never accept manifests or bypass their admission limits. */
 export async function importMaterialDataset({manifest,staging,libraryId,actor,datasetId}: {

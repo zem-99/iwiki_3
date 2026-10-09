@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 
 import { useWikiStore, type WikiPage } from '@/stores/wiki';
 import { api } from '@/services/api';
+import { loadCourseContext, prefetchCourseContext } from '@/composables/course-resources/course-context-cache';
 
 import DocCard from '@/components/DocCard.vue';
 import { PAGE_TYPE_OPTIONS } from '@/types/page-type';
@@ -137,7 +138,7 @@ watch([courseMode,() => route.query.courseSpaceId], async ([enabled,spaceId]) =>
   if (typeof spaceId !== 'string' || !spaceId) { courseError.value = '请从已登记的课程资源库进入课程搜索。'; return; }
   courseLoading.value = true;
   try {
-    const context = await api.getCourseContext(spaceId);
+    const context = await loadCourseContext(spaceId);
     if (seq !== contextSeq) return;
     if (!context.library) { courseError.value = '资料库不可用或无权访问。'; return; }
     courseContext.value = context;
@@ -146,6 +147,8 @@ watch([courseMode,() => route.query.courseSpaceId], async ([enabled,spaceId]) =>
 }, { immediate: true });
 onBeforeUnmount(() => { contextSeq++; requestSeq++; if (timer) clearTimeout(timer); });
 function openCourse(course: Course) { const spaceId = courseContext.value?.library?.gradeSpaceIds[course.grade]; if (spaceId) void router.push({ name:'page',params:{spaceId,pageId:course.indexPageId} }); }
+/** 悬停搜索结果里的课程卡时预取该课程文档页上下文，点击后不再等“正在确认空间内容” */
+function warmCourse(course: Course) { const spaceId = courseContext.value?.library?.gradeSpaceIds[course.grade]; if (spaceId && course.indexPageId) void prefetchCourseContext(spaceId, course.indexPageId); }
 function changeSearchMode(mode: 'global' | 'courses') { void router.replace({ name:'search',query:{...route.query,mode:mode === 'courses' ? 'courses' : undefined} }); }
 
 watch(query, () => {
@@ -207,7 +210,7 @@ const showResults = computed(
     </div>
     <template v-if="courseMode">
       <CourseLibraryContent :courses="courseResults.courses" :query="query" :grade-space-ids="courseContext?.library?.gradeSpaceIds"
-        :loading="courseLoading" :error="courseError" @search="query = $event; search()" @open-course="openCourse"
+        :loading="courseLoading" :error="courseError" :warm-course="warmCourse" @search="query = $event; search()" @open-course="openCourse"
         @select-grade="grade => courseContext?.library && router.push({name:'space',params:{spaceId:grade ? courseContext.library.gradeSpaceIds[grade] : courseContext.library.rootSpaceId}})" />
       <section v-if="query.trim() && !courseError" class="course-search-resources" aria-label="相关资料">
         <h2>相关资料</h2><p v-if="!courseLoading && !courseResults.resources.length">暂无符合条件的资料。</p>
