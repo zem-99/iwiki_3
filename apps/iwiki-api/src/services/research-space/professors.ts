@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { nanoid } from 'nanoid';
 import { db } from '../../db/init.js';
+import { broadcastPageMetaChange } from '../../websocket-server-new.js';
 import {
   canEditPage,
   canViewPage,
@@ -23,6 +24,7 @@ import type {
 import {
   getProfessorDocument as resolveProfessorDocument,
   reconcileProfessorDocumentEditors,
+  assertProfessorDocumentReconciliationAllowed,
 } from './universal-document-adapter.js';
 
 function canManageProfessors(userId: string, database: Database.Database): boolean {
@@ -588,6 +590,7 @@ export function updateProfessor(
   database: Database.Database = db,
 ): ProfessorDto {
   if (!isRecord(input)) throw validationError('请求体必须是对象');
+  if (!canManageProfessors(actorUserId, database)) throw new ResearchSpaceError('FORBIDDEN', '需要导师资料管理权限');
   const current = requireProfessorRow(professorId, database);
   const expected = expectedVersion(input.expectedVersion);
   if (expected !== undefined && expected !== current.version) {
@@ -627,7 +630,10 @@ export function updateProfessor(
   if (!sets.length) return getProfessor(professorId, actorUserId, database);
 
   const now = new Date().toISOString();
+  const bindingChanged = 'userId' in input && optionalUserId(input.userId) !== current.user_id;
+  let reconciledPageId: string | null = null;
   const transaction = database.transaction(() => {
+    if (database === db && bindingChanged) assertProfessorDocumentReconciliationAllowed(professorId, actorUserId);
     try {
       const result = database
         .prepare(
@@ -644,6 +650,9 @@ export function updateProfessor(
       mapProfessorConstraint(error);
     }
     const updated = requireProfessorRow(professorId, database);
+    if (database === db && bindingChanged) {
+      reconciledPageId = reconcileProfessorDocumentEditors(professorId, actorUserId, { broadcast: false });
+    }
     if (updated.name !== current.name) {
       database
         .prepare(
@@ -665,10 +674,7 @@ export function updateProfessor(
     }
   });
   transaction();
-  const updatedProfessor = requireProfessorRow(professorId, database);
-  if (database === db && updatedProfessor.user_id !== current.user_id) {
-    reconcileProfessorDocumentEditors(professorId, actorUserId);
-  }
+  if (reconciledPageId) broadcastPageMetaChange(reconciledPageId);
   return getProfessor(professorId, actorUserId, database);
 }
 
@@ -681,6 +687,7 @@ export function setProfessorUserBinding(
   if (!isRecord(input) || !('userId' in input)) {
     throw validationError('userId 字段必填，可设为 null', { field: 'userId' });
   }
+  if (!canManageProfessors(actorUserId, database)) throw new ResearchSpaceError('FORBIDDEN', '需要导师资料管理权限');
   const current = requireProfessorRow(professorId, database);
   const expected = expectedVersion(input.expectedVersion);
   if (expected !== undefined && expected !== current.version) {
@@ -691,20 +698,25 @@ export function setProfessorUserBinding(
   const userId = optionalUserId(input.userId);
   assertUserExists(userId, database);
   if (userId === current.user_id) return getProfessor(professorId, actorUserId, database);
-  try {
-    const result = database
-      .prepare(
-        `UPDATE research_professors
-         SET user_id = ?, version = version + 1, updated_at = ?, updated_by = ?
-         WHERE id = ? AND version = ?`,
-      )
-      .run(userId, new Date().toISOString(), actorUserId, professorId, current.version);
-    if (result.changes !== 1) throw new ResearchSpaceError('VERSION_CONFLICT', '导师记录已被其他请求更新');
-  } catch (error) {
-    if (error instanceof ResearchSpaceError) throw error;
-    mapProfessorConstraint(error);
-  }
-  if (database === db) reconcileProfessorDocumentEditors(professorId, actorUserId);
+  let reconciledPageId: string | null = null;
+  database.transaction(() => {
+    if (database === db) assertProfessorDocumentReconciliationAllowed(professorId, actorUserId);
+    try {
+      const result = database
+        .prepare(
+          `UPDATE research_professors
+           SET user_id = ?, version = version + 1, updated_at = ?, updated_by = ?
+           WHERE id = ? AND version = ?`,
+        )
+        .run(userId, new Date().toISOString(), actorUserId, professorId, current.version);
+      if (result.changes !== 1) throw new ResearchSpaceError('VERSION_CONFLICT', '导师记录已被其他请求更新');
+    } catch (error) {
+      if (error instanceof ResearchSpaceError) throw error;
+      mapProfessorConstraint(error);
+    }
+    if (database === db) reconciledPageId = reconcileProfessorDocumentEditors(professorId, actorUserId, { broadcast: false });
+  })();
+  if (reconciledPageId) broadcastPageMetaChange(reconciledPageId);
   return getProfessor(professorId, actorUserId, database);
 }
 

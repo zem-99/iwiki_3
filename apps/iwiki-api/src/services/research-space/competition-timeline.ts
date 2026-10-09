@@ -1,4 +1,4 @@
-import { getResearchDocumentConfig } from './config.js';
+import { researchPageHref } from './page-bindings.js';
 import type Database from 'better-sqlite3';
 import { readCompetitionTimelineWorkbook } from './competition-timeline-workbook.js';
 import { researchDb } from './projects-competitions-common.js';
@@ -23,13 +23,10 @@ export function listCompetitionTimeline(database: Database.Database = researchDb
   }).map((row) => {
     const info = byName.get(row.competitionName);
     const sourceKey = 'groupKey' in row ? String(row.groupKey) : null;
-    const scope = getResearchDocumentConfig().professorSpaceId;
-    const page = sourceKey && scope ? database.prepare(`SELECT p.id,p.space_id FROM research_activities a
-      JOIN pages p ON p.id=a.page_id JOIN spaces s ON s.id=p.space_id
-      WHERE a.external_key=? AND a.status IN ('published','ended') AND p.space_id=?
-        AND p.visibility='public' AND p.deleted_at IS NULL AND s.visibility='public' AND s.is_personal=0`)
-      .get(sourceKey,scope) as {id:string;space_id:string} | undefined : undefined;
-    const documentUrl = page ? `/space/${encodeURIComponent(page.space_id)}/page/${encodeURIComponent(page.id)}` : null;
+    const activity = sourceKey ? database.prepare(`SELECT page_id FROM research_activities
+      WHERE external_key=? AND status IN ('published','ended')`)
+      .get(sourceKey) as { page_id: string | null } | undefined : undefined;
+    const documentUrl = researchPageHref(activity?.page_id, database);
     return { ...row, category: info?.category ?? row.category, organizer: info?.organizer ?? ('organizer' in row ? row.organizer : ''),
       classLevel: info?.classLevel ?? ('classLevel' in row ? row.classLevel : ''), groupKey: info?.groupKey ?? sourceKey ?? '', documentUrl };
   });

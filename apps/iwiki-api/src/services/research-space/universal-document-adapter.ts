@@ -604,20 +604,34 @@ export function revokeProfessorEditor(
   broadcastPageMetaChange(page.id);
 }
 
-/** Reconcile the currently bound professor identity after C04 changes userId. */
+/** Validate the narrow manager capability and binding without mutating its status. */
+export function assertProfessorDocumentReconciliationAllowed(
+  professorId: string,
+  actorUserId: string,
+): Page | null {
+  assertProfessorManager(actorUserId);
+  getProfessor(professorId);
+  const binding = getBinding(professorId);
+  if (!binding) return null;
+  const row = getPageRow(binding.document_id);
+  if (!row) throw new ResearchSpaceError('DOCUMENT_PERMISSION_SYNC_FAILED', '绑定文档不存在');
+  const page = mapPage(row);
+  validateProfessorPage(page);
+  return page;
+}
+
+/** Reconcile only the currently bound document; managers do not become editors. */
 export function reconcileProfessorDocumentEditors(
   professorId: string,
   actorUserId: string,
-): void {
-  assertResearchAdmin(actorUserId);
+  options: { broadcast?: boolean } = {},
+): string | null {
+  const page = assertProfessorDocumentReconciliationAllowed(professorId, actorUserId);
+  if (!page) return null;
   const professor = getProfessor(professorId);
-  const binding = getBinding(professorId);
-  if (!binding) return;
-  const row = getPageRow(binding.document_id);
-  if (!row) return;
-  const page = mapPage(row);
-  reconcileDocumentEditors(professor, page);
-  broadcastPageMetaChange(page.id);
+  db.transaction(() => reconcileDocumentEditors(professor, page)).immediate();
+  if (options.broadcast !== false) broadcastPageMetaChange(page.id);
+  return page.id;
 }
 
 export function reconcileResearchAdminEditors(actorUserId: string): void {
