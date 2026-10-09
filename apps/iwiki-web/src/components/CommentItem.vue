@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { api } from '@/services/api';
 import type { PageComment } from '@/types/comment';
 import MentionTextarea from '@/components/MentionTextarea.vue';
-import { normalizeAvatarUrl } from '@/utils/avatar';
+import { commentAvatarUrl } from '@/utils/avatar';
 
 const props = defineProps<{
   comment: PageComment;
@@ -91,7 +91,7 @@ function formatTime(iso: string) {
     <header class="comment-item__head">
       <SlAvatar
         :name="comment.userName || '匿名'"
-        :src="normalizeAvatarUrl(comment.avatarUrl)"
+        :src="commentAvatarUrl(comment)"
         size="sm"
       />
       <div class="comment-item__meta">
