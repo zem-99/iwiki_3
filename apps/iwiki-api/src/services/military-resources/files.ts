@@ -99,7 +99,10 @@ function passivePdf(bytes: Buffer): void {
     const lengthValue = entries.get('/Length');
     const length = lengthValue?.length === 1 && /^[+-]?\d+$/.test(lengthValue[0]) ? Number(lengthValue[0]) : undefined;
     if (length !== undefined && (!Number.isSafeInteger(length) || length < 0 || length > bytes.length - payloadStart)) fail(400, 'PDF 压缩内容无效或过大');
-    const filters = entries.get('/Filter') ?? [], flate = filters.length === 1 && filters[0] === '/FlateDecode';
+    const filterValue = entries.get('/Filter') ?? [];
+    // A single filter name and a one-element filter array have identical PDF semantics.
+    const filters = filterValue[0] === '[' && filterValue.at(-1) === ']' ? filterValue.slice(1, -1) : filterValue;
+    const flate = filters.length === 1 && filters[0] === '/FlateDecode';
     const type = entries.get('/Type')?.[0], subtype = entries.get('/Subtype')?.[0];
     const image = type !== '/ObjStm' && subtype === '/Image';
     let payload: Buffer, payloadEnd: number;

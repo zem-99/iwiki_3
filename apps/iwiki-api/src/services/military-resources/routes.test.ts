@@ -392,3 +392,19 @@ test('PDF referenced ICC color profiles remain binary data during original valid
   try { const upload = await f.upload('color-profile.pdf', source); assert.equal(upload.status, 201); const record = await (await f.register((await upload.json()).id)).json(); assert.deepEqual(Buffer.from(await (await f.call('/resources/' + record.id + '/file')).arrayBuffer()), source); }
   finally { await f.close(); }
 });
+test('PDF single-element Flate filter arrays accept inert object streams without changing originals', async () => {
+  const source = binaryPdf('/Type /ObjStm /N 1 /First 4 /Filter [/FlateDecode]', deflateSync(Buffer.from('2 0 << /Type /Pages /Count 0 /Kids [] >>'))), f = await fixture();
+  try {
+    const upload = await f.upload('objects.pdf', source); assert.equal(upload.status, 201);
+    const record = await (await f.register((await upload.json()).id)).json();
+    for (const endpoint of ['file', 'preview']) { const response = await f.call('/resources/' + record.id + '/' + endpoint); assert.equal(response.status, 200); assert.deepEqual(Buffer.from(await response.arrayBuffer()), source); }
+  } finally { await f.close(); }
+});
+test('PDF single-element Flate filter arrays decode ordinary page content in converted and cached previews', async () => {
+  const source = binaryPdf('/Filter [/FlateDecode]', deflateSync(Buffer.from('BT /F1 12 Tf 72 720 Td (Military theory review) Tj ET'))); let available = true;
+  const f = await fixture(async () => available ? { ok: true, pdf: source } : { ok: false });
+  try {
+    const record = await f.resource('notes.docx', office());
+    for (let i = 0; i < 2; i++) { const response = await f.call('/resources/' + record.id + '/preview'); assert.equal(response.status, 200); assert.deepEqual(Buffer.from(await response.arrayBuffer()), source); available = false; }
+  } finally { await f.close(); }
+});
