@@ -1,0 +1,42 @@
+[
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "name": "吴嘉婧",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/162",
+    "capturedAt": "2026-10-05T06:51:53.466063+00:00",
+    "officialBodySha256": "1c87775c594b9c608776212f70de109cc465eb1fe175ea3a29fe6a762a9e5979",
+    "officialBlockCount": 62,
+    "officialPaperCount": 10,
+    "selectedDigestCount": 8
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-127",
+    "name": "黄袁",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/127",
+    "capturedAt": "2026-10-05T06:51:53.854517+00:00",
+    "officialBodySha256": "48c8a8c3ab62ef9a51fabe8ae651e363e78ee6aa2e09562e3f4c23298583ef91",
+    "officialBlockCount": 75,
+    "officialPaperCount": 21,
+    "selectedDigestCount": 8
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-209",
+    "name": "李丹",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/209",
+    "capturedAt": "2026-10-05T06:51:54.571090+00:00",
+    "officialBodySha256": "84704fd3438ec40e637f11fb9c217117fb2663fc0d17330d9009a915a3b976f7",
+    "officialBlockCount": 57,
+    "officialPaperCount": 27,
+    "selectedDigestCount": 8
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-221",
+    "name": "苏玉鑫",
+    "officialProfileUrl": "https://sse.sysu.edu.cn/teacher/221",
+    "capturedAt": "2026-10-05T06:51:55.391809+00:00",
+    "officialBodySha256": "4337f453a78be92714b6f99da0d2b5d861ac91ca53a69b069255104b28c87dfe",
+    "officialBlockCount": 50,
+    "officialPaperCount": 26,
+    "selectedDigestCount": 8
+  }
+]

@@ -13,6 +13,8 @@ import authRoutes from './routes/auth.js';
 import spacesRoutes from './routes/spaces.js';
 import teamsRoutes from './routes/teams.js';
 import pagesRoutes from './routes/pages.js';
+import researchSpaceRoutes from './routes/research-space.js';
+import { startResearchDocumentSyncWorker } from './services/research-space/managed-section-sync.js';
 import draftsRoutes from './routes/drafts.js';
 import permissionsRoutes from './routes/permissions.js';
 import assignmentsRoutes from './routes/assignments.js';
@@ -87,6 +89,7 @@ backfillCollectionSpaces();
 // 把 .env / 明文密钥一次性迁移为数据库 SM4 密文（幂等）
 migrateLegacySecrets();
 startCodeWikiWorker();
+startResearchDocumentSyncWorker();
 /*
  * 后台清理历史遗留的孤儿向量（删页面时漏清的 RAG 行）。
  * 延迟到服务起来之后再跑，别拖慢启动；失败也只是少清点垃圾，不影响功能。
@@ -169,6 +172,7 @@ app.use('/api/spaces', spacesRoutes);
 app.use('/api/teams', teamsRoutes);
 app.use('/api/pages', pagesRoutes);
 app.use('/api/pages', draftsRoutes);
+app.use('/api/research-space', researchSpaceRoutes);
 app.use('/api/permissions', permissionsRoutes);
 app.use('/api/assignments', assignmentsRoutes);
 app.use('/api/posts', postsRoutes);

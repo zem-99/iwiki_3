@@ -5,6 +5,7 @@ import type { Page, Space, SpaceAccessRole, TeamMemberRole, User, Visibility } f
 import { isPlatformAdmin } from './platform-admin.js';
 import { parseEditorMode } from './markdown-normalize.js';
 import { parsePageConfig, parsePageType } from './page-types.js';
+import { getBoundProfessorDocumentEditorEligibility } from './research-space/document-acl.js';
 
 /**
  * 姓名清洗。
@@ -677,6 +678,11 @@ export function canViewPage(
 export function canEditPage(page: Page, space: Space, userId: string, _userRole?: string): boolean {
   if (page.deletedAt) return false;
   if (!canViewSpace(space, userId)) return false;
+  if (isPlatformAdmin(userId)) return true;
+  const researchEligibility = getBoundProfessorDocumentEditorEligibility(page.id, userId);
+  if (researchEligibility !== undefined) {
+    return researchEligibility && (page.editorId === userId || Boolean(page.editorUserIds?.includes(userId)));
+  }
   // 「所有人可编辑」：公开文档 + 能进入该空间的人皆可编辑（对标腾讯文档）
   if (page.allowAllEdit && page.visibility === 'public') return true;
   if (page.editorId === userId) return true;

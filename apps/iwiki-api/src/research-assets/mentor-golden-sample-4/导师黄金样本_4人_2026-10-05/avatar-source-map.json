@@ -1,0 +1,30 @@
+[
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "name": "吴嘉婧",
+    "localFile": "assets/avatars/wu.jpg",
+    "officialRemoteUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/2769e108-9ff3-431a-8e04-8a53b7a55abe_1.jpg?itok=VIZdKWGq",
+    "note": "C15 avatarUrl 当前仅接受 http/https；正式导入优先使用 officialRemoteUrl。本地 jpg 保留作后续图片上传/兜底。"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-127",
+    "name": "黄袁",
+    "localFile": "assets/avatars/huang.jpg",
+    "officialRemoteUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/DSC02566.jpg?itok=S-7eWZsa",
+    "note": "C15 avatarUrl 当前仅接受 http/https；正式导入优先使用 officialRemoteUrl。本地 jpg 保留作后续图片上传/兜底。"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-209",
+    "name": "李丹",
+    "localFile": "assets/avatars/li.jpg",
+    "officialRemoteUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/%E6%9D%8E%E4%B8%B92.jpg?itok=Q3rT9vZ7",
+    "note": "C15 avatarUrl 当前仅接受 http/https；正式导入优先使用 officialRemoteUrl。本地 jpg 保留作后续图片上传/兜底。"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-221",
+    "name": "苏玉鑫",
+    "localFile": "assets/avatars/su.jpg",
+    "officialRemoteUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/DSC02668_%285%29.jpg?itok=J5DfVj1v",
+    "note": "C15 avatarUrl 当前仅接受 http/https；正式导入优先使用 officialRemoteUrl。本地 jpg 保留作后续图片上传/兜底。"
+  }
+]
