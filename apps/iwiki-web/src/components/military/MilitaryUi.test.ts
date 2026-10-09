@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+import { parse, compileScript } from '@vue/compiler-sfc';
+import { Window } from 'happy-dom';
+import { militaryBank } from '../../utils/military/bank';
+import type { MilitaryClient,MilitaryResource } from '../../types/military';
+
+const dom=new Window({url:'http://localhost/military'});
+for(const name of ['window','document','navigator','Node','Document','ShadowRoot','Element','HTMLElement','SVGElement','Event','history'] as const)
+  Object.defineProperty(globalThis,name,{value:name==='window'?dom:dom[name as keyof Window],configurable:true});
+const {createApp,h,ref,nextTick}=await import('vue');
+const {createRouter,createMemoryHistory}=await import('vue-router');
+const require=createRequire(import.meta.url);
+const bundle=await build({stdin:{contents:"export {default as Practice} from './MilitaryPractice.vue'; export {default as Navigation} from './MilitaryNavigation.vue'; export {default as Resources} from './MilitaryResources.vue'; export {default as Preview} from './MilitaryPreview.vue'",resolveDir:resolve('apps/iwiki-web/src/components/military')},bundle:true,write:false,platform:'node',format:'esm',alias:{'@':resolve('apps/iwiki-web/src')},define:{'import.meta.env':'{}'},plugins:[{name:'military-ui',setup(builder){
+  builder.onResolve({filter:/^(vue|vue-router)$/},args=>({path:args.path==='vue-router'?import.meta.resolve(args.path):pathToFileURL(require.resolve(args.path)).href,external:true}));
+  builder.onLoad({filter:/SlPdfViewer\.vue$/},()=>({contents:'export default { render: () => null }',loader:'js'}));
+  builder.onLoad({filter:/CourseBrand\.vue$/},()=>({contents:'export default { render: () => null }',loader:'js'}));
+  builder.onLoad({filter:/\.vue$/},args=>{const{descriptor}=parse(readFileSync(args.path,'utf8'),{filename:args.path});return{contents:compileScript(descriptor,{id:args.path,inlineTemplate:true}).content,loader:'ts',resolveDir:dirname(args.path)};});
+}}]});
+const ui=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+const flush=async()=>{await new Promise(resolve=>setImmediate(resolve));await nextTick();};
+function button(host:Element,text:string){const result=Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.trim()===text);assert.ok(result,`missing button ${text}`);return result;}
+async function mount(component:any,props:any){const host=document.createElement('div');document.body.append(host);const app=createApp({render:()=>h(component,props)});const router=createRouter({history:createMemoryHistory(),routes:[{path:'/military',component:{render:()=>null}}]});await router.push('/military');app.use(router);app.mount(host);await flush();return{host,router,stop:()=>{app.unmount();host.remove();}};}
+const item:MilitaryResource={id:'r1',title:'复习提纲',kind:'复习笔记',year:2026,note:'原件',originalName:'notes.pdf',mime:'application/pdf',sizeBytes:1024,authorId:'alice',authorName:'Alice',createdAt:'2026-10-08T08:00:00Z',updatedAt:'2026-10-08T08:00:00Z',version:1,canManage:true,previewable:true};
+const client=(overrides:Partial<MilitaryClient>={}):MilitaryClient=>({listResources:async()=>[item],upload:async()=>({id:'receipt',originalName:'notes.pdf',mime:'application/pdf',sizeBytes:1024}),register:async()=>item,update:async()=>({...item,version:2}),remove:async()=>{},file:async()=>new Blob(['pdf'],{type:'application/pdf'}),...overrides});
+
+test('actual practice controls distinguish single/multi, show plain question text and reveal without grading',async()=>{
+  dom.localStorage.clear();const props={accountId:'alice',selection:{section:'practice',group:militaryBank.groups[0].id,scope:'all',kind:''}};
+  const{host,stop}=await mount(ui.Practice,props);
+  try{
+    const radios=host.querySelectorAll('input[type=radio]');assert.ok(radios.length>=2);assert.ok(radios[0].closest('label')?.textContent);
+    button(host,'查看答案').click();await flush();assert.match(host.textContent!,/已做 0/);assert.match(host.textContent!,/正确答案/);assert.equal(host.querySelector('button[type=submit]'),null);
+    button(host,'重做本题').click();const select=host.querySelector('[aria-label="题目类型"]') as HTMLSelectElement;select.value='multi';select.dispatchEvent(new Event('change',{bubbles:true}));await flush();
+    assert.ok(host.querySelectorAll('input[type=checkbox]').length>=2);assert.equal(host.querySelectorAll('input[type=radio]').length,0);
+    const choice=host.querySelector('input[type=checkbox]') as HTMLInputElement;choice.click();await flush();assert.match(host.textContent!,/已做 0/);button(host,'提交答案').click();await flush();assert.match(host.textContent!,/已做 1/);
+  }finally{stop();}
+});
+
+test('incomplete source questions identify missing fields and disable grading but allow reveal',async()=>{
+  dom.localStorage.clear();const q=militaryBank.questions.find(q=>!q.options.length)!;
+  const{host,stop}=await mount(ui.Practice,{accountId:'alice',selection:{section:'practice',group:q.groupId,scope:'all',kind:''}});
+  try{const card=host.querySelector(`[data-question-id="${q.id}"]`) as HTMLButtonElement;assert.ok(card);card.click();await flush();assert.match(host.textContent!,/缺少选项/);assert.match(host.textContent!,/缺少答案/);assert.equal(host.querySelector('button[type=submit]'),null);button(host,'查看答案').click();await flush();assert.match(host.textContent!,/已做 0/);}finally{stop();}
+});
+
+test('mobile navigation has exactly two main functions, closes on selection/Escape/backdrop and restores focus; desktop Tab exits',async()=>{
+  dom.innerWidth=390;const router=createRouter({history:createMemoryHistory(),routes:[{path:'/military',component:{render:()=>null}}]});await router.push('/military');const open=ref(false),host=document.createElement('div');document.body.append(host);
+  const app=createApp({render:()=>h('div',[h(ui.Navigation,{open:open.value,onClose:()=>open.value=false}),h('div',{'data-military-dismiss-backdrop':'',onClick:()=>open.value=false}),h('main',[h('button',{id:'trigger',onClick:()=>open.value=true},'Open')])])});app.use(router);app.mount(host);await flush();
+  try{
+    assert.equal(host.querySelectorAll('[data-section]').length,2);
+    const trigger=host.querySelector('#trigger') as HTMLButtonElement;trigger.focus();trigger.click();await flush();const sidebar=host.querySelector('aside')!;
+    assert.equal((host.querySelector('main') as HTMLElement).inert,true);assert.ok(sidebar.contains(document.activeElement));
+    const key=new dom.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});sidebar.dispatchEvent(key as unknown as Event);await flush();assert.equal(open.value,false);assert.equal(document.activeElement,trigger);
+    trigger.click();await flush();(host.querySelector('[data-military-dismiss-backdrop]') as HTMLElement).click();await flush();assert.equal(open.value,false);assert.equal(document.activeElement,trigger);
+    trigger.click();await flush();(sidebar.querySelector('[data-section="resources"]') as HTMLElement).click();await flush();assert.equal(open.value,false);assert.equal(router.currentRoute.value.query.section,'resources');
+    const tab=new dom.KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true});sidebar.dispatchEvent(tab as unknown as Event);assert.equal(tab.defaultPrevented,false);
+    dom.innerWidth=1200;dom.dispatchEvent(new dom.Event('resize'));open.value=true;await flush();const desktopTab=new dom.KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true});sidebar.dispatchEvent(desktopTab as unknown as Event);assert.equal(desktopTab.defaultPrevented,false);assert.equal((host.querySelector('main') as HTMLElement).inert,false);
+  }finally{app.unmount();host.remove();dom.innerWidth=1024;}
+});
+
+test('real resource list exposes metadata and owner maintenance; failed form keeps input and retry state',async()=>{
+  const c=client({register:async()=>{throw Error('登记失败，请重试');}});const{host,stop}=await mount(ui.Resources,{accountId:'alice',selection:{section:'resources',group:militaryBank.groups[0].id,scope:'all',kind:''},client:c});
+  try{
+    assert.match(host.textContent!,/Alice/);assert.match(host.textContent!,/1.*KiB/);assert.ok(button(host,'编辑'));button(host,'上传资料').click();await flush();
+    const title=document.querySelector('[aria-label="资料标题"]') as HTMLInputElement;title.value='新资料';title.dispatchEvent(new Event('input',{bubbles:true}));const file=document.querySelector('input[type=file]') as HTMLInputElement;
+    Object.defineProperty(file,'files',{value:[new File(['pdf'],'notes.pdf')],configurable:true});file.dispatchEvent(new Event('change',{bubbles:true}));(document.querySelector('form.military-form') as HTMLFormElement).dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await flush();
+    assert.equal(title.value,'新资料');assert.equal((title.closest('fieldset') as HTMLFieldSetElement).disabled,true);assert.match(document.body.textContent!,/原件已上传/);assert.match(document.body.textContent!,/登记失败/);assert.ok(button(document.body,'重试登记'));
+    // This happy-dom version only implements own-attribute :disabled. Model the
+    // browser's inherited fieldset state at that native-selector boundary.
+    for(const control of Array.from(title.closest('fieldset')!.querySelectorAll<HTMLElement>('input,select,textarea'))){const nativeMatches=control.matches.bind(control);control.matches=selector=>selector===':disabled'?(nativeMatches(selector)||(control.closest('fieldset') as HTMLFieldSetElement).disabled):nativeMatches(selector);}
+    const retry=button(document.body,'重试登记'),discard=button(document.body,'重新选择文件');
+    discard.focus();const tab=new dom.KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true});discard.dispatchEvent(tab as unknown as Event);assert.equal(tab.defaultPrevented,true);assert.equal(document.activeElement===retry,true,'forward Tab must wrap past the disabled fieldset to receipt retry');
+    const reverseTab=new dom.KeyboardEvent('keydown',{key:'Tab',shiftKey:true,bubbles:true,cancelable:true});retry.dispatchEvent(reverseTab as unknown as Event);assert.equal(reverseTab.defaultPrevented,true);assert.equal(document.activeElement===discard,true,'reverse Tab must wrap among usable actions only');
+    button(document.body,'取消').click();await flush();assert.equal(document.querySelector('.military-form'),null);
+  }finally{stop();}
+  const readonly=await mount(ui.Resources,{accountId:'bob',selection:{section:'resources',group:militaryBank.groups[0].id,scope:'all',kind:''},client:client({listResources:async()=>[{...item,canManage:false}]})});
+  try{assert.equal(Array.from(readonly.host.querySelectorAll('button')).filter(b=>['编辑','移除'].includes(b.textContent!.trim())).length,0);}finally{readonly.stop();}
+});
+
+test('Office preview failure keeps authenticated original download actionable and revokes replacement image URLs',async()=>{
+  const create=URL.createObjectURL,revoke=URL.revokeObjectURL;const revoked:string[]=[];let n=0;URL.createObjectURL=()=>`blob:military-${++n}`;URL.revokeObjectURL=url=>{revoked.push(url);};
+  const selected=ref({...item,mime:'image/png',originalName:'photo.png'});const c=client({file:async(id,preview)=>{if(preview&&selected.value.mime==='application/vnd.ms-powerpoint')throw Object.assign(Error('转换不可用'),{status:503,code:'preview-unavailable'});return new Blob(['bytes'],{type:selected.value.mime});}});
+  const host=document.createElement('div');document.body.append(host);const app=createApp({render:()=>h(ui.Preview,{resource:selected.value,client:c})});app.mount(host);await flush();
+  try{assert.ok(host.querySelector('img'));selected.value={...item,id:'office',mime:'application/vnd.ms-powerpoint',originalName:'slides.ppt'};await flush();assert.ok(revoked.includes('blob:military-1'));assert.match(host.textContent!,/下载原文件/);assert.match(host.textContent!,/预览/);button(host,'下载原文件').click();await flush();await new Promise(resolve=>setTimeout(resolve,20));assert.ok(revoked.includes('blob:military-2'));}finally{app.unmount();host.remove();URL.createObjectURL=create;URL.revokeObjectURL=revoke;}
+});
+
+test('owner removal requires confirmation before the versioned soft-delete action and restores its trigger',async()=>{
+  let removed=false;const{host,stop}=await mount(ui.Resources,{accountId:'alice',selection:{section:'resources',group:militaryBank.groups[0].id,scope:'all',kind:''},client:client({listResources:async()=>removed?[]:[item],remove:async(id,version)=>{assert.equal(id,'r1');assert.equal(version,1);removed=true;}})});
+  try{const trigger=button(host,'移除');trigger.focus();trigger.click();await flush();assert.equal(removed,false);assert.ok(document.querySelector('[aria-labelledby="military-delete-title"]'));button(document.body,'取消').click();await flush();assert.equal(removed,false);assert.equal(document.activeElement,trigger);trigger.click();await flush();button(document.body,'确认移除').click();await flush();assert.equal(removed,true);assert.equal(document.querySelector('[aria-labelledby="military-delete-title"]'),null);assert.match(host.textContent!,/暂时没有资料/);}finally{stop();}
+});
+
+for(const outcome of ['success','failure'] as const)test(`cancelled delayed deletion ${outcome} cannot affect a new selected resource`,async()=>{
+  const other={...item,id:'r2',title:'第二份资料',version:2};let firstSignal:AbortSignal|undefined;let finishFirst!:()=>void;let rejectFirst!:(reason:Error)=>void;let finishSecond!:()=>void;let removedSecond=false;
+  const{host,stop}=await mount(ui.Resources,{accountId:'alice',selection:{section:'resources',group:militaryBank.groups[0].id,scope:'all',kind:''},client:client({listResources:async()=>removedSecond?[item]:[item,other],remove:async(id,version,signal)=>{if(id==='r1'){assert.equal(version,1);firstSignal=signal;return new Promise<void>((resolve,reject)=>{finishFirst=resolve;rejectFirst=reject;});}assert.equal(id,'r2');assert.equal(version,2);return new Promise<void>(resolve=>{finishSecond=()=>{removedSecond=true;resolve();};});}})});
+  try{
+    button(host.querySelectorAll('article')[0],'移除').click();await flush();button(document.body,'确认移除').click();await flush();assert.ok(button(document.body,'正在移除…').disabled);
+    button(document.body,'取消').click();await flush();button(host.querySelectorAll('article')[1],'移除').click();await flush();
+    assert.equal(button(document.body,'确认移除').disabled,false,'new selection must not inherit cancelled busy state');assert.equal(firstSignal?.aborted,true);
+    button(document.body,'确认移除').click();await flush();assert.ok(button(document.body,'正在移除…').disabled);
+    if(outcome==='failure')rejectFirst(Error('第一份删除失败'));else finishFirst();await flush();
+    const dialog=document.querySelector('[aria-labelledby="military-delete-title"]')!;assert.match(dialog.textContent!,/第二份资料/);assert.doesNotMatch(dialog.textContent!,/第一份删除失败/);assert.ok(button(dialog,'正在移除…').disabled,'stale finally must not clear the new operation busy state');assert.doesNotMatch(host.textContent!,/资料已从资料库移除/);
+    finishSecond();await flush();assert.equal(document.querySelector('[aria-labelledby="military-delete-title"]'),null);assert.equal(host.querySelectorAll('article').length,1);
+  }finally{stop();}
+});
+
+test('a failed deletion error is cleared when its confirmation is cancelled and another resource is opened',async()=>{
+  const other={...item,id:'r2',title:'第二份资料'};const{host,stop}=await mount(ui.Resources,{accountId:'alice',selection:{section:'resources',group:militaryBank.groups[0].id,scope:'all',kind:''},client:client({listResources:async()=>[item,other],remove:async()=>{throw Error('第一份删除失败');}})});
+  try{button(host.querySelectorAll('article')[0],'移除').click();await flush();button(document.body,'确认移除').click();await flush();assert.match(document.querySelector('[aria-labelledby="military-delete-title"]')!.textContent!,/第一份删除失败/);button(document.body,'取消').click();await flush();button(host.querySelectorAll('article')[1],'移除').click();await flush();const dialog=document.querySelector('[aria-labelledby="military-delete-title"]')!;assert.match(dialog.textContent!,/第二份资料/);assert.doesNotMatch(dialog.textContent!,/第一份删除失败/);assert.equal(button(dialog,'确认移除').disabled,false);}finally{stop();}
+});
+
+
+test('practice chapter and wrong-review controls in content route to the selected bank and preserve scope',async()=>{
+  dom.localStorage.clear();
+  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/military',component:{render:()=>null}}]});
+  await router.push('/military?section=practice&group=ch1&scope=all');
+  const host=document.createElement('div');document.body.append(host);
+  const app=createApp({render:()=>h(ui.Practice,{accountId:'alice',selection:{section:'practice',group:router.currentRoute.value.query.group||'ch1',scope:router.currentRoute.value.query.scope||'all',kind:''}})});
+  app.use(router);app.mount(host);await flush();
+  try{
+    const group=host.querySelector('[aria-label="章节或试卷"]') as HTMLSelectElement;
+    assert.ok(group,'bank selection must be available in the main content');
+    group.value='paperA';group.dispatchEvent(new Event('change',{bubbles:true}));await flush();
+    assert.equal(router.currentRoute.value.query.group,'paperA');assert.match(host.querySelector('h1')!.textContent!,/A卷/);
+    const wrong=Array.from(host.querySelectorAll('a')).find(a=>a.textContent==='错题复习');assert.ok(wrong);wrong.click();await flush();
+    assert.equal(router.currentRoute.value.query.scope,'wrong');assert.equal(router.currentRoute.value.query.group,'paperA');assert.match(host.textContent!,/当前筛选下没有错题/);
+    group.value='ch2';group.dispatchEvent(new Event('change',{bubbles:true}));await flush();
+    assert.equal(router.currentRoute.value.query.group,'ch2');assert.equal(router.currentRoute.value.query.scope,'wrong');
+    const all=Array.from(host.querySelectorAll('a')).find(a=>a.textContent==='全部练习');assert.ok(all);all.click();await flush();
+    assert.equal(router.currentRoute.value.query.scope,'all');assert.ok(host.querySelector('.military-question'));
+    router.back();await flush();assert.equal(router.currentRoute.value.query.scope,'wrong');assert.match(host.textContent!,/当前筛选下没有错题/);
+    router.back();await flush();assert.equal(router.currentRoute.value.query.group,'paperA');assert.match(host.querySelector('h1')!.textContent!,/A卷/);
+  }finally{app.unmount();host.remove();}
+});
+
+test('the sidebar keeps only the two module functions on both practice and resource deep links',async()=>{
+  const{host,router,stop}=await mount(ui.Navigation,{});
+  try{
+    const links=()=>Array.from(host.querySelectorAll('nav a')).map(a=>a.textContent?.trim());
+    assert.deepEqual(links(),['选择题刷题','资料广场']);
+    await router.push('/military?section=resources&kind=真题');await flush();
+    assert.deepEqual(links(),['选择题刷题','资料广场']);
+    assert.equal(host.querySelector('[data-section="resources"]')?.getAttribute('aria-current'),'page');
+  }finally{stop();}
+});
+
+
+for(const answer of ['A','B'])test(`single option ${answer} immediately grades once and shows semantic color feedback`,async()=>{
+  dom.localStorage.clear();const{host,stop}=await mount(ui.Practice,{accountId:'instant',selection:{section:'practice',group:'ch1',scope:'all',kind:''}});
+  try{
+    assert.equal(host.querySelector('button[type=submit]'),null);
+    (host.querySelector(`input[value="${answer}"]`) as HTMLInputElement).click();await flush();
+    assert.match(host.textContent!,/已做 1/);
+    const panel=host.querySelector('[aria-label="答案与解析"]')!;
+    assert.ok(panel);assert.match(panel.textContent!,answer==='A'?/回答正确/:/回答错误/);
+    assert.match(panel.textContent!,/国防的主体/);
+    assert.ok(panel.classList.contains(answer==='A'?'military-answer--correct':'military-answer--incorrect'));
+    assert.ok(host.querySelector('input[value="A"]')!.closest('label')!.classList.contains('military-option--correct'));
+    if(answer==='B')assert.ok(host.querySelector('input[value="B"]')!.closest('label')!.classList.contains('military-option--incorrect'));
+    assert.equal((host.querySelector('fieldset') as HTMLFieldSetElement).disabled,true);
+    // Dispatch a duplicate event without happy-dom clicking through a disabled fieldset.
+    (host.querySelector(`input[value="${answer}"]`) as HTMLInputElement).dispatchEvent(new Event('change',{bubbles:true}));await flush();
+    assert.match(panel.textContent!,answer==='A'?/回答正确/:/回答错误/);assert.match(host.textContent!,/已做 1/);
+    button(host,'重做本题').click();await flush();assert.equal(host.querySelector('[aria-label="答案与解析"]'),null);
+    (host.querySelector('input[value="A"]') as HTMLInputElement).click();await flush();assert.match(host.textContent!,/正确率 100%/);assert.match(host.textContent!,/错题 0/);
+    button(host,'下一题').click();await flush();assert.equal(host.querySelector('[aria-label="答案与解析"]'),null);assert.equal(host.querySelectorAll('.military-option--correct,.military-option--incorrect').length,0);
+  }finally{stop();}
+});
+
+test('multi options remain editable and ungraded until explicit submission, then show error colors',async()=>{
+  dom.localStorage.clear();const{host,stop}=await mount(ui.Practice,{accountId:'instant-multi',selection:{section:'practice',group:'ch1',scope:'all',kind:''}});
+  try{
+    const type=host.querySelector('[aria-label="题目类型"]') as HTMLSelectElement;type.value='multi';type.dispatchEvent(new Event('change',{bubbles:true}));await flush();
+    (host.querySelector('input[value="A"]') as HTMLInputElement).click();await flush();
+    assert.match(host.textContent!,/已做 0/);assert.equal(host.querySelector('[aria-label="答案与解析"]'),null);
+    assert.equal((host.querySelector('fieldset') as HTMLFieldSetElement).disabled,false);assert.equal(button(host,'提交答案').disabled,false);
+    button(host,'提交答案').click();await flush();
+    assert.match(host.textContent!,/回答错误/);assert.match(host.textContent!,/已做 1/);assert.match(host.textContent!,/错题 1/);
+    assert.ok(host.querySelector('[aria-label="答案与解析"]')!.classList.contains('military-answer--incorrect'));
+    assert.ok(host.querySelector('input[value="B"]')!.closest('label')!.classList.contains('military-option--correct'));
+    button(host,'重做本题').click();await flush();
+    for(const value of ['A','B','C','D']){(host.querySelector(`input[value="${value}"]`) as HTMLInputElement).click();await flush();}
+    assert.match(host.textContent!,/错题 1/);assert.equal(host.querySelector('[aria-label="答案与解析"]'),null);
+    button(host,'提交答案').click();await flush();assert.match(host.textContent!,/回答正确/);assert.match(host.textContent!,/已做 1/);assert.match(host.textContent!,/错题 0/);
+  }finally{stop();}
+});

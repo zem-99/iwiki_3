@@ -26,6 +26,11 @@ function openSection(section: HomeSection) {
     <button class="home__qa" type="button" @click="router.push('/qa')" aria-label="进入 QA 广场">
       <span class="home__qa-icon" aria-hidden="true">Q<span>↗</span></span><span><strong>QA 广场</strong><small>从阅读中的疑问开始，一起找到答案</small></span><span class="home__qa-arrow" aria-hidden="true">→</span>
     </button>
+    <button class="home__military" type="button" aria-label="进入军理学习" @click="router.push('/military')">
+      <span class="home__military-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 20 6v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m12 7 1.3 2.8 3.1.4-2.2 2.1.5 3-2.7-1.4-2.7 1.4.5-3-2.2-2.1 3.1-.4L12 7Z"/></svg></span>
+      <span class="home__military-copy"><strong>军理学习</strong><small>选择题刷题 · 历年真题 · 复习资料</small></span>
+      <span class="home__military-cta" aria-hidden="true">开始学习 <span>→</span></span>
+    </button>
     <div class="home__grid">
       <button
         v-for="section in HOME_SECTIONS"
@@ -60,6 +65,10 @@ function openSection(section: HomeSection) {
 </template>
 
 <style scoped>
+.home__military{width:min(100%,1040px);margin:0 auto 24px;min-height:100px;box-sizing:border-box;display:flex;align-items:center;gap:20px;padding:22px 30px;border:1px solid #cbd9f5;border-radius:18px;background:linear-gradient(110deg,#e9efff,#f4f7ff 72%,#edf4ff);color:var(--iwiki-fg);font:inherit;text-align:left;cursor:pointer;transition:transform .18s,box-shadow .18s}.home__military-icon{display:grid;place-items:center;width:54px;height:54px;flex:none;border-radius:15px;background:#fff;color:#3567d5}.home__military-icon svg{width:31px;height:31px}.home__military-copy strong{display:block;font-size:22px;margin-bottom:6px}.home__military-copy small{display:block;color:var(--iwiki-fg-secondary);font-size:14px;line-height:1.6}.home__military-cta{display:flex;align-items:center;gap:15px;margin-left:auto;flex:none;font-size:13px;font-weight:600;color:#3567d5}.home__military-cta span{font-size:24px}.home__military:hover{transform:translateY(-2px);box-shadow:0 8px 22px #415ca112}.home__military:focus-visible{outline:3px solid var(--iwiki-primary);outline-offset:4px}
+@media(max-width:600px){.home__military{padding:18px;gap:14px;min-height:94px;margin-bottom:18px}.home__military-copy strong{font-size:20px}.home__military-copy small{font-size:12px}.home__military-icon{width:44px;height:44px}.home__military-cta{font-size:0;gap:0}}
+@media(min-width:601px) and (max-height:850px){.home__military{min-height:86px;padding:15px 24px;margin-bottom:18px}.home__military-icon{width:48px;height:48px}}
+@media(prefers-reduced-motion:reduce){.home__military{transition:none}.home__military:hover{transform:none}}
 .home__qa { width: min(100%,1040px); margin: 0 auto 24px; min-height: 106px; padding: 20px 30px; display:flex; align-items:center; gap:22px; text-align:left; border:1px solid #dbe3fb; border-radius:22px; background:linear-gradient(110deg,#f1f4ff,#f6f9ff 65%,#eef8fb); color:var(--iwiki-fg); cursor:pointer; transition:transform .18s,box-shadow .18s; }
 .home__qa:hover { transform:translateY(-2px); box-shadow:0 8px 22px #415ca112; }
 .home__qa:focus-visible { outline:3px solid var(--iwiki-primary); outline-offset:4px; }

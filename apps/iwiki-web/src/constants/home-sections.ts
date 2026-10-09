@@ -55,6 +55,7 @@ interface HomeSpace {
 export function resolveHomeDestination(key: HomeSectionKey, visibleSpaces: readonly HomeSpace[]): string | null {
   if (key === 'research') return '/research';
   if (key === 'growth') return '/growth';
+  if (key === 'student-work') return '/student-work';
   const section = HOME_SECTIONS.find((item) => item.key === key);
   if (!section) return null;
   const matches = visibleSpaces.filter((space) =>
