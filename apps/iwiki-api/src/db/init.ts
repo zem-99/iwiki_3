@@ -4,6 +4,8 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import * as sqliteVec from 'sqlite-vec';
 import { initCourseSchema } from '../services/course-resources/schema.js';
+import { initOrganizationSchema } from '../services/organization-work/schema.js';
+import { initMilitarySchema } from '../services/military-resources/schema.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.IWIKI_DATA_DIR ?? join(__dirname, '../../data');
@@ -347,6 +349,8 @@ export function initSchema() {
   ensureTeamJoinTables();
   ensureGlossaryTermsTable();
   initCourseSchema(db);
+  initOrganizationSchema(db);
+  initMilitarySchema(db);
 }
 
 /**
@@ -1078,6 +1082,16 @@ export function isSeeded(): boolean {
 export function resetDatabase() {
   db.exec('PRAGMA foreign_keys = OFF');
   const tables = [
+    'military_resources',
+    'military_uploads',
+    'organization_item_files',
+    'organization_items',
+    'organization_method_types',
+    'organization_activities',
+    'organization_files',
+    'organization_blobs',
+    'organization_leaders',
+    'organization_members',
     'audit_logs',
     'page_annotations',
     'page_comments',
@@ -1126,5 +1140,7 @@ export function resetDatabase() {
     db.exec(`DELETE FROM ${table}`);
   }
   db.exec('PRAGMA foreign_keys = ON');
+  initOrganizationSchema(db);
+  initMilitarySchema(db);
   console.log('Database cleared.');
 }

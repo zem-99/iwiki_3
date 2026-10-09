@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+const directory = mkdtempSync(join(tmpdir(), 'iwiki-military-native-'));
+process.env.IWIKI_DATA_DIR = directory;
+const { db, initSchema, resetDatabase } = await import('../../db/init.js');
+const { authMiddleware } = await import('../../middleware/auth.js');
+const { isPlatformAdmin } = await import('../platform-admin.js');
+const { createMilitaryResourcesRouter } = await import('../../routes/military-resources.js');
+const { initMilitarySchema } = await import('./schema.js');
+test('native schema/auth/admin and full reset keep military resources empty and remove user-bound receipts', async () => {
+  let server: ReturnType<typeof express.application.listen> | undefined;
+  try {
+    initSchema();
+    assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE name='military_uploads'").get(), 'Native initSchema must initialize military tables');
+    initMilitarySchema(db); initMilitarySchema(db);
+    db.prepare('INSERT INTO users(id,name,oauth_id) VALUES (?,?,?)').run('military-user', '用户', 'military-user');
+    db.prepare('INSERT INTO users(id,name,oauth_id) VALUES (?,?,?)').run('military-admin', '管理员', 'military-admin');
+    db.prepare('INSERT INTO platform_admins(oauth_id,added_at) VALUES (?,?)').run('military-admin', '2026-10-08');
+    const app = express(); app.use('/api/military-resources', createMilitaryResourcesRouter({ db, privateRoot: join(directory, 'military-uploads'), authMiddleware, isAdmin: isPlatformAdmin }));
+    server = app.listen(0, '127.0.0.1'); await new Promise<void>(r => server!.once('listening', r));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/military-resources`;
+    assert.equal((await fetch(base + '/resources')).status, 401);
+    assert.equal((await fetch(base + '/resources', { headers: { Authorization: 'Bearer military-user' } })).status, 200);
+    const uploaded = await fetch(base + '/uploads', { method: 'POST', headers: { Authorization: 'Bearer military-user', 'X-Filename': 'native.pdf', 'Content-Type': 'application/octet-stream' }, body: '%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n%%EOF' }); assert.equal(uploaded.status, 201);
+    const receipt = await uploaded.json();
+    const registered = await fetch(base + '/resources', { method: 'POST', headers: { Authorization: 'Bearer military-user', 'Content-Type': 'application/json' }, body: JSON.stringify({ title: '军事', kind: '课件', year: null, note: '', uploadId: receipt.id }) }); assert.equal(registered.status, 201);
+    const resource = await registered.json();
+    const updated = await fetch(base + '/resources/' + resource.id, { method: 'PUT', headers: { Authorization: 'Bearer military-admin', 'Content-Type': 'application/json' }, body: JSON.stringify({ title: '管理员修改', kind: '课件', year: 2026, note: '', expectedVersion: 1 }) }); assert.equal(updated.status, 200);
+    assert.equal((await updated.json()).canManage, true);
+    assert.equal((db.prepare('SELECT count(*) AS n FROM organization_members').get() as any).n, 0);
+    resetDatabase();
+    assert.equal((db.prepare('SELECT count(*) AS n FROM military_resources').get() as any).n, 0);
+    assert.equal((db.prepare('SELECT count(*) AS n FROM military_uploads').get() as any).n, 0);
+    assert.equal((db.prepare('SELECT count(*) AS n FROM users').get() as any).n, 0);
+    assert.deepEqual(db.pragma('foreign_key_check'), []);
+    assert.equal((await fetch(base + '/resources/' + resource.id + '/file', { headers: { Authorization: 'Bearer military-user' } })).status, 401);
+  } finally { if (server) { server.closeAllConnections(); await new Promise<void>(r => server!.close(() => r())); } db.close(); rmSync(directory, { recursive: true, force: true }); }
+});

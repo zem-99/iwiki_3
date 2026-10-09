@@ -1,0 +1,177 @@
+{
+  "archive": "iwiki军理.rar",
+  "importDate": "2026-10-09",
+  "destination": "authenticated military resources; private original storage",
+  "items": [
+    {
+      "source": "iwiki军理/01-“军理考宝典”在线刷题用-真题+模拟题/【最新最全】军理课模拟题集合.pdf",
+      "sha256": "39734e2fad78b0206a66a4f2b79ae850a176fd5578d8f1d237d72de98ea9e2a1",
+      "importSha256": "39734e2fad78b0206a66a4f2b79ae850a176fd5578d8f1d237d72de98ea9e2a1",
+      "originalName": "【最新最全】军理课模拟题集合.pdf",
+      "title": "【最新最全】军理课模拟题集合",
+      "kind": "其他资料",
+      "year": null,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：01-“军理考宝典”在线刷题用-真题+模拟题。"
+    },
+    {
+      "source": "iwiki军理/01-“军理考宝典”在线刷题用-真题+模拟题/【最新最全】军理课真题集合.pdf",
+      "sha256": "84506488c1298457af77ce508bb4ad67f336552c6d33752a8acbb066969c5bbe",
+      "importSha256": "84506488c1298457af77ce508bb4ad67f336552c6d33752a8acbb066969c5bbe",
+      "originalName": "【最新最全】军理课真题集合.pdf",
+      "title": "【最新最全】军理课真题集合",
+      "kind": "真题",
+      "year": null,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：01-“军理考宝典”在线刷题用-真题+模拟题。"
+    },
+    {
+      "source": "iwiki军理/02-近几年真题/2023中大军理试题（abc 卷全）.pdf",
+      "sha256": "94efbdea75d474eee9a48bc45e510113b272e7c5535a03e4dbbc8dff60b10ba0",
+      "importSha256": "94efbdea75d474eee9a48bc45e510113b272e7c5535a03e4dbbc8dff60b10ba0",
+      "originalName": "2023中大军理试题（abc 卷全）.pdf",
+      "title": "2023中大军理试题（abc 卷全）",
+      "kind": "真题",
+      "year": 2023,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：02-近几年真题。"
+    },
+    {
+      "source": "iwiki军理/02-近几年真题/2024中大军理考试（纯图）.pdf",
+      "sha256": "dd106390c3aebf739cc47ad682c5886e8c2849a94ec90d970da44212cc461b3d",
+      "importSha256": "dd106390c3aebf739cc47ad682c5886e8c2849a94ec90d970da44212cc461b3d",
+      "originalName": "2024中大军理考试（纯图）.pdf",
+      "title": "2024中大军理考试（纯图）",
+      "kind": "真题",
+      "year": 2024,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：02-近几年真题。"
+    },
+    {
+      "source": "iwiki军理/02-近几年真题/22军事理论B卷.pdf",
+      "sha256": "8f5f01ff202540538d96bf2afc595b3bf8d1203ba6b6736b1e6ca733c7b5d040",
+      "importSha256": "8f5f01ff202540538d96bf2afc595b3bf8d1203ba6b6736b1e6ca733c7b5d040",
+      "originalName": "22军事理论B卷.pdf",
+      "title": "22军事理论B卷",
+      "kind": "真题",
+      "year": 2022,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：02-近几年真题。"
+    },
+    {
+      "source": "iwiki军理/02-近几年真题/22军理A卷.pdf",
+      "sha256": "b6d7b2c3a9df04477f86f09717bc6bc90b3e6c6804f39cb2f6cfdce951b080d8",
+      "importSha256": "b6d7b2c3a9df04477f86f09717bc6bc90b3e6c6804f39cb2f6cfdce951b080d8",
+      "originalName": "22军理A卷.pdf",
+      "title": "22军理A卷",
+      "kind": "真题",
+      "year": 2022,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：02-近几年真题。"
+    },
+    {
+      "source": "iwiki军理/02-近几年真题/arch2021级军事理论a卷.pdf",
+      "sha256": "3c721e3d1ef133ea7f923a46a5a5b30732de81d096c6b8474ae4618448553ba9",
+      "importSha256": "3c721e3d1ef133ea7f923a46a5a5b30732de81d096c6b8474ae4618448553ba9",
+      "originalName": "arch2021级军事理论a卷.pdf",
+      "title": "arch2021级军事理论a卷",
+      "kind": "真题",
+      "year": 2021,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：02-近几年真题。"
+    },
+    {
+      "source": "iwiki军理/02-近几年真题/arch2021级军事理论b卷.pdf",
+      "sha256": "9a96b7d7bdf588f9c3aad4d9dc37cebce7a5f7e0cbf072d19afe5e3ad42f30d6",
+      "importSha256": "9a96b7d7bdf588f9c3aad4d9dc37cebce7a5f7e0cbf072d19afe5e3ad42f30d6",
+      "originalName": "arch2021级军事理论b卷.pdf",
+      "title": "arch2021级军事理论b卷",
+      "kind": "真题",
+      "year": 2021,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：02-近几年真题。"
+    },
+    {
+      "source": "iwiki军理/03-（略古早的）单选、多选、问答题库/军理单选题.docx",
+      "sha256": "e45db841b4a3dbff043046947e1a2ce1e7400c6ff96400c05db75107c0c5cce4",
+      "importSha256": "e45db841b4a3dbff043046947e1a2ce1e7400c6ff96400c05db75107c0c5cce4",
+      "originalName": "军理单选题.docx",
+      "title": "军理单选题",
+      "kind": "其他资料",
+      "year": null,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：03-（略古早的）单选、多选、问答题库。"
+    },
+    {
+      "source": "iwiki军理/03-（略古早的）单选、多选、问答题库/军理多选题.docx",
+      "sha256": "86404664478b2e9d8d0394facf7bfd3f91c6da523dce3548d2cd64cac4a457c1",
+      "importSha256": "86404664478b2e9d8d0394facf7bfd3f91c6da523dce3548d2cd64cac4a457c1",
+      "originalName": "军理多选题.docx",
+      "title": "军理多选题",
+      "kind": "其他资料",
+      "year": null,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：03-（略古早的）单选、多选、问答题库。"
+    },
+    {
+      "source": "iwiki军理/03-（略古早的）单选、多选、问答题库/军理试题（最新版）.docx",
+      "sha256": "07f66c0a9f1cde39da8f77afcc0d835b66c17e4029ac2dd78d53f90168a1fe98",
+      "importSha256": "07f66c0a9f1cde39da8f77afcc0d835b66c17e4029ac2dd78d53f90168a1fe98",
+      "originalName": "军理试题（最新版）.docx",
+      "title": "军理试题（最新版）",
+      "kind": "其他资料",
+      "year": null,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：03-（略古早的）单选、多选、问答题库。"
+    },
+    {
+      "source": "iwiki军理/03-（略古早的）单选、多选、问答题库/军理问答题.docx",
+      "sha256": "6bb8c43c931cadbbe1d35e7896a3c1cb01df05c336a22d202c586fa412b1b1f3",
+      "importSha256": "6bb8c43c931cadbbe1d35e7896a3c1cb01df05c336a22d202c586fa412b1b1f3",
+      "originalName": "军理问答题.docx",
+      "title": "军理问答题",
+      "kind": "其他资料",
+      "year": null,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：03-（略古早的）单选、多选、问答题库。"
+    },
+    {
+      "source": "iwiki军理/03-（略古早的）单选、多选、问答题库/（华工的）最全！军事理论+简答题+选择题+复习+....pdf",
+      "sha256": "6eb999b97ff18e71d915b4220f38feb791b8acb44c8257ac3f4795830a24f3b1",
+      "importSha256": "220b96920d4d9e74b5de776fa10314364f62ecd41305eb327ed30356486c7340",
+      "originalName": "（华工的）最全！军事理论+简答题+选择题+复习+....pdf",
+      "title": "（华工的）最全！军事理论+简答题+选择题+复习+...（阅读副本）",
+      "kind": "其他资料",
+      "year": null,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：03-（略古早的）单选、多选、问答题库。此条为解除空密码加密的阅读副本，页数和正文核对一致；原始加密文件保留在源压缩包中。"
+    },
+    {
+      "source": "iwiki军理/04-知识梳理/军事理论题库（按章节）.doc",
+      "sha256": "60c8d0f364c2dea812c1d6852c94cd64d13891738b365443a3b86146eb47eaba",
+      "importSha256": "60c8d0f364c2dea812c1d6852c94cd64d13891738b365443a3b86146eb47eaba",
+      "originalName": "军事理论题库（按章节）.doc",
+      "title": "军事理论题库（按章节）",
+      "kind": "复习笔记",
+      "year": null,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：04-知识梳理。"
+    },
+    {
+      "source": "iwiki军理/04-知识梳理/军理分章节复习.doc",
+      "sha256": "e35de822874c157e09b19f7b816ee3619d733826b136901d7db62cd136a3db31",
+      "importSha256": "e35de822874c157e09b19f7b816ee3619d733826b136901d7db62cd136a3db31",
+      "originalName": "军理分章节复习.doc",
+      "title": "军理分章节复习",
+      "kind": "复习笔记",
+      "year": null,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：04-知识梳理。"
+    },
+    {
+      "source": "iwiki军理/04-知识梳理/军理教材重点：.docx",
+      "sha256": "7eb2a7fb8b5a6c67467fe4f9faecd3c42cad4419e09f47a81aa5b6dedf79c7cc",
+      "importSha256": "7eb2a7fb8b5a6c67467fe4f9faecd3c42cad4419e09f47a81aa5b6dedf79c7cc",
+      "originalName": "军理教材重点：.docx",
+      "title": "军理教材重点：",
+      "kind": "复习笔记",
+      "year": null,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：04-知识梳理。"
+    },
+    {
+      "source": "iwiki军理/04-知识梳理/军理知识资料.doc",
+      "sha256": "32383fb59aa9d7a1cf060fea63d1254e2f11fc2b812189f58d693be82a674f09",
+      "importSha256": "32383fb59aa9d7a1cf060fea63d1254e2f11fc2b812189f58d693be82a674f09",
+      "originalName": "军理知识资料.doc",
+      "title": "军理知识资料",
+      "kind": "复习笔记",
+      "year": null,
+      "note": "来源：用户提供的 iwiki军理.rar；原目录：04-知识梳理。"
+    }
+  ]
+}
