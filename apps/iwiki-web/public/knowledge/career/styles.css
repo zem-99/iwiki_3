@@ -3,3 +3,5 @@
 .article-meta{display:block;font-size:.75rem}.tag{font-size:.6875rem}.comment-quote{display:block;width:100%;text-align:left;border-radius:3px}.source-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}.source-tabs .selected{color:var(--blue);background:#edf2ff;border-color:#cbd9f7}.source-intro{font-size:.875rem;color:var(--muted)}.external-reading{font-size:.875rem;line-height:1.8;margin:16px 0}.external-reading small{display:block;font-size:.75rem;color:var(--muted)}.source-paragraph:has(.source-id:only-child){margin:3px 0}.article-source-preview{border:0;border-top:1px solid var(--line);border-radius:0;width:100%;text-align:left;color:var(--muted);font-size:.75rem;padding:10px 19px}.article-card.open>.article-source-preview{display:none}.article-grid,.faq-heading{scroll-margin-top:90px}.source-comment,.source-reply,.source-body h3{scroll-margin-top:12px}.comment-time{font-size:.6875rem;color:#94a0b1}.article-card.open .article-content{max-width:810px;margin:auto}
 
 .document-head{margin-bottom:24px}.document-head h1{margin-bottom:0}
+
+img.comment-avatar{object-fit:cover;display:block}

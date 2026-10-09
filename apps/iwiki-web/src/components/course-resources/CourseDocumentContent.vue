@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import type { CourseFilters } from '@/composables/course-resources/useCourseLibrary';
 import type { Course, Resource, ResourceKind, Semester, Teacher } from '@/types/course-resources';
-import { courseOverviewGroups, courseSemesterGroups, type CourseResourceSort } from '@/utils/course-resources/resource-view';
+import { courseKindResources, courseOverviewGroups, courseSemesterGroups, type CourseResourceSort } from '@/utils/course-resources/resource-view';
 import { formatCourseFileSize as formatSize } from '@/utils/course-resources/file-size';
 import { appPath } from '@/utils/app-path';
+import { interceptAppLink } from '@/utils/app-link';
 import ResourceDetailsModal from './ResourceDetailsModal.vue';
 type Filters = CourseFilters;
 const props = withDefaults(defineProps<{
   course: Course; teachers: Teacher[]; resources: Resource[]; spaceId?: string; rootSpaceId?: string; focusedKind?: ResourceKind | null;
   teacherSpaceIds?: Record<string,string>; selectedIds?: readonly string[]; downloadableIds?: readonly string[]; yearOptions?: readonly number[];
-  filters?: Filters; notice?: string; indexSync?: 'synced' | 'pending';
-}>(), { focusedKind: null, selectedIds: () => [], downloadableIds: () => [], filters: () => ({ teacherId: '', year: null, semester: '' }) });
+  filters?: Filters; notice?: string; indexSync?: 'synced' | 'pending'; pending?: boolean;
+}>(), { focusedKind: null, selectedIds: () => [], downloadableIds: () => [], filters: () => ({ teacherId: '', year: null, semester: '' }), pending: false });
 const emit = defineEmits<{ focusKindChanged: [kind: ResourceKind | null]; viewChanged: [];  filtersChanged: [filters: Filters]; toggleResource: [id: string]; clearSelection: []; download: [ids: string[]]; report: [resource: Resource]; openDocument: [resource: Resource] }>();
 const introduction = ref<HTMLElement>();
 const expanded = ref(false);
@@ -23,10 +25,14 @@ onBeforeUnmount(() => observer?.disconnect());
 watch(introduction, (el, previous) => { if (previous) observer?.unobserve(previous); if (el) observer?.observe(el); void measureIntroduction(); }, {flush:'post'});
 watch(() => [props.course.id, props.course.introduction], () => { expanded.value = false; void measureIntroduction(); });
 const sort = ref<CourseResourceSort>('default');
+const expandedKinds = ref<ResourceKind[]>([]);
+function toggleKind(kind: ResourceKind) { expandedKinds.value = expandedKinds.value.includes(kind) ? expandedKinds.value.filter(value => value !== kind) : [...expandedKinds.value, kind]; }
+const kindResources = computed(() => courseKindResources(props.resources));
 const groups = computed(() => props.focusedKind
   ? courseSemesterGroups(props.resources, props.focusedKind, sort.value)
-  : courseOverviewGroups(props.resources));
+  : courseOverviewGroups(props.resources).map(group => expandedKinds.value.includes(group.kind) ? {...group, resources: kindResources.value.get(group.kind) ?? []} : group));
 const filterKey = computed(() => JSON.stringify([props.course.id, props.focusedKind, props.filters]));
+watch(filterKey, () => { expandedKinds.value = []; });
 watch(() => props.focusedKind, () => { sort.value = 'default'; expanded.value = false; void measureIntroduction(); });
 watch([groups, () => props.focusedKind], async () => { await nextTick(); emit('viewChanged'); });
 watch([groups, () => props.selectedIds], () => {
@@ -35,6 +41,14 @@ watch([groups, () => props.selectedIds], () => {
 }, {flush:'post'});
 function focusKind(kind: ResourceKind | null) { emit('focusKindChanged',kind); }
 function spaceHref(id: string) { return appPath(`/space/${encodeURIComponent(id)}`); }
+const router = useRouter();
+/** 面包屑（课程资源 / 年级）与教师、资料链接：href 保留，普通左键点击走路由内跳转 */
+function openSpace(event: MouseEvent, id: string) { interceptAppLink(event, () => router.push({ name: 'space', params: { spaceId: id } })); }
+function openPage(event: MouseEvent, pageId: string, spaceId: string) { interceptAppLink(event, () => router.push({ name: 'page', params: { spaceId, pageId } })); }
+function openResourceDocument(event: MouseEvent, resource: Resource) {
+  if (!props.spaceId) { emit('openDocument', resource); return; }
+  openPage(event, resource.pageId, props.spaceId);
+}
 const years = computed(() => props.yearOptions ?? [...new Set(props.resources.map(resource => resource.year))].sort((a,b) => b-a));
 const selectedResources = computed(() => props.resources.filter(r => props.selectedIds.includes(r.id) && props.downloadableIds.includes(r.id) && r.status === 'active'));
 const selectedSize = computed(() => formatSize(selectedResources.value.reduce((total,r) => total+r.sizeBytes,0)));
@@ -51,6 +65,7 @@ const detailsOpen = ref(false);
 watch(() => [props.course.id, props.focusedKind, props.filters.teacherId, props.filters.year, props.filters.semester], () => { detailsOpen.value = false; detailResource.value = null; hoverResource.value = null; });
 watch(() => props.resources, resources => {
   hoverResource.value = null;
+
   if (!detailResource.value) return;
   const visible = resources.find(resource => resource.id === detailResource.value?.id && resource.status === 'active');
   detailResource.value = visible ?? null;
@@ -72,8 +87,8 @@ function fileLabel(resource: Resource) { return resource.originalName.split('.')
   <article class="course-document" :class="{ 'course-document--focused': focusedKind }">
     <header class="course-document__hero">
       <nav class="course-document__breadcrumbs" aria-label="课程资料路径">
-        <a v-if="rootSpaceId" :href="spaceHref(rootSpaceId)">课程资源</a><span v-else>课程资源</span><span aria-hidden="true">/</span>
-        <a v-if="spaceId" :href="spaceHref(spaceId)">{{ course.grade }}</a><span v-else>{{ course.grade }}</span><span aria-hidden="true">/</span>
+        <a v-if="rootSpaceId" :href="spaceHref(rootSpaceId)" @click="openSpace($event, rootSpaceId)">课程资源</a><span v-else>课程资源</span><span aria-hidden="true">/</span>
+        <a v-if="spaceId" :href="spaceHref(spaceId)" @click="openSpace($event, spaceId)">{{ course.grade }}</a><span v-else>{{ course.grade }}</span><span aria-hidden="true">/</span>
         <button v-if="focusedKind" type="button" @click="focusKind(null)">{{ course.name }}</button><span v-else aria-current="page">{{ course.name }}</span>
         <template v-if="focusedKind"><span aria-hidden="true">/</span><span aria-current="page">{{ focusedKind }}</span></template>
       </nav>
@@ -82,7 +97,7 @@ function fileLabel(resource: Resource) { return resource.originalName.split('.')
       <button v-else type="button" class="course-document__text-button" aria-label="返回课程总览" @click="focusKind(null)">← 返回课程总览</button>
     </header>
     <div class="course-document__body">
-      <section v-if="!focusedKind" class="course-document__teachers"><h2>任教老师</h2><div class="course-document__teacher-list"><template v-for="teacher in teachers" :key="teacher.id"><a v-if="teacher.pageId && teacherSpaceIds?.[teacher.id]" :href="pageHref(teacher.pageId,teacherSpaceIds[teacher.id])">{{ teacher.name }}</a><span v-else>{{ teacher.name }}</span></template><p v-if="!teachers.length">暂无登记的任教老师。</p></div></section>
+      <section v-if="!focusedKind" class="course-document__teachers"><h2>任教老师</h2><div class="course-document__teacher-list"><template v-for="teacher in teachers" :key="teacher.id"><a v-if="teacher.pageId && teacherSpaceIds?.[teacher.id]" :href="pageHref(teacher.pageId,teacherSpaceIds[teacher.id])" @click="openPage($event, teacher.pageId, teacherSpaceIds[teacher.id])">{{ teacher.name }}</a><span v-else>{{ teacher.name }}</span></template><p v-if="!teachers.length && !pending">暂无登记的任教老师。</p></div></section>
       <section :aria-label="focusedKind ? `${focusedKind}学期资料` : '学习资料'">
         <h2 v-if="!focusedKind" id="course-learning-heading">学习资料</h2>
         <div class="course-document__filters">
@@ -91,21 +106,23 @@ function fileLabel(resource: Resource) { return resource.originalName.split('.')
           <label>学期<select aria-label="学期" :value="filters.semester" @change="changeFilter('semester',$event)"><option value="">全部学期</option><option v-for="semester in ['秋','春','其他']" :key="semester" :value="semester">{{ semester }}</option></select></label>
           <label v-if="focusedKind">排序方式<select v-model="sort" aria-label="排序方式"><option value="default">{{ focusedKind === '课件' ? '按章节顺序' : '按教学年份 / 学期' }}</option><option value="uploaded">按上传时间（学期内）</option></select></label>
         </div>
-        <p v-if="indexSync === 'pending'" class="course-document__notice" role="status">课程索引正在同步，以下已登记资料仍可浏览。</p><p v-if="notice" class="course-document__notice" role="status">{{ notice }}</p>
+        <p v-if="indexSync === 'pending'" class="course-document__notice" role="status">课程索引正在同步，以下已登记资料仍可浏览。</p><p v-if="pending" class="course-document__notice" role="status">正在加载课程资料…</p><p v-if="notice" class="course-document__notice" role="status">{{ notice }}</p>
         <div v-if="selectedIds.length" class="course-document__selection" role="status"><span>已选择 {{ selectedResources.length }} 项 · {{ selectedSize }}</span><button type="button" @click="emit('clearSelection')">清空选择</button><button type="button" :disabled="!selectedResources.length" @click="selectedResources.length && emit('download',selectedResources.map(r => r.id))">下载所选资料</button></div>
-        <p v-if="focusedKind && !groups.length" class="course-document__empty">当前筛选下暂无{{ focusedKind }}资料，可调整筛选或返回课程总览。</p>
+        <p v-if="focusedKind && !groups.length && !pending" class="course-document__empty">当前筛选下暂无{{ focusedKind }}资料，可调整筛选或返回课程总览。</p>
         <component :is="focusedKind ? 'details' : 'section'" v-for="(group,index) in groups" :key="filterKey + ':' + group.key" :class="focusedKind ? 'course-document__period' : 'course-document__group'" :open="focusedKind && index === 0 ? true : undefined" :data-period="focusedKind ? group.key : undefined">
           <component :is="focusedKind ? 'summary' : 'div'" class="course-document__group-heading">
             <template v-if="focusedKind"><h2>{{ group.label }}</h2><span>（共 {{ group.total }} 个文件）</span><span v-if="index === 0" class="course-document__latest">最新资料学期</span></template>
-            <template v-else><h3><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h11l3 3v15H5zM16 3v4h4M8 11h8M8 15h8" /></svg>{{ group.kind }}</h3><button type="button" class="course-document__view-more" :aria-label="`查看更多${group.kind}`" @click="focusKind(group.kind)">查看更多 <span aria-hidden="true">→</span><span class="course-document__group-count">（{{ group.total }}）</span></button></template>
+            <template v-else><h3><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h11l3 3v15H5zM16 3v4h4M8 11h8M8 15h8" /></svg>{{ group.kind }}</h3>
+              <button v-if="group.total > 4" type="button" class="course-document__view-more" :aria-label="`${expandedKinds.includes(group.kind) ? '收起' : '展开'}${group.kind}`" :aria-expanded="expandedKinds.includes(group.kind)" :aria-controls="`course-${course.id}-${group.kind}-resources`" @click="toggleKind(group.kind)">{{ expandedKinds.includes(group.kind) ? '收起' : '展开' }} <span aria-hidden="true">{{ expandedKinds.includes(group.kind) ? '↑' : '↓' }}</span><span class="course-document__group-count">（{{ group.total }}）</span></button>
+            </template>
           </component>
-          <p v-if="!group.resources.length" class="course-document__empty">暂无{{ group.kind }}资料。</p>
-          <div class="course-document__resources">
+          <p v-if="!group.resources.length && !pending" class="course-document__empty">暂无{{ group.kind }}资料。</p>
+          <div :id="`course-${course.id}-${group.key}-resources`" class="course-document__resources">
             <div v-for="resource in group.resources" :key="resource.id" class="course-document__resource" :class="{ 'course-document__resource--selected': selectedIds.includes(resource.id) }" @mouseenter="showHover(resource,$event)" @mouseleave="hoverResource = null" @focusin="showHover(resource,$event)" @focusout="hoverResource = null">
               <input type="checkbox" :checked="selectedIds.includes(resource.id)" :disabled="!downloadableIds.includes(resource.id)" :aria-label="`选择${resource.title}`" @change="changeResourceSelection(resource.id,$event)" />
               <span v-if="focusedKind && resource.sequence !== null" class="course-document__sequence" aria-label="顺序号">{{ String(resource.sequence).padStart(2,'0') }}</span>
               <span class="course-document__file" :data-format="fileLabel(resource)" aria-hidden="true"><svg viewBox="0 0 40 48" fill="none"><path d="M5 1h22l10 10v35H5z" fill="currentColor" opacity=".12"/><path d="M5 1h22l10 10v35H5zM27 1v10h10" stroke="currentColor"/></svg><b>{{ fileLabel(resource) }}</b></span>
-              <div class="course-document__resource-text"><component :is="pageHref(resource.pageId,spaceId) ? 'a' : 'button'" :href="pageHref(resource.pageId,spaceId)" :type="spaceId ? undefined : 'button'" class="course-document__resource-title" @click="!spaceId && emit('openDocument',resource)">{{ resource.title }}</component><span v-if="focusedKind">{{ teachers.find(t => t.id === resource.teacherId)?.name ?? '未指定教师' }} · {{ resource.createdAt.slice(0,10) }} UTC · {{ formatSize(resource.sizeBytes) }}</span><span v-else>{{ fileLabel(resource) }}</span></div>
+              <div class="course-document__resource-text"><component :is="pageHref(resource.pageId,spaceId) ? 'a' : 'button'" :href="pageHref(resource.pageId,spaceId)" :type="spaceId ? undefined : 'button'" class="course-document__resource-title" @click="openResourceDocument($event,resource)">{{ resource.title }}</component><span v-if="focusedKind">{{ teachers.find(t => t.id === resource.teacherId)?.name ?? '未指定教师' }} · {{ resource.createdAt.slice(0,10) }} UTC · {{ formatSize(resource.sizeBytes) }}</span><span v-else>{{ fileLabel(resource) }}</span></div>
               <div class="course-document__resource-actions"><button v-if="focusedKind" type="button" class="course-document__download" :aria-label="`下载${resource.title}原文件`" :disabled="!downloadableIds.includes(resource.id)" @click="downloadableIds.includes(resource.id) && emit('download',[resource.id])"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></svg></button><button type="button" class="course-document__more" :aria-label="`${resource.title}资料详情`" aria-haspopup="dialog" @click="openDetails(resource)">•••</button></div>
             </div>
           </div>
@@ -144,9 +161,10 @@ function fileLabel(resource: Resource) { return resource.originalName.split('.')
 .course-document__title-row { display: flex; align-items: center; gap: 20px; min-width: 0; }
 .course-document__title-row h1 { min-width: 0; overflow-wrap: anywhere; }
 .course-document__cover { width: 160px; height: 92px; object-fit: cover; border-radius: 8px; }
-.course-document__group-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; background: var(--course-topic-soft); }
+/* 分类标题与原地展开控制共享同一条背景。 */
+.course-document__group-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; background: var(--course-topic-soft); border-radius: 6px 6px 0 0; }
 .course-document__group-heading h3 { flex: 1; }
-.course-document__view-more { display: inline-flex; gap: 6px; align-items: center; margin-right: 16px; min-height: 40px; padding: 6px; border: 0; background: transparent; color: var(--course-topic-blue); font: inherit; font-size: 14px; cursor: pointer; }
+.course-document__view-more { display: inline-flex; gap: 6px; align-items: center; min-height: 44px; margin-right: 16px; padding: 6px; border: 0; background: transparent; color: var(--course-topic-blue); font: inherit; font-size: 14px; cursor: pointer; }
 .course-document__group-count { font-size: 13px; }
 .course-document__period > summary { list-style: none; }
 .course-document__period > summary::-webkit-details-marker { display: none; }

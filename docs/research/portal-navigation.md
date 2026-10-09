@@ -9,8 +9,14 @@
 - `/research#/directions`：默认研究方向列表，可按方向、关键词、导师搜索。每行进入原来的 `#/direction/:id` 文档。区分导师公开研究方向与相关成果领域。
 - `/research#/teachers`：四位导师列表，进入原来的 `#/teacher/:id` 文档。
 - `/research#/meetings`：组会橱窗预留页。
-- `/research#/groups`：科研组预留页。
-- `/research#/materials`：科研宣传资料预留页。
+
+## 2026-10-08：下线「科研组」「科研宣传资料」空入口
+
+这两个栏目自 2026-10-07 起只是占位页（“内容正在准备”），没有任何内容，用户反馈为空文件夹式的误导入口。现已在侧边栏下线：
+
+- 嵌入页 `apps/iwiki-web/public/knowledge/research/app.js` 的 `portalSections` 移除 `groups`、`materials`，导航不再渲染这两项。
+- 旧的深链接 `#/groups`、`#/materials` 不再走预留页，落到“这个文档还未收录”的兜底视图（不报错、不请求栏目接口）。
+- 服务端预留接口与 `ResearchModuleId` 类型保持原样（`groups`、`materials` 仍在可读栏目白名单里），后续若确定需求可直接恢复前端入口，无需改后端。
 
 侧边栏在目录与文档之间保持一致。文档正文、来源、导师和论文关联、划线评论与 QA 仍使用原有模块。预留页不创建文档，不接受上传或发布；栏目加载失败时显示可重试状态。异步响应不会覆盖已经切换的页面。
 

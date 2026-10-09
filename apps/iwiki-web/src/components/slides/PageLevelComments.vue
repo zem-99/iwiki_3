@@ -14,6 +14,7 @@
 import { computed, ref, watch } from 'vue';
 import { api } from '@/services/api';
 import type { PageAnnotation, PageComment } from '@/types/comment';
+import { commentAvatarUrl } from '@/utils/avatar';
 
 const props = withDefaults(
   defineProps<{
@@ -186,7 +187,7 @@ defineExpose({ count: computed(() => visibleList.value.length) });
         还没有评论，在下方输入框发表第一条吧。
       </p>
       <article v-for="entry in visibleList" :key="entry.comment.id" class="sl-comments__item">
-        <img class="sl-comments__avatar" :src="entry.comment.avatarUrl" :alt="''" loading="lazy" />
+        <img class="sl-comments__avatar" :src="commentAvatarUrl(entry.comment)" :alt="''" loading="lazy" />
         <div class="sl-comments__bubble">
           <div class="sl-comments__meta">
             <span v-if="entry.comment.commentType === 'question'">提问 · </span><span class="sl-comments__name">{{ entry.comment.userName || '匿名用户' }}</span>

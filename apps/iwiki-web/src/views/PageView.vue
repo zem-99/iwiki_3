@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useCourseResourceRoute } from '@/composables/course-resources/useCourseResourceRoute';
+import { loadCourseContext, peekCourseContext } from '@/composables/course-resources/course-context-cache';
+import { invalidateCourseLibrary } from '@/composables/course-resources/course-library-cache';
 import { useCourseReadingPanels } from '@/composables/course-resources/useCourseReadingPanels';
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { onPageContentChange } from '@/services/websocket-client';
@@ -95,7 +97,19 @@ const isRegisteredCourse = computed(() => courseContext.value?.kind === 'course'
 const registeredResource = computed(() => courseState.allResources.value.find(resource => resource.id === courseContext.value?.resourceId) ?? null);
 const courseSpaceId = computed(() => courseState.currentCourse.value ? courseContext.value?.library?.gradeSpaceIds[courseState.currentCourse.value.grade] : undefined);
 const teacherSpaceIds = ref<Record<string,string>>({});
-const courseNotice = ref(''), contributionOpen = ref(false), maintenanceOpen = ref(false), reportOpen = ref(false);
+const courseNotice = ref(''), contributionOpen = ref(false), contributionLoading = ref(false), maintenanceOpen = ref(false), reportOpen = ref(false);
+/**
+ * 从课程卡点入时随路由 state 带过来的课程对象。课程页拿到它能立刻渲染页头与资料骨架，
+ * 不必等 `getCourse` 返回后才结束“正在加载课程资料…”。只在 indexPageId 与当前 pageId
+ * 一致时采用，避免历史 state 串到别的文档上。
+ */
+const seededCourse = ref<Course | null>(null);
+function readSeededCourse(): Course | null {
+  const carrier = (window.history.state as { course?: Course } | null)?.course;
+  return carrier && carrier.indexPageId && String(carrier.indexPageId) === String(route.params.pageId) ? carrier : null;
+}
+/** 课程页真正渲染所用的课程：真实详情优先，未到时用带过来的快照兜底 */
+const displayCourse = computed(() => courseState.currentCourse.value ?? seededCourse.value);
 const contributionCourses = ref<Course[]>([]), contributionTeachers = ref<Teacher[]>([]), reportResource = shallowRef<Resource | null>(null);
 const maintenanceSession = ref(0), downloadLoading = ref(false);
 const maintenanceCourse = shallowRef<Course | null>(null), maintenanceResource = shallowRef<Resource | null>(null);
@@ -107,23 +121,39 @@ const courseResourceRoute = useCourseResourceRoute(route, router, () => {
   downloadSignal.abort(); downloadController.cancel(); downloadSignal = new AbortController();
   scheduleToc();
 });
-async function loadCourseContext() {
+async function loadPageCourseContext() {
   const generation = ++courseContextGeneration, spaceId = String(route.params.spaceId), pageId = String(route.params.pageId);
-  courseContext.value = null; courseContextLoading.value = true; courseContextError.value = false;
-  try { const context = await api.getCourseContext(spaceId, pageId); if (generation === courseContextGeneration) courseContext.value = context; }
+  const cached = peekCourseContext(spaceId, pageId);
+  courseContext.value = cached; courseContextLoading.value = !cached; courseContextError.value = false;
+  try { const context = await loadCourseContext(spaceId, pageId); if (generation === courseContextGeneration) courseContext.value = context; }
   catch { if (generation === courseContextGeneration) courseContextError.value = true; }
   finally { if (generation === courseContextGeneration) courseContextLoading.value = false; }
 }
 watch([() => route.params.spaceId, () => route.params.pageId], () => {
   downloadSignal.abort(); downloadController.cancel(); downloadSignal = new AbortController();
-  contributionGeneration++; contributionOpen.value = false; maintenanceOpen.value = false; reportOpen.value = false;
+  contributionGeneration++; contributionOpen.value = false; contributionLoading.value = false; maintenanceOpen.value = false; reportOpen.value = false;
   reportResource.value = null; courseNotice.value = ''; contributionCourses.value = []; contributionTeachers.value = []; teacherSpaceIds.value = {};
   maintenanceCourse.value = null; maintenanceResource.value = null; maintenanceTeachers.value = [];
-  void loadCourseContext();
+  seededCourse.value = readSeededCourse();
+  void loadPageCourseContext();
 }, { immediate: true });
-watch([() => courseContext.value?.courseId, () => courseState.library.value?.id], ([id, libraryId]) => {
-  if (id && libraryId && libraryId === courseLibraryId.value) void courseState.loadCourse(id);
-});
+/**
+ * 课程详情与库配置并行取。
+ *
+ * 旧写法要等 `courseState.library.value`（3 个请求的库快照）到位才发 `getCourse`，
+ * 而 `getCourse` 只需要 courseId，libraryId 仅用于一致性校验——它在 `/context`
+ * 回来时就已知。改成一等 context 到达就发，省掉一整个串行往返。
+ * 代价：库快照未到前 `downloadableIds` 为空，多选框会有约一个往返的禁用态。
+ *
+ * `immediate: true` 必须有：悬停预取命中时 `courseContext` 在 setup 期间就被同步
+ * 赋值（peekCourseContext 命中），等 watch 注册时两个数据源已经是终值——没有
+ * `immediate` 就再也不会触发，`getCourse` 永远发不出去，页面永挂
+ * 「正在加载课程资料…」（2026-10-09 线上事故根因）。loadLibrary 的内部 watch
+ * 一直带着 immediate，因此库快照从未受此影响；那才是正确范式。
+ */
+watch([() => courseContext.value?.courseId, courseLibraryId], ([id, libraryId]) => {
+  if (id && libraryId) void courseState.loadCourse(id);
+}, { immediate: true });
 watch(() => courseState.teachers.value, async teachers => {
   const generation = ++teacherGeneration, context = courseLibraryId.value;
   const mappings: Record<string,string> = {};
@@ -135,18 +165,29 @@ watch(() => courseState.teachers.value, async teachers => {
 });
 watch(() => [courseState.currentCourse.value?.id, courseState.filters.value.teacherId, courseState.filters.value.year, courseState.filters.value.semester], () => { reportOpen.value = false; reportResource.value = null; });
 watch(() => courseState.allResources.value, resources => { if (reportResource.value && !resources.some(resource => resource.id === reportResource.value?.id)) { reportOpen.value = false; reportResource.value = null; } });
-async function refreshCourse() { const id = courseContext.value?.courseId; if (id) await courseState.loadCourse(id); await retryLoad(); }
+async function refreshCourse() {
+  // 课程/资料被改动过：先作废库快照，避免下次回到年级空间时播种出改动前的列表。
+  invalidateCourseLibrary(courseLibraryId.value);
+  const id = courseContext.value?.courseId;
+  if (id) await courseState.loadCourse(id);
+  await retryLoad();
+}
 async function openCourseContribution() {
   const id = courseLibraryId.value, generation = ++contributionGeneration;
   if (!id) return;
+  // 先开窗后取数：弹窗立即上屏并显示加载态，不再让用户等 6 连请求。
+  contributionOpen.value = true;
+  contributionLoading.value = true;
   try {
-    const [courses, teachers] = await Promise.all([Promise.all((['大一','大二','大三','大四','其他'] as Grade[]).map(grade => api.listCourses(id,grade))), api.listTeachers(id)]);
+    // listCourses 不带 grade 即全量，弹窗自己按年级分组：一次全量 + 一次教师列表即可。
+    const [courses, teachers] = await Promise.all([api.listCourses(id), api.listTeachers(id)]);
     if (generation !== contributionGeneration || id !== courseLibraryId.value) return;
-    contributionCourses.value = courses.flat();
+    contributionCourses.value = courses;
     const current = courseState.currentCourse.value;
     if (current && !contributionCourses.value.some(course => course.id === current.id)) contributionCourses.value.push(current);
-    contributionTeachers.value = teachers; contributionOpen.value = true;
+    contributionTeachers.value = teachers;
   } catch { if (generation === contributionGeneration) courseNotice.value = '贡献信息不可用，请重试。'; }
+  finally { if (generation === contributionGeneration) contributionLoading.value = false; }
 }
 function openCourseResource(resource: Resource) { const course = contributionCourses.value.find(c => c.id === resource.courseId) ?? courseState.currentCourse.value; const id = course && courseContext.value?.library?.gradeSpaceIds[course.grade]; if (id) void router.push({ name: 'page', params: { spaceId: id, pageId: resource.pageId } }); }
 function onCourseCreated(course: Course) { if (course.libraryId === courseLibraryId.value) contributionCourses.value = [...contributionCourses.value.filter(c => c.id !== course.id),course]; }
@@ -2168,7 +2209,7 @@ function formatReadTime(readAt: string): string {
           >
           <p v-if="courseContextLoading" class="doc-article__loading" role="status">正在确认文档内容…</p>
           <p v-else-if="courseContextError" class="doc-article__loading" role="alert">文档内容加载失败，请刷新重试。</p>
-          <CourseDocumentContent v-else-if="isRegisteredCourse && courseState.currentCourse.value" :course="courseState.currentCourse.value" :focused-kind="courseResourceRoute.focusedKind.value" :root-space-id="courseContext?.library?.rootSpaceId" @focus-kind-changed="courseResourceRoute.setFocusedKind" @view-changed="scheduleToc" :teachers="courseState.teachers.value" :resources="courseState.resources.value" :space-id="courseSpaceId" :teacher-space-ids="teacherSpaceIds" :selected-ids="courseState.selection.value.selectedIds" :downloadable-ids="courseState.downloadableIds.value" :year-options="courseState.yearOptions.value" :filters="courseState.filters.value" :notice="courseState.selection.value.notice || courseState.downloadNotice.value || undefined" :index-sync="courseState.indexSync.value ?? undefined" @filters-changed="courseState.setFilters" @toggle-resource="courseState.toggleResource" @clear-selection="courseState.clearSelection" @download="downloadCourseResources" @report="beginReport" @open-document="openCourseResource" />
+          <CourseDocumentContent v-else-if="isRegisteredCourse && displayCourse" :course="displayCourse" :focused-kind="courseResourceRoute.focusedKind.value" :root-space-id="courseContext?.library?.rootSpaceId" @focus-kind-changed="courseResourceRoute.setFocusedKind" @view-changed="scheduleToc" :teachers="courseState.teachers.value" :resources="courseState.resources.value" :space-id="courseSpaceId" :teacher-space-ids="teacherSpaceIds" :selected-ids="courseState.selection.value.selectedIds" :downloadable-ids="courseState.downloadableIds.value" :year-options="courseState.yearOptions.value" :filters="courseState.filters.value" :notice="courseState.selection.value.notice || courseState.downloadNotice.value || courseState.error.value || undefined" :index-sync="courseState.indexSync.value ?? undefined" :pending="!courseState.currentCourse.value && !courseState.error.value" @filters-changed="courseState.setFilters" @toggle-resource="courseState.toggleResource" @clear-selection="courseState.clearSelection" @download="downloadCourseResources" @report="beginReport" @open-document="openCourseResource" />
           <p v-else-if="isRegisteredCourse" class="doc-article__loading" :role="!courseContext?.library || courseState.error.value ? 'alert' : 'status'">{{ !courseContext?.library ? '课程资源库不可用，课程索引保持只读。' : courseState.error.value || '正在加载课程资料…' }}</p>
           <p v-else-if="resolving && !page.content" class="doc-article__loading">正在加载文档…</p>
           <CanvasViewer v-else-if="page.pageType === 'canvas'" :config="page.pageConfig" />
@@ -2536,6 +2577,7 @@ function formatReadTime(readAt: string): string {
   />
   <CourseContributionModal v-model:open="contributionOpen" :client="api" :library="courseContext?.library ?? null"
     :courses="contributionCourses" :teachers="contributionTeachers" :initial-course-id="courseContext?.courseId ?? undefined"
+    :options-loading="contributionLoading"
     @course-created="onCourseCreated" @teacher-created="onTeacherCreated" @registered="onCourseRegistered" @open-resource="openCourseResource" />
   <CourseMaintenanceModal v-if="maintenanceCourse && canView" :key="maintenanceSession" v-model:open="maintenanceOpen" :client="api"
     :library="courseContext?.library ?? null" :course="maintenanceCourse" :resource="maintenanceResource" :teachers="maintenanceTeachers" @saved="onCourseSaved" />
