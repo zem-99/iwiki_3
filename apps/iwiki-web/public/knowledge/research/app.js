@@ -415,7 +415,7 @@
       item.canEdit?`<button class="text-button" type="button" data-action="edit-team-post" data-id="${esc(item.id)}">编辑</button>`:'',
       item.canEdit&&item.status==='open'?`<button class="text-button" type="button" data-action="close-team-post" data-id="${esc(item.id)}" data-version="${Number(item.version)}">结束</button>`:''
     ].filter(Boolean).join('');
-    return `<article class="research-directory-row" data-id="${esc(item.id)}"><span class="directory-symbol">${icon('user')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.title)}</h2><span class="directory-badge">${esc(item.status)}</span></div><p>${esc(item.summary)}</p><div class="directory-meta"><span>${esc(item.initiatorName)}</span>${item.initiatorGrade?`<span>${esc(item.initiatorGrade)}</span>`:''}<span>${esc(item.neededRoles.map(role=>role.label).join('、'))}</span></div><div class="meeting-actions">${actions}</div></div></article>`;
+    return `<article class="research-directory-row" data-id="${esc(item.id)}"><span class="directory-symbol">${icon('user')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.title)}</h2><span class="directory-badge">${esc(item.status)}</span></div><p>${esc(item.summary)}</p><div class="directory-meta"><span>${esc(item.initiatorName)}</span>${item.initiatorGrade?`<span>${esc(item.initiatorGrade)}</span>`:''}<span>${esc(item.neededRoles.map(role=>role.label).join('、'))}</span></div>${item.contact?`<p class="team-contact">联系方式：${esc(item.contact)}</p>`:''}<div class="meeting-actions">${actions}</div></div></article>`;
   }
   function adminRow(label,meta,actions='') {
     return `<article class="research-directory-row"><span class="directory-symbol">${icon('network')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(label)}</h2></div><div class="directory-meta">${meta.map(value=>`<span>${esc(value)}</span>`).join('')}</div>${actions?`<div class="meeting-actions">${actions}</div>`:''}</div></article>`;
@@ -589,8 +589,8 @@
   }
   async function submitMeeting(button) {
     const values=readFields($('#dialog-body')),id=button.dataset.id,version=Number(button.dataset.version||0);
-    const payload={...values,weekday:Number(values.weekday),isPublic:true,expectedVersion:version};
-    if(!id)delete payload.expectedVersion;
+    const payload={...values,weekday:Number(values.weekday),expectedVersion:version};
+    if(!id){delete payload.expectedVersion;payload.isPublic=true;}
     await submitWorkspaceForm(button,async()=>id?await window.iwikiResearch.updateMeeting(id,payload):await window.iwikiResearch.createMeeting(payload),id?'组会已保存':'组会已发布');
   }
   async function submitProjectRecruitment(button) {

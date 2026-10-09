@@ -362,3 +362,49 @@ test('research administrators can inspect all meetings through the dedicated adm
     assert.equal(w.document.querySelector('[data-action="export-meeting-ics"]'),null);
   } finally { await w.happyDOM.abort(); }
 });
+
+test('note-only admin edit omits visibility and leaves private meetings private; new meetings remain public', async () => {
+  const privateMeeting = { ...meeting, isPublic: false, joinNote: '原有备注' };
+  const updates: Array<{ id: string; payload: Record<string, unknown> }> = [];
+  const { w, requests } = fixture('#/meetings', {
+    getAdminMeetings: async () => ({ items: [privateMeeting], total: 1 }),
+    getMeeting: async () => privateMeeting,
+  });
+  let saved = privateMeeting;
+  (w as any).iwikiResearch.updateMeeting = async (id: string, payload: Record<string, unknown>) => {
+    updates.push({ id, payload }); saved = { ...saved, ...payload }; return saved;
+  };
+  try {
+    await tick();
+    const view = w.document.querySelector('[data-meeting-filter="view"]') as HTMLSelectElement;
+    view.value = 'admin'; fire(w, view, 'change'); await tick();
+    fire(w, w.document.querySelector('[data-action="edit-meeting"]'), 'click'); await tick();
+    (w.document.querySelector('[data-field="joinNote"]') as HTMLInputElement).value = '仅修改备注';
+    fire(w, w.document.querySelector('[data-action="submit-meeting"]'), 'click'); await tick();
+    assert.equal(updates.length, 1); assert.equal(updates[0].id, meeting.id);
+    assert.equal(updates[0].payload.joinNote, '仅修改备注');
+    assert.equal(Object.hasOwn(updates[0].payload, 'isPublic'), false);
+    assert.equal(saved.isPublic, false);
+    fire(w, w.document.querySelector('[data-action="new-meeting"]'), 'click');
+    fire(w, w.document.querySelector('[data-action="submit-meeting"]'), 'click'); await tick();
+    const created = requests.find(request => request.method === 'createMeeting')?.input as Record<string, unknown>;
+    assert.equal(created.isPublic, true);
+  } finally { await w.happyDOM.abort(); }
+});
+
+test('team readers see escaped contact information without author controls', async () => {
+  const contact = 'QQ: 12345 <img src=x onerror=alert(1)> & 联系我';
+  const { w } = fixture('#/teams', {
+    getCapabilities: async () => ({ ...capabilities, isResearchAdmin: false, canManageProfessors: false }),
+    getTeamPosts: async () => ({ items: [{ id: 'reader-team', title: '算法组队', summary: '招募开发同学', status: 'open', initiatorName: '同学', initiatorGrade: '大二', neededRoles: [{ key: 'dev', label: '开发' }], contact, canEdit: false, version: 1 }], total: 1 }),
+  });
+  try {
+    await tick();
+    const row = w.document.querySelector('[data-id="reader-team"]');
+    assert.equal(row?.textContent?.includes(contact), true);
+    assert.equal(row?.querySelector('[data-action="edit-team-post"]'), null);
+    assert.equal(row?.querySelector('[data-action="close-team-post"]'), null);
+    assert.equal(row?.querySelector('img[onerror], script'), null);
+    assert.match(row?.innerHTML || '', /&lt;img src=x onerror=alert\(1\)&gt; &amp;/);
+  } finally { await w.happyDOM.abort(); }
+});
