@@ -50,31 +50,15 @@ test('document deep links keep original content and return to the directory',asy
   } finally {await w.happyDOM.abort();}
 });
 
-test('reserved research modules are separate sidebar routes and read their adapter without creating documents',async()=>{
-  const requested:string[]=[];
-  const w=fixture('#/meetings',{loadModule:async(id:string)=>{requested.push(id);return {module:{id:'meetings',title:'组会橱窗',status:'available',items:[{
-    id:'meeting-seed',title:'26秋季 第一次大组会',groupName:'吴嘉婧课题组',subgroupName:'',professorName:'',
-    weekday:4,startTime:'15:00',endTime:'16:30',timezone:'Asia/Shanghai',meetingMode:'online',
-    location:'钉钉',meetingCode:'992 762 574',joinUrl:'https://meeting.dingtalk.com/j/WNY7dJRF5EW',
-    joinNote:'可通过浏览器直接入会',audienceNote:'',validFrom:'2026-09-17',validUntil:null
-  }]}};}});
+test('research operation routes are separate destinations and omit legacy document tools',async()=>{
+  const w=fixture('#/meetings');
   try {
     await tick();assert.equal(w.document.querySelector('h1')?.textContent,'组会橱窗');
-    assert.deepEqual(requested,['meetings']);
-    assert.equal(w.document.querySelector('.research-reserved'),null);
-    const row=w.document.querySelector('.research-meeting-row');
-    assert.ok(row?.textContent?.includes('26秋季 第一次大组会'));
-    assert.ok(row?.textContent?.includes('吴嘉婧课题组'));
-    assert.ok(row?.textContent?.includes('星期四 15:00–16:30'));
-    assert.ok(row?.querySelector('a[href="https://meeting.dingtalk.com/j/WNY7dJRF5EW"]'));
-    assert.equal(row?.querySelector('[data-action="copy-meeting-code"]')?.textContent?.trim(),'复制会议号');
+    assert.ok(w.document.querySelector('#research-module-status'));
     assert.equal(w.document.querySelector('[data-action="upload"]'),null);
     assert.equal(w.document.querySelector('[data-action="general-question"]'),null);
-    for(const id of ['directions','teachers','meetings']) assert.ok(w.document.querySelector(`#module-navigation a[href="#/${id}"]`));
-    // 「科研组」「科研宣传资料」尚无内容，入口已下线：不再出现在导航里，旧链接优雅降级
-    for(const id of ['groups','materials']) assert.equal(w.document.querySelector(`#module-navigation a[href="#/${id}"]`),null);
-    w.location.hash='#/groups';await tick();assert.ok(w.document.querySelector('.empty-state')?.textContent?.includes('还未收录'));
-    assert.deepEqual(requested,['meetings']);
+    for(const id of ['directions','teachers','meetings','groups','projects','competitions','teams','admin-settings']) assert.ok(w.document.querySelector(`#module-navigation a[href="#/${id}"]`));
+    assert.equal(w.document.querySelector('#module-navigation a[href="#/materials"]'),null);
   } finally {await w.happyDOM.abort();}
 });
 

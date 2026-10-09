@@ -6,7 +6,10 @@
   const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
   const typeLabels = {direction:'研究方向',teacher:'导师',paper:'论文解读',course:'课程'};
   const collection = {direction:D.directions,teacher:D.teachers,paper:D.papers,course:D.courses};
-  const getEntity = (kind,id) => collection[kind]?.[id];
+  const nativeIdentity = {"teacher": {"chen-wuhui": {"id": "imp_gXpZCPzr8XNTTFFJ1V", "pageId": "page-ZYBVstJF", "name": "陈武辉"}, "huang-han": {"id": "imp__NV40uOj5WvZzH0PWy", "pageId": "page-rZHL2UYB", "name": "黄翰"}, "huang": {"id": "imp_xDH6l9DFT5QzOyEhTL", "pageId": "page-8w_lGW8_", "name": "黄袁"}, "li": {"id": "imp_XoM5itMR-Bt9s32Xtw", "pageId": "page-T4j5j-aT", "name": "李丹"}, "huang-huawei": {"id": "imp_88zcAEkRU78wDc3wxp", "pageId": "page-luorfo48", "name": "黄华威"}, "wu": {"id": "imp_WDObZKoRicFACmyaKx", "pageId": "page-OVMm3vQD", "name": "吴嘉婧"}, "su": {"id": "imp_1c1DbJBRKtD055EafV", "pageId": "page-DCXofjIB", "name": "苏玉鑫"}, "yu-yang": {"id": "imp_Xkzx2c6iORH_Aqv4VI", "pageId": "page-ols1c1cn", "name": "余阳"}, "zheng-zibin": {"id": "imp_w9xHAZi4nzh-dAB-6Z", "pageId": "page-X2TEiwT7", "name": "郑子彬"}, "zhou-yuren": {"id": "imp_4hmUdiH7rVICDcW-Fy", "pageId": "page-oqH256If", "name": "周育人"}}, "direction": {"blockchain": {"id": "imp_-XAZJb5DkZtSA22Sbb", "pageId": "page-eXm4P_Mr", "name": "区块链安全与智能反欺诈"}, "llm-agents": {"id": "imp_j-RHnY4RJKVWhLRIyK", "pageId": "page-FjgyPQGX", "name": "大模型与智能体"}, "agent-chain": {"id": "imp_fA_rU9fSYQrsMCmN0M", "pageId": "page-0FFEgqCt", "name": "智能体驱动的代码安全分析"}, "software-code": {"id": "imp_G5_IU_gqUNrjp4fSkU", "pageId": "page-50yTB3VR", "name": "软件工程与代码分析"}, "blockchain-web3": {"id": "imp_c5_7tNzq2_t5rhX6oT", "pageId": "page-bklogmOQ", "name": "区块链与Web3"}, "graph-finance": {"id": "imp_XtaX05GwmPQWFuZOMA", "pageId": "page-hptPstAL", "name": "大模型赋能的图挖掘与金融科技"}, "code": {"id": "imp_XpsAzH_mqLr3inYnTZ", "pageId": "page-j5mtcDBj", "name": "代码智能与软件工程"}, "computer-vision": {"id": "imp_1Mf6gqqRS-i3hlJ4q7", "pageId": "page-usNnmZQH", "name": "计算机视觉"}, "code-hallucination": {"id": "imp_xhrmPoI1goLWnNjBzc", "pageId": "page-8GIcRgz_", "name": "代码大模型幻觉检测与消除"}, "ai-health": {"id": "imp_7adaSUlM5CrnyNgfWw", "pageId": "page-KkybDVmV", "name": "智能医疗"}, "defect-repair": {"id": "imp_-rl96QgR7796LDkkNE", "pageId": "page-kd0vdNk9", "name": "代码缺陷定位与修复"}, "ai-optimization": {"id": "imp_SBKhwYsyKh0AokI4Qz", "pageId": "page-5UgFl9Gy", "name": "智能算法优化"}, "timeseries": {"id": "imp_31abp8pSHz-7Tc98Vw", "pageId": "page-xzYZNpkH", "name": "时序分析与工业智能"}, "systems-cloud-edge": {"id": "imp_Q1uYGbpbya4yuRIKFE", "pageId": "page-ziyOl8O5", "name": "系统/云边端计算"}, "timeseries-multimodal": {"id": "imp_6t0IJR_lDdoGmz1aiR", "pageId": "page-DITuc6_p", "name": "时序多模态大模型"}, "system-security": {"id": "imp_ytdSho_5BRWvzPUxqr", "pageId": "page-s_aJP1Gn", "name": "系统网络安全"}, "data-quality": {"id": "imp_JQWFhjY_LJa4YoKgkA", "pageId": "page-5UXOtJDs", "name": "工业数据治理、数据质量控制与评估"}, "algorithm-design-analysis": {"id": "imp_SESo-2juQbkUPLRy-a", "pageId": "page-unIpyYFO", "name": "算法设计与分析"}, "anomaly": {"id": "imp_XJ3lml2f7FFv-Lmwu9", "pageId": "page-FDlpFjLZ", "name": "异常检测、故障诊断与预测性维护"}, "evolutionary-algorithms": {"id": "imp_vCeBxR9DJ7GC4d0kYz", "pageId": "page-niQogtOf", "name": "演化算法"}, "stat-learning": {"id": "imp_RgJUv6CYMXwYXD7GcD", "pageId": "page-N2LncizB", "name": "统计学习方法"}, "math-model": {"id": "imp_zvsqgS1BieSwsqzeZ5", "pageId": "page-x4aEIMd-", "name": "数学建模"}, "data-mining": {"id": "imp_eNpHt0BCh-wggtt0yy", "pageId": "page-pgsRSmUk", "name": "数据挖掘"}, "sequence": {"id": "imp_hNW18ltaFR0SjlgRIH", "pageId": "page-5ToMPPs5", "name": "序列预测 / 数据生成"}, "data-privacy": {"id": "imp_muLa4hwb1S94Dqf5uS", "pageId": "page-cqL1NN7B", "name": "数据生成与隐私保护"}, "systems": {"id": "imp_aDb9-KDFaMv9UkEH9A", "pageId": "page-vHuRupnx", "name": "系统软件可靠性分析与软件性能优化"}, "os": {"id": "imp_820TZwCHuCMxHaz1cB", "pageId": "page-lDXSX18M", "name": "操作系统"}, "distributed": {"id": "imp_Gz7D7GjDAdwa44U0P7", "pageId": "page-FN5jBImS", "name": "分布式系统"}, "cloud": {"id": "imp_SZQ3We_Lf2GdhvAW4z", "pageId": "page-pud686H-", "name": "云计算与云原生系统"}, "logs": {"id": "imp_LFWFIuv-usY01Qfm75", "pageId": "page-4XpXxnu6", "name": "日志分析"}, "aiops": {"id": "imp_E1puQ5gtopR7vq-l5J", "pageId": "page-kdK9diKI", "name": "云系统可靠性与智能运维（AIOps）"}, "wasm": {"id": "imp_vgvbnq_EYid9L6Hlfj", "pageId": "page-cleTdRkg", "name": "WebAssembly"}}};
+  const nativeEntities = {teacher:{},direction:{}};
+  let nativeDirectory = {teacher:[],direction:[]};
+  const getEntity = (kind,id) => collection[kind]?.[id] || nativeEntities[kind]?.[id];
   const keyOf = (kind,id) => `${kind}:${id}`;
   const href = (kind,id) => `#/${kind}/${encodeURIComponent(id)}`;
   const link = (kind,id,text) => getEntity(kind,id) ? `<a class="entity-link" href="${href(kind,id)}" data-entity="${keyOf(kind,id)}">${esc(text || getEntity(kind,id).name)}</a>` : esc(text || id);
@@ -239,28 +242,107 @@
     const actions={direction:'进入方向文档',teacher:'查看导师文档',paper:'阅读论文解读',course:'打开课程知识页'};
     return `<section class="continue-exploring" aria-labelledby="continue-title"><div class="continue-heading"><div><span>NEXT</span><h2 id="continue-title">继续探索</h2></div><p>根据当前内容整理的下一步阅读，不展示无解释的关系清单。</p></div><div class="continue-grid">${items.map(r=>{const {kind,id}=splitKey(r.key),e=getEntity(kind,id);return `<a class="continue-card" href="${href(kind,id)}" data-entity="${r.key}"><span class="continue-type">${icon(iconFor(kind))}${typeLabels[kind]}</span><h3>${esc(e.name)}</h3><p>${esc(reasons[kind])}</p><strong>${actions[kind]} ${icon('arrow')}</strong></a>`;}).join('')}</div></section>`;
   }
-  /* 「科研组」「科研宣传资料」为早期规划预留栏目，尚无确定的数据、权限与发布流程，
-     空入口会误导使用者，故不再展示（后端预留接口保留，见 docs/research/portal-navigation.md）。 */
   const portalSections = [
     {id:'directions',title:'研究方向',icon:'network'},
     {id:'teachers',title:'导师资料',icon:'user'},
-    {id:'meetings',title:'组会橱窗',icon:'message'}
+    {id:'meetings',title:'组会橱窗',icon:'message'},
+    {id:'groups',title:'科研组',icon:'network'},
+    {id:'projects',title:'项目与招聘',icon:'file'},
+    {id:'competitions',title:'竞赛与活动',icon:'star'},
+    {id:'teams',title:'组队信息',icon:'user'},
+    {id:'admin-settings',title:'管理设置',icon:'edit'}
   ];
   const isPortal = () => portalSections.some(section=>section.id===current.kind);
   let moduleRequest = 0;
+  let workspaceRequest = 0, capabilities = null, dialogGeneration = 0;
+  let workspaceCache = {}, permissionUsers = [];
+  let meetingOptions = {groups:[],professors:[]}, meetingFilters = {groupId:'',professorId:'',weekday:'',view:'public'}, meetingCache=[];
+  let competitionTab = 'catalog';
+  const sectionDescriptions = {
+    meetings:'按课题组、导师和星期查找公开组会，查看时间与参与方式。',
+    groups:'了解科研组和实验室的研究主题与相关导师。',
+    projects:'了解导师项目、参与岗位与招募进展。',
+    competitions:'浏览竞赛目录、时间轴和活动通知，授权发布者可以维护活动。',
+    teams:'普通登录用户可以发布组队信息，维护岗位并在完成后结束帖子。',
+    'admin-settings':'维护导师、研究方向、科研组与科研角色。'
+  };
   function renderDirectoryResults(query='') {
     const kind=current.kind==='teachers'?'teacher':'direction',needle=query.toLowerCase();
     const rows=Object.entries(collection[kind]).filter(([id,item])=>[item.name,item.definition,item.title,...(kind==='direction'?directionTeachers(id).map(t=>D.teachers[t].name):[])].join(' ').toLowerCase().includes(needle));
+    const known = new Set(Object.keys(collection[kind]));
+    for (const item of nativeDirectory[kind]) if (!known.has(item.alias) && [item.name,item.definition,item.title,item.profileSummary].join(' ').toLowerCase().includes(needle)) rows.push([item.alias,{...item,native:true,papers:[]}]);
     $('#research-directory-count').textContent=`${rows.length} ${kind==='teacher'?'位导师':'个方向'}`;
     $('#research-directory-results').innerHTML=rows.length?rows.map(([id,item],index)=>{
       const official=kind==='direction'&&Object.values(D.teachers).some(t=>t.directions.includes(id));
-      const people=kind==='direction'?directionTeachers(id).map(t=>D.teachers[t].name).join(' · '):item.title;
-      return `<a class="research-directory-row" href="${href(kind,id)}"><span class="directory-symbol">${kind==='teacher'?`<img src="${esc(item.photo)}" alt="">`:icon(item.icon||'network')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.name)}</h2>${kind==='direction'?`<span class="directory-badge">${official?'公开研究方向':'相关成果领域'}</span>`:''}</div><p>${esc(item.definition||item.subtitle||item.focus||item.title||'')}</p><div class="directory-meta"><span>${esc(people)}</span><span>${item.papers.length} 篇收录成果</span></div></div><span class="directory-arrow">${icon('arrow')}</span></a>`;
+      const people=kind==='direction'?(item.native?(item.professorPreview||[]).map(t=>t.name).join(' · '):directionTeachers(id).map(t=>D.teachers[t].name).join(' · ')):item.title;
+      return `<a class="research-directory-row" href="${href(kind,id)}"><span class="directory-symbol">${kind==='teacher'?`<img src="${esc(item.photo||safeHref(item.avatarUrl))}" alt="">`:icon(item.icon||'network')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.name)}</h2>${kind==='direction'?`<span class="directory-badge">${official?'公开研究方向':'相关成果领域'}</span>`:''}</div><p>${esc(item.definition||item.subtitle||item.focus||item.title||'')}</p><div class="directory-meta"><span>${esc(people)}</span><span>${item.papers.length} 篇收录成果</span></div></div><span class="directory-arrow">${icon('arrow')}</span></a>`;
     }).join(''):'<div class="directory-empty" role="status">没有找到相关内容，可以换一个关键词。</div>';
+  }
+  function safeHref(value) {
+    if (typeof value !== 'string') return '';
+    return /^https?:\/\//i.test(value) || /^\/(?!\/)/.test(value) ? value : '';
+  }
+  function nativeAlias(kind,item) {
+    const identity=Object.entries(nativeIdentity[kind]).find(([,v])=>v.id===item.id);
+    return identity?.[0] || item.id;
+  }
+  async function loadNativeDirectory(kind,request) {
+    if(!window.iwikiResearch?.getProfessors || !window.iwikiResearch?.getDirections)return;
+    try {
+      const [professors,directions]=await Promise.all([window.iwikiResearch.getProfessors({page:1,pageSize:100}),window.iwikiResearch.getDirections({page:1,pageSize:100})]);
+      if(request!==moduleRequest||current.kind!==kind)return;
+      for(const [type,result] of [['teacher',professors],['direction',directions]]) {
+        nativeDirectory[type]=(result.items||[]).map(item=>({...item,alias:nativeAlias(type,item)}));
+        for(const item of nativeDirectory[type]) nativeEntities[type][item.alias]=item;
+      }
+      renderDirectoryResults($('#research-directory-search')?.value||'');
+    } catch(error) {
+      if(request===moduleRequest&&current.kind===kind) $('#research-directory-status').textContent='补充资料暂时无法读取，已收录文档仍可阅读。';
+    }
+  }
+  function nativeSectionText(value,id) {
+    return String(value||'').split(/\n\s*\n/).map((text,i)=>para(`${id}-${i}`,esc(text).replace(/\n/g,'<br>'))).join('');
+  }
+  function nativePaperCards(papers=[]) {
+    return papers.map(p=>`<article class="paper-card"><h3>${esc(p.chineseTitle||p.title||p.name)}</h3><p>${esc(p.original||p.originalTitle||'')}</p>${nativeSectionText(p.summary||p.digest?.problem,'native-paper')}${safeHref(p.href)?external(safeHref(p.href),'阅读文档'):''}${safeHref(p.sourceUrl)?external(safeHref(p.sourceUrl),'公开来源'):''}</article>`).join('');
+  }
+  async function renderNativeDocument(route,request) {
+    const identity=nativeIdentity[route.kind]?.[route.id], cached=nativeEntities[route.kind]?.[route.id];
+    current={kind:route.kind,id:route.id};
+    $('#document').innerHTML='<p class="empty-state" role="status">正在读取文档…</p>';
+    $('#context-panel').innerHTML='';
+    try {
+      const item=cached||await (route.kind==='teacher'?window.iwikiResearch.getProfessor(identity.id):window.iwikiResearch.getDirection(identity.id));
+      const pageId=route.kind==='teacher'?item.document?.pageId:(item.knowledgeRef?.target?.documentId||identity?.pageId);
+      if(!pageId)throw new Error('该资料尚未绑定可阅读文档');
+      const doc=await window.iwikiResearch.getShowcasePage(pageId);
+      if(request!==moduleRequest||current.kind!==route.kind||current.id!==route.id)return;
+      nativeEntities[route.kind][route.id]=item;
+      const list=(rows,key)=>rows?.length?rows.map((r,i)=>`<article class="profile-info-card"><h3>${esc(r.title||r.name)}</h3>${nativeSectionText(r.body||r.why||r.description,`${key}-${i}`)}${safeHref(r.href||r.url)?external(safeHref(r.href||r.url),'查看资料'):''}</article>`).join(''):'';
+      let body=docTop()+hero({name:doc.name,subtitle:doc.title||doc.subtitle});
+      if(route.kind==='teacher') {
+        body+=section('overview','01','个人介绍',nativeSectionText(doc.profileIntroduction||doc.profileSummary,'native-intro'));
+        body+=section('research','02','研究方向',(doc.directions||[]).map(d=>`<a class="direction-chip" href="${href('direction',nativeAlias('direction',d))}">${esc(d.name)}</a>`).join(''));
+        body+=section('resume','03','个人简历',list(doc.resumeSections,'native-resume'));
+        body+=section('recruitment','04','招生与学生培养',list(doc.recruitmentSections,'native-recruitment'));
+        body+=section('works','05','相关著作',nativePaperCards(doc.selectedPapers)+`<details class="all-papers"><summary>其他论著 · ${(doc.otherPapers||[]).length} 项</summary><div class="all-papers-body">${nativePaperCards(doc.otherPapers)}</div></details>`);
+      } else {
+        body+=section('overview','01','认识这个方向',nativeSectionText(doc.definition+'\n\n'+(doc.intro||''),'native-overview'));
+        body+=section('questions','02','研究问题',(doc.questions||[]).map((q,i)=>`<article class="profile-info-card"><h3>${esc(q.title)}</h3>${nativeSectionText([q.boundary,q.challenge,q.approach,q.evidence].filter(Boolean).join('\n\n'),`native-question-${i}`)}</article>`).join(''));
+        body+=section('works','03','代表工作',nativePaperCards(doc.papers));
+        body+=section('learning','04','从哪里开始学',list(doc.prerequisites,'native-prerequisite')+list(doc.learning,'native-learning'));
+        body+=section('people','05','相关导师',(doc.professors||[]).map(p=>`<a class="direction-chip" href="${href('teacher',nativeAlias('teacher',p))}">${esc(p.name)}</a>`).join(''));
+      }
+      body+=`<footer class="doc-footer"><p>${esc(doc.sourceStatus||'依据公开资料整理')}</p>${safeHref(item.homepageUrl)?external(safeHref(item.homepageUrl),'公开主页'):''}${safeHref(item.document?.href||item.href)?external(safeHref(item.document?.href||item.href),'原始文档'):''}</footer>`;
+      $('#document').innerHTML=body;document.title=`${doc.name} · iWiki`;renderNavigation();renderContext();applyHighlights();
+    } catch(error) {
+      if(request!==moduleRequest)return;
+      $('#document').innerHTML=`<p class="empty-state" role="status">${esc(errorMessage(error))}</p><a class="entity-link" href="#/${route.kind==='teacher'?'teachers':'directions'}">返回目录</a>`;
+    }
   }
   function directoryDocument() {
     const teachers=current.kind==='teachers';
-    return `<header class="directory-header"><span class="directory-eyebrow">RESEARCH & PROJECTS</span><h1>${teachers?'导师资料':'研究方向'}</h1><p>${teachers?'从公开资料了解导师，继续阅读研究方向与代表成果。':'从一个方向开始，了解研究问题、代表工作与入门路径。'}</p></header><div class="directory-toolbar"><label class="directory-search">${icon('search')}<input id="research-directory-search" type="search" aria-label="搜索${teachers?'导师':'研究方向'}" placeholder="${teachers?'搜索导师姓名、职称':'搜索方向、关键词或导师'}"></label><span id="research-directory-count" role="status"></span></div><div id="research-directory-results" class="research-directory"></div>`;
+    return `<header class="directory-header"><span class="directory-eyebrow">RESEARCH & PROJECTS</span><h1>${teachers?'导师资料':'研究方向'}</h1><p>${teachers?'从公开资料了解导师，继续阅读研究方向与代表成果。':'从一个方向开始，了解研究问题、代表工作与入门路径。'}</p></header><div class="directory-toolbar"><label class="directory-search">${icon('search')}<input id="research-directory-search" type="search" aria-label="搜索${teachers?'导师':'研究方向'}" placeholder="${teachers?'搜索导师姓名、职称':'搜索方向、关键词或导师'}"></label><span id="research-directory-count" role="status"></span></div><div id="research-directory-results" class="research-directory"></div><p id="research-directory-status" role="status"></p>`;
   }
   function reservedDocument(id) {
     const section=portalSections.find(section=>section.id===id);
@@ -273,25 +355,311 @@
     const safeJoinUrl=/^https?:\/\//i.test(item.joinUrl||'') ? item.joinUrl : '';
     const joinLink=safeJoinUrl?external(safeJoinUrl,'进入会议'):'';
     const people=[item.professorName,item.subgroupName].filter(Boolean).join(' · ');
-    const note=item.joinNote||item.audienceNote;
-    const upcoming=item.validFrom>new Date().toISOString().slice(0,10)?`<span>${esc(item.validFrom)} 起</span>`:'';
-    return `<article class="research-directory-row research-meeting-row"><span class="directory-symbol">${icon('message')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.title)}</h2><span class="directory-badge">${esc(item.groupName)}</span></div>${note?`<p>${esc(note)}</p>`:''}<div class="directory-meta"><span>星期${'一二三四五六日'[item.weekday-1]} ${esc(item.startTime)}–${esc(item.endTime)}</span>${upcoming}${people?`<span>${esc(people)}</span>`:''}</div><div class="meeting-actions">${joinLink}${item.meetingCode?`<button class="text-button" type="button" data-action="copy-meeting-code" data-code="${esc(item.meetingCode)}">${icon('link')}复制会议号</button>`:''}</div></div></article>`;
+    const note=[item.joinNote,item.audienceNote].filter(Boolean).join(' · ');
+    const peopleLabel=[item.professor?.name,item.subgroupName].filter(Boolean).join(' · ');
+    const validity=[item.validFrom||'未设开始',item.validUntil||'未设结束'].join(' 至 ');
+    const modeLabel={online:'线上',offline:'线下',hybrid:'线上 / 线下'}[item.meetingMode]||item.meetingMode;
+    const actions=[
+      item.meetingCode?`<button class="text-button" type="button" data-action="copy-meeting-code" data-code="${esc(item.meetingCode)}">${icon('link')}复制会议号</button>`:'',
+      window.ResearchWorkspace?.meetingOccurrenceInRange(item)?`<button class="text-button" type="button" data-action="export-meeting-ics" data-id="${esc(item.id)}">${icon('download')}导出日历</button>`:'',
+      item.canEdit?`<button class="text-button" type="button" data-action="edit-meeting" data-id="${esc(item.id)}">${icon('edit')}编辑</button>${item.status==='active'?`<button class="text-button" type="button" data-action="disable-meeting" data-id="${esc(item.id)}" data-version="${Number(item.version)}">${icon('check')}撤销</button>`:''}`:''
+    ].filter(Boolean).join('');
+    return `<article class="research-directory-row research-meeting-row" data-id="${esc(item.id)}"><span class="directory-symbol">${icon('message')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.topic||item.title)}</h2><span class="directory-badge">${esc(item.group.name)}</span></div>${note?`<p>${esc(note)}</p>`:''}<dl class="workspace-facts"><div><dt>时间</dt><dd>星期${'一二三四五六日'[item.weekday-1]} ${esc(item.startTime)}–${esc(item.endTime)}（${esc(item.timezone)}）</dd></div><div><dt>有效日期</dt><dd>${esc(validity)}</dd></div><div><dt>方式</dt><dd>${esc(modeLabel)}${item.location?` · ${esc(item.location)}`:''}</dd></div>${peopleLabel?`<div><dt>人员</dt><dd>${esc(peopleLabel)}</dd></div>`:''}${item.meetingCode?`<div><dt>会议号</dt><dd>${esc(item.meetingCode)}</dd></div>`:''}</dl><div class="meeting-actions">${joinLink}${actions}</div></div></article>`;
   }
-  function renderMeetings(items) {
-    $('#research-meetings').innerHTML=items.length?items.map(meetingRow).join(''):'<div class="directory-empty" role="status">当前没有已公布的组会。</div>';
+  function renderMeetings(result) {
+    const items=result.items||[];
+    meetingCache=items;
+    const toolbar=$('.workspace-toolbar');if(toolbar)toolbar.innerHTML=workspaceControls('meetings');
+    $('#workspace-content').innerHTML=items.length?items.map(meetingRow).join(''):'<div class="directory-empty" role="status">当前没有已公布的组会。</div>';
+  }
+  function selectOptions(items, selected='', placeholder='全部') {
+    return `<option value="">${esc(placeholder)}</option>${items.map(item=>`<option value="${esc(item.id)}" ${item.id===selected?'selected':''}>${esc(item.name)}</option>`).join('')}`;
+  }
+  function workspaceDocument(kind) {
+    const heading=portalSections.find(section=>section.id===kind).title;
+    return `<header class="directory-header"><span class="directory-eyebrow">RESEARCH & PROJECTS</span><h1>${esc(heading)}</h1><p>${esc(sectionDescriptions[kind]||'')}</p></header><div class="workspace-toolbar">${workspaceControls(kind)}</div><div id="workspace-content" class="research-directory"></div><div id="research-module-status" role="status">正在读取栏目…</div>`;
+  }
+  function workspaceControls(kind) {
+    const controls=[];
+    if(kind==='meetings'&&capabilities?.isResearchAdmin) controls.push(`<label class="workspace-field"><span>查看范围</span><select data-meeting-filter="view"><option value="public" ${meetingFilters.view==='public'?'selected':''}>公开组会</option><option value="admin" ${meetingFilters.view==='admin'?'selected':''}>管理全部组会</option></select></label>`);
+    if(kind==='meetings') controls.push(`<label class="workspace-field"><span>课题组</span><select data-meeting-filter="group" aria-label="按课题组筛选">${selectOptions(meetingOptions.groups,meetingFilters.groupId)}</select></label>`);
+    if(kind==='meetings') controls.push(`<label class="workspace-field"><span>导师</span><select data-meeting-filter="professor" aria-label="按导师筛选">${selectOptions(meetingOptions.professors,meetingFilters.professorId)}</select></label>`);
+    if(kind==='meetings') controls.push(`<label class="workspace-field"><span>星期</span><select data-meeting-filter="weekday" aria-label="按星期筛选"><option value="">全部</option>${[1,2,3,4,5,6,7].map(day=>`<option value="${day}" ${String(day)===meetingFilters.weekday?'selected':''}>星期${'一二三四五六日'[day-1]}</option>`).join('')}</select></label>`);
+    if(kind==='meetings'&&capabilities?.canPublishMeeting) controls.push('<button class="primary-button" type="button" data-action="new-meeting">发布组会</button>');
+    if(kind==='projects'&&capabilities?.canPublishMentorProject) controls.push('<button class="primary-button" type="button" data-action="new-project-recruitment">发布项目与招募</button>');
+    if(kind==='competitions') controls.push(`<div class="segmented" role="group" aria-label="竞赛栏目">${[['catalog','目录'],['timeline','时间轴'],['activities','活动']].map(([value,label])=>`<button type="button" data-competition-tab="${value}" class="${competitionTab===value?'active':''}" aria-pressed="${competitionTab===value}">${label}</button>`).join('')}</div>`);
+    if(kind==='competitions'&&capabilities?.canPublishActivity) controls.push('<button class="primary-button" type="button" data-action="new-activity">发布活动</button>');
+    if(kind==='groups'&&capabilities?.isResearchAdmin) controls.push('<button class="primary-button" type="button" data-action="new-group">新建科研组</button>');
+    if(kind==='teams'&&capabilities?.canPublishTeamPost) controls.push('<button class="primary-button" type="button" data-action="new-team-post">发布组队</button>');
+    return controls.join('');
+  }
+  function recruitmentRow(item) {
+    const actions=[
+      '<button class="text-button" type="button" data-action="project-detail" data-id="'+esc(item.id)+'">详情</button>',
+      item.canEdit?`<button class="text-button" type="button" data-action="edit-project-recruitment" data-id="${esc(item.id)}">编辑</button>`:'',
+      item.canEdit&&item.status==='published'?`<button class="text-button" type="button" data-action="end-recruitment" data-id="${esc(item.id)}" data-version="${Number(item.version)}">结束</button>`:'',
+      item.canEdit&&item.status!=='withdrawn'?`<button class="text-button" type="button" data-action="withdraw-recruitment" data-id="${esc(item.id)}" data-version="${Number(item.version)}">撤销</button>`:''
+    ].filter(Boolean).join('');
+    return `<article class="research-directory-row" data-id="${esc(item.id)}"><span class="directory-symbol">${icon('file')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.title)}</h2><span class="directory-badge">${esc(item.status)}</span></div><p>${esc(item.summary)}</p><div class="directory-meta"><span>${esc(item.professor.name)}</span>${item.deadlineAt?`<span>截止 ${esc(item.deadlineAt.slice(0,10))}</span>`:''}${item.neededRoles.length?`<span>${esc(item.neededRoles.join('、'))}</span>`:''}</div><div class="meeting-actions">${actions}</div></div></article>`;
+  }
+  function activityRow(item) {
+    const actions=[
+      '<button class="text-button" type="button" data-action="activity-detail" data-id="'+esc(item.id)+'">详情</button>',
+      item.canEdit?`<button class="text-button" type="button" data-action="edit-activity" data-id="${esc(item.id)}">编辑</button>`:'',
+      item.canEdit&&item.status==='published'?`<button class="text-button" type="button" data-action="withdraw-activity" data-id="${esc(item.id)}" data-version="${Number(item.version)}">撤销</button>`:''
+    ].filter(Boolean).join('');
+    return `<article class="research-directory-row" data-id="${esc(item.id)}"><span class="directory-symbol">${icon('star')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.title)}</h2><span class="directory-badge">${esc(item.statusLabel||item.status)}</span></div><p>${esc(item.summary)}</p><div class="directory-meta">${item.period?`<span>${esc(item.period)}</span>`:''}${item.organizer?`<span>${esc(item.organizer)}</span>`:''}</div><div class="meeting-actions">${actions}</div></div></article>`;
+  }
+  function teamRow(item) {
+    const actions=[
+      item.canEdit?`<button class="text-button" type="button" data-action="edit-team-post" data-id="${esc(item.id)}">编辑</button>`:'',
+      item.canEdit&&item.status==='open'?`<button class="text-button" type="button" data-action="close-team-post" data-id="${esc(item.id)}" data-version="${Number(item.version)}">结束</button>`:''
+    ].filter(Boolean).join('');
+    return `<article class="research-directory-row" data-id="${esc(item.id)}"><span class="directory-symbol">${icon('user')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.title)}</h2><span class="directory-badge">${esc(item.status)}</span></div><p>${esc(item.summary)}</p><div class="directory-meta"><span>${esc(item.initiatorName)}</span>${item.initiatorGrade?`<span>${esc(item.initiatorGrade)}</span>`:''}<span>${esc(item.neededRoles.map(role=>role.label).join('、'))}</span></div><div class="meeting-actions">${actions}</div></div></article>`;
+  }
+  function adminRow(label,meta,actions='') {
+    return `<article class="research-directory-row"><span class="directory-symbol">${icon('network')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(label)}</h2></div><div class="directory-meta">${meta.map(value=>`<span>${esc(value)}</span>`).join('')}</div>${actions?`<div class="meeting-actions">${actions}</div>`:''}</div></article>`;
+  }
+  function renderWorkspace(kind,data) {
+    const toolbar=$('.workspace-toolbar');if(toolbar)toolbar.innerHTML=workspaceControls(kind);
+    const root=$('#workspace-content');
+    if(kind==='groups') root.innerHTML=data.items.length?data.items.map(item=>adminRow(item.name,[item.kind,item.description||'暂无说明',item.status],capabilities?.isResearchAdmin?`<button class="text-button" type="button" data-action="edit-group" data-id="${esc(item.id)}">编辑</button>`:'')).join(''):'<div class="empty-state" role="status">还未收录科研组。</div>';
+    if(kind==='projects') root.innerHTML=data.items.length?data.items.map(recruitmentRow).join(''):'<div class="empty-state" role="status">当前没有可展示的项目与招募。</div>';
+    if(kind==='competitions') {
+      if(competitionTab==='catalog') root.innerHTML=[...(data.catalog.technology||[]),...(data.catalog.nonTechnology||[])].map(item=>adminRow(item.competitionName,[item.organizer,item.classLevel,item.previousEventDate||'往届时间待补充'],item.awards?.length?`<details class="citation-detail"><summary>获奖等级</summary><div class="all-papers-body">${item.awards.map(award=>`<div>${esc(award.award)} · ${esc(award.bonusLevel)}</div>`).join('')}</div></details>`:'')).join('')||'<div class="empty-state">目录暂未收录。</div>';
+      if(competitionTab==='timeline') root.innerHTML=(data.timeline||[]).map(item=>adminRow(item.competitionName,[item.previousEventDate||'待补充',item.organizer,item.source],item.documentUrl?external(item.documentUrl,'关联通知'):'')).join('')||'<div class="empty-state">时间轴暂未收录。</div>';
+      if(competitionTab==='activities') root.innerHTML=data.activities.items.length?data.activities.items.map(activityRow).join(''):'<div class="empty-state" role="status">当前没有已公布活动。</div>';
+    }
+    if(kind==='teams') root.innerHTML=data.items.length?data.items.map(teamRow).join(''):'<div class="empty-state" role="status">当前没有组队信息。</div>';
+    workspaceCache[kind]=data;
+    if(kind==='admin-settings') {
+      const manage=capabilities?.canManageProfessors,admin=capabilities?.isResearchAdmin;
+      const admins=(data.admins.admins||[]).map(a=>adminRow(a.name,['科研管理员'],admin?`<button class="text-button" data-action="revoke-role" data-user="${esc(a.userId)}" data-role="research_admin">移除管理员</button>`:'')).join('');
+      const directions=data.directions.items.map(item=>adminRow(item.name,[item.professorCount+' 位导师',item.isEnabled?'启用':'停用'],manage?`<button class="text-button" data-action="edit-direction" data-id="${esc(item.id)}">编辑</button>`:'')).join('');
+      const professors=data.professors.items.map(item=>adminRow(item.name,[item.title,item.document.state],manage?`<button class="text-button" data-action="edit-professor" data-id="${esc(item.id)}">编辑资料</button><button class="text-button" data-action="bind-professor-document" data-id="${esc(item.id)}">绑定现有文档</button><button class="text-button" data-action="create-professor-document" data-id="${esc(item.id)}">创建文档</button>`:'')).join('');
+      const groups=data.groups.items.map(item=>adminRow(item.name,[item.status],admin?`<button class="text-button" data-action="edit-group" data-id="${esc(item.id)}">编辑</button>${item.status==='active'?`<button class="text-button" data-action="disable-group" data-id="${esc(item.id)}">停用</button>`:''}`:'')).join('');
+      root.innerHTML=`${admin?`<section class="admin-panel"><h2>科研角色</h2><div class="workspace-toolbar"><label class="workspace-field"><span>查找用户</span><input data-admin-search="roles" aria-label="查找科研角色用户"></label><button class="secondary-button" data-action="search-roles">查询</button><button class="secondary-button" data-action="grant-role">授予角色</button></div>${admins}<div id="permission-results"></div></section>`:''}<section class="admin-panel"><h2>研究方向</h2>${manage?'<button class="secondary-button" data-action="new-direction">新建方向</button>':''}${directions||'<p class="empty-state">暂无方向。</p>'}</section><section class="admin-panel"><h2>导师资料与文档</h2>${manage?'<button class="secondary-button" data-action="new-professor">新建导师</button>':''}${professors||'<p class="empty-state">暂无导师。</p>'}</section>${admin?`<section class="admin-panel"><h2>科研组</h2><button class="secondary-button" data-action="new-group">新建科研组</button>${groups}</section>`:''}`;
+
+    }
   }
   async function loadResearchModule(id) {
-    const request=++moduleRequest;
+    const request=++moduleRequest, workspace=++workspaceRequest;
     try {
-      const response=window.iwikiResearch?await window.iwikiResearch.loadModule(id):{module:{id,status:'available',items:[]}};
-      if(request!==moduleRequest||current.kind!==id)return;
-      if(response.module?.id!==id||response.module?.status!=='available'||!Array.isArray(response.module.items))throw new Error('栏目数据异常');
-      if(id==='meetings')renderMeetings(response.module.items);
+      if(!window.iwikiResearch?.getCapabilities) throw new Error('科研服务未就绪');
+      const configuration=window.iwikiResearch.getConfiguration?await window.iwikiResearch.getConfiguration():{state:'ready'};
+      if(configuration.state!=='ready')throw new Error('科研服务尚未配置：'+(configuration.missing||[]).join('、'));
+      capabilities=capabilities||await window.iwikiResearch.getCapabilities();
+      if(id==='meetings') {
+        const [groups,professors]=await Promise.all([
+          window.iwikiResearch.getResearchGroups({page:1,pageSize:100}),
+          window.iwikiResearch.getProfessors({page:1,pageSize:100})
+        ]);
+        if(workspace!==workspaceRequest||current.kind!==id)return;
+        meetingOptions={groups:groups.items||[],professors:professors.items||[]};
+      }
+      let data;
+      if(id==='meetings') {
+        const query={page:1,pageSize:50};
+        if(meetingFilters.groupId)query.groupId=meetingFilters.groupId;
+        if(meetingFilters.professorId)query.professorId=meetingFilters.professorId;
+        if(meetingFilters.weekday)query.weekday=Number(meetingFilters.weekday);
+        data=await (meetingFilters.view==='admin'&&capabilities?.isResearchAdmin?window.iwikiResearch.getAdminMeetings(query):window.iwikiResearch.getMeetings(query));
+      }
+      else if(id==='groups') data=await window.iwikiResearch.getResearchGroups({page:1,pageSize:50,status:'active'});
+      else if(id==='projects') { const [rows,professors]=await Promise.all([window.iwikiResearch.getProjectRecruitments({page:1,pageSize:50}),window.iwikiResearch.getProfessors({page:1,pageSize:100})]); data=rows; if(request===moduleRequest)meetingOptions.professors=professors.items; }
+      else if(id==='competitions') data={
+        catalog:await window.iwikiResearch.getCompetitionCatalog(),
+        timeline:await window.iwikiResearch.getCompetitionTimeline(),
+        activities:await window.iwikiResearch.getActivities({page:1,pageSize:50})
+      };
+      else if(id==='teams') data=await window.iwikiResearch.getTeamPosts({page:1,pageSize:50,status:'open'});
+      else if(id==='admin-settings') {
+        const manage=capabilities?.canManageProfessors,admin=capabilities?.isResearchAdmin;
+        const adminData=await Promise.all([manage?window.iwikiResearch.getDirections({page:1,pageSize:100}):{items:[]},manage?window.iwikiResearch.getProfessors({page:1,pageSize:100}):{items:[]},admin?window.iwikiResearch.getResearchGroups({page:1,pageSize:100}):{items:[]},admin?window.iwikiResearch.getResearchAdmins():{admins:[]}]);
+        data={directions:adminData[0],professors:adminData[1],groups:adminData[2],admins:adminData[3]};
+
+      }
+      if(workspace!==workspaceRequest||request!==moduleRequest||current.kind!==id)return;
+      if(id==='meetings')renderMeetings(data);else renderWorkspace(id,data);
       $('#research-module-status').textContent='';
-    } catch {
+    } catch(error) {
       if(request!==moduleRequest||current.kind!==id)return;
-      $('#research-module-status').innerHTML='暂时无法读取栏目，请稍后重试。 <button class="text-button" data-action="retry-module">重新加载</button>';
+      if(workspace!==workspaceRequest||request!==moduleRequest||current.kind!==id)return;
+      $('#research-module-status').innerHTML=`暂时无法读取栏目：${esc(error instanceof Error?error.message:'请稍后重试')} <button class="text-button" data-action="retry-module">重新加载</button>`;
     }
+  }
+  function fieldLabel(text,name,input) { return `<label class="workspace-field"><span>${esc(text)}</span>${input.replace('__NAME__',esc(name))}</label>`; }
+  const textInput=(name,value='',type='text')=>`<input class="dialog-input" type="${type}" data-field="__NAME__" value="${esc(value ?? '')}">`;
+  const areaInput=(name,value='')=>`<textarea class="editor-textarea" data-field="__NAME__">${esc(value ?? '')}</textarea>`;
+  const selectInput=(name,options,value='')=>`<select class="dialog-input" data-field="__NAME__">${options.map(([option,label])=>`<option value="${esc(option)}" ${String(option)===String(value)?'selected':''}>${esc(label)}</option>`).join('')}</select>`;
+  function formFields(fields) { return fields.map(([label,name,type,value])=>type==='textarea'?fieldLabel(label,name,areaInput(name,value)):type&&typeof type==='object'?fieldLabel(label,name,selectInput(name,type.options||[],value)):fieldLabel(label,name,textInput(name,value,type||'text'))).join(''); }
+  function readFields(root) {
+    const values={};
+    root.querySelectorAll('[data-field]').forEach(input=>{
+      const key=input.dataset.field; values[key]=input.type==='checkbox'?input.checked:input.value;
+    });
+    return values;
+  }
+  function formStatus(message,kind='error') { const node=$('[data-form-status]');if(node){node.textContent=message;node.dataset.kind=kind;} }
+  const errorMessage = error => typeof error?.message==='string'&&error.message?error.message:'保存失败，请检查内容后重试';
+  async function submitWorkspaceForm(button,action,successMessage) {
+    const body=$('#dialog-body'),generation=dialogGeneration,route=current.kind;
+    try {
+      const saved=await ResearchWorkspace.guardSubmit(button,async()=>{formStatus('正在保存…','pending');await action(readFields(body));});
+      if(!saved||generation!==dialogGeneration||route!==current.kind)return false;
+      closeDialog();toast(successMessage);await loadResearchModule(route);return true;
+    } catch(error) {
+      if(generation===dialogGeneration&&route===current.kind) formStatus(errorMessage(error));
+      return false;
+    }
+  }
+  function meetingFormFields(item={}) {
+    return formFields([
+      ['主题','topic','text',item.topic||''],['课题组','groupId',{options:meetingOptions.groups.map(g=>[g.id,g.name])},item.group?.id||''],
+      ['导师','professorId',{options:[['','不指定'],...meetingOptions.professors.map(p=>[p.id,p.name])]},item.professor?.id||''],
+      ['星期','weekday',{options:[[1,'星期一'],[2,'星期二'],[3,'星期三'],[4,'星期四'],[5,'星期五'],[6,'星期六'],[7,'星期日']]},item.weekday||1],
+      ['开始时间','startTime','time',item.startTime||'15:00'],['结束时间','endTime','time',item.endTime||'16:30'],
+      ['时区','timezone','text',item.timezone||'Asia/Shanghai'],
+      ['方式','meetingMode',{options:[['online','线上'],['offline','线下'],['hybrid','线上 / 线下']]},item.meetingMode||'online'],
+      ['地点','location','text',item.location||''],['会议号','meetingCode','text',item.meetingCode||''],
+      ['加入链接','joinUrl','url',item.joinUrl||''],['有效开始','validFrom','date',item.validFrom||''],['有效结束','validUntil','date',item.validUntil||''],
+      ['加入备注','joinNote','textarea',item.joinNote||''],['子组','subgroupName','text',item.subgroupName||''],['受众说明','audienceNote','textarea',item.audienceNote||'']
+    ]);
+  }
+  function openMeetingForm(item) {
+    const version=Number(item.version||0);
+    openDialog(item.id?'编辑组会':'发布组会',`<div class="workspace-form">${meetingFormFields(item)}<p class="editor-help">日历只导出有效范围内的一次实际会议，不会创建永续重复。</p><p data-form-status role="status"></p><div class="dialog-footer"><button class="secondary-button" type="button" data-action="close-dialog">取消</button><button class="primary-button" type="button" data-action="submit-meeting" data-id="${esc(item.id||'')}" data-version="${version}">${item.id?'保存修改':'发布组会'}</button></div></div>`);
+  }
+  function projectFormFields(item={}) {
+    return formFields([
+      ['项目标题','title','text',item.title||''],['负责导师','professorId',{options:meetingOptions.professors.map(p=>[p.id,p.name])},item.professor?.id||''],
+      ['简介','summary','textarea',item.summary||''],['详情','details','textarea',item.details||''],
+      ['招募要求','requirements','textarea',item.requirements||''],['岗位（逗号分隔）','neededRoles','text',(item.neededRoles||[]).join('，')],
+      ['联系方式','contact','text',item.contact||''],['截止日期','deadlineAt','date',item.deadlineAt?.slice(0,10)||'']
+    ]);
+  }
+  function openProjectForm(item) {
+    const version=Number(item.version||0);
+    openDialog(item.id?'编辑项目与招募':'发布项目与招募',`<div class="workspace-form">${projectFormFields(item)}<p data-form-status role="status"></p><div class="dialog-footer"><button class="secondary-button" type="button" data-action="close-dialog">取消</button><button class="primary-button" type="button" data-action="submit-project-recruitment" data-id="${esc(item.id||'')}" data-version="${version}">${item.id?'保存修改':'发布'}</button></div></div>`);
+  }
+  function localDateTimeInput(value) {
+    if(!value)return '';const date=new Date(value);if(!Number.isFinite(date.getTime()))return '';
+    return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  }
+  function isoLocalDateTime(value) {
+    if(!value)return null;const date=new Date(value);if(!Number.isFinite(date.getTime()))throw new Error('请填写有效的本地日期和时间');
+    return date.toISOString();
+  }
+  function activityFormFields(item={}) {
+    return formFields([
+      ['标题','title','text',item.title||''],['类型','activityType',{options:[['competition','竞赛'],['activity','活动'],['lecture','讲座']]},item.activityType||'activity'],
+      ['摘要','summary','textarea',item.summary||''],['详情','details','textarea',item.details||''],
+      ['科研空间文档 ID','pageId','text',item.pageId||''],['开始时间（本地时区）','startsAt','datetime-local',localDateTimeInput(item.startsAt)],
+      ['结束时间（本地时区）','endsAt','datetime-local',localDateTimeInput(item.endsAt)],['来源','sourceName','text',item.sourceName||''],
+      ['状态','status',{options:[['published','发布'],['draft','草稿'],['ended','已结束']]},item.status||'published']
+    ]);
+  }
+  function openActivityForm(item) {
+    const version=Number(item.version||0);
+    openDialog(item.id?'编辑活动':'发布活动',`<div class="workspace-form">${activityFormFields(item)}<p data-form-status role="status"></p><div class="dialog-footer"><button class="secondary-button" type="button" data-action="close-dialog">取消</button><button class="primary-button" type="button" data-action="submit-activity" data-id="${esc(item.id||'')}" data-version="${version}">${item.id?'保存修改':'发布'}</button></div></div>`);
+  }
+  function teamFormFields(item={}) {
+    return formFields([
+      ['标题','title','text',item.title||''],['说明','summary','textarea',item.summary||''],
+      ['年级','initiatorGrade','text',item.initiatorGrade||''],
+      ['岗位（key:标签，逗号分隔）','neededRoles','text',(item.neededRoles||[]).map(role=>`${role.key}:${role.label}`).join('，')],
+      ['联系方式','contact','text',item.contact||''],['失效时间（本地时区）','expiresAt','datetime-local',localDateTimeInput(item.expiresAt)]
+    ]);
+  }
+  function openTeamForm(item) {
+    const version=Number(item.version||0);
+    openDialog(item.id?'编辑组队':'发布组队',`<div class="workspace-form">${teamFormFields(item)}<p data-form-status role="status"></p><div class="dialog-footer"><button class="secondary-button" type="button" data-action="close-dialog">取消</button><button class="primary-button" type="button" data-action="submit-team-post" data-id="${esc(item.id||'')}" data-version="${version}">${item.id?'保存修改':'发布'}</button></div></div>`);
+  }
+  function detailDialog(title,pairs,actions='') {
+    openDialog(title,`<dl class="workspace-facts">${pairs.filter(([,value])=>value!==null&&value!==undefined&&value!=='').map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${actions?`<div class="meeting-actions">${actions}</div>`:''}<div class="dialog-footer"><form method="dialog"><button class="secondary-button">关闭</button></form></div>`);
+  }
+  function projectDetail(item) {
+    detailDialog(item.title,[['导师',item.professor.name],['状态',item.status],['摘要',item.summary],['要求',item.requirements],['详情',item.details],['联系方式',item.contact],['截止',item.deadlineAt?.slice(0,10)]],item.documentUrl?external(item.documentUrl,'项目文档'):'');
+  }
+  function activityDetail(item) {
+    detailDialog(item.title,[['状态',item.statusLabel||item.status],['时间',item.period],['组织',item.organizer],['摘要',item.summary],['详情',item.details]],`${item.documentUrl?external(item.documentUrl,'活动文档'):''}${item.officialUrl?external(item.officialUrl,'官方来源'):''}`);
+  }
+  function parseRoles(value,withLabel=true) {
+    return String(value||'').split(/[，,]/).map(part=>part.trim()).filter(Boolean).map((part,index)=>withLabel?(()=>{const [key,...rest]=part.split(':');return {key:key.trim(),label:rest.join(':').trim()||key.trim(),sortOrder:index};})():({key:part,label:part,sortOrder:index}));
+  }
+  async function submitMeeting(button) {
+    const values=readFields($('#dialog-body')),id=button.dataset.id,version=Number(button.dataset.version||0);
+    const payload={...values,weekday:Number(values.weekday),isPublic:true,expectedVersion:version};
+    if(!id)delete payload.expectedVersion;
+    await submitWorkspaceForm(button,async()=>id?await window.iwikiResearch.updateMeeting(id,payload):await window.iwikiResearch.createMeeting(payload),id?'组会已保存':'组会已发布');
+  }
+  async function submitProjectRecruitment(button) {
+    const values=readFields($('#dialog-body')),id=button.dataset.id,version=Number(button.dataset.version||0);
+    const payload={...values,neededRoles:String(values.neededRoles||'').split(/[，,]/).map(s=>s.trim()).filter(Boolean),expectedVersion:version};
+    await submitWorkspaceForm(button,async()=>id?await window.iwikiResearch.updatePublishedProjectRecruitment(id,payload):await window.iwikiResearch.createPublishedProjectRecruitment(payload),id?'项目与招募已保存':'项目与招募已发布');
+  }
+  async function submitActivity(button) {
+    const values=readFields($('#dialog-body')),id=button.dataset.id,version=Number(button.dataset.version||0);
+    const payload={...values,startsAt:isoLocalDateTime(values.startsAt),endsAt:isoLocalDateTime(values.endsAt),sourceName:values.sourceName||'手动发布',expectedVersion:version};
+    await submitWorkspaceForm(button,async()=>id?await window.iwikiResearch.updateActivity(id,payload):await window.iwikiResearch.createActivity(payload),id?'活动已保存':'活动已发布');
+  }
+  async function submitTeamPost(button) {
+    const values=readFields($('#dialog-body')),id=button.dataset.id,version=Number(button.dataset.version||0);
+    const payload={...values,expiresAt:isoLocalDateTime(values.expiresAt),neededRoles:parseRoles(values.neededRoles),expectedVersion:version};
+    await submitWorkspaceForm(button,async()=>id?await window.iwikiResearch.updateTeamPost(id,payload):await window.iwikiResearch.createTeamPost(payload),id?'组队已保存':'组队已发布');
+  }
+  async function runWorkspaceAction(button) {
+    const id=button.dataset.id,version=Number(button.dataset.version||0);
+    try {
+      if(button.disabled)return;
+      button.disabled=true;const generation=dialogGeneration,route=current.kind;
+      const openIfCurrent=fn=>value=>{if(generation===dialogGeneration&&route===current.kind)fn(value);};
+      if(button.dataset.action==='edit-meeting')openIfCurrent(openMeetingForm)(await window.iwikiResearch.getMeeting(id));
+      else if(button.dataset.action==='disable-meeting')await window.iwikiResearch.deactivateMeeting(id,version),toast('组会已撤销');
+      else if(button.dataset.action==='project-detail')openIfCurrent(projectDetail)(await window.iwikiResearch.getRecruitment(id));
+      else if(button.dataset.action==='edit-project-recruitment')openIfCurrent(openProjectForm)(await window.iwikiResearch.getRecruitment(id));
+      else if(button.dataset.action==='end-recruitment')await window.iwikiResearch.endRecruitment(id),toast('招聘已结束');
+      else if(button.dataset.action==='withdraw-recruitment')await window.iwikiResearch.withdrawRecruitment(id),toast('招聘已撤销');
+      else if(button.dataset.action==='activity-detail')openIfCurrent(activityDetail)(await window.iwikiResearch.getActivity(id));
+      else if(button.dataset.action==='edit-activity')openIfCurrent(openActivityForm)(await window.iwikiResearch.getActivity(id));
+      else if(button.dataset.action==='withdraw-activity')await window.iwikiResearch.withdrawActivity(id,version),toast('活动已撤销');
+      else if(button.dataset.action==='edit-team-post')openIfCurrent(openTeamForm)(await window.iwikiResearch.getTeamPost(id));
+      else if(button.dataset.action==='close-team-post')await window.iwikiResearch.updateTeamPost(id,{status:'closed',expectedVersion:version}),toast('组队已结束');
+      if(!['edit-meeting','project-detail','edit-project-recruitment','activity-detail','edit-activity','edit-team-post'].includes(button.dataset.action))await loadResearchModule(current.kind);
+    } catch(error) { toast(error instanceof Error?error.message:'操作失败，请重试'); } finally { button.disabled=false; }
+  }
+  function openAdminForm(action,sourceButton) {
+    const id=sourceButton?.dataset.id||'', data=workspaceCache['admin-settings']||{}, type=action.includes('group')?'group':action.includes('direction')?'direction':action.includes('professor')&&!action.includes('document')?'professor':'';
+    const rows=type==='group'?(data.groups?.items||workspaceCache.groups?.items):type==='direction'?data.directions?.items:data.professors?.items;
+    const item=rows?.find(row=>row.id===id)||{};
+    let fields=[],title='',submit='';
+    if(type==='group') { title=id?'编辑科研组':'新建科研组';submit='submit-group';fields=[['名称','name','text',item.name],...(!id?[['类型','kind',{options:[['research_group','科研组'],['lab','实验室']]}]]:[]),['说明','description','textarea',item.description],['导师 ID（逗号分隔）','professorIds','text',(item.professorIds||[]).join('，')]]; }
+    if(type==='direction') { title=id?'编辑研究方向':'新建研究方向';submit='submit-direction';fields=[['名称','name','text',item.name],['说明','plainDescription','textarea',item.plainDescription],['本科生可以参与','undergraduateWork','textarea',item.undergraduateWork],['基础要求','prerequisites','textarea',item.prerequisites],['关键词（逗号分隔）','keywords','text',(item.keywords||[]).join('，')],['状态','isEnabled',{options:[['true','启用'],['false','停用']]},String(item.isEnabled??true)]]; }
+    if(type==='professor') { title=id?'编辑导师':'新建导师';submit='submit-professor';fields=[['姓名','name','text',item.name],['职称','title','text',item.title],['组织','organization','text',item.organization],['介绍','profileSummary','textarea',item.profileSummary],['联系信息','contactSummary','text',item.contactSummary],['主页','homepageUrl','url',item.homepageUrl],['状态','status',{options:[['active','启用'],['inactive','停用']]},item.status||'active']]; }
+    if(action==='grant-role') { title='授予科研角色';submit='submit-role';fields=[['用户 ID','userId','text',''],['角色','role',{options:[['research_admin','科研管理员'],['content_publisher','内容发布'],['meeting_publisher','组会发布'],['professor_manager','导师管理']]}]]; }
+    if(action==='bind-professor-document') { title='绑定导师文档';submit='submit-document-bind';fields=[['现有文档 ID','documentId','text','']]; }
+    openDialog(title,`<div class="workspace-form">${formFields(fields)}<p data-form-status role="status"></p><div class="dialog-footer"><button class="secondary-button" data-action="close-dialog">取消</button><button class="primary-button" data-action="${submit}" data-id="${esc(id)}" data-version="${Number(item.version||0)}">保存</button></div></div>`);
+  }
+  async function submitAdminForm(button) {
+    const action=button.dataset.action,id=button.dataset.id;
+    await submitWorkspaceForm(button,async values=>{
+      const payload={...values};if(id)payload.expectedVersion=Number(button.dataset.version);
+      if(action==='submit-group') { payload.professorIds=String(values.professorIds||'').split(/[，,]/).map(s=>s.trim()).filter(Boolean);await (id?window.iwikiResearch.updateResearchGroup(id,payload):window.iwikiResearch.createResearchGroup(payload)); }
+      else if(action==='submit-professor')await (id?window.iwikiResearch.updateProfessor(id,payload):window.iwikiResearch.createProfessor(payload));
+      else if(action==='submit-direction') { payload.isEnabled=values.isEnabled==='true';payload.keywords=String(values.keywords||'').split(/[，,]/).map(s=>s.trim()).filter(Boolean);await (id?window.iwikiResearch.updateDirection(id,payload):window.iwikiResearch.createDirection(payload)); }
+      else if(action==='submit-role')await window.iwikiResearch.grantResearchRole(values.userId,values.role);
+      else if(action==='submit-document-bind')await window.iwikiResearch.bindProfessorDocument(id,values.documentId);
+    },'设置已保存');
+  }
+  async function searchRoles(button) {
+    const request=moduleRequest,q=$('[data-admin-search="roles"]')?.value||'';
+    if(button.disabled)return;button.disabled=true;
+    try {
+      const users=await window.iwikiResearch.searchPermissionUsers(q);
+      if(request!==moduleRequest||current.kind!=='admin-settings')return;
+      permissionUsers=users;
+      $('#permission-results').innerHTML=users.map(u=>adminRow(u.name,[u.id,u.email||'',...u.roles],u.roles.map(role=>`<button class="text-button" data-action="revoke-role" data-user="${esc(u.id)}" data-role="${esc(role)}">移除 ${esc(role)}</button>`).join(''))).join('')||'<p class="empty-state">没有匹配用户。</p>';
+    } catch(error){toast(errorMessage(error));}finally{button.disabled=false;}
   }
   function renderNavigation() {
     const active=isPortal()?current.kind:current.kind==='teacher'?'teachers':'directions';
@@ -337,18 +705,20 @@
   function renderRoute() {
     const route=parseRoute(), changed=current.kind!==route.kind||current.id!==route.id;
     moduleRequest++;
+    if(changed)closeDialog();
     if(portalSections.some(section=>section.id===route.kind)&&!route.id) {
       current={kind:route.kind,id:''};selected=null;activeComment=null;
       document.body.classList.add('portal-view');document.body.classList.remove('navigation-open','context-open');
       $('#selection-toolbar').hidden=true;$('#entity-preview').hidden=true;
       document.title=`${portalSections.find(section=>section.id===route.kind).title} · iWiki`;
-      $('#document').innerHTML=route.kind==='meetings'?meetingDocument():['directions','teachers'].includes(route.kind)?directoryDocument():reservedDocument(route.kind);
+      $('#document').innerHTML=['directions','teachers'].includes(route.kind)?directoryDocument():workspaceDocument(route.kind);
       renderNavigation();renderContext();
-      if(['directions','teachers'].includes(route.kind))renderDirectoryResults();else void loadResearchModule(route.kind);
+      if(['directions','teachers'].includes(route.kind)){renderDirectoryResults();void loadNativeDirectory(route.kind,moduleRequest);}else void loadResearchModule(route.kind);
       if(changed)window.scrollTo({top:0,behavior:'instant'});
       return;
     }
     document.body.classList.remove('portal-view');
+    if(!collection[route.kind]?.[route.id]&&(nativeIdentity[route.kind]?.[route.id]||nativeEntities[route.kind]?.[route.id])) { void renderNativeDocument(route,moduleRequest);return; }
     if(!getEntity(route.kind,route.id)) {
       $('#document').innerHTML=`<div class="empty-state">这个文档还未收录。<br><a class="entity-link" href="#/directions">返回研究方向</a></div>`;return;
     }
@@ -367,8 +737,8 @@
   }
   function scrollToSection(id) { const node=document.getElementById(id);if(node)node.scrollIntoView({behavior:'smooth',block:'start'}); }
   function toast(message) { const t=$('#toast');t.textContent=message;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,3500); }
-  function openDialog(title,body) { const d=$('#main-dialog');$('#dialog-title').textContent=title;$('#dialog-body').innerHTML=body;if(!d.open)d.showModal(); }
-  function closeDialog() { $('#main-dialog').close();commentDraft=null; }
+  function openDialog(title,body) { dialogGeneration++;const d=$('#main-dialog');$('#dialog-title').textContent=title;$('#dialog-body').innerHTML=body;if(!d.open)d.showModal(); }
+  function closeDialog() { dialogGeneration++;$('#main-dialog').close();commentDraft=null; }
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text);toast('已复制'); }
     catch { openDialog('复制内容',`<textarea class="editor-textarea" readonly>${esc(text)}</textarea><p class="editor-help">选择文字后复制即可。</p>`); }
@@ -529,6 +899,7 @@
     if(target.dataset.filterPaper){paperFilter=target.dataset.filterPaper;const ids=D.directions[current.id].papers;$('#paper-list').innerHTML=foldedPapers(ids.filter(id=>paperFilter==='all'||D.papers[id].category===paperFilter));document.querySelectorAll('[data-filter-paper]').forEach(b=>{b.classList.toggle('active',b.dataset.filterPaper===paperFilter);b.setAttribute('aria-pressed',String(b.dataset.filterPaper===paperFilter));});applyHighlights();return;}
     if(target.dataset.commentType&&commentDraft){commentDraft.type=target.dataset.commentType;document.querySelectorAll('[data-comment-type]').forEach(b=>b.classList.toggle('active',b===target));return;}
     if(target.dataset.qaFilter){const filter=target.dataset.qaFilter;$('#qa-list').innerHTML=qaEntries(discussions.filter(d=>d.type==='question'&&(filter==='all'||(filter==='resolved'?d.resolved:!d.resolved))));document.querySelectorAll('[data-qa-filter]').forEach(b=>b.classList.toggle('active',b===target));return;}
+    if(target.dataset.competitionTab){competitionTab=target.dataset.competitionTab;renderRoute();return;}
     const action=target.dataset.action;
     if(action==='retry-module')void loadResearchModule(current.kind);
     else if(action==='search')openSearch();
@@ -543,6 +914,33 @@
     else if(action==='save-editor'){notes[currentKey()]=$('#markdown-editor').value;saveStore('notes',notes);closeDialog();renderRoute();scrollToSection('supplement');toast('已保存，实体链接与反向引用已更新。');}
     else if(action==='copy-email')await copyText(target.dataset.email);
     else if(action==='copy-meeting-code')await copyText(target.dataset.code);
+    else if(action==='export-meeting-ics') {
+      const item=meetingCache.find(meeting=>meeting.id===target.dataset.id),content=item&&ResearchWorkspace.meetingIcs(item);
+      if(!content) { toast('有效范围内没有可导出的会议'); return; }
+      ResearchWorkspace.downloadText('meeting.ics',content);
+      toast('已导出一次会议');
+    }
+    else if(action==='new-meeting')openMeetingForm({});
+    else if(action==='submit-meeting')await submitMeeting(target);
+    else if(action==='new-project-recruitment')openProjectForm({});
+    else if(action==='submit-project-recruitment')await submitProjectRecruitment(target);
+    else if(action==='new-activity')openActivityForm({});
+    else if(action==='submit-activity')await submitActivity(target);
+    else if(action==='new-team-post')openTeamForm({});
+    else if(action==='submit-team-post')await submitTeamPost(target);
+    else if(['edit-meeting','disable-meeting','project-detail','edit-project-recruitment','end-recruitment','withdraw-recruitment','activity-detail','edit-activity','withdraw-activity','edit-team-post','close-team-post'].includes(action))await runWorkspaceAction(target);
+    else if(['new-group','edit-group','new-direction','edit-direction','new-professor','edit-professor','grant-role','bind-professor-document'].includes(action))openAdminForm(action,target);
+    else if(['submit-group','submit-professor','submit-role','submit-direction','submit-document-bind'].includes(action))await submitAdminForm(target);
+    else if(action==='search-roles')await searchRoles(target);
+    else if(action==='disable-group'){if(target.disabled)return;target.disabled=true;try{await window.iwikiResearch.deactivateResearchGroup(target.dataset.id);toast('科研组已停用');await loadResearchModule(current.kind);}catch(error){toast(errorMessage(error));}finally{target.disabled=false;}}
+    else if(action==='create-professor-document') {
+      try { target.disabled=true; const result=await window.iwikiResearch.createProfessorDocument(target.dataset.id); toast(result.documentId?'文档已创建':'创建失败'); await loadResearchModule(current.kind); }
+      catch(error) { toast(error instanceof Error?error.message:'文档创建失败'); } finally { target.disabled=false; }
+    }
+    else if(action==='revoke-role') {
+      try { target.disabled=true; await window.iwikiResearch.revokeResearchRole(target.dataset.user,target.dataset.role); toast('角色已移除'); await loadResearchModule(current.kind); }
+      catch(error) { toast(error instanceof Error?error.message:'角色移除失败'); } finally { target.disabled=false; }
+    }
     else if(action==='expand-paper'){const expanded=$(`#expanded-${target.dataset.paper}`);expanded.hidden=!expanded.hidden;target.setAttribute('aria-expanded',String(!expanded.hidden));target.innerHTML=(expanded.hidden?'展开新手导读':'收起新手导读')+icon('chevron');}
     else if(action==='pdf')openPDF(target.dataset.paper);
     else if(action==='upload')$('#material-input').click();
@@ -558,7 +956,16 @@
     else if(action==='previous-slide'&&slideIndex>0){slideIndex--;renderSlide();}
     else if(action==='next-slide'&&slideIndex<pptDeck.slides.length-1){slideIndex++;renderSlide();}
   });
-  document.addEventListener('input',event=>{if(event.target.id==='knowledge-search')renderSearch(event.target.value.trim());if(event.target.id==='research-directory-search')renderDirectoryResults(event.target.value.trim());});
+  document.addEventListener('input',event=>{if(event.target.id==='knowledge-search')renderSearch(event.target.value.trim());if(event.target.id==='research-directory-search')renderDirectoryResults(event.target.value.trim());if(event.target.dataset?.adminSearch==='roles'&&event.key==='Enter')void loadResearchModule(current.kind);});
+  document.addEventListener('change',event=>{
+    if(!event.target.dataset?.meetingFilter)return;
+    const kind=event.target.dataset.meetingFilter;
+    if(kind==='group')meetingFilters.groupId=event.target.value;
+    if(kind==='professor')meetingFilters.professorId=event.target.value;
+    if(kind==='weekday')meetingFilters.weekday=event.target.value;
+    if(kind==='view')meetingFilters.view=event.target.value;
+    void loadResearchModule('meetings');
+  });
   $('#material-input').addEventListener('change',()=>{
     const key=currentKey(),files=[...$('#material-input').files];if(!files.length)return;
     const accepted=files.filter(f=>f.size<=40*1024*1024);
