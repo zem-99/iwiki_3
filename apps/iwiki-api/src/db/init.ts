@@ -4,6 +4,7 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import * as sqliteVec from 'sqlite-vec';
 import { initCourseSchema } from '../services/course-resources/schema.js';
+import { initResearchMeetingSchema } from '../services/research-meetings.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.IWIKI_DATA_DIR ?? join(__dirname, '../../data');
@@ -347,6 +348,7 @@ export function initSchema() {
   ensureTeamJoinTables();
   ensureGlossaryTermsTable();
   initCourseSchema(db);
+  initResearchMeetingSchema(db);
 }
 
 /**
@@ -1079,6 +1081,7 @@ export function resetDatabase() {
   db.exec('PRAGMA foreign_keys = OFF');
   const tables = [
     'audit_logs',
+    'research_meetings',
     'page_annotations',
     'page_comments',
     'page_comment_settings',

@@ -266,12 +266,27 @@
     const section=portalSections.find(section=>section.id===id);
     return `<header class="directory-header"><span class="directory-eyebrow">RESEARCH & PROJECTS</span><h1>${section.title}</h1></header><section class="research-reserved"><span class="reserved-symbol">${icon(section.icon)}</span><h2>内容正在准备</h2><p>这里将汇集${section.title}的内容。</p><div id="research-module-status" role="status">正在读取栏目…</div><a class="text-button" href="#/directions">浏览研究方向 ${icon('arrow')}</a></section>`;
   }
+  function meetingDocument() {
+    return `<header class="directory-header"><span class="directory-eyebrow">RESEARCH & PROJECTS</span><h1>组会橱窗</h1><p>查看已公布的课题组组会安排和线上入会方式。</p></header><div id="research-meetings" class="research-directory"></div><div id="research-module-status" role="status">正在读取栏目…</div>`;
+  }
+  function meetingRow(item) {
+    const safeJoinUrl=/^https?:\/\//i.test(item.joinUrl||'') ? item.joinUrl : '';
+    const joinLink=safeJoinUrl?external(safeJoinUrl,'进入会议'):'';
+    const people=[item.professorName,item.subgroupName].filter(Boolean).join(' · ');
+    const note=item.joinNote||item.audienceNote;
+    const upcoming=item.validFrom>new Date().toISOString().slice(0,10)?`<span>${esc(item.validFrom)} 起</span>`:'';
+    return `<article class="research-directory-row research-meeting-row"><span class="directory-symbol">${icon('message')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.title)}</h2><span class="directory-badge">${esc(item.groupName)}</span></div>${note?`<p>${esc(note)}</p>`:''}<div class="directory-meta"><span>星期${'一二三四五六日'[item.weekday-1]} ${esc(item.startTime)}–${esc(item.endTime)}</span>${upcoming}${people?`<span>${esc(people)}</span>`:''}</div><div class="meeting-actions">${joinLink}${item.meetingCode?`<button class="text-button" type="button" data-action="copy-meeting-code" data-code="${esc(item.meetingCode)}">${icon('link')}复制会议号</button>`:''}</div></div></article>`;
+  }
+  function renderMeetings(items) {
+    $('#research-meetings').innerHTML=items.length?items.map(meetingRow).join(''):'<div class="directory-empty" role="status">当前没有已公布的组会。</div>';
+  }
   async function loadResearchModule(id) {
     const request=++moduleRequest;
     try {
-      const response=window.iwikiResearch?await window.iwikiResearch.loadModule(id):{module:{id,status:'reserved',items:[]}};
+      const response=window.iwikiResearch?await window.iwikiResearch.loadModule(id):{module:{id,status:'available',items:[]}};
       if(request!==moduleRequest||current.kind!==id)return;
-      if(response.module?.id!==id||response.module?.status!=='reserved')throw new Error('栏目数据异常');
+      if(response.module?.id!==id||response.module?.status!=='available'||!Array.isArray(response.module.items))throw new Error('栏目数据异常');
+      if(id==='meetings')renderMeetings(response.module.items);
       $('#research-module-status').textContent='';
     } catch {
       if(request!==moduleRequest||current.kind!==id)return;
@@ -327,7 +342,7 @@
       document.body.classList.add('portal-view');document.body.classList.remove('navigation-open','context-open');
       $('#selection-toolbar').hidden=true;$('#entity-preview').hidden=true;
       document.title=`${portalSections.find(section=>section.id===route.kind).title} · iWiki`;
-      $('#document').innerHTML=['directions','teachers'].includes(route.kind)?directoryDocument():reservedDocument(route.kind);
+      $('#document').innerHTML=route.kind==='meetings'?meetingDocument():['directions','teachers'].includes(route.kind)?directoryDocument():reservedDocument(route.kind);
       renderNavigation();renderContext();
       if(['directions','teachers'].includes(route.kind))renderDirectoryResults();else void loadResearchModule(route.kind);
       if(changed)window.scrollTo({top:0,behavior:'instant'});
@@ -527,6 +542,7 @@
     else if(action==='audit'){const t=D.teachers[current.id];if(t)openDialog('官网原文逐项对照',`<p class="editor-help">采集范围：${esc(D.migration.scope)}<br>核对日期：${D.migration.captured}。共 ${t.official.blocks.length} 个非空正文单元，全部进入正文或论著折叠清单。</p><div class="official-links">${source(t.source)}</div>${t.official.blocks.map(b=>originalBlock(current.id,b)).join('')}`);}
     else if(action==='save-editor'){notes[currentKey()]=$('#markdown-editor').value;saveStore('notes',notes);closeDialog();renderRoute();scrollToSection('supplement');toast('已保存，实体链接与反向引用已更新。');}
     else if(action==='copy-email')await copyText(target.dataset.email);
+    else if(action==='copy-meeting-code')await copyText(target.dataset.code);
     else if(action==='expand-paper'){const expanded=$(`#expanded-${target.dataset.paper}`);expanded.hidden=!expanded.hidden;target.setAttribute('aria-expanded',String(!expanded.hidden));target.innerHTML=(expanded.hidden?'展开新手导读':'收起新手导读')+icon('chevron');}
     else if(action==='pdf')openPDF(target.dataset.paper);
     else if(action==='upload')$('#material-input').click();
