@@ -1,0 +1,426 @@
+{
+  "schemaVersion": 1,
+  "sourceSystem": "sysu-sse-official",
+  "professors": [
+    {
+      "externalKey": "sysu-sse-teacher-162",
+      "name": "吴嘉婧",
+      "title": "教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/2769e108-9ff3-431a-8e04-8a53b7a55abe_1.jpg?itok=VIZdKWGq",
+      "profileSummary": "聚焦大模型、图学习与智能体在区块链和金融科技中的交叉应用。",
+      "homepageUrl": "https://sse.sysu.edu.cn/teacher/162",
+      "contactSummary": "邮箱：wujiajing@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 10
+    },
+    {
+      "externalKey": "sysu-sse-teacher-127",
+      "name": "黄袁",
+      "title": "副教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/DSC02566.jpg?itok=S-7eWZsa",
+      "profileSummary": "研究代码大模型如何生成更可靠的代码，以及怎样理解、检测和修复软件缺陷。",
+      "homepageUrl": "https://sse.sysu.edu.cn/teacher/127",
+      "contactSummary": "邮箱：huangyuan5@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 20
+    },
+    {
+      "externalKey": "sysu-sse-teacher-209",
+      "name": "李丹",
+      "title": "副教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/%E6%9D%8E%E4%B8%B92.jpg?itok=Q3rT9vZ7",
+      "profileSummary": "从传感器与工业数据出发，研究时序分析、缺失恢复、预测性维护和故障诊断。",
+      "homepageUrl": "https://sse.sysu.edu.cn/teacher/209",
+      "contactSummary": "邮箱：lidan263@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 30
+    },
+    {
+      "externalKey": "sysu-sse-teacher-221",
+      "name": "苏玉鑫",
+      "title": "副教授",
+      "organization": "中山大学软件工程学院",
+      "avatarUrl": "https://sse.sysu.edu.cn/sites/default/files/styles/image_style_2/public/DSC02668_%285%29.jpg?itok=J5DfVj1v",
+      "profileSummary": "研究系统软件的可靠性与性能，并探索 AI 编程在大型系统软件中的应用。",
+      "homepageUrl": "https://sse.sysu.edu.cn/teacher/221",
+      "contactSummary": "邮箱：suyx35@mail.sysu.edu.cn",
+      "status": "active",
+      "sortOrder": 40
+    }
+  ],
+  "directions": [
+    {
+      "externalKey": "direction:blockchain",
+      "name": "区块链安全与智能反欺诈",
+      "plainDescription": "研究如何发现区块链系统中的漏洞、识别可疑交易，并追踪安全事件的原因。\n\n理解链上的代码与资金流，让分布式系统更可信。\n\n区块链上的交易记录可以公开查询，但公开并不等于安全。研究者既要理解智能合约的代码行为，也要分析账户之间的资金流动，寻找异常、欺诈与潜在漏洞。这个方向把程序分析、图算法和数据分析用在真实的安全问题上。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计（先有基础）：能读懂函数、调用与状态变化。\n- 数据结构与图算法（先有基础）：把账户关系组织成图，理解路径与网络。 [课程：algorithms]\n- 智能合约基础（边做边补）：理解交易如何执行、合约如何保存状态。\n- 机器学习（按需深入）：需要读学习型检测论文时再补充。 [相关方向：code]",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 10
+    },
+    {
+      "externalKey": "direction:agent-chain",
+      "name": "智能体驱动的代码安全分析",
+      "plainDescription": "让模型调用工具、阅读代码与交易证据，辅助分析链上应用的安全事件。\n\n不能只让模型看最终结果下结论。需要把执行过程、资金变化、合约代码和工具反馈放在一起，找到可验证的可疑位置。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：先梳理调用与资金流，再检查代码证据 [相关方向：code]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 20
+    },
+    {
+      "externalKey": "direction:graph-finance",
+      "name": "大模型赋能的图挖掘与金融科技",
+      "plainDescription": "结合账户关系、图学习和大模型，研究金融数据中的结构、风险与可解释分析。\n\n把账户作为节点、交易作为边，能看到孤立表格看不到的关系。图挖掘负责刻画结构，大模型可以作为解释、工具协调或知识组织的组件；不能把已有图算法论文误说成大模型论文。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：理解关系网络，再讨论风险评估与解释 [相关方向：blockchain]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 30
+    },
+    {
+      "externalKey": "direction:code",
+      "name": "代码智能与软件工程",
+      "plainDescription": "研究如何用程序分析与学习方法帮助理解、生成、检查和维护软件。\n\n让机器理解代码，也让生成的代码更可靠。\n\n写代码只是软件开发的一部分。开发者还需要解释改动、发现缺陷、维护文档和验证生成结果。代码智能尝试把代码结构、开发记录与自然语言结合起来，为这些工作提供支持。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与 Git（先有基础）：理解代码、提交和版本变化。\n- 程序分析（边做边补）：理解语法树和代码结构等分析方法。 [课程：program-analysis]\n- 概率统计与线性代数（边做边补）：阅读学习模型和实验评价时使用。\n- 深度学习与 NLP（按需深入）：深入理解代码预训练和语言模型。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 40
+    },
+    {
+      "externalKey": "direction:code-hallucination",
+      "name": "代码大模型幻觉检测与消除",
+      "plainDescription": "检查模型生成的代码是否引用不存在的接口、错误事实或不符合实际环境的行为。\n\n语法正确不代表代码能运行，也不代表符合需求。研究可以从程序分析、统计检验和输入约束等不同角度切入，区分接口不存在、逻辑错误和环境不匹配。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：先检查接口与执行，再分析错误来源 [相关方向：code]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 50
+    },
+    {
+      "externalKey": "direction:defect-repair",
+      "name": "代码缺陷定位与修复",
+      "plainDescription": "找出软件的可疑位置，并研究怎样生成、推荐和验证修复。\n\n缺陷预测回答有没有风险，定位回答在哪里，修复回答如何改。三个任务相关但不能混为一谈。还需要区分测试通过、修复正确以及没有引入新问题。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：把预测、定位与修复分开理解 [相关方向：code]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 60
+    },
+    {
+      "externalKey": "direction:timeseries",
+      "name": "时序分析与工业智能",
+      "plainDescription": "研究如何从按时间记录的数据中识别规律，进行预测、异常检测与缺失数据恢复。\n\n读懂随时间变化的数据，发现异常、预测未来。\n\n设备温度、能耗和传感器读数都会随时间变化。研究者不仅要预测下一时刻的数值，还要处理缺失记录、识别异常，并解释异常可能意味着什么。工业数据治理、故障诊断和预测性维护都与这些问题有关。",
+      "undergraduateWork": "",
+      "prerequisites": "- Python 与数据处理（先有基础）：读取数据、画出序列并检查缺失值。\n- 概率统计（先有基础）：理解波动、误差与实验评价。\n- 机器学习（边做边补）：建立简单预测和分类基线。\n- 深度学习（按需深入）：需要读基础模型方法时深入。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 70
+    },
+    {
+      "externalKey": "direction:timeseries-multimodal",
+      "name": "时序多模态大模型",
+      "plainDescription": "把时间序列与图像、文本或领域知识结合起来，研究预测、分类与推理。\n\n不同模态提供的信息粒度不同。需要说明输入如何表示、如何对齐、何时有助于任务，以及是否存在测试信息泄露。把序列画成图，也不自动等于模型真正理解时间变化。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：先区分数据模态和目标任务 [相关方向：timeseries]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 80
+    },
+    {
+      "externalKey": "direction:data-quality",
+      "name": "工业数据治理、数据质量控制与评估",
+      "plainDescription": "研究数据是否完整、可靠且对任务有价值，以及怎样处理现实数据问题。\n\n数据治理既包括缺失恢复，也包括质量评估和数据价值判断。恢复出来的值是估计，不是重新测量的真值；一份数据质量高，也不一定对每个模型和任务都有同样价值。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：先看缺失机制与用途，再选择处理方法 [相关方向：timeseries]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 90
+    },
+    {
+      "externalKey": "direction:anomaly",
+      "name": "异常检测、故障诊断与预测性维护",
+      "plainDescription": "发现数据中的异常行为，进一步分析原因，并研究设备状态和剩余寿命。\n\n异常检测只说明与常态不同；诊断要追问是什么原因；预测性维护还要考虑未来风险和剩余寿命。研究需要处理少标签、未知故障、跨设备差异等现实条件。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：把发现异常、解释原因和预测寿命分开 [相关方向：timeseries]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 100
+    },
+    {
+      "externalKey": "direction:stat-learning",
+      "name": "统计学习方法",
+      "plainDescription": "从数据中学习规律，同时用统计假设和评价方法检查规律是否可靠。\n\n研究需要区分相关与因果、训练与测试，以及样本内表现与泛化。线性判别、树形学习和深度模型只是不同工具，先明确问题和数据条件比先选复杂模型更重要。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：先建立简单基线，再判断复杂模型是否必要 [相关方向：timeseries]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 110
+    },
+    {
+      "externalKey": "direction:math-model",
+      "name": "数学建模",
+      "plainDescription": "把现实问题变成可讨论、可计算、可验证的变量、关系和约束。\n\n建模不仅是套公式。需要先决定观察哪些变量、希望优化什么、有哪些约束和不确定性。模型适用于什么条件，以及实验是否验证了这些条件，同样重要。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：从变量、假设和评价目标开始 [相关方向：stat-learning]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 120
+    },
+    {
+      "externalKey": "direction:data-mining",
+      "name": "数据挖掘",
+      "plainDescription": "从大量数据中发现有用的结构、模式和异常，并检查这些发现的意义。\n\n研究可以针对图、序列、表格等不同数据结构。挖掘结果不是事实判决，还需要数据质量、任务评价和领域知识来解释。数据量很大也不能消除错误标签与偏差。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：看清数据结构，再设计发现与验证过程 [相关方向：timeseries]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 130
+    },
+    {
+      "externalKey": "direction:sequence",
+      "name": "序列预测 / 数据生成",
+      "plainDescription": "研究如何利用过去的序列预测未来，或者生成具有合理结构的序列数据。\n\n预测要对照未来真实观测评估，生成则需要检查统计关系、多样性与用途。两者可能共享模型，但任务目标和评价方式不同，不能用“看起来像”代替正确性。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：区分预测、生成与各自的评价 [相关方向：timeseries]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 140
+    },
+    {
+      "externalKey": "direction:data-privacy",
+      "name": "数据生成与隐私保护",
+      "plainDescription": "研究数据共享和生成中的隐私风险，以及如何让数据可用而不暴露敏感信息。\n\n合成数据不天然匿名。需要考虑模型是否记住个体、攻击者能观察什么，以及保护措施是否影响数据用途。许可合规和隐私保护也是两件不同的事，需要分别核对。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：先定义隐私威胁和使用边界 [相关方向：ai-safety]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 150
+    },
+    {
+      "externalKey": "direction:systems",
+      "name": "系统软件可靠性分析与软件性能优化",
+      "plainDescription": "研究运行时、操作系统和存储组件为何失效或变慢，以及怎样观察和优化。\n\n用户看到的是总耗时，研究者要进一步分解启动、接口调用、系统调用和资源管理等阶段。可靠性和性能是不同目标，优化一种指标时也要检查是否影响另一种。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：从可观测数据进入系统行为 [相关方向：os]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 160
+    },
+    {
+      "externalKey": "direction:os",
+      "name": "操作系统",
+      "plainDescription": "理解系统怎样管理进程、内存和设备，并研究这些机制的可靠性与效率。\n\n程序使用过的地址范围并不等于当前真正需要的内存。缓存、分页和工作集等机制需要通过实验观察。学术问题往往从系统接口和资源分配机制进入，而不只比较最终运行时间。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：读懂资源管理机制，再设计对照实验 [相关方向：systems]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 170
+    },
+    {
+      "externalKey": "direction:distributed",
+      "name": "分布式系统",
+      "plainDescription": "研究多个节点怎样协同提供服务，以及怎样处理延迟、部分失效和资源变化。\n\n不同节点没有统一瞬时视图，网络和机器也可能部分失效。研究需要结合通信、依赖、数据一致性与故障传播，明确系统在什么假设下工作。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：看清节点关系与故障传播 [相关方向：cloud]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 180
+    },
+    {
+      "externalKey": "direction:cloud",
+      "name": "云计算与云原生系统",
+      "plainDescription": "研究云服务、微服务和无服务器应用怎样可靠、高效地运行。\n\n云应用由多个组件组成。日志说明发生了什么，指标显示资源或延迟变化，调用追踪记录服务依赖。把这些观测联系起来，才能讨论定位、资源分配和韧性。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：从服务依赖与多种观测进入 [相关方向：logs]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 190
+    },
+    {
+      "externalKey": "direction:logs",
+      "name": "日志分析",
+      "plainDescription": "把软件日志从大量文本组织成结构、序列和证据，用于理解系统行为。\n\n日志中有固定模板，也有时间、路径、用户等变量。解析、压缩、异常检测和根因定位是不同任务。日志可以提供证据，但遗漏或低质量记录也会限制分析。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：先解析日志，再建立序列与上下文 [相关方向：cloud]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 200
+    },
+    {
+      "externalKey": "direction:aiops",
+      "name": "云系统可靠性与智能运维（AIOps）",
+      "plainDescription": "用数据分析与学习方法辅助异常检测、故障排查和运维决策。\n\n智能运维不等于让模型自动处理一切。要先明确可观测数据、异常定义、根因与评估方式；报警是否及时、定位是否准确和处理是否安全需要分别检查。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：区分异常、根因和运维动作 [相关方向：cloud]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 210
+    },
+    {
+      "externalKey": "direction:wasm",
+      "name": "WebAssembly",
+      "plainDescription": "研究可移植字节码与独立运行时，关注系统接口、互操作和性能。\n\nWebAssembly 不只用于浏览器。独立运行时与 WASI 接口把它连接到操作系统；轻量容器与 Python 互操作等问题，则涉及应用隔离、接口实现和性能分析。",
+      "undergraduateWork": "",
+      "prerequisites": "- 程序设计与数据处理（先有基础）：能读取输入、检查数据并实现一个小型例子。\n- 相关领域的基本概念（先有基础）：从字节码、运行时与系统接口开始 [相关方向：systems]\n- 统计与实验评价（边做边补）：理解训练和测试的区别，以及指标在衡量什么。\n- 论文使用的专门工具（按需深入）：按选读工作补充工具，不要求先学完全部领域。",
+      "keywords": [],
+      "isEnabled": true,
+      "sortOrder": 220
+    }
+  ],
+  "professorDirections": [
+    {
+      "professor": "sysu-sse-teacher-162",
+      "direction": "direction:blockchain",
+      "isPrimary": true,
+      "sortOrder": 0
+    },
+    {
+      "professor": "sysu-sse-teacher-162",
+      "direction": "direction:agent-chain",
+      "isPrimary": false,
+      "sortOrder": 10
+    },
+    {
+      "professor": "sysu-sse-teacher-162",
+      "direction": "direction:graph-finance",
+      "isPrimary": false,
+      "sortOrder": 20
+    },
+    {
+      "professor": "sysu-sse-teacher-127",
+      "direction": "direction:code",
+      "isPrimary": true,
+      "sortOrder": 0
+    },
+    {
+      "professor": "sysu-sse-teacher-127",
+      "direction": "direction:code-hallucination",
+      "isPrimary": false,
+      "sortOrder": 10
+    },
+    {
+      "professor": "sysu-sse-teacher-127",
+      "direction": "direction:defect-repair",
+      "isPrimary": false,
+      "sortOrder": 20
+    },
+    {
+      "professor": "sysu-sse-teacher-209",
+      "direction": "direction:timeseries",
+      "isPrimary": true,
+      "sortOrder": 0
+    },
+    {
+      "professor": "sysu-sse-teacher-209",
+      "direction": "direction:timeseries-multimodal",
+      "isPrimary": false,
+      "sortOrder": 10
+    },
+    {
+      "professor": "sysu-sse-teacher-209",
+      "direction": "direction:data-quality",
+      "isPrimary": false,
+      "sortOrder": 20
+    },
+    {
+      "professor": "sysu-sse-teacher-209",
+      "direction": "direction:anomaly",
+      "isPrimary": false,
+      "sortOrder": 30
+    },
+    {
+      "professor": "sysu-sse-teacher-209",
+      "direction": "direction:stat-learning",
+      "isPrimary": false,
+      "sortOrder": 40
+    },
+    {
+      "professor": "sysu-sse-teacher-209",
+      "direction": "direction:math-model",
+      "isPrimary": false,
+      "sortOrder": 50
+    },
+    {
+      "professor": "sysu-sse-teacher-209",
+      "direction": "direction:data-mining",
+      "isPrimary": false,
+      "sortOrder": 60
+    },
+    {
+      "professor": "sysu-sse-teacher-209",
+      "direction": "direction:sequence",
+      "isPrimary": false,
+      "sortOrder": 70
+    },
+    {
+      "professor": "sysu-sse-teacher-209",
+      "direction": "direction:data-privacy",
+      "isPrimary": false,
+      "sortOrder": 80
+    },
+    {
+      "professor": "sysu-sse-teacher-221",
+      "direction": "direction:systems",
+      "isPrimary": true,
+      "sortOrder": 0
+    },
+    {
+      "professor": "sysu-sse-teacher-221",
+      "direction": "direction:os",
+      "isPrimary": false,
+      "sortOrder": 10
+    },
+    {
+      "professor": "sysu-sse-teacher-221",
+      "direction": "direction:distributed",
+      "isPrimary": false,
+      "sortOrder": 20
+    },
+    {
+      "professor": "sysu-sse-teacher-221",
+      "direction": "direction:cloud",
+      "isPrimary": false,
+      "sortOrder": 30
+    },
+    {
+      "professor": "sysu-sse-teacher-221",
+      "direction": "direction:logs",
+      "isPrimary": false,
+      "sortOrder": 40
+    },
+    {
+      "professor": "sysu-sse-teacher-221",
+      "direction": "direction:aiops",
+      "isPrimary": false,
+      "sortOrder": 50
+    },
+    {
+      "professor": "sysu-sse-teacher-221",
+      "direction": "direction:wasm",
+      "isPrimary": false,
+      "sortOrder": 60
+    },
+    {
+      "professor": "sysu-sse-teacher-221",
+      "direction": "direction:code",
+      "isPrimary": false,
+      "sortOrder": 70
+    }
+  ],
+  "groups": [],
+  "groupProfessors": [],
+  "meetings": [],
+  "competitions": [],
+  "activities": [],
+  "projects": [],
+  "projectProfessors": [],
+  "recruitments": [],
+  "teamPosts": [],
+  "knowledgeRefs": []
+}

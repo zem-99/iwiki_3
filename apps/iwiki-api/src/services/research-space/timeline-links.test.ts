@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {after,test} from 'node:test';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+const dataDir=mkdtempSync(join(tmpdir(),'research-timeline-links-'));
+process.env.IWIKI_DATA_DIR=dataDir;
+delete process.env.RESEARCH_PROFESSOR_SPACE_ID;
+const {db,initSchema}=await import('../../db/init.js');
+const {listCompetitionTimeline}=await import('./competition-timeline.js');
+initSchema();
+db.prepare('INSERT INTO users(id,name) VALUES(?,?)').run('timeline-user','User');
+db.prepare('INSERT INTO teams(id,name) VALUES(?,?)').run('timeline-team','Team');
+db.prepare("INSERT INTO spaces(id,team_id,name,visibility,updated_at) VALUES('new-research-scope','timeline-team','Scope','public',?)").run('2026-10-09');
+db.prepare("INSERT INTO pages(id,space_id,title,editor_id,updated_at,page_type,visibility) VALUES('new-activity-page','new-research-scope','Activity','timeline-user',?,'universal','public')").run('2026-10-09');
+db.prepare("INSERT INTO research_activities(id,title,activity_type,source_name,page_id,status,external_key,created_at,updated_at,created_by,updated_by) VALUES('new-activity','Activity','activity','Source','new-activity-page','published','wechat-YdwOJqsDNXLL46ZLGjKFkQ',?,?,'timeline-user','timeline-user')").run('2026-10-09','2026-10-09');
+after(()=>{db.close();rmSync(dataDir,{recursive:true,force:true});});
+const node=()=>listCompetitionTimeline(db).find(item=>item.previousEventDate==='2026-09-30');
+test('supplemental timeline links resolve imported Pages only within configured research scope',()=>{
+  assert.equal(node()?.documentUrl,null);
+  process.env.RESEARCH_PROFESSOR_SPACE_ID='new-research-scope';
+  assert.equal(node()?.documentUrl,'/space/new-research-scope/page/new-activity-page');
+  db.prepare("UPDATE pages SET visibility='private' WHERE id='new-activity-page'").run();
+  assert.equal(node()?.documentUrl,null);
+});
