@@ -9,6 +9,7 @@ import type { HomeSectionKey } from '@/constants/home-sections';
 import { qaSearchText } from '@/utils/qa-search';
 import type { QaQuestion } from '@/types/qa';
 import CounselorPortalCard from '@/components/CounselorPortalCard.vue';
+import ProductRulesBanner from '@/components/ProductRulesBanner.vue';
 
 const router = useRouter();
 const wiki = useWikiStore();
@@ -135,6 +136,7 @@ onMounted(async () => {
 
 <template>
   <div class="portal" data-portal-home>
+    <ProductRulesBanner />
     <section class="portal-hero" aria-labelledby="portal-hero-title">
       <span class="portal-hero__grid" aria-hidden="true"></span>
       <span class="portal-glow portal-glow-a" aria-hidden="true"></span><span class="portal-glow portal-glow-b" aria-hidden="true"></span>
@@ -322,7 +324,7 @@ onMounted(async () => {
   width: 100%;
   max-width: 1400px;
   margin: 0 auto;
-  padding: 24px 36px 40px;
+  padding: 10px 36px 40px;
   box-sizing: border-box;
   color: #15223b;
   font-family: var(--iwiki-font);

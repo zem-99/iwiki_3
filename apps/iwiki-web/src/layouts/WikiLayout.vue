@@ -9,6 +9,9 @@ import WikiTreeSidebar from '@/components/WikiTreeSidebar.vue';
 import WikiInlineSearch from '@/components/WikiInlineSearch.vue';
 import AiChatPanel from '@/components/AiChatPanel.vue';
 import OnboardingGuide from '@/components/OnboardingGuide.vue';
+import ProductRulesDialog from '@/components/ProductRulesDialog.vue';
+import { useProductRules } from '@/composables/useProductRules';
+import { useWikiStore } from '@/stores/wiki';
 import PageCreateMenu from '@/components/PageCreateMenu.vue';
 import DraftResumeModal from '@/components/DraftResumeModal.vue';
 import { useOnboardingStore } from '@/stores/onboarding';
@@ -28,6 +31,10 @@ import '@/styles/topic-navigation.css';
 const route = useRoute();
 const ui = useWikiUiStore();
 const onboarding = useOnboardingStore();
+const wiki = useWikiStore();
+const { open: rulesOpen, maybeAutoOpen } = useProductRules();
+watch(() => [wiki.currentUser.id, onboarding.open] as const, ([userId, guideOpen]) => maybeAutoOpen(userId, guideOpen), { immediate: true });
+watch(rulesOpen, visible => { if (!visible) onboarding.maybeAutoStart(String(route.name ?? '')); });
 const navigationRoute = computed(() => ({ name: String(route.name), spaceId: route.params.spaceId as string | undefined, pageId: route.params.pageId as string | undefined }));
 /** 与页面视图共享同一份上下文缓存：同一次导航只请求一次，重复进入直接命中 */
 const { rootSpaceId: courseRootSpaceId, shellActive: showBusinessShell } = useCourseNavigationContext(navigationRoute, loadCourseContext);
@@ -59,7 +66,7 @@ watch(
   ([name, pageId, spaceId]) => {
     ui.syncRoute(name, pageId as string | undefined, spaceId as string | undefined);
     ui.closeSidebarMobile();
-    void onboarding.load().then(() => onboarding.maybeAutoStart(String(name ?? '')));
+    void onboarding.load().then(() => { if (!rulesOpen.value) onboarding.maybeAutoStart(String(name ?? '')); });
   },
   { immediate: true }
 );
@@ -142,7 +149,8 @@ const showMobileTabBar = computed(
 
     <AiChatPanel v-if="!isKnowledgeTopic && (ui.aiFloating || showOnboardingAi)" placement="float" />
     <MobileTabBar v-if="showMobileTabBar" />
-    <OnboardingGuide />
+    <OnboardingGuide v-if="!rulesOpen" />
+    <ProductRulesDialog />
     <PageCreateMenu />
     <DraftResumeModal />
   </div>
