@@ -83,7 +83,7 @@ test('workspace sidebar keeps reading/QA and adds six operation sections', async
     await tick();
     const links = [...w.document.querySelectorAll('#module-navigation a')];
     assert.deepEqual(links.map(a => a.getAttribute('href')), [
-      '#/directions', '#/teachers', '#/meetings', '#/groups', '#/projects',
+      '#/teachers', '#/directions', '#/meetings', '#/groups', '#/projects',
       '#/competitions', '#/teams', '#/admin-settings',
     ]);
     assert.equal(links.at(-1)?.textContent?.includes('管理设置'), true);

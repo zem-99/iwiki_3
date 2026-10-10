@@ -33,7 +33,7 @@
   let notes = readStore('notes',{}); if(!notes || typeof notes!=='object' || Array.isArray(notes)) notes={};
   let favorites = readStore('favorites',[]); if(!Array.isArray(favorites)) favorites=[];
   const materials = {};
-  let current = {kind:'directions',id:''}, contextTab='discussion', paperFilter='all';
+  let current = {kind:'teachers',id:''}, contextTab='discussion', paperFilter='all';
   let selected = null, commentDraft = null, activeComment = null, observer, toastTimer, previewTimer;
   let pptDeck = null, slideIndex = 0;
   const baseEdges=[];
@@ -245,8 +245,8 @@
     return `<section class="continue-exploring" aria-labelledby="continue-title"><div class="continue-heading"><div><span>NEXT</span><h2 id="continue-title">继续探索</h2></div><p>根据当前内容整理的下一步阅读，不展示无解释的关系清单。</p></div><div class="continue-grid">${items.map(r=>{const {kind,id}=splitKey(r.key),e=getEntity(kind,id);return `<a class="continue-card" href="${href(kind,id)}" data-entity="${r.key}"><span class="continue-type">${icon(iconFor(kind))}${typeLabels[kind]}</span><h3>${esc(e.name)}</h3><p>${esc(reasons[kind])}</p><strong>${actions[kind]} ${icon('arrow')}</strong></a>`;}).join('')}</div></section>`;
   }
   const portalSections = [
-    {id:'directions',title:'研究方向',icon:'network'},
     {id:'teachers',title:'导师资料',icon:'user'},
+    {id:'directions',title:'研究方向',icon:'network'},
     {id:'meetings',title:'组会橱窗',icon:'message'},
     {id:'groups',title:'科研组',icon:'network'},
     {id:'projects',title:'项目与招聘',icon:'file'},
@@ -731,7 +731,7 @@
     const [path,query='']=location.hash.replace(/^#/,'').split('?');
     const parts=path.split('/').filter(Boolean);let id;
     try { id=decodeURIComponent(parts[1]||''); } catch { id=''; }
-    return {kind:parts[0]||'directions',id,params:new URLSearchParams(query)};
+    return {kind:parts[0]||'teachers',id,params:new URLSearchParams(query)};
   }
   function renderRoute() {
     const route=parseRoute(), changed=current.kind!==route.kind||current.id!==route.id;

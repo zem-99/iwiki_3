@@ -144,7 +144,6 @@ onMounted(async () => {
       <div class="portal-hero__content">
         <div class="portal-hero__eyebrow"><span class="portal-hero-rule" aria-hidden="true"></span>iWiki / 学院知识</div>
         <h1 id="portal-hero-title">软件改变世界，<span>工程铸就未来</span></h1>
-        <p class="portal-hero__lead">连接课程资源、科研项目、成长经验与学生工作，让有价值的知识持续留下。</p>
         <form class="portal-search" data-home-search role="search" @submit.prevent="submitSearch">
           <label class="portal-sr-only" for="home-search-input">搜索知识库</label>
           <svg class="portal-search__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -347,7 +346,7 @@ onMounted(async () => {
 
 .portal-hero {
   position: relative;
-  min-height: 260px;
+  min-height: 228px;
   padding: 34px 36px 30px;
   border: 1px solid #edf0f5;
   border-radius: 6px;
@@ -381,16 +380,10 @@ onMounted(async () => {
   font-weight: 650;
   line-height: 1.45;
   letter-spacing: -.055em;
+  margin-bottom: 20px;
 }
 .portal-hero h1 span {
   color: var(--iwiki-primary);
-}
-.portal-hero__lead {
-  max-width: 780px;
-  margin: 7px 0 22px;
-  color: #63748b;
-  font-size: 13px;
-  line-height: 1.8;
 }
 .portal-search {
   display: flex;
@@ -913,8 +906,8 @@ onMounted(async () => {
   }
 }
 /* Adapted from the supplied HomeView: grid light, metal orbit, editorial content. */
-.portal-hero{min-height:248px;padding:27px 32px 25px;background:#f7f9fc;border:1px solid #edf0f5;border-radius:6px;isolation:isolate}
-.portal-hero:after{content:none}.portal-hero__content{max-width:calc(100% - 208px);z-index:2}.portal-hero__lead{max-width:100%;margin:8px 0 17px;font-size:12px}.portal-hero h1{font-size:clamp(26px,2.3vw,35px);letter-spacing:-.045em;white-space:normal;transform:skew(-2deg);transform-origin:left center}.portal-search{max-width:720px;height:50px;box-shadow:0 4px 18px #233b5a07}.portal-quick{margin-top:13px}
+.portal-hero{min-height:216px;padding:27px 32px 25px;background:#f7f9fc;border:1px solid #edf0f5;border-radius:6px;isolation:isolate}
+.portal-hero:after{content:none}.portal-hero__content{max-width:calc(100% - 208px);z-index:2}.portal-hero h1{font-size:clamp(26px,2.3vw,35px);letter-spacing:-.045em;white-space:normal;transform:skew(-2deg);transform-origin:left center}.portal-search{max-width:720px;height:50px;box-shadow:0 4px 18px #233b5a07}.portal-quick{margin-top:13px}
 .portal-hero__grid{position:absolute;inset:0;z-index:0;background-image:linear-gradient(#1f23290c 1px,transparent 1px),linear-gradient(90deg,#1f23290c 1px,transparent 1px);background-size:56px 56px;mask-image:radial-gradient(ellipse 80% 125% at 50% 0%,#000 8%,transparent 83%);-webkit-mask-image:radial-gradient(ellipse 80% 125% at 50% 0%,#000 8%,transparent 83%);pointer-events:none}
 .portal-hero__grid:after{content:"";position:absolute;top:-60%;left:0;width:28%;height:220%;background:linear-gradient(90deg,transparent,#3370ff1e,transparent);animation:home-grid-sweep 9s linear infinite}
 .portal-glow{position:absolute;z-index:0;pointer-events:none;border-radius:50%}.portal-glow-a{width:500px;height:500px;top:-280px;right:-100px;background:radial-gradient(closest-side,#3370ff23,transparent 72%);animation:portal-glow-a 18s ease-in-out infinite alternate}.portal-glow-b{width:420px;height:420px;top:40px;left:-190px;background:radial-gradient(closest-side,#3370ff18,transparent 72%);animation:portal-glow-b 24s ease-in-out infinite alternate}
@@ -981,10 +974,10 @@ onMounted(async () => {
  .portal-spaces .portal-space.is-expanded .portal-content-link{font-size:12px;min-height:28px;padding-top:5px;padding-bottom:5px}
 }
 @media(min-width:1550px){.portal-spaces{height:450px}.portal-spaces .portal-space h3{font-size:17px}.portal-hero__content{max-width:calc(100% - 224px)}}
-@media(max-height:800px) and (min-width:901px){.portal-hero{min-height:222px;padding-top:21px;padding-bottom:20px}.portal-hero__eyebrow{margin-bottom:6px}.portal-hero__lead{margin-bottom:13px}.portal-orbit{width:155px;height:155px}.portal-search{height:47px}}
+@media(max-height:800px) and (min-width:901px){.portal-hero{min-height:190px;padding-top:21px;padding-bottom:20px}.portal-hero__eyebrow{margin-bottom:6px}.portal-orbit{width:155px;height:155px}.portal-search{height:47px}}
 @media(max-width:1150px){.portal-hero__content{max-width:calc(100% - 170px)}.portal-orbit{width:150px;height:150px;right:17px}.portal-hero{padding-left:26px;padding-right:26px}.portal-hero h1{font-size:27px}.portal-spaces .portal-space h3{font-size:14px}}
-@media(max-width:900px){.portal-spaces{display:grid;grid-template-columns:1fr 1fr;gap:11px}.portal-spaces .portal-space{min-height:207px}.portal-spaces .portal-space.is-expanded{grid-column:1/-1;min-height:380px}.portal-hero h1{font-size:25px}.portal-hero__lead{font-size:11px}.portal-orbit{width:132px;height:132px}.portal-hero__content{max-width:calc(100% - 150px)}}
-@media(max-width:700px){.portal-hero{padding:23px 18px}.portal-hero__content{max-width:100%}.portal-hero h1{max-width:calc(100% - 85px);font-size:25px}.portal-hero__lead{max-width:calc(100% - 70px)}.portal-orbit{width:90px;height:90px;top:57px;right:13px;opacity:.8}.portal-orbit-ring{inset:10px}.portal-search{margin-top:14px;height:48px;background:#fff}.portal-hero__eyebrow{font-size:9px}.portal-spaces .portal-space>header{gap:6px;padding-left:10px;padding-right:10px}.portal-spaces .portal-space h3{font-size:13px;white-space:normal}.portal-spaces .portal-space__icon{display:none}.portal-content-link time{display:none}.portal-spaces .portal-content-link{font-size:11px}.portal-space__caption{margin-left:10px;letter-spacing:.04em;font-size:7px}.portal-space__footer small{display:none}.portal-space__serial{right:20px;font-size:60px}.portal-spaces .portal-space__tags{padding-left:9px;padding-right:9px}}
+@media(max-width:900px){.portal-spaces{display:grid;grid-template-columns:1fr 1fr;gap:11px}.portal-spaces .portal-space{min-height:207px}.portal-spaces .portal-space.is-expanded{grid-column:1/-1;min-height:380px}.portal-hero h1{font-size:25px}.portal-orbit{width:132px;height:132px}.portal-hero__content{max-width:calc(100% - 150px)}}
+@media(max-width:700px){.portal-hero{padding:23px 18px}.portal-hero__content{max-width:100%}.portal-hero h1{max-width:calc(100% - 85px);font-size:25px}.portal-orbit{width:90px;height:90px;top:57px;right:13px;opacity:.8}.portal-orbit-ring{inset:10px}.portal-search{margin-top:14px;height:48px;background:#fff}.portal-hero__eyebrow{font-size:9px}.portal-spaces .portal-space>header{gap:6px;padding-left:10px;padding-right:10px}.portal-spaces .portal-space h3{font-size:13px;white-space:normal}.portal-spaces .portal-space__icon{display:none}.portal-content-link time{display:none}.portal-spaces .portal-content-link{font-size:11px}.portal-space__caption{margin-left:10px;letter-spacing:.04em;font-size:7px}.portal-space__footer small{display:none}.portal-space__serial{right:20px;font-size:60px}.portal-spaces .portal-space__tags{padding-left:9px;padding-right:9px}}
 @media(max-width:380px){.portal-spaces{grid-template-columns:1fr}.portal-spaces .portal-space.is-expanded{grid-column:auto}.portal-hero h1{font-size:22px}.portal-orbit{width:72px;height:72px}}
 @media(prefers-reduced-motion:reduce){.portal-hero__grid:after,.portal-glow,.portal-orbit,.portal-orbit-ring,.portal-orbit-arc,.portal-hero-rule:after{animation:none}.portal-orbit{transform:translateY(-50%)}.portal-hero__grid:after{opacity:0}.portal-spaces .portal-space,.portal-spaces .portal-space:before,.portal-spaces .portal-space:after,.portal-space__serial,.portal-space__caption>span{transition:none}}
 
@@ -1005,12 +998,11 @@ onMounted(async () => {
 .portal-empty { color:#8a97aa; padding:14px 0; font-size:12px; line-height:1.8; }
 .portal-load-error { margin-top:18px; font-size:12px; color:#8a6e3c; }
 .portal-load-error button { border:0; background:none; color:var(--iwiki-primary); cursor:pointer; }
-@media(min-width:901px){ .portal-hero{min-height:222px} .portal-main{gap:26px;margin-top:23px} .portal-section-head h2{font-size:19px} .military-banner{min-height:76px;padding:14px 24px;margin-top:18px;gap:16px} .military-banner__mark{width:42px;height:42px}.military-banner__mark svg{width:26px;height:26px}.military-banner__copy strong{font-size:22px}.military-banner__copy small{font-size:11px} }
+@media(min-width:901px){ .portal-hero{min-height:190px} .portal-main{gap:26px;margin-top:23px} .portal-section-head h2{font-size:19px} .military-banner{min-height:76px;padding:14px 24px;margin-top:18px;gap:16px} .military-banner__mark{width:42px;height:42px}.military-banner__mark svg{width:26px;height:26px}.military-banner__copy strong{font-size:22px}.military-banner__copy small{font-size:11px} }
 @media(max-width:1150px) and (min-width:901px){.portal-main{grid-template-columns:minmax(0,1fr) 250px;gap:20px}.portal-spaces .portal-space h3{font-size:13px}.portal-spaces.has-expanded .portal-space:not(.is-expanded) h3{font-size:12px;white-space:normal}.portal-personal{padding:16px}.portal-personal h2{font-size:17px}.portal-personal .portal-text-link{font-size:10px}}
 @media(max-width:900px){.portal-spaces .portal-space{width:auto;height:auto;left:auto;top:auto}.portal-spaces .portal-space.is-expanded .portal-space__content{overflow:visible}.portal-spaces .portal-space{min-height:216px}}
-@media(max-width:700px){.portal-updates small{display:none}.portal-hero h1{max-width:calc(100% - 75px)}.portal-hero__lead{max-width:calc(100% - 65px)}.portal-section-head h2{font-size:19px}.portal-secondary{margin-top:22px}}
+@media(max-width:700px){.portal-updates small{display:none}.portal-hero h1{max-width:calc(100% - 75px)}.portal-section-head h2{font-size:19px}.portal-secondary{margin-top:22px}}
 
-.portal .portal-hero__lead { margin:8px 0 17px; }
 .portal .portal-space__caption { margin:11px 14px 2px; }
 .portal-secondary { grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); }
 .portal-secondary > section { min-width:0; }

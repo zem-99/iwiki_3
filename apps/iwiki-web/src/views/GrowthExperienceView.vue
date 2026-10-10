@@ -20,6 +20,8 @@ const query = ref('');
 const selectedTopic = ref<ExperienceGuideKey | 'all'>('all');
 const activeTab = computed(() => route.query.tab === 'featured' ? 'featured' : 'guides');
 const guideTarget = (guide: ExperienceGuideDefinition) => growthGuideLocation(guide.key, props.pages);
+/** 前台仅展示未隐藏的专题入口；隐藏专题的已收录内容仍可在精华帖子中筛选到 */
+const visibleGuides = computed(() => EXPERIENCE_GUIDES.filter(guide => !guide.hidden));
 /**
  * 保研 / 实习求职是 iframe 静态应用（`knowledge/<topic>/index.html`），冷加载有明显延迟。
  * 悬停或键盘聚焦入口时先预热文档本体，点击后首屏更快。
@@ -68,7 +70,6 @@ function topicLabel(page: WikiPage) {
         <div>
           <p class="iwiki-eyebrow">GROWTH &amp; STORIES</p>
           <h1 class="iwiki-page-title">{{ activeTab === 'guides' ? '成长经验' : '精华帖子' }}</h1>
-          <p class="experience-hero__desc">按主题阅读整理后的指南，也可以回到精华帖子查看完整经验。</p>
         </div>
       </header>
 
@@ -81,12 +82,12 @@ function topicLabel(page: WikiPage) {
             <h2>专题指南</h2>
             <p>选择一个主题，阅读持续维护的经验文档。</p>
           </div>
-          <span>共 4 个专题</span>
+          <span>共 {{ visibleGuides.length }} 个专题</span>
         </div>
 
         <div class="guide-grid">
           <div
-            v-for="guide in EXPERIENCE_GUIDES"
+            v-for="guide in visibleGuides"
             :key="guide.key"
             class="guide-card-wrap"
           >
@@ -113,11 +114,6 @@ function topicLabel(page: WikiPage) {
             </div>
           </div>
         </div>
-
-        <div class="experience-note">
-          <strong>按主题整理，保留完整经历</strong>
-          <span>保研专题与实习求职专题保留原有全文和讨论；已收录的经验帖可在“精华帖子”中浏览。</span>
-        </div>
       </section>
 
       <section v-else class="experience-section">
@@ -137,7 +133,7 @@ function topicLabel(page: WikiPage) {
           <div class="featured-filters" aria-label="主题筛选">
             <button type="button" :class="{ active: selectedTopic === 'all' }" @click="selectedTopic = 'all'">全部</button>
             <button
-              v-for="guide in EXPERIENCE_GUIDES"
+              v-for="guide in visibleGuides"
               :key="guide.key"
               type="button"
               :class="{ active: selectedTopic === guide.key }"
@@ -172,10 +168,9 @@ function topicLabel(page: WikiPage) {
 <style scoped>
 .experience-view { background: #fff; font-family: var(--course-topic-font); color: var(--course-topic-ink); }
 .experience-view__inner { box-sizing: border-box; width: 100%; max-width: 1080px; margin: 0 auto; padding: 48px clamp(24px,5vw,68px) 64px; }
-.experience-hero { margin-bottom: 30px; }
+.experience-hero { margin-bottom: 22px; }
 .experience-hero .iwiki-eyebrow { margin: 0; color: #8399ba; font-size: 10px; letter-spacing: .15em; font-style: normal; }
-.experience-hero .iwiki-page-title { margin: 12px 0; color: var(--course-topic-ink); font-size: 32px; line-height: 1.5; font-weight: 750; letter-spacing: -.03em; font-style: normal; }
-.experience-hero__desc { margin: 0; color: #7b8aa0; font-size: 13px; line-height: 1.8; }
+.experience-hero .iwiki-page-title { margin: 12px 0 0; color: var(--course-topic-ink); font-size: 32px; line-height: 1.5; font-weight: 750; letter-spacing: -.03em; font-style: normal; }
 .experience-section__head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 18px; }
 .experience-section__head h2 { font-size: 16px; font-weight: 600; margin: 0; color: #314563; }
 .experience-section__head p { margin: 6px 0 0; color: #73839a; font-size: 12px; line-height: 1.75; }
@@ -194,9 +189,7 @@ function topicLabel(page: WikiPage) {
 .guide-card--pending .guide-card__action { grid-column: 2; grid-row: auto; font-size: 10px; margin-top: 6px; }
 .guide-card__additional { display: grid; gap: 8px; padding: 12px 4px 0; }
 .guide-card__additional a { color: var(--course-topic-blue); font-size: 12px; }
-.experience-note { display: flex; flex-direction: column; gap: 6px; margin-top: 24px; padding: 18px 22px; border: 1px solid var(--course-topic-line); border-radius: 12px; background: var(--course-topic-wash); font-size: 12px; line-height: 1.8; }
-.experience-note strong { color: #314563; font-weight: 600; }
-.experience-note span, .experience-view__hint { color: #8490a3; font-size: 12px; line-height: 1.8; }
+.experience-view__hint { color: #8490a3; font-size: 12px; line-height: 1.8; }
 .experience-view__error { color: #a24825; font-size: 13px; line-height: 1.6; }
 .experience-view__error button { color: var(--course-topic-blue); border: 0; background: transparent; text-decoration: underline; cursor: pointer; font: inherit; }
 .featured-tools { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; }
