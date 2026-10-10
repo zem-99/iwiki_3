@@ -45,7 +45,7 @@ test('document deep links keep original content and return to the directory',asy
     assert.equal(w.document.querySelector('.doc-actions'),null);
     w.location.hash='#/teachers';await tick();
     assert.equal(w.document.querySelector('h1')?.textContent,'导师资料');
-    assert.equal(w.document.querySelectorAll('.research-directory-row').length,4);
+    assert.equal(w.document.querySelectorAll('.research-directory-row').length,40);
     assert.ok(w.document.querySelector('a[href="#/teacher/wu"]'));
   } finally {await w.happyDOM.abort();}
 });
