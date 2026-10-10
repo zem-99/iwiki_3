@@ -997,4 +997,7 @@ onMounted(async () => {
 
 .portal .portal-hero__lead { margin:8px 0 17px; }
 .portal .portal-space__caption { margin:11px 14px 2px; }
+.portal-secondary { grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); }
+.portal-secondary > section { min-width:0; }
+@media(max-width:700px){ .portal-secondary { grid-template-columns:minmax(0,1fr); } .portal-hero h1 span { display:block; } }
 </style>
