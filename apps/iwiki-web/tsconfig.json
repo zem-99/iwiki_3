@@ -1,24 +1,17 @@
 {
   "compilerOptions": {
     "target": "ES2022",
+    "useDefineForClassFields": false,
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
     "jsx": "preserve",
     "paths": {
-      "@/*": [
-        "./src/*"
-      ],
-      "@sse/ui": [
-        "../../packages/sse-ui/src/index.ts"
-      ]
+      "@/*": ["./src/*"],
+      "@sse/ui": ["../../packages/sse-ui/src/index.ts"]
     },
     "skipLibCheck": true,
-    "noEmit": true,
-    "useDefineForClassFields": false
+    "noEmit": true
   },
-  "include": [
-    "src/**/*.ts",
-    "src/**/*.vue"
-  ]
+  "include": ["src/**/*.ts", "src/**/*.vue"]
 }

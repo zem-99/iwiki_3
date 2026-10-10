@@ -45,25 +45,20 @@ test('document deep links keep original content and return to the directory',asy
     assert.equal(w.document.querySelector('.doc-actions'),null);
     w.location.hash='#/teachers';await tick();
     assert.equal(w.document.querySelector('h1')?.textContent,'导师资料');
-    assert.equal(w.document.querySelectorAll('.research-directory-row').length,4);
+    assert.equal(w.document.querySelectorAll('.research-directory-row').length,40);
     assert.ok(w.document.querySelector('a[href="#/teacher/wu"]'));
   } finally {await w.happyDOM.abort();}
 });
 
-test('reserved research modules are separate sidebar routes and read their adapter without creating documents',async()=>{
-  const requested:string[]=[];
-  const w=fixture('#/meetings',{loadModule:async(id:string)=>{requested.push(id);return {module:{id,title:{meetings:'组会橱窗'}[id as 'meetings'],status:'reserved',items:[]}};}});
+test('research operation routes are separate destinations and omit legacy document tools',async()=>{
+  const w=fixture('#/meetings');
   try {
     await tick();assert.equal(w.document.querySelector('h1')?.textContent,'组会橱窗');
-    assert.deepEqual(requested,['meetings']);
-    assert.ok(w.document.querySelector('.research-reserved')?.textContent?.includes('内容正在准备'));
+    assert.ok(w.document.querySelector('#research-module-status'));
     assert.equal(w.document.querySelector('[data-action="upload"]'),null);
     assert.equal(w.document.querySelector('[data-action="general-question"]'),null);
-    for(const id of ['directions','teachers','meetings']) assert.ok(w.document.querySelector(`#module-navigation a[href="#/${id}"]`));
-    // 「科研组」「科研宣传资料」尚无内容，入口已下线：不再出现在导航里，旧链接优雅降级
-    for(const id of ['groups','materials']) assert.equal(w.document.querySelector(`#module-navigation a[href="#/${id}"]`),null);
-    w.location.hash='#/groups';await tick();assert.ok(w.document.querySelector('.empty-state')?.textContent?.includes('还未收录'));
-    assert.deepEqual(requested,['meetings']);
+    for(const id of ['directions','teachers','meetings','groups','projects','competitions','teams','admin-settings']) assert.ok(w.document.querySelector(`#module-navigation a[href="#/${id}"]`));
+    assert.equal(w.document.querySelector('#module-navigation a[href="#/materials"]'),null);
   } finally {await w.happyDOM.abort();}
 });
 
