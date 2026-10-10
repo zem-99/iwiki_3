@@ -16,7 +16,7 @@ for(const name of ['window','document','navigator','Node','Document','ShadowRoot
 const {createApp,h,ref,nextTick}=await import('vue');
 const {createRouter,createMemoryHistory}=await import('vue-router');
 const require=createRequire(import.meta.url);
-const bundle=await build({stdin:{contents:"export {default as Practice} from './MilitaryPractice.vue'; export {default as Navigation} from './MilitaryNavigation.vue'; export {default as Resources} from './MilitaryResources.vue'; export {default as Preview} from './MilitaryPreview.vue'",resolveDir:resolve('apps/iwiki-web/src/components/military')},bundle:true,write:false,platform:'node',format:'esm',alias:{'@':resolve('apps/iwiki-web/src')},define:{'import.meta.env':'{}'},plugins:[{name:'military-ui',setup(builder){
+const bundle=await build({stdin:{contents:"export {default as Practice} from './MilitaryPractice.vue'; export {default as Catalog} from './MilitaryPracticeCatalog.vue'; export {default as Navigation} from './MilitaryNavigation.vue'; export {default as Resources} from './MilitaryResources.vue'; export {default as Preview} from './MilitaryPreview.vue'",resolveDir:resolve('apps/iwiki-web/src/components/military')},bundle:true,write:false,platform:'node',format:'esm',alias:{'@':resolve('apps/iwiki-web/src')},define:{'import.meta.env':'{}'},plugins:[{name:'military-ui',setup(builder){
   builder.onResolve({filter:/^(vue|vue-router)$/},args=>({path:args.path==='vue-router'?import.meta.resolve(args.path):pathToFileURL(require.resolve(args.path)).href,external:true}));
   builder.onLoad({filter:/SlPdfViewer\.vue$/},()=>({contents:'export default { render: () => null }',loader:'js'}));
   builder.onLoad({filter:/CourseBrand\.vue$/},()=>({contents:'export default { render: () => null }',loader:'js'}));
@@ -123,16 +123,16 @@ test('practice chapter and wrong-review controls in content route to the selecte
   try{
     const group=host.querySelector('[aria-label="章节或试卷"]') as HTMLSelectElement;
     assert.ok(group,'bank selection must be available in the main content');
-    group.value='paperA';group.dispatchEvent(new Event('change',{bubbles:true}));await flush();
-    assert.equal(router.currentRoute.value.query.group,'paperA');assert.match(host.querySelector('h1')!.textContent!,/A卷/);
-    const wrong=Array.from(host.querySelectorAll('a')).find(a=>a.textContent==='错题复习');assert.ok(wrong);wrong.click();await flush();
-    assert.equal(router.currentRoute.value.query.scope,'wrong');assert.equal(router.currentRoute.value.query.group,'paperA');assert.match(host.textContent!,/当前筛选下没有错题/);
     group.value='ch2';group.dispatchEvent(new Event('change',{bubbles:true}));await flush();
-    assert.equal(router.currentRoute.value.query.group,'ch2');assert.equal(router.currentRoute.value.query.scope,'wrong');
+    assert.equal(router.currentRoute.value.query.group,'ch2');assert.match(host.querySelector('h1')!.textContent!,/第二章/);
+    const wrong=Array.from(host.querySelectorAll('a')).find(a=>a.textContent==='错题复习');assert.ok(wrong);wrong.click();await flush();
+    assert.equal(router.currentRoute.value.query.scope,'wrong');assert.equal(router.currentRoute.value.query.group,'ch2');assert.match(host.textContent!,/当前筛选下没有错题/);
+    group.value='ch3';group.dispatchEvent(new Event('change',{bubbles:true}));await flush();
+    assert.equal(router.currentRoute.value.query.group,'ch3');assert.equal(router.currentRoute.value.query.scope,'wrong');
     const all=Array.from(host.querySelectorAll('a')).find(a=>a.textContent==='全部练习');assert.ok(all);all.click();await flush();
     assert.equal(router.currentRoute.value.query.scope,'all');assert.ok(host.querySelector('.military-question'));
     router.back();await flush();assert.equal(router.currentRoute.value.query.scope,'wrong');assert.match(host.textContent!,/当前筛选下没有错题/);
-    router.back();await flush();assert.equal(router.currentRoute.value.query.group,'paperA');assert.match(host.querySelector('h1')!.textContent!,/A卷/);
+    router.back();await flush();assert.equal(router.currentRoute.value.query.group,'ch2');assert.match(host.querySelector('h1')!.textContent!,/第二章/);
   }finally{app.unmount();host.remove();}
 });
 
@@ -140,9 +140,9 @@ test('the sidebar keeps only the two module functions on both practice and resou
   const{host,router,stop}=await mount(ui.Navigation,{});
   try{
     const links=()=>Array.from(host.querySelectorAll('nav a')).map(a=>a.textContent?.trim());
-    assert.deepEqual(links(),['选择题刷题','资料广场']);
+    assert.deepEqual(links(),['刷题练习','资料广场']);
     await router.push('/military?section=resources&kind=真题');await flush();
-    assert.deepEqual(links(),['选择题刷题','资料广场']);
+    assert.deepEqual(links(),['刷题练习','资料广场']);
     assert.equal(host.querySelector('[data-section="resources"]')?.getAttribute('aria-current'),'page');
   }finally{stop();}
 });
@@ -185,5 +185,56 @@ test('multi options remain editable and ungraded until explicit submission, then
     for(const value of ['A','B','C','D']){(host.querySelector(`input[value="${value}"]`) as HTMLInputElement).click();await flush();}
     assert.match(host.textContent!,/错题 1/);assert.equal(host.querySelector('[aria-label="答案与解析"]'),null);
     button(host,'提交答案').click();await flush();assert.match(host.textContent!,/回答正确/);assert.match(host.textContent!,/已做 1/);assert.match(host.textContent!,/错题 0/);
+  }finally{stop();}
+});
+
+
+test('landing offers exactly the three pools before choosing a topic, with a separate favorites entry',async()=>{
+  dom.localStorage.clear();
+  const{host,router,stop}=await mount(ui.Catalog,{accountId:'catalog',selection:{section:'overview',group:'ch1',scope:'all',kind:''}});
+  try{
+    assert.equal(host.querySelectorAll('[data-category]').length,3);
+    assert.equal(host.querySelectorAll('[data-group]').length,0);
+    assert.match(host.textContent!,/章节刷/);assert.match(host.textContent!,/题库刷/);assert.match(host.textContent!,/真题刷/);assert.match(host.textContent!,/我的收藏/);
+    (host.querySelector('[data-category="bank"]') as HTMLElement).click();await flush();
+    assert.equal(router.currentRoute.value.query.category,'bank');assert.equal(router.currentRoute.value.query.group,undefined);
+  }finally{stop();}
+  const bank=await mount(ui.Catalog,{accountId:'catalog',selection:{section:'practice',category:'bank',group:'',scope:'all',kind:''}});
+  try{
+    assert.equal(bank.host.querySelectorAll('[data-group]').length,8);assert.equal(bank.host.querySelectorAll('[data-category]').length,0);
+    assert.match(bank.host.textContent!,/842/);assert.match(bank.host.textContent!,/中国国防/);
+    (bank.host.querySelector('[data-group="docx-latest-1"]') as HTMLElement).click();await flush();
+    assert.equal(bank.router.currentRoute.value.query.group,'docx-latest-1');assert.equal(bank.router.currentRoute.value.query.category,'bank');
+  }finally{bank.stop();}
+});
+
+test('favorite button toggles without submitting, restores on a fresh mount, and removal leaves an empty collection',async()=>{
+  dom.localStorage.clear();const props={accountId:'favorite-ui',selection:{section:'practice',group:'ch1',scope:'all',kind:''}};
+  const first=await mount(ui.Practice,props);
+  try{
+    const favorite=first.host.querySelector('.military-favorite-button') as HTMLButtonElement;
+    assert.equal(favorite.getAttribute('aria-pressed'),'false');favorite.click();await flush();
+    assert.equal(favorite.getAttribute('aria-pressed'),'true');assert.match(first.host.textContent!,/已做 0/);assert.match(first.host.textContent!,/我的收藏 · 1/);
+    assert.equal(first.host.querySelector('[aria-label="答案与解析"]'),null);
+  }finally{first.stop();}
+  const collection=await mount(ui.Practice,{accountId:'favorite-ui',selection:{section:'practice',group:'__favorites__',scope:'favorites',kind:''}});
+  try{
+    assert.match(collection.host.querySelector('h1')!.textContent!,/我的收藏/);assert.ok(collection.host.querySelector('.military-question'));
+    assert.equal(collection.host.querySelector('[aria-label="章节或试卷"]'),null);
+    (collection.host.querySelector('.military-favorite-button') as HTMLButtonElement).click();await flush();
+    assert.equal(collection.host.querySelector('.military-question'),null);assert.match(collection.host.textContent!,/还没有收藏题目/);
+  }finally{collection.stop();}
+});
+
+test('uploaded judgments show true/false radio controls, grade immediately, and remain collectible after grading',async()=>{
+  dom.localStorage.clear();const{host,stop}=await mount(ui.Practice,{accountId:'judge-ui',selection:{section:'practice',group:'docx-latest-1',scope:'all',kind:'',category:'bank'}});
+  try{
+    const select=host.querySelector('[aria-label="题目类型"]') as HTMLSelectElement;select.value='judge';select.dispatchEvent(new Event('change',{bubbles:true}));await flush();
+    assert.equal(host.querySelectorAll('input[type=radio]').length,2);assert.equal(host.querySelectorAll('input[type=checkbox]').length,0);
+    assert.match(host.textContent!,/判断题/);assert.match(host.textContent!,/正确/);assert.match(host.textContent!,/错误/);
+    (host.querySelector('input[value="A"]') as HTMLInputElement).click();await flush();
+    assert.match(host.querySelector('[aria-label="答案与解析"]')!.textContent!,/回答正确/);assert.match(host.querySelector('[aria-label="答案与解析"]')!.textContent!,/正确答案：正确/);
+    const favorite=host.querySelector('.military-favorite-button') as HTMLButtonElement;assert.equal(favorite.disabled,false);favorite.click();await flush();assert.equal(favorite.getAttribute('aria-pressed'),'true');
+    assert.match(host.textContent!,/军理试题（最新版）.docx/);
   }finally{stop();}
 });

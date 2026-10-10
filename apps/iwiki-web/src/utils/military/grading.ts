@@ -5,7 +5,7 @@ export function validMilitaryChoices(q: MilitaryQuestion, choices: unknown): cho
     && new Set(choices).size === choices.length
     && choices.every(choice => typeof choice === 'string' && /^[A-Z]$/.test(choice)
       && choice.charCodeAt(0) - 65 < q.options.length)
-    && (q.type !== 'single' || choices.length === 1);
+    && (q.type === 'multi' || choices.length === 1);
 }
 
 export function isGradeable(q: MilitaryQuestion): boolean {

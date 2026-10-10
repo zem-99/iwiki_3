@@ -43,10 +43,10 @@ export function loadMilitaryProgressResult(
     }
   } else invalid = true;
 
-  const groupId = typeof value.groupId === 'string' && bank.groups.some(g => g.id === value.groupId) ? value.groupId : defaults.groupId;
-  const type = value.type === 'single' || value.type === 'multi' || value.type === 'all' ? value.type : defaults.type;
+  const groupId = typeof value.groupId === 'string' && (bank.groups.some(g => g.id === value.groupId) || value.groupId === '__favorites__') ? value.groupId : defaults.groupId;
+  const type = value.type === 'single' || value.type === 'multi' || value.type === 'judge' || value.type === 'all' ? value.type : defaults.type;
   const order = value.order === 'random' || value.order === 'sequence' ? value.order : defaults.order;
-  const scope = value.scope === 'wrong' || value.scope === 'all' ? value.scope : defaults.scope;
+  const scope = value.scope === 'wrong' || value.scope === 'all' || value.scope === 'favorites' ? value.scope : defaults.scope;
   if (groupId !== value.groupId || type !== value.type || order !== value.order || scope !== value.scope) invalid = true;
   const count = filterMilitaryQuestions(bank,{groupId,type,scope},attempts).length;
   const rawIndex = typeof value.index === 'number' && Number.isSafeInteger(value.index) && value.index >= 0 ? value.index : 0;

@@ -1,8 +1,9 @@
 export type MilitaryQuestion = {
-  id: string; groupId: string; type: 'single' | 'multi'; number: number;
+  id: string; groupId: string; type: 'single' | 'multi' | 'judge'; number: number;
   stem: string; options: string[]; answer: string[] | null; explanation: string | null;
 };
-export type MilitaryGroup = { id: string; title: string; category: 'chapter' | 'paper' | 'appendix'; count: number };
+export type MilitaryPracticeCategory = 'chapter' | 'bank' | 'paper';
+export type MilitaryGroup = { id: string; title: string; category: 'chapter' | 'bank' | 'paper' | 'appendix'; count: number };
 export type MilitaryBank = {
   source: { url: string; author: string; importedOn: string; sha256: string };
   groups: MilitaryGroup[]; questions: MilitaryQuestion[];
@@ -10,7 +11,7 @@ export type MilitaryBank = {
 export type MilitaryAttempt = { choices: string[]; correct: boolean };
 export type MilitaryProgress = {
   attempts: Record<string, MilitaryAttempt>; groupId: string;
-  type: 'all' | 'single' | 'multi'; order: 'sequence' | 'random'; scope: 'all' | 'wrong'; index: number;
+  type: 'all' | 'single' | 'multi' | 'judge'; order: 'sequence' | 'random'; scope: 'all' | 'wrong' | 'favorites'; index: number;
 };
 export type MilitaryKind = '课件' | '真题' | '复习笔记' | '其他资料';
 export type MilitaryResourceDraft = { title: string; kind: MilitaryKind; year: number | null; note: string };
