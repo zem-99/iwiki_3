@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useWikiUiStore } from '@/stores/wiki-ui';
 import AppRail from '@/components/AppRail.vue';
@@ -30,6 +30,7 @@ import '@/styles/topic-navigation.css';
 
 const route = useRoute();
 const ui = useWikiUiStore();
+const aiPanel = ref<InstanceType<typeof AiChatPanel>>();
 const onboarding = useOnboardingStore();
 const wiki = useWikiStore();
 const { open: rulesOpen, maybeAutoOpen } = useProductRules();
@@ -116,7 +117,7 @@ const showMobileTabBar = computed(
         @click="ui.closeSidebarMobile()"
       />
       <div class="iwiki-column">
-        <WikiHeader :show-sidebar-toggle="showSidebar || showModuleShell" :business-shell="isMilitary" :topic-title="showBusinessShell ? '课程教学资源库' : undefined" :topic-navigation="topicNavigation" :organization-shell="isOrganizationWork" :military-shell="isMilitary" :course-root-space-id="courseRootSpaceId ?? undefined" />
+        <WikiHeader :show-sidebar-toggle="showSidebar || showModuleShell" :business-shell="isMilitary" :topic-title="showBusinessShell ? '课程教学资源库' : undefined" :topic-navigation="topicNavigation" :organization-shell="isOrganizationWork" :military-shell="isMilitary" :course-root-space-id="courseRootSpaceId ?? undefined" @ask-ai="aiPanel?.open()" />
         <ModuleReturnBar v-if="route.name !== 'home'" />
         <main
           class="iwiki-main"
@@ -147,7 +148,7 @@ const showMobileTabBar = computed(
       <button type="button" @click="reloadBuild">立即刷新</button>
     </div>
 
-    <AiChatPanel v-if="!isKnowledgeTopic && (ui.aiFloating || showOnboardingAi)" placement="float" />
+    <AiChatPanel v-if="ui.aiFloating || showOnboardingAi" ref="aiPanel" placement="float" hide-trigger />
     <MobileTabBar v-if="showMobileTabBar" />
     <OnboardingGuide v-if="!rulesOpen" />
     <ProductRulesDialog />
