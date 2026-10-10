@@ -74,7 +74,7 @@ onBeforeUnmount(() => { requestController?.abort(); });
       <header v-if="!topicId" class="guide-hero">
         <div class="guide-hero__copy">
           <p class="guide-eyebrow">来自学院集市的好分享</p>
-          <h1>院长导员说</h1>
+          <h1>听导员的话</h1>
           <p class="guide-hero__lead">吃好喝好，住得舒服，成长路上少一点迷茫。</p>
           <p class="guide-hero__sub">把好帖和评论里的补充放在一起，留下随时能查的生活与成长指南。</p>
           <div class="guide-byline"><img :src="COUNSELOR_AUTHORS[0].avatar" alt="十栖的头像"><span>本期整理自 <b>十栖</b> 的帖子与答疑</span></div>
@@ -99,7 +99,7 @@ onBeforeUnmount(() => { requestController?.abort(); });
       <div v-else-if="topic" class="guide-reading" :class="`tone-${topic.accent}`">
         <button type="button" class="guide-menu-toggle" :aria-expanded="menuOpen" aria-controls="guide-topic-nav" @click="menuOpen = !menuOpen">{{ menuOpen ? '收起专题目录' : '专题目录' }} ☰</button>
         <aside id="guide-topic-nav" class="guide-nav" :class="{ 'is-open': menuOpen }">
-          <RouterLink class="guide-nav__all" to="/counselor">← 院长导员说</RouterLink>
+          <RouterLink class="guide-nav__all" to="/counselor">← 听导员的话</RouterLink>
           <template v-for="category in categories" :key="category"><p>{{ category }}</p><RouterLink v-for="item in data.topics.filter(t => t.category === category)" :key="item.id" :to="`/counselor/${item.id}`" :aria-current="item.id === topic.id ? 'page' : undefined">{{ item.title }}</RouterLink></template>
         </aside>
         <main class="guide-document" :key="topic.id">

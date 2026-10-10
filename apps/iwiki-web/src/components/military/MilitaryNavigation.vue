@@ -23,10 +23,10 @@ const modal = useOrganizationModal(() => props.open===true && mobile.value,sideb
   <aside id="military-navigation" ref="sidebar" class="military-navigation" :class="{'military-navigation--open':open}"
     :role="open&&mobile?'dialog':undefined" :aria-modal="open&&mobile?true:undefined" aria-label="军理导航" tabindex="-1" @keydown="modal.handleKeydown">
     <div class="military-navigation__brand"><CourseBrand/><button type="button" class="military-navigation__close" aria-label="关闭军理导航" @click="emit('close')">×</button></div>
-    <div class="military-navigation__title"><strong>军理学习</strong><small>选择题与学习资料</small></div>
+    <div class="military-navigation__title"><strong>军理学习</strong><small>刷题练习与学习资料</small></div>
     <nav aria-label="军理功能">
-      <RouterLink data-section="practice" class="military-navigation__section" :aria-current="selection.section==='practice'?'page':undefined"
-        :to="{path:'/military',query:{section:'practice',group:selection.group,scope:'all'}}" @click="emit('close')">选择题刷题</RouterLink>
+      <RouterLink data-section="practice" class="military-navigation__section" :aria-current="selection.section!=='resources'?'page':undefined"
+        :to="{path:'/military'}" @click="emit('close')">刷题练习</RouterLink>
       <RouterLink data-section="resources" class="military-navigation__section" :aria-current="selection.section==='resources'?'page':undefined" :to="{path:'/military',query:{section:'resources'}}" @click="emit('close')">资料广场</RouterLink>
     </nav>
   </aside>

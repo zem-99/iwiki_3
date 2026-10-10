@@ -25,7 +25,7 @@ const resource:MilitaryResource = { id:'r1',title:'复习提纲',kind:'复习笔
 const client = (overrides:Partial<MilitaryClient> = {}):MilitaryClient => ({ listResources: async()=>[], upload: async()=>({id:'receipt',originalName:'notes.pdf',mime:'application/pdf',sizeBytes:50}), register:async()=>resource,update:async()=>({...resource,version:2}),remove:async()=>{},file:async()=>new Blob(['pdf'],{type:'application/pdf'}),...overrides });
 
 test('query normalization rejects unknown groups/kinds and produces a valid routable selection',()=>{
-  assert.deepEqual(normalizeMilitaryQuery({section:['resources','practice'],group:'missing',scope:'bogus',kind:'evil'}),{section:'practice',group:militaryBank.groups[0].id,scope:'all',kind:''});
+  assert.deepEqual(normalizeMilitaryQuery({section:['resources','practice'],group:'missing',scope:'bogus',kind:'evil'}),{section:'overview',group:militaryBank.groups[0].id,scope:'all',kind:''});
   assert.deepEqual(normalizeMilitaryQuery({section:'resources',kind:'真题',group:militaryBank.groups[1].id,scope:'wrong'}),{section:'resources',kind:'真题',group:militaryBank.groups[1].id,scope:'wrong'});
 });
 

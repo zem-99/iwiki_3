@@ -96,13 +96,17 @@ test('unknown topic fails gracefully and navigation resets previous search',asyn
     await page.router.push('/counselor/missing');await settle();assert.match(page.host.textContent,/暂时不存在/);
   }finally{page.stop();}
 });
-test('portal entry uses both real avatars and pauses rotation while focused',async()=>{
-  const originalInterval=globalThis.setInterval;const originalClear=globalThis.clearInterval;let tick;
-  globalThis.setInterval=fn=>{tick=fn;return 17;};globalThis.clearInterval=()=>{};
+test('portal entry shows the new name and only the Shiqi avatar',async()=>{
   const page=await mount('/home',module.PortalCard);try{
-    const link=page.host.querySelector('[data-counselor-entry]');assert.equal(link.getAttribute('href'),'/counselor');
-    assert.equal(link.querySelectorAll('img').length,2);assert.match(link.textContent,/院长导员说/);
-    assert.ok(tick);tick();await settle();assert.equal(link.querySelectorAll('.is-visible').length,1);
-    const active=link.querySelector('.is-visible');link.dispatchEvent(new dom.Event('focus'));tick();await settle();assert.equal(link.querySelector('.is-visible'),active);
-  }finally{page.stop();globalThis.setInterval=originalInterval;globalThis.clearInterval=originalClear;}
+    const link=page.host.querySelector('[data-counselor-entry]');
+    assert.equal(link.getAttribute('href'),'/counselor');
+    assert.match(link.textContent,/听导员的话/);
+    assert.doesNotMatch(link.textContent,/院长导员说/);
+    const images=link.querySelectorAll('img');assert.equal(images.length,1);
+    assert.equal(images[0].getAttribute('src'),fixture.authors[0].avatar);
+    assert.equal(fixture.authors[0].name,'十栖');assert.equal(fixture.authors.length,1);
+    images[0].dispatchEvent(new dom.Event('error'));await settle();
+    assert.equal(link.querySelectorAll('img').length,0);
+    assert.equal(link.querySelector('.counselor-portal-card__fallback').textContent,'十');
+  }finally{page.stop();}
 });
