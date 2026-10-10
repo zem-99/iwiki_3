@@ -54,5 +54,9 @@ test('all 40 teacher details render, including multiple works groups and unmappe
   for(const block of ['038','039','040','041','042'])assert.ok(document.querySelector('[data-source-block="zhang-yongshan:block-'+block+'"]'),'second works group '+block);
   window.location.hash='#/teacher/jiang-zigui';handlers.hashchange();
   assert.ok(document.querySelector('[data-source-block="jiang-zigui:block-004"]'),'unmapped research still shows original public text');
+  assert.ok(document.querySelector('#works [data-source-block="jiang-zigui:block-023"]'),'complete CCIHunter citation belongs in related works');
+  assert.ok(!document.querySelector('#works').textContent.includes('当前收录不足三项'),'official works must not show an empty publication notice');
+   window.location.hash='#/teacher/nan-yuhong';handlers.hashchange();
+  assert.ok(document.querySelector('#research [data-source-block="nan-yuhong:block-015"]'),'direction labels must not hide complete official research');
  } finally { await browser.happyDOM.abort(); }
 });

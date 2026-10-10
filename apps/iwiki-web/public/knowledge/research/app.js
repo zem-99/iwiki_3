@@ -146,7 +146,7 @@
     const note=selectedIds?'':`<div class="paper-reading-note">从经典思路到学院成果，选择一项具体工作开始读。</div>`;
     return `${note}<div class="paper-preview-list">${preview.map(paperCard).join('')}</div><div class="paper-folded-lists">${folded(`展开其余 ${rest.length} 篇精选导读`,rest,paperCard,'selected-papers')}${folded(`其他论著 · ${archive.length} 项中文题名`,archive,paperTitleCard,'title-archive')}${ids.length<3?'<div class="source-status">当前收录不足三项，不用无关工作凑数。</div>':''}</div>`;
   }
-  function teacherCard(id,direction) { const t=D.teachers[id];const declared=t.directions.includes(direction),focus=declared?(t.research.filter(r=>r.direction===direction).map(r=>r.name).join('、')||t.focus):'官网列示成果涉及此主题。'; return `<a class="teacher-card" href="${href('teacher',id)}" data-entity="teacher:${id}"><div class="teacher-card-top"><img class="teacher-photo" src="${t.photo}" alt="${esc(t.name)}"><div><h3>${t.name}</h3><div class="teacher-title">${t.title} · 软件工程学院</div></div>${icon('arrow')}</div><p class="teacher-focus">${esc(focus)}</p><div class="teacher-card-meta">${declared?'官网研究方向':'相关成果'} · ${t.papers.length} 项官网论著完整收录</div></a>`; }
+  function teacherCard(id,direction) { const t=D.teachers[id];const declared=t.directions.includes(direction),focus=declared?(t.research.filter(r=>r.direction===direction).map(r=>r.name).join('、')||t.focus):'官网列示成果涉及此主题。'; return `<a class="teacher-card" href="${href('teacher',id)}" data-entity="teacher:${id}"><div class="teacher-card-top"><img class="teacher-photo" src="${t.photo}" alt="${esc(t.name)}"><div><h3>${t.name}</h3><div class="teacher-title">${t.title} · 软件工程学院</div></div>${icon('arrow')}</div><p class="teacher-focus">${esc(focus)}</p><div class="teacher-card-meta">${declared?'官网研究方向':'相关成果'} · ${t.papers.length?t.papers.length+' 项官网论著完整收录':'官网公开论著与履历'}</div></a>`; }
   function directionDocument(id) {
     const d=D.directions[id];
     const example=`<div class="example"><div class="example-label">${icon('help')}举个例子</div><h3>${esc(d.example.title)}</h3>${para(`${id}-example`,esc(d.example.text))}<div class="example-flow">${d.example.steps.map((step,i)=>`${i?icon('arrow'):''}<span>${step}</span>`).join('')}</div>${d.example.caption?`<div class="caption">${esc(d.example.caption)}</div>`:''}</div>`;
@@ -189,6 +189,7 @@
   function teacherDocument(id) {
     const t=D.teachers[id];
     const personHero=`<header class="hero teacher-identity"><div class="document-hero-person"><img class="portrait-large" src="${t.photo}" alt="${esc(t.name)}"><div><div class="identity-line"><h1>${t.name}</h1><span>${esc(t.title)}</span></div>${t.email?`<div class="email-row"><a href="mailto:${esc(t.email)}">${esc(t.email)}</a><button data-action="copy-email" data-email="${esc(t.email)}">复制</button></div>`:'<div class="email-row">官网未公开文本邮箱，请查看资料来源。</div>'}</div></div></header>`;
+    const researchOriginal=!['wu','huang','li','su'].includes(id)&&t.directionLabels.length&&t.sourceGroups.some(g=>g.key==='research'&&g.blockIds.length)?`<details class="all-papers"><summary>官网研究原文 ${icon('chevron')}</summary><div class="all-papers-body">${originalGroup(id,'research')}</div></details>`:'';
     const workBlocks=[...new Set(t.sourceGroups.filter(g=>g.key==='works').flatMap(g=>g.blockIds))];
     const remainingWorks=workBlocks.filter(block=>!t.papers.some(pid=>D.papers[pid].citations.some(c=>c.teacher===id&&c.block.id===block)));
     const extraGroups=t.sourceGroups.filter(g=>!fixedTeacherGroups.has(g.key));
@@ -196,10 +197,10 @@
     const resume=`<div class="profile-introduction">${originalGroup(id,'intro')}${t.official.fields.map((f,i)=>para(`official-field-${id}-${i}`,esc(f.text),'official-text')).join('')}${courses}</div>${extraGroups.length?`<div class="resume-summary"><h3>更多履历</h3><p>点击卡片查看完整信息</p></div><div class="resume-card-grid">${extraGroups.map(g=>resumeCard(id,g)).join('')}</div>`:'<p class="empty-state">官网暂无其他简历信息。</p>'}`;
     const recruitment=`<div class="recruitment-grid"><article class="profile-info-card"><div class="profile-info-heading"><span>01</span><h3>招生与联系</h3></div>${t.sourceGroups.some(g=>g.key==='admission')?originalGroup(id,'admission'):'<p class="empty-state">暂无</p>'}</article><article class="profile-info-card"><div class="profile-info-heading"><span>02</span><h3>学生培养情况</h3></div>${t.sourceGroups.some(g=>g.key==='training')?originalGroup(id,'training'):'<p class="empty-state">暂无</p>'}</article></div>${materialsBlock()}`;
     return docTop()+personHero
-      +section('research','01','研究方向',researchDirectionGrid(t,id))
+      +section('research','01','研究方向',researchDirectionGrid(t,id)+researchOriginal)
       +section('resume','02','个人简历',resume)
       +section('recruitment','03','招生与学生培养',recruitment)
-      +section('works','04','相关著作',`${remainingWorks.map(block=>originalBlock(id,t.official.blocks.find(b=>b.id===block))).join('')}${paperList(t.papers,false)}${t.supplementalPapers.length?`<details class="all-papers"><summary>补充阅读 · 非本页独立论著清单 ${icon('chevron')}</summary><div class="all-papers-body">${t.supplementalPapers.map(paperTitleCard).join('')}</div></details>`:''}`)
+      +section('works','04','相关著作',`${remainingWorks.map(block=>originalBlock(id,t.official.blocks.find(b=>b.id===block))).join('')}${t.papers.length?paperList(t.papers,false):remainingWorks.length?'':'<p class="empty-state">论文与著作信息见个人简历和更多履历中的官网原文。</p>'}${t.supplementalPapers.length?`<details class="all-papers"><summary>补充阅读 · 非本页独立论著清单 ${icon('chevron')}</summary><div class="all-papers-body">${t.supplementalPapers.map(paperTitleCard).join('')}</div></details>`:''}`)
       +customNotes()+continueExploring()+footer([t.source,...t.papers.map(p=>D.papers[p].source)]);
   }
   function paperDocument(id) {
@@ -256,7 +257,7 @@
     $('#research-directory-results').innerHTML=rows.length?rows.map(([id,item],index)=>{
       const official=kind==='direction'&&Object.values(D.teachers).some(t=>t.directions.includes(id));
       const people=kind==='direction'?directionTeachers(id).map(t=>D.teachers[t].name).join(' · '):item.title;
-      return `<a class="research-directory-row" href="${href(kind,id)}"><span class="directory-symbol">${kind==='teacher'?`<img src="${esc(item.photo)}" alt="">`:icon(item.icon||'network')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.name)}</h2>${kind==='direction'?`<span class="directory-badge">${official?'公开研究方向':'相关成果领域'}</span>`:''}</div><p>${esc(item.definition||item.subtitle||item.focus||item.title||'')}</p><div class="directory-meta"><span>${esc(people)}</span><span>${item.papers.length} 篇收录成果</span></div></div><span class="directory-arrow">${icon('arrow')}</span></a>`;
+      return `<a class="research-directory-row" href="${href(kind,id)}"><span class="directory-symbol">${kind==='teacher'?`<img src="${esc(item.photo)}" alt="">`:icon(item.icon||'network')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.name)}</h2>${kind==='direction'?`<span class="directory-badge">${official?'公开研究方向':'相关成果领域'}</span>`:''}</div><p>${esc(item.definition||item.subtitle||item.focus||item.title||'')}</p><div class="directory-meta"><span>${esc(people)}</span><span>${kind==='teacher'&&!item.papers.length?'官网公开资料':item.papers.length+' 篇收录成果'}</span></div></div><span class="directory-arrow">${icon('arrow')}</span></a>`;
     }).join(''):'<div class="directory-empty" role="status">没有找到相关内容，可以换一个关键词。</div>';
   }
   function directoryDocument() {
