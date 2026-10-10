@@ -54,25 +54,23 @@ test('growth sidebar selects the deep-linked section, preserves root scope and e
   } finally { await w.happyDOM.abort(); }
 });
 
-test('original postgraduate and career documents stay available without a configured growth space', async () => {
+test('only visible postgraduate and career guides render, hidden guides keep their documents out of the entry grid', async () => {
   const w = await render('/growth', [], { loading: true });
   try {
     const cards = [...w.document.querySelectorAll('.guide-card')];
-    assert.equal(cards.length, 4);
-    assert.equal(cards[1].getAttribute('href'), '/growth/postgraduate');
-    assert.equal(cards[2].getAttribute('href'), '/growth/career');
-    assert.equal(cards[0].getAttribute('aria-disabled'), 'true');
-    assert.equal(cards[3].getAttribute('aria-disabled'), 'true');
+    assert.equal(cards.length, 2);
+    assert.equal(cards[0].getAttribute('href'), '/growth/postgraduate');
+    assert.equal(cards[1].getAttribute('href'), '/growth/career');
   } finally { await w.happyDOM.abort(); }
 });
 
-test('native study and campus guides use their document space and additional postgraduate guides remain reachable', async () => {
+test('hidden study and campus guides stay hidden while additional postgraduate guides remain reachable', async () => {
   const w = await render('/growth', [page('study-doc', 'study', { spaceId: 'child-space' }), page('campus-doc', 'campus'), page('old-postgraduate', 'postgraduate')]);
   try {
     const cards = [...w.document.querySelectorAll('.guide-card')];
-    assert.equal(cards[0].getAttribute('href'), '/space/child-space/page/study-doc');
-    assert.equal(cards[3].getAttribute('href'), '/space/growth-root/page/campus-doc');
-    assert.equal(cards[1].getAttribute('href'), '/growth/postgraduate');
+    assert.deepEqual(cards.map(card => card.getAttribute('href')), ['/growth/postgraduate', '/growth/career']);
+    assert.equal(w.document.body.textContent.includes('学习经验'), false);
+    assert.equal(w.document.body.textContent.includes('校园成长'), false);
     assert.equal(w.document.querySelector('.guide-card__additional a')?.getAttribute('href'), '/space/growth-root/page/old-postgraduate');
   } finally { await w.happyDOM.abort(); }
 });
