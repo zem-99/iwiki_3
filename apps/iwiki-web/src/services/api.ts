@@ -1,4 +1,4 @@
-import type { TopicComment, TopicCommentInput, QaQuestion, QaDirectory, QaGuide, ResearchModuleId, ResearchModuleResponse } from '../types/qa';
+import type { TopicComment, TopicCommentInput, QaQuestion, ResearchModuleId, ResearchModuleResponse } from '../types/qa';
 import type { CommentType } from '../types/comment';
 import type { PlazaQuery, PlazaResult } from '../types/course-resources';
 import type { Course, Grade, Teacher, CourseDetail, CourseContext, LibraryDto, LibraryConfig, CourseSearchResult, ResourceInput, Resource, RegisterInput, RegisterResult, CoursePatch, ResourcePatch, ModuleError, ResourceReport, HistorySummary } from '../types/course-resources';
@@ -681,9 +681,9 @@ export const api = {
     );
   },
 
-  getQaQuestions(options?: { q?: string; status?: 'all'|'open'|'answered'; limit?: number; offset?: number; theme?: string; group?: string; scene?: string }) {
+  getQaQuestions(options?: { q?: string; status?: 'all'|'open'|'answered'; limit?: number; offset?: number }) {
     const query=options ? '?'+new URLSearchParams(Object.entries(options).map(([key,value])=>[key,String(value)])).toString() : '';
-    return request<{ questions: QaQuestion[]; total?: number; limit: number; offset?: number; directory?: QaDirectory; guides?: QaGuide[] }>('/qa/questions'+query);
+    return request<{ questions: QaQuestion[]; total?: number; limit: number; offset?: number }>('/qa/questions'+query);
   },
   getTopicDiscussions(topic: string) { return request<{ comments: TopicComment[] }>(`/topics/${encodeURIComponent(topic)}/discussions`); },
   getResearchModule(module: ResearchModuleId) { return request<ResearchModuleResponse>(`/topics/research/modules/${encodeURIComponent(module)}`); },

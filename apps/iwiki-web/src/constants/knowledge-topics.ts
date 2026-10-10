@@ -5,7 +5,7 @@ export function normalizeTopicHash(topic: KnowledgeTopic, value: unknown): strin
   const fallback = topic === 'research' ? '#/directions' : '#top';
   if (typeof value !== 'string' || value.length > 500) return fallback;
   const pattern = topic === 'research'
-    ? /^#\/(?:(?:directions|teachers|meetings|groups|projects|competitions|teams|admin-settings)|(?:direction|teacher|paper|course)\/[a-zA-Z0-9_.%~-]+(?:\?comment=[a-zA-Z0-9_.%~-]+)?)$/
+    ? /^#\/(?:(?:directions|teachers|meetings|groups|materials)|(?:direction|teacher|paper|course)\/[a-zA-Z0-9_.%~-]+(?:\?comment=[a-zA-Z0-9_.%~-]+)?)$/
     : /^#[a-zA-Z][a-zA-Z0-9_-]*$/;
   return pattern.test(value) ? value : fallback;
 }

@@ -1,0 +1,3675 @@
+{
+  "title": "院长导员说",
+  "description": "把值得留下的分享，整理成随时能查的生活与成长指南。",
+  "updatedAt": "2026-10-10",
+  "authors": [
+    {
+      "name": "十栖",
+      "avatar": "https://image.ssemarket.cn/i/images/2026/09/09/6b852aba-2a97-45e4-82e6-a22e09091419.jpg"
+    },
+    {
+      "name": "yxsu",
+      "avatar": "https://image.ssemarket.cn/i/images/2026/09/09/30086b11-d330-47a2-b0fb-14fddf987486.png"
+    }
+  ],
+  "topics": [
+    {
+      "id": "drinks",
+      "title": "奶茶星人的饮品清单",
+      "category": "吃好喝好",
+      "description": "把四期推荐放在一起，找到喜欢的口味与点单方式。",
+      "symbol": "茶",
+      "accent": "rose",
+      "kind": "list",
+      "intro": "十栖喜欢奶茶、鲜奶茶、果茶与柠檬茶，整体偏好少甜，通常点三分糖或不另外加糖。以下保留每款的具体建议和不同口味，按自己的喜好选就好。",
+      "notices": [
+        "限定款、门店供应与价格均为当时分享，是否在售请以门店为准。"
+      ],
+      "sources": [
+        1834,
+        1840,
+        4957,
+        6724
+      ],
+      "entries": [
+        {
+          "id": "drink-1",
+          "name": "蜜雪冰城",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶"
+          ],
+          "sections": [
+            {
+              "text": "奶茶届的“二元店”，伟大无需多言。只是不超过10块钱的价格，需要自动降低期待值。推荐茉莉奶绿+珍珠（我真的喝了很多次），还有棒打鲜橙（解渴解腻）。ps.柠檬芦荟下架了，心碎。",
+              "source": {
+                "postId": 1834,
+                "kind": "post",
+                "recordId": 1834,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家安利喝的啦1.0",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-2",
+          "name": "一点点",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶"
+          ],
+          "sections": [
+            {
+              "text": "老牌奶茶店，推一下冰淇淋红茶+波霸。",
+              "source": {
+                "postId": 1834,
+                "kind": "post",
+                "recordId": 1834,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家安利喝的啦1.0",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            },
+            {
+              "text": "四季奶青，很朴实的好喝",
+              "source": {
+                "postId": 4957,
+                "kind": "post",
+                "recordId": 4957,
+                "date": "2026-05-25",
+                "label": "奶茶星人来给大家推荐喝的啦 3.0",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ],
+          "notes": [
+            {
+              "label": "同学补充",
+              "text": "一点点的冰淇淋红茶真的超好喝🤤",
+              "source": {
+                "postId": 1834,
+                "kind": "comment",
+                "recordId": 4771,
+                "date": "2025-03-01",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            },
+            {
+              "label": "门店反馈",
+              "text": "不过唐家一黑黑的冰淇淋出品感觉很不稳定（指甜度）",
+              "source": {
+                "postId": 4957,
+                "kind": "reply",
+                "recordId": 9361,
+                "date": "2026-05-26",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ]
+        },
+        {
+          "id": "drink-3",
+          "name": "古茗",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶",
+            "果茶与果乳茶"
+          ],
+          "sections": [
+            {
+              "text": "布蕾脆脆鲜奶芙不错，最近经常点的红岩咸奶茶下架了，不知道还会不会回归。",
+              "source": {
+                "postId": 1834,
+                "kind": "post",
+                "recordId": 1834,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家安利喝的啦1.0",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            },
+            {
+              "text": "春橙山茶，橙子味融合得比较好",
+              "source": {
+                "postId": 4957,
+                "kind": "post",
+                "recordId": 4957,
+                "date": "2026-05-25",
+                "label": "奶茶星人来给大家推荐喝的啦 3.0",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ],
+          "notes": [
+            {
+              "label": "门店反馈",
+              "text": "2026 年 5 月有同学反馈槿园的古茗门店已不在，当前情况未核实。",
+              "source": {
+                "postId": 4957,
+                "kind": "comment",
+                "recordId": 13381,
+                "date": "2026-05-26",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ]
+        },
+        {
+          "id": "drink-4",
+          "name": "茶百道",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶"
+          ],
+          "sections": [
+            {
+              "text": "能接受黄豆粉的请都去试试豆乳玉麒麟。",
+              "source": {
+                "postId": 1834,
+                "kind": "post",
+                "recordId": 1834,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家安利喝的啦1.0",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            },
+            {
+              "text": "双球冰淇淋红茶，跟一点点的那款差不多，相比之下还是一点点更经典",
+              "source": {
+                "postId": 4957,
+                "kind": "post",
+                "recordId": 4957,
+                "date": "2026-05-25",
+                "label": "奶茶星人来给大家推荐喝的啦 3.0",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ],
+          "notes": [
+            {
+              "label": "同学补充",
+              "text": "豆乳玉麒麟好喝的🤓",
+              "source": {
+                "postId": 1834,
+                "kind": "comment",
+                "recordId": 4773,
+                "date": "2025-03-01",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            }
+          ]
+        },
+        {
+          "id": "drink-5",
+          "name": "ARTEASG",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶"
+          ],
+          "sections": [
+            {
+              "text": "轻云锡兰红茶，不是那种很重很浓的红茶底。",
+              "source": {
+                "postId": 1834,
+                "kind": "post",
+                "recordId": 1834,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家安利喝的啦1.0",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-6",
+          "name": "茉莉奶白",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶"
+          ],
+          "sections": [
+            {
+              "text": "茉莉熔岩榛巧+珍珠，这杯偏甜但真的好喝！",
+              "source": {
+                "postId": 1834,
+                "kind": "post",
+                "recordId": 1834,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家安利喝的啦1.0",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            },
+            {
+              "text": "开心果茉莉椰，主要是我喜欢开心果酱，茶底口味是清新挂的",
+              "source": {
+                "postId": 4957,
+                "kind": "post",
+                "recordId": 4957,
+                "date": "2026-05-25",
+                "label": "奶茶星人来给大家推荐喝的啦 3.0",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-7",
+          "name": "煲珠公",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶"
+          ],
+          "sections": [
+            {
+              "text": "招牌的红糖珍珠奶茶，这家店的珍珠口感跟其他店的都不一样。",
+              "source": {
+                "postId": 1834,
+                "kind": "post",
+                "recordId": 1834,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家安利喝的啦1.0",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            },
+            {
+              "text": "木薯椰椰，首先你要喜欢木薯，其次这款齁甜，建议不加糖",
+              "source": {
+                "postId": 4957,
+                "kind": "post",
+                "recordId": 4957,
+                "date": "2026-05-25",
+                "label": "奶茶星人来给大家推荐喝的啦 3.0",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-8",
+          "name": "茶理宜世",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶",
+            "果茶与果乳茶"
+          ],
+          "sections": [
+            {
+              "text": "茶颜悦色山寨贵替版，我觉得是仿的最像的一家。郁郁幽兰、翠枝玉露、烟雨乌龙、莺莺（青提味）、开心鬼（这个算它家原创吧，奶油顶超好吃，但好像是冬季限定）",
+              "source": {
+                "postId": 1834,
+                "kind": "post",
+                "recordId": 1834,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家安利喝的啦1.0",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            },
+            {
+              "text": "①奇遇玫珑和初梦玫珑，前者是蜜瓜味，后者是荔枝味，都是最近的新品；②轻芝明前龙井，平时会喝茶的应该会喜欢",
+              "source": {
+                "postId": 4957,
+                "kind": "post",
+                "recordId": 4957,
+                "date": "2026-05-25",
+                "label": "奶茶星人来给大家推荐喝的啦 3.0",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            },
+            {
+              "text": "最近出的五星好苹和柚儿圆都正常。",
+              "source": {
+                "postId": 6724,
+                "kind": "post",
+                "recordId": 6724,
+                "date": "2026-10-10",
+                "label": "奶茶星人来推荐喝的啦4.0",
+                "url": "https://ssemarket.cn/new/postdetail/6724"
+              }
+            }
+          ],
+          "notes": [
+            {
+              "label": "点单答疑",
+              "text": "跟它家奶茶一贯的甜度差不多，平常喝正常糖这个就点少糖，平常不喜欢太甜这个就点半糖。",
+              "source": {
+                "postId": 4957,
+                "kind": "reply",
+                "recordId": 9347,
+                "date": "2026-05-26",
+                "label": "导员回复",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            },
+            {
+              "label": "门店反馈",
+              "text": "我也发现了，人才公寓那家只有荔枝新品，宝龙那家才有蜜瓜的",
+              "source": {
+                "postId": 4957,
+                "kind": "reply",
+                "recordId": 9350,
+                "date": "2026-05-26",
+                "label": "导员回复",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ]
+        },
+        {
+          "id": "drink-9",
+          "name": "霸王茶姬",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶"
+          ],
+          "sections": [
+            {
+              "text": "很多人推，我实在get不到不能加奶油顶不能加料的纯鲜奶茶的魅力，最经典的伯牙绝弦还行，下次我去试试新品玫瑰丛中。",
+              "source": {
+                "postId": 1834,
+                "kind": "post",
+                "recordId": 1834,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家安利喝的啦1.0",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            },
+            {
+              "text": "玫珑蜜瓜，夏季限定返场款",
+              "source": {
+                "postId": 4957,
+                "kind": "post",
+                "recordId": 4957,
+                "date": "2026-05-25",
+                "label": "奶茶星人来给大家推荐喝的啦 3.0",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-10",
+          "name": "83自然茶",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶"
+          ],
+          "sections": [
+            {
+              "text": "在中珠附近唐家古镇里，推推晨香牧场和茶花云雾。",
+              "source": {
+                "postId": 1834,
+                "kind": "post",
+                "recordId": 1834,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家安利喝的啦1.0",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            },
+            {
+              "text": "脆饼蛋糕奶茶，很甜但不腻，不加粉粿、微糖比较好喝",
+              "source": {
+                "postId": 4957,
+                "kind": "post",
+                "recordId": 4957,
+                "date": "2026-05-25",
+                "label": "奶茶星人来给大家推荐喝的啦 3.0",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            },
+            {
+              "text": "青森蜜瓜把燕麦奶换成鲜牛奶，就变成清甜的蜜瓜味鲜奶茶。",
+              "source": {
+                "postId": 6724,
+                "kind": "post",
+                "recordId": 6724,
+                "date": "2026-10-10",
+                "label": "奶茶星人来推荐喝的啦4.0",
+                "url": "https://ssemarket.cn/new/postdetail/6724"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-11",
+          "name": "爷茶",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶"
+          ],
+          "sections": [
+            {
+              "text": "在中大东校附近gogo商场里，海盐焙茶good。",
+              "source": {
+                "postId": 1834,
+                "kind": "post",
+                "recordId": 1834,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家安利喝的啦1.0",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-12",
+          "name": "茶月山",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶",
+            "果茶与果乳茶"
+          ],
+          "sections": [
+            {
+              "text": "清心丸单丛奶茶，加的小丸子比较特别。",
+              "source": {
+                "postId": 1834,
+                "kind": "post",
+                "recordId": 1834,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家安利喝的啦1.0",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            },
+            {
+              "text": "奶油苹果鸭屎香，好喝好喝好喝，爱苹果味的请务必试试；解构苹果，里面有一整颗苹果夹着果冻，苹果好吃，整体喝起来就还行。",
+              "source": {
+                "postId": 6724,
+                "kind": "post",
+                "recordId": 6724,
+                "date": "2026-10-10",
+                "label": "奶茶星人来推荐喝的啦4.0",
+                "url": "https://ssemarket.cn/new/postdetail/6724"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-13",
+          "name": "喜茶",
+          "group": "饮品推荐",
+          "tags": [
+            "果茶与果乳茶",
+            "奶茶与鲜奶茶"
+          ],
+          "sections": [
+            {
+              "text": "怀念没降价前的喜茶，那时候虽然28或者32一杯，但真的有很多让人惊艳的品，现在就泯然众店了。喜柿多多（能接受柿子的请喝）、多肉桃李、多肉葡萄、多肉青提、芒芒甘露……降价版也都还行。",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            },
+            {
+              "text": "提拉米苏英红、牦牛乳恰安莫、芝士咸酪藏茶，它家近期的奶茶新品是配得上“灵感之茶”的title的",
+              "source": {
+                "postId": 4957,
+                "kind": "post",
+                "recordId": 4957,
+                "date": "2026-05-25",
+                "label": "奶茶星人来给大家推荐喝的啦 3.0",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-14",
+          "name": "爷爷不泡茶",
+          "group": "饮品推荐",
+          "tags": [
+            "果茶与果乳茶",
+            "柠檬茶"
+          ],
+          "sections": [
+            {
+              "text": "单推荔枝冰酿。",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            },
+            {
+              "text": "兰香青柠，有点类似茶颜家族里古德莫柠的品",
+              "source": {
+                "postId": 4957,
+                "kind": "post",
+                "recordId": 4957,
+                "date": "2026-05-25",
+                "label": "奶茶星人来给大家推荐喝的啦 3.0",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-15",
+          "name": "宝藏绿洲",
+          "group": "饮品推荐",
+          "tags": [
+            "果茶与果乳茶"
+          ],
+          "sections": [
+            {
+              "text": "这家店主要是每一杯都长得很好看，要说很好喝倒没有，浅推斑斓葡萄。",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ],
+          "notes": [
+            {
+              "label": "同学补充",
+              "text": "同学补充推荐宝藏绿洲的薄荷巧克力；楼中楼纠正了店名。",
+              "source": {
+                "postId": 1840,
+                "kind": "comment",
+                "recordId": 4787,
+                "date": "2025-03-01",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            },
+            {
+              "label": "导员补充",
+              "text": "导员表示会尝试同学补充的薄荷巧克力；该回复不代表已经品尝推荐。",
+              "source": {
+                "postId": 1840,
+                "kind": "reply",
+                "recordId": 2717,
+                "date": "2025-03-01",
+                "label": "导员回复",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ]
+        },
+        {
+          "id": "drink-16",
+          "name": "茉酸奶",
+          "group": "饮品推荐",
+          "tags": [
+            "果茶与果乳茶"
+          ],
+          "sections": [
+            {
+              "text": "主推款巴旦木牛油果酸奶奶昔是不错的，但这家店的定价很高，优惠价都接近30，不是很喜欢牛油果的话没必要去试。",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-17",
+          "name": "森林子",
+          "group": "饮品推荐",
+          "tags": [
+            "果茶与果乳茶"
+          ],
+          "sections": [
+            {
+              "text": "读书时很爱喝的一家店，定位我觉得是比喜茶便宜但又水果品质还不错的果茶，可以试一下芝士黑提、芝士西瓜、多肉葡萄果茶（如果还在架上）。",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-18",
+          "name": "满忆糖水",
+          "group": "饮品推荐",
+          "tags": [
+            "果茶与果乳茶"
+          ],
+          "sections": [
+            {
+              "text": "中珠校园里就有，也是性价比比较高、水果品质ok的一家店，单推芒果麻薯鲜奶芙不加麻薯。",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-19",
+          "name": "丘大叔",
+          "group": "饮品推荐",
+          "tags": [
+            "柠檬茶"
+          ],
+          "sections": [
+            {
+              "text": "个人觉得是柠檬茶届的top，雨林茉莉和烟雨龙井柠檬茶是常规的好喝，胭脂有石榴味，好喝！（个人很喜欢，特定时节才会上）。",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-20",
+          "name": "LINLEE邻里",
+          "group": "饮品推荐",
+          "tags": [
+            "柠檬茶"
+          ],
+          "sections": [
+            {
+              "text": "单推西瓜冰柠茶。",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-21",
+          "name": "茶救星球",
+          "group": "饮品推荐",
+          "tags": [
+            "柠檬茶"
+          ],
+          "sections": [
+            {
+              "text": "招牌是苦瓜柠檬茶，算特色吧。",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-22",
+          "name": "周容记",
+          "group": "饮品推荐",
+          "tags": [
+            "柠檬茶"
+          ],
+          "sections": [
+            {
+              "text": "梅子柠绿还行，这家店很粤式，一种很健康的味道。",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-23",
+          "name": "泰有feel",
+          "group": "饮品推荐",
+          "tags": [
+            "柠檬茶"
+          ],
+          "sections": [
+            {
+              "text": "在中大东校附近的贝岗一条街，我会永远想念柠檬利宾纳。",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-24",
+          "name": "瑞幸",
+          "group": "饮品推荐",
+          "tags": [
+            "咖啡与其他"
+          ],
+          "sections": [
+            {
+              "text": "其实我很不爱喝咖啡，但有时候确实需要它提神+每周都有9.9，所以我点瑞幸一般都是点水果味拿铁或者它家新出的轻乳茶，大冻梨拿铁、西瓜拿铁、青提拿铁、青苹果拿铁、轻轻茉莉……",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-25",
+          "name": "奈雪的茶",
+          "group": "饮品推荐",
+          "tags": [
+            "咖啡与其他"
+          ],
+          "sections": [
+            {
+              "text": "把奈雪放这里是因为我觉得它家饮料没有哪款是好喝的，但是店里的蛋糕甜品欧包确实不错。",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-26",
+          "name": "阿嬷手作",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶",
+            "果茶与果乳茶"
+          ],
+          "sections": [
+            {
+              "text": "① 斯里兰卡奶茶，我点了很多很多次，完全唯粉；②玉菇甜瓜，喜茶巅峰期的果茶水平",
+              "source": {
+                "postId": 4957,
+                "kind": "post",
+                "recordId": 4957,
+                "date": "2026-05-25",
+                "label": "奶茶星人来给大家推荐喝的啦 3.0",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ],
+          "notes": [
+            {
+              "label": "同学补充",
+              "text": "同学在 1.0 评论中补充推荐阿嬷手作；之后导员在 3.0 正文中加入了亲自喝过的推荐。",
+              "source": {
+                "postId": 1834,
+                "kind": "comment",
+                "recordId": 4775,
+                "date": "2025-03-01",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/1834"
+              }
+            },
+            {
+              "label": "同学补充",
+              "text": "超爱阿嬷的斯里兰卡😍",
+              "source": {
+                "postId": 4957,
+                "kind": "comment",
+                "recordId": 13380,
+                "date": "2026-05-25",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ]
+        },
+        {
+          "id": "drink-27",
+          "name": "初茶",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶"
+          ],
+          "sections": [
+            {
+              "text": "海盐冰茶，像东校爷茶家海盐焙茶的代餐",
+              "source": {
+                "postId": 4957,
+                "kind": "post",
+                "recordId": 4957,
+                "date": "2026-05-25",
+                "label": "奶茶星人来给大家推荐喝的啦 3.0",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-28",
+          "name": "东方墨兰",
+          "group": "饮品推荐",
+          "tags": [
+            "果茶与果乳茶"
+          ],
+          "sections": [
+            {
+              "text": "西州甜瓜，这几家蜜瓜味的都差不多",
+              "source": {
+                "postId": 4957,
+                "kind": "post",
+                "recordId": 4957,
+                "date": "2026-05-25",
+                "label": "奶茶星人来给大家推荐喝的啦 3.0",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-29",
+          "name": "三号椰",
+          "group": "饮品推荐",
+          "tags": [
+            "果茶与果乳茶",
+            "咖啡与其他"
+          ],
+          "sections": [
+            {
+              "text": "开心果椰子糖，挺接近原生椰子水的味道，开心果酱很香；冰椰柿子和红柿炒冰，最近的新品，椰子和柿子融合得不错，没记错的话两杯都有椰肉丁（yummy），后者是吃一杯冰。",
+              "source": {
+                "postId": 6724,
+                "kind": "post",
+                "recordId": 6724,
+                "date": "2026-10-10",
+                "label": "奶茶星人来推荐喝的啦4.0",
+                "url": "https://ssemarket.cn/new/postdetail/6724"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-30",
+          "name": "JPG",
+          "group": "饮品推荐",
+          "tags": [
+            "咖啡与其他"
+          ],
+          "sections": [
+            {
+              "text": "我不爱喝咖啡，它家做出了一种咖啡饮料的感觉，茉莉冷萃、青青椰都不错，已爱上。",
+              "source": {
+                "postId": 6724,
+                "kind": "post",
+                "recordId": 6724,
+                "date": "2026-10-10",
+                "label": "奶茶星人来推荐喝的啦4.0",
+                "url": "https://ssemarket.cn/new/postdetail/6724"
+              }
+            }
+          ],
+          "notes": [
+            {
+              "label": "同学补充",
+              "text": "JPG的茉莉冷萃！！！我也超爱😍",
+              "source": {
+                "postId": 6724,
+                "kind": "comment",
+                "recordId": 17565,
+                "date": "2026-10-10",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/6724"
+              }
+            }
+          ]
+        },
+        {
+          "id": "drink-31",
+          "name": "小红帽咖啡",
+          "group": "饮品推荐",
+          "tags": [
+            "咖啡与其他"
+          ],
+          "sections": [
+            {
+              "text": "推荐它主要是能送校内送外卖，栀子花梨香拿铁ok。",
+              "source": {
+                "postId": 6724,
+                "kind": "post",
+                "recordId": 6724,
+                "date": "2026-10-10",
+                "label": "奶茶星人来推荐喝的啦4.0",
+                "url": "https://ssemarket.cn/new/postdetail/6724"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-32",
+          "name": "茶颜悦色",
+          "group": "饮品推荐",
+          "tags": [
+            "奶茶与鲜奶茶",
+            "果茶与果乳茶"
+          ],
+          "sections": [
+            {
+              "text": "忌廉篇：最经典的幽兰拿铁（有奶油顶）；沫泡篇：栀晓；果乳茶：惟有柚香如故、偷摘一颗梅、白雪戏少年；氮气冰茶：事事好结果（苹果）、生亦如夏花（杨梅）——它家时不时会出一些限定，就不放这了，广州出的葡萄系列我还没试过，改天去品鉴一下。",
+              "source": {
+                "postId": 6724,
+                "kind": "post",
+                "recordId": 6724,
+                "date": "2026-10-10",
+                "label": "奶茶星人来推荐喝的啦4.0",
+                "url": "https://ssemarket.cn/new/postdetail/6724"
+              }
+            }
+          ],
+          "notes": [
+            {
+              "label": "导员补充",
+              "text": "必须有！茶颜本家的话，沫泡篇的凤栖绿桂（估计下架了）、常驻款栀晓、最近上的岭南佳荔，忌廉篇最经典的幽兰拿铁、涓滴山丘篇的夏虫不语冰和不食人间烟火、冰茶篇的天天在向阳。",
+              "source": {
+                "postId": 4957,
+                "kind": "reply",
+                "recordId": 9387,
+                "date": "2026-05-28",
+                "label": "导员回复",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ]
+        },
+        {
+          "id": "drink-33",
+          "name": "古德墨柠",
+          "group": "饮品推荐",
+          "tags": [
+            "柠檬茶",
+            "咖啡与其他"
+          ],
+          "sections": [
+            {
+              "text": "我喜欢争渡争渡，还有16:00后夜酒系列的倒满倒满（含酒精，但选酒精含量最低的话其实没啥酒味）。",
+              "source": {
+                "postId": 6724,
+                "kind": "post",
+                "recordId": 6724,
+                "date": "2026-10-10",
+                "label": "奶茶星人来推荐喝的啦4.0",
+                "url": "https://ssemarket.cn/new/postdetail/6724"
+              }
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "drink-taste",
+          "name": "茶话弄与淡马茶坊",
+          "group": "口味分歧",
+          "tags": [
+            "口味分歧"
+          ],
+          "sections": [
+            {
+              "text": "别的店可能是偶尔有几款会踩雷，但茶话弄和淡马茶坊，我觉得是整家店都不行。——也有好几个朋友跟我说茶话弄好喝，但我给过它四五次机会（不同款），我个人觉得都不好喝（主要原因是奶味很重，跟茶底融合的不好，混在一起各过各的），当然每个人口味不一样，好奇的同学可以去试一试。",
+              "source": {
+                "postId": 1840,
+                "kind": "post",
+                "recordId": 1840,
+                "date": "2025-03-01",
+                "label": "奶茶星人来给大家推荐喝的啦2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ],
+          "notes": [
+            {
+              "label": "不同口味",
+              "text": "有同学喜欢茶话弄的桂花引，同时觉得其他款一般。口味体验存在分歧。",
+              "source": {
+                "postId": 1840,
+                "kind": "comment",
+                "recordId": 4787,
+                "date": "2025-03-01",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/1840"
+              }
+            }
+          ]
+        },
+        {
+          "id": "drink-student-comebuy",
+          "name": "COMEBUY",
+          "group": "同学补充",
+          "tags": [
+            "同学补充"
+          ],
+          "sections": [],
+          "notes": [
+            {
+              "label": "同学补充",
+              "text": "有同学在评论中补充喜欢 COMEBUY，未列具体推荐款。",
+              "source": {
+                "postId": 4957,
+                "kind": "comment",
+                "recordId": 13385,
+                "date": "2026-05-26",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ]
+        },
+        {
+          "id": "drink-student-shanye",
+          "name": "山野",
+          "group": "同学补充",
+          "tags": [
+            "同学补充",
+            "口味分歧"
+          ],
+          "sections": [],
+          "notes": [
+            {
+              "label": "同学补充",
+              "text": "我是山野的忠实粉丝，便宜又好喝",
+              "source": {
+                "postId": 4957,
+                "kind": "comment",
+                "recordId": 13386,
+                "date": "2026-05-26",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            },
+            {
+              "label": "不同口味",
+              "text": "这家喝过，我觉得奶茶对我来说有点太甜了",
+              "source": {
+                "postId": 4957,
+                "kind": "reply",
+                "recordId": 9351,
+                "date": "2026-05-26",
+                "label": "导员回复",
+                "url": "https://ssemarket.cn/new/postdetail/4957"
+              }
+            }
+          ]
+        }
+      ],
+      "qa": [
+        {
+          "question": "初梦玫珑怎么选糖度？",
+          "answer": "导员在 2026 年 5 月回复：平常喝正常糖的可选少糖，平常不喜欢太甜的可选半糖。不同产品和个人口味仍有差异。",
+          "source": {
+            "postId": 4957,
+            "kind": "reply",
+            "recordId": 9347,
+            "date": "2026-05-26",
+            "label": "导员回复",
+            "url": "https://ssemarket.cn/new/postdetail/4957"
+          }
+        },
+        {
+          "question": "为什么不同门店找不到同一款？",
+          "answer": "导员当时也发现了门店供应差异，例如人才公寓门店与宝龙门店的新品不同。原帖的门店信息是历史反馈，点单时再确认。",
+          "source": {
+            "postId": 4957,
+            "kind": "reply",
+            "recordId": 9350,
+            "date": "2026-05-26",
+            "label": "导员回复",
+            "url": "https://ssemarket.cn/new/postdetail/4957"
+          }
+        }
+      ],
+      "unanswered": []
+    },
+    {
+      "id": "zhuhai",
+      "title": "珠海校区周边吃什么",
+      "category": "吃好喝好",
+      "description": "唐家、校区附近与稍远一些的店，两个版本一次看。",
+      "symbol": "食",
+      "accent": "amber",
+      "kind": "list",
+      "intro": "这份清单来自十栖的个人探店体验。推荐菜、适合场景和同学的补充放在同一处，保留不同口味与价格感受。",
+      "notices": [
+        "店铺与产品可能变化；价格评价是当时的个人体验，具体营业和消费情况请自行确认。"
+      ],
+      "sources": [
+        669,
+        4640
+      ],
+      "entries": [
+        {
+          "id": "food-669-1",
+          "name": "和记菜馆",
+          "group": "唐家古镇",
+          "regions": [
+            "唐家古镇"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "焖鸭、叉烧、陈皮排骨…都好吃",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "唐家古镇"
+            }
+          ],
+          "notes": [
+            {
+              "label": "同学补充",
+              "text": "和记菜馆的叉烧真的好吃😍",
+              "source": {
+                "postId": 669,
+                "kind": "comment",
+                "recordId": 1057,
+                "date": "2024-10-12",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              }
+            }
+          ]
+        },
+        {
+          "id": "food-669-2",
+          "name": "白马烤鱼",
+          "group": "唐家古镇",
+          "regions": [
+            "唐家古镇"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "烤鱼一般牛蛙不错",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "唐家古镇"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-3",
+          "name": "明达农庄",
+          "group": "唐家古镇",
+          "regions": [
+            "唐家古镇"
+          ],
+          "tags": [
+            "聚餐"
+          ],
+          "sections": [
+            {
+              "text": "适合聚餐，推荐招牌黑豆腐、紫苏排骨",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "唐家古镇"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-4",
+          "name": "卷屋寿司",
+          "group": "唐家古镇",
+          "regions": [
+            "唐家古镇"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "牛油果炸虾卷、芒果卷、taco都还行",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "唐家古镇"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-5",
+          "name": "诸觅",
+          "group": "唐家古镇",
+          "regions": [
+            "唐家古镇"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "荔枝冰yyds",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "唐家古镇"
+            }
+          ],
+          "notes": [
+            {
+              "label": "时效提醒",
+              "text": "2025-11-18 有同学反馈店铺停业，翌日导员回应。当前经营状态未核实。",
+              "source": {
+                "postId": 669,
+                "kind": "comment",
+                "recordId": 11032,
+                "date": "2025-11-18",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              }
+            }
+          ],
+          "warning": "曾有停业反馈 · 当前状态未核实"
+        },
+        {
+          "id": "food-669-6",
+          "name": "伟记",
+          "group": "校门附近（分不清哪个门）",
+          "regions": [
+            "校门附近（分不清哪个门）"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "在鸡山村，请点蟹皇鸡煲",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "校门附近（分不清哪个门）"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-7",
+          "name": "老铁干锅",
+          "group": "校门附近（分不清哪个门）",
+          "regions": [
+            "校门附近（分不清哪个门）"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "各方面都正常",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "校门附近（分不清哪个门）"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-8",
+          "name": "边山间野",
+          "group": "校门附近（分不清哪个门）",
+          "regions": [
+            "校门附近（分不清哪个门）"
+          ],
+          "tags": [
+            "简餐"
+          ],
+          "sections": [
+            {
+              "text": "简餐，装修好看，味道过得去",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "校门附近（分不清哪个门）"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-9",
+          "name": "小月简餐",
+          "group": "校门附近（分不清哪个门）",
+          "regions": [
+            "校门附近（分不清哪个门）"
+          ],
+          "tags": [
+            "简餐"
+          ],
+          "sections": [
+            {
+              "text": "比边山好吃一点，但要认准开门时间",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "校门附近（分不清哪个门）"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-10",
+          "name": "秘密海",
+          "group": "校门附近（分不清哪个门）",
+          "regions": [
+            "校门附近（分不清哪个门）"
+          ],
+          "tags": [
+            "简餐"
+          ],
+          "sections": [
+            {
+              "text": "简餐+1，猪扒包ok",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "校门附近（分不清哪个门）"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-11",
+          "name": "小金勺",
+          "group": "校门附近（分不清哪个门）",
+          "regions": [
+            "校门附近（分不清哪个门）"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "比较正宗的湘菜",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "校门附近（分不清哪个门）"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-12",
+          "name": "湘水家宴",
+          "group": "离学校有点距离",
+          "regions": [
+            "离学校有点距离"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "还是湘菜",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "离学校有点距离"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-13",
+          "name": "上菜呷饭",
+          "group": "离学校有点距离",
+          "regions": [
+            "离学校有点距离"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "不管到哪里都可以选择湘菜",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "离学校有点距离"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-14",
+          "name": "缓归",
+          "group": "离学校有点距离",
+          "regions": [
+            "离学校有点距离"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "味道没踩过雷，但菜量比较少",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "离学校有点距离"
+            }
+          ],
+          "notes": [
+            {
+              "label": "同学补充",
+              "text": "有同学反馈店内价格偏高，当时点外卖可领券；金额与优惠仅供历史参考。",
+              "source": {
+                "postId": 669,
+                "kind": "comment",
+                "recordId": 1054,
+                "date": "2024-10-12",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              }
+            },
+            {
+              "label": "导员补充",
+              "text": "我也经常点它家外卖hh  去店里吃会更贵点",
+              "source": {
+                "postId": 669,
+                "kind": "reply",
+                "recordId": 493,
+                "date": "2024-10-12",
+                "label": "导员回复",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              }
+            }
+          ]
+        },
+        {
+          "id": "food-669-15",
+          "name": "不赖咖啡",
+          "group": "离学校有点距离",
+          "regions": [
+            "离学校有点距离"
+          ],
+          "tags": [
+            "简餐"
+          ],
+          "sections": [
+            {
+              "text": "网红简餐店，味道对得起价格，喜欢氛围感的可以去",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "离学校有点距离"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-16",
+          "name": "四斤烤肉",
+          "group": "离学校有点距离",
+          "regions": [
+            "离学校有点距离"
+          ],
+          "tags": [
+            "烤肉"
+          ],
+          "sections": [
+            {
+              "text": "安利！带了几波朋友去吃，都说好评",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "离学校有点距离"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-17",
+          "name": "入火烤肉",
+          "group": "离学校有点距离",
+          "regions": [
+            "离学校有点距离"
+          ],
+          "tags": [
+            "烤肉"
+          ],
+          "sections": [
+            {
+              "text": "味道过关，会员日去吃划算，优势是离学校更近",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "离学校有点距离"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-669-18",
+          "name": "品稻",
+          "group": "离学校有点距离",
+          "regions": [
+            "离学校有点距离"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "融合菜馆，啥菜系都沾点",
+              "source": {
+                "postId": 669,
+                "kind": "post",
+                "recordId": 669,
+                "date": "2024-10-12",
+                "label": "浅推一下中珠附近能吃的店（没错又是我）",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              },
+              "region": "离学校有点距离"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-4640-19",
+          "name": "唐家三公子",
+          "group": "更多珠海推荐 · 区域待补充",
+          "regions": [
+            "更多珠海推荐 · 区域待补充"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "鸡煲good！走地煽鸡吃起来感觉肉质嫩嫩的又带点脆",
+              "source": {
+                "postId": 4640,
+                "kind": "post",
+                "recordId": 4640,
+                "date": "2026-04-08",
+                "label": "浅推中珠附近个人觉得能吃的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              },
+              "region": "更多珠海推荐 · 区域待补充"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-4640-20",
+          "name": "满满家大排档",
+          "group": "更多珠海推荐 · 区域待补充",
+          "regions": [
+            "更多珠海推荐 · 区域待补充"
+          ],
+          "tags": [
+            "夜宵"
+          ],
+          "sections": [
+            {
+              "text": "小龙虾和牛蛙都不错，适合大夏天去吃夜宵",
+              "source": {
+                "postId": 4640,
+                "kind": "post",
+                "recordId": 4640,
+                "date": "2026-04-08",
+                "label": "浅推中珠附近个人觉得能吃的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              },
+              "region": "更多珠海推荐 · 区域待补充"
+            }
+          ],
+          "notes": [
+            {
+              "label": "同学补充",
+              "text": "满满家小龙虾的鸡公煲和猪油蛋炒饭很好吃",
+              "source": {
+                "postId": 4640,
+                "kind": "comment",
+                "recordId": 12692,
+                "date": "2026-04-09",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              }
+            }
+          ]
+        },
+        {
+          "id": "food-4640-21",
+          "name": "于氏哈尔滨烧烤",
+          "group": "更多珠海推荐 · 区域待补充",
+          "regions": [
+            "更多珠海推荐 · 区域待补充"
+          ],
+          "tags": [
+            "烧烤"
+          ],
+          "sections": [
+            {
+              "text": "没太多印象了，应该是好吃的",
+              "source": {
+                "postId": 4640,
+                "kind": "post",
+                "recordId": 4640,
+                "date": "2026-04-08",
+                "label": "浅推中珠附近个人觉得能吃的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              },
+              "region": "更多珠海推荐 · 区域待补充"
+            }
+          ],
+          "notes": [
+            {
+              "label": "同学补充",
+              "text": "上上周去珠海刚好去吃了于氏！作为东北人觉得烧烤确实很正宗，尤其是那个烤牛肉，但是五花肉不太好吃。价格的话中等偏上，不过串的分量确实大",
+              "source": {
+                "postId": 4640,
+                "kind": "comment",
+                "recordId": 12689,
+                "date": "2026-04-09",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              }
+            },
+            {
+              "label": "导员补充",
+              "text": "嗯嗯我和朋友也觉得五花肉一般（想起来了），主要是太咸了。",
+              "source": {
+                "postId": 4640,
+                "kind": "reply",
+                "recordId": 8806,
+                "date": "2026-04-09",
+                "label": "导员回复",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              }
+            }
+          ]
+        },
+        {
+          "id": "food-4640-22",
+          "name": "于氏老北京涮肉",
+          "group": "更多珠海推荐 · 区域待补充",
+          "regions": [
+            "更多珠海推荐 · 区域待补充"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "食材还算新鲜，我喜欢蘸麻酱",
+              "source": {
+                "postId": 4640,
+                "kind": "post",
+                "recordId": 4640,
+                "date": "2026-04-08",
+                "label": "浅推中珠附近个人觉得能吃的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              },
+              "region": "更多珠海推荐 · 区域待补充"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-4640-23",
+          "name": "潮牛欣",
+          "group": "更多珠海推荐 · 区域待补充",
+          "regions": [
+            "更多珠海推荐 · 区域待补充"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "没啥好说的，正常的牛肉火锅",
+              "source": {
+                "postId": 4640,
+                "kind": "post",
+                "recordId": 4640,
+                "date": "2026-04-08",
+                "label": "浅推中珠附近个人觉得能吃的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              },
+              "region": "更多珠海推荐 · 区域待补充"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-4640-24",
+          "name": "蛇平饭店",
+          "group": "更多珠海推荐 · 区域待补充",
+          "regions": [
+            "更多珠海推荐 · 区域待补充"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "老字号粤菜馆，主打性价比",
+              "source": {
+                "postId": 4640,
+                "kind": "post",
+                "recordId": 4640,
+                "date": "2026-04-08",
+                "label": "浅推中珠附近个人觉得能吃的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              },
+              "region": "更多珠海推荐 · 区域待补充"
+            }
+          ],
+          "notes": [
+            {
+              "label": "价格分歧",
+              "text": "蛇平饭店，好贵啊，吃粤菜还不如吃山房里顺德菜，又好吃比山房里便宜，虽说也只便宜一点点",
+              "source": {
+                "postId": 4640,
+                "kind": "comment",
+                "recordId": 12699,
+                "date": "2026-04-09",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              }
+            },
+            {
+              "label": "同学补充",
+              "text": "蛇平真的好贵。。。不过是好吃的，有个暗黑料理的生熟地煲蟹汤挺好喝",
+              "source": {
+                "postId": 4640,
+                "kind": "comment",
+                "recordId": 12727,
+                "date": "2026-04-10",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              }
+            },
+            {
+              "label": "点单补充",
+              "text": "蛇平点套餐我感觉还好，就是不点那些时令海鲜，粤菜的话我在1.0帖子里提过和记、明达等等，这两家便宜一些",
+              "source": {
+                "postId": 4640,
+                "kind": "reply",
+                "recordId": 8804,
+                "date": "2026-04-09",
+                "label": "导员回复",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              }
+            }
+          ]
+        },
+        {
+          "id": "food-4640-25",
+          "name": "唐家古法烧腊",
+          "group": "更多珠海推荐 · 区域待补充",
+          "regions": [
+            "更多珠海推荐 · 区域待补充"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "正常的烧腊",
+              "source": {
+                "postId": 4640,
+                "kind": "post",
+                "recordId": 4640,
+                "date": "2026-04-08",
+                "label": "浅推中珠附近个人觉得能吃的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              },
+              "region": "更多珠海推荐 · 区域待补充"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-4640-26",
+          "name": "甜心西餐",
+          "group": "更多珠海推荐 · 区域待补充",
+          "regions": [
+            "更多珠海推荐 · 区域待补充"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "不能说很好吃，就还可以吧，环境不错",
+              "source": {
+                "postId": 4640,
+                "kind": "post",
+                "recordId": 4640,
+                "date": "2026-04-08",
+                "label": "浅推中珠附近个人觉得能吃的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              },
+              "region": "更多珠海推荐 · 区域待补充"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-4640-27",
+          "name": "钵钵面",
+          "group": "更多珠海推荐 · 区域待补充",
+          "regions": [
+            "更多珠海推荐 · 区域待补充"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "头几次吃觉得很好吃，个人觉得牛筋＞牛肉",
+              "source": {
+                "postId": 4640,
+                "kind": "post",
+                "recordId": 4640,
+                "date": "2026-04-08",
+                "label": "浅推中珠附近个人觉得能吃的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              },
+              "region": "更多珠海推荐 · 区域待补充"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-4640-28",
+          "name": "徐记煲仔饭",
+          "group": "更多珠海推荐 · 区域待补充",
+          "regions": [
+            "更多珠海推荐 · 区域待补充"
+          ],
+          "tags": [
+            "一人食",
+            "外卖"
+          ],
+          "sections": [
+            {
+              "text": "适合一人食或者外卖，它家我最pick的一点是锅巴管够又很脆",
+              "source": {
+                "postId": 4640,
+                "kind": "post",
+                "recordId": 4640,
+                "date": "2026-04-08",
+                "label": "浅推中珠附近个人觉得能吃的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              },
+              "region": "更多珠海推荐 · 区域待补充"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-4640-29",
+          "name": "万藏烧肉屋",
+          "group": "更多珠海推荐 · 区域待补充",
+          "regions": [
+            "更多珠海推荐 · 区域待补充"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "一家小店，日式烧肉，性价比不错",
+              "source": {
+                "postId": 4640,
+                "kind": "post",
+                "recordId": 4640,
+                "date": "2026-04-08",
+                "label": "浅推中珠附近个人觉得能吃的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/4640"
+              },
+              "region": "更多珠海推荐 · 区域待补充"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "zhuhai-student-laoyouji",
+          "name": "老友记糖水",
+          "group": "同学补充 · 位置待核对",
+          "tags": [
+            "糖水"
+          ],
+          "sections": [],
+          "notes": [
+            {
+              "label": "同学补充",
+              "text": "喜欢吃老友记的糖水，这是本老广唯一一家会用分量大形容的糖水店",
+              "source": {
+                "postId": 669,
+                "kind": "comment",
+                "recordId": 1062,
+                "date": "2024-10-13",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/669"
+              }
+            }
+          ]
+        }
+      ],
+      "qa": [],
+      "unanswered": []
+    },
+    {
+      "id": "guangzhou",
+      "title": "广州吃什么",
+      "category": "吃好喝好",
+      "description": "南校周边与广州其他商圈合成一份清单，按区域找。",
+      "symbol": "食",
+      "accent": "teal",
+      "kind": "list",
+      "intro": "从南校各个校门到北京路、天河和陈家祠，把南校周边与广州其他区域的帖子放在同一份清单里。先选区域，再看看推荐菜和评论补充。",
+      "notices": [
+        "店铺与产品可能变化；价格评价是当时的个人体验，具体营业和消费情况请自行确认。"
+      ],
+      "sources": [
+        650,
+        685,
+        1563
+      ],
+      "entries": [
+        {
+          "id": "food-650-1",
+          "name": "卢家妈妈",
+          "group": "东门",
+          "regions": [
+            "东门"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "卢家妈妈（便宜大碗味道还行，对标萨莉亚）",
+              "source": {
+                "postId": 650,
+                "kind": "post",
+                "recordId": 650,
+                "date": "2024-10-10",
+                "label": "浅浅推荐一下南校附近能吃的店（仅代表个人口味）",
+                "url": "https://ssemarket.cn/new/postdetail/650"
+              },
+              "region": "东门"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-650-2",
+          "name": "海云台",
+          "group": "东门",
+          "regions": [
+            "东门"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "海云台（韩料，略远，推荐泡菜饼）",
+              "source": {
+                "postId": 650,
+                "kind": "post",
+                "recordId": 650,
+                "date": "2024-10-10",
+                "label": "浅浅推荐一下南校附近能吃的店（仅代表个人口味）",
+                "url": "https://ssemarket.cn/new/postdetail/650"
+              },
+              "region": "东门"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-650-3",
+          "name": "韩卷",
+          "group": "南门",
+          "regions": [
+            "南门"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "韩卷（韩料+1，拌饭还可以，主要是平价，但个人觉得没有海云台好吃）",
+              "source": {
+                "postId": 650,
+                "kind": "post",
+                "recordId": 650,
+                "date": "2024-10-10",
+                "label": "浅浅推荐一下南校附近能吃的店（仅代表个人口味）",
+                "url": "https://ssemarket.cn/new/postdetail/650"
+              },
+              "region": "南门"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-650-4",
+          "name": "美味多烧烤",
+          "group": "小北门",
+          "regions": [
+            "小北门"
+          ],
+          "tags": [
+            "聚餐",
+            "烧烤"
+          ],
+          "sections": [
+            {
+              "text": "美味多烧烤（聚餐冲冲，烤猪蹄yyds）",
+              "source": {
+                "postId": 650,
+                "kind": "post",
+                "recordId": 650,
+                "date": "2024-10-10",
+                "label": "浅浅推荐一下南校附近能吃的店（仅代表个人口味）",
+                "url": "https://ssemarket.cn/new/postdetail/650"
+              },
+              "region": "小北门"
+            }
+          ],
+          "notes": [
+            {
+              "label": "探店反馈",
+              "text": "已探店美味多烧烤，好吃，感谢导员推荐",
+              "source": {
+                "postId": 650,
+                "kind": "comment",
+                "recordId": 1033,
+                "date": "2024-10-10",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/650"
+              }
+            }
+          ]
+        },
+        {
+          "id": "food-650-5",
+          "name": "芋缘",
+          "group": "小北门",
+          "regions": [
+            "小北门"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "芋缘（吃冰，我记得荔枝冰不错）",
+              "source": {
+                "postId": 650,
+                "kind": "post",
+                "recordId": 650,
+                "date": "2024-10-10",
+                "label": "浅浅推荐一下南校附近能吃的店（仅代表个人口味）",
+                "url": "https://ssemarket.cn/new/postdetail/650"
+              },
+              "region": "小北门"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-650-6",
+          "name": "37°2 魔法厨房·法越菜",
+          "group": "小北门",
+          "regions": [
+            "小北门"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "37°2 魔法厨房·法越菜（味道挺正常的）",
+              "source": {
+                "postId": 650,
+                "kind": "post",
+                "recordId": 650,
+                "date": "2024-10-10",
+                "label": "浅浅推荐一下南校附近能吃的店（仅代表个人口味）",
+                "url": "https://ssemarket.cn/new/postdetail/650"
+              },
+              "region": "小北门"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-650-7",
+          "name": "大欢喜",
+          "group": "西门",
+          "regions": [
+            "西门"
+          ],
+          "tags": [
+            "聚餐"
+          ],
+          "sections": [
+            {
+              "text": "大欢喜（聚餐🉑，经典粤菜）",
+              "source": {
+                "postId": 650,
+                "kind": "post",
+                "recordId": 650,
+                "date": "2024-10-10",
+                "label": "浅浅推荐一下南校附近能吃的店（仅代表个人口味）",
+                "url": "https://ssemarket.cn/new/postdetail/650"
+              },
+              "region": "西门"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-650-8",
+          "name": "绿茶餐厅",
+          "group": "合生广场",
+          "regions": [
+            "合生广场"
+          ],
+          "tags": [
+            "聚餐"
+          ],
+          "sections": [
+            {
+              "text": "绿茶餐厅（聚餐便宜，面包诱惑不错）",
+              "source": {
+                "postId": 650,
+                "kind": "post",
+                "recordId": 650,
+                "date": "2024-10-10",
+                "label": "浅浅推荐一下南校附近能吃的店（仅代表个人口味）",
+                "url": "https://ssemarket.cn/new/postdetail/650"
+              },
+              "region": "合生广场"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-650-9",
+          "name": "撚手食堂",
+          "group": "客村",
+          "regions": [
+            "客村"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "撚手食堂（可以试试香煎黄花鱼）",
+              "source": {
+                "postId": 650,
+                "kind": "post",
+                "recordId": 650,
+                "date": "2024-10-10",
+                "label": "浅浅推荐一下南校附近能吃的店（仅代表个人口味）",
+                "url": "https://ssemarket.cn/new/postdetail/650"
+              },
+              "region": "客村"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-650-10",
+          "name": "子曰礼茶居",
+          "group": "客村",
+          "regions": [
+            "客村"
+          ],
+          "tags": [
+            "早茶"
+          ],
+          "sections": [
+            {
+              "text": "子曰礼茶居（平价早茶，味道ok的）",
+              "source": {
+                "postId": 650,
+                "kind": "post",
+                "recordId": 650,
+                "date": "2024-10-10",
+                "label": "浅浅推荐一下南校附近能吃的店（仅代表个人口味）",
+                "url": "https://ssemarket.cn/new/postdetail/650"
+              },
+              "region": "客村"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-11",
+          "name": "松山咖啡屋",
+          "group": "北京路",
+          "regions": [
+            "北京路"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "我的宝藏店铺！个人感觉这家很少人知道，推荐拉面和华夫饼系列",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "北京路"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-12",
+          "name": "嘎莉泰泰",
+          "group": "北京路",
+          "regions": [
+            "北京路"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "挺正常的泰菜，咖喱的味道不错，推荐香兰叶冰露包",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "北京路"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-13",
+          "name": "海鸡岛",
+          "group": "北京路",
+          "regions": [
+            "北京路"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "鸡爪煲good（江南西也有）",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "北京路"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-14",
+          "name": "友达面馆",
+          "group": "广州CBD那一片",
+          "regions": [
+            "广州CBD那一片"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "推荐龙虾面和牛蛙面",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "广州CBD那一片"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-15",
+          "name": "六运小区的余时冰室",
+          "group": "广州CBD那一片",
+          "regions": [
+            "广州CBD那一片"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "它家的冰是那种绵密的口感，都好吃，没有踩过雷",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "广州CBD那一片"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-16",
+          "name": "六运小区的秘密旅行",
+          "group": "广州CBD那一片",
+          "regions": [
+            "广州CBD那一片"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "网红西餐，性价比蛮高的，拍照很出片",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "广州CBD那一片"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-17",
+          "name": "大鸽饭",
+          "group": "广州CBD那一片",
+          "regions": [
+            "广州CBD那一片"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "略贵，鸽子好吃",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "广州CBD那一片"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-18",
+          "name": "费大厨",
+          "group": "广州CBD那一片",
+          "regions": [
+            "广州CBD那一片"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "离开了长沙我也还是在吃费大厨，辣椒炒肉、擂辣椒皮蛋、香煎鲫鱼、金钱蛋、热卤……",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "广州CBD那一片"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-19",
+          "name": "江湖翅客",
+          "group": "琶洲",
+          "regions": [
+            "琶洲"
+          ],
+          "tags": [
+            "烧烤"
+          ],
+          "sections": [
+            {
+              "text": "这家烧烤不出挑但飞饼和烤吐司绝了",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "琶洲"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-20",
+          "name": "喳喳煲",
+          "group": "万胜围",
+          "regions": [
+            "万胜围"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "煲仔饭不容易踩雷，掌中宝也不错",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "万胜围"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-21",
+          "name": "蕉叶",
+          "group": "万胜围",
+          "regions": [
+            "万胜围"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "正常的泰国菜",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "万胜围"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-22",
+          "name": "三国演义",
+          "group": "万胜围",
+          "regions": [
+            "万胜围"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "我的宝藏店铺+1，好吃！",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "万胜围"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-23",
+          "name": "湘辣辣",
+          "group": "万胜围",
+          "regions": [
+            "万胜围",
+            "乐峰广场"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "店如其名，我没吃过但挺多朋友说是正宗湘菜",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "万胜围"
+            },
+            {
+              "text": "上一期推过了，招牌的炒五花趾和炒花龙都不错",
+              "source": {
+                "postId": 1563,
+                "kind": "post",
+                "recordId": 1563,
+                "date": "2025-01-03",
+                "label": "浅推广州吃过还不错的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1563"
+              },
+              "region": "乐峰广场"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-24",
+          "name": "米仓食堂",
+          "group": "连锁店系列（指很多商圈都有）：",
+          "regions": [
+            "连锁店系列（指很多商圈都有）："
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "懒得想推荐词",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "连锁店系列（指很多商圈都有）："
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-25",
+          "name": "达美乐",
+          "group": "连锁店系列（指很多商圈都有）：",
+          "regions": [
+            "连锁店系列（指很多商圈都有）："
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "比必胜客好吃的披萨（拉踩一下），一定记得加上卷边的内馅（比如双层芝士卷边）",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "连锁店系列（指很多商圈都有）："
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-26",
+          "name": "太二酸菜鱼",
+          "group": "连锁店系列（指很多商圈都有）：",
+          "regions": [
+            "连锁店系列（指很多商圈都有）："
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "店如其名",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "连锁店系列（指很多商圈都有）："
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-27",
+          "name": "文通冰室",
+          "group": "连锁店系列（指很多商圈都有）：",
+          "regions": [
+            "连锁店系列（指很多商圈都有）："
+          ],
+          "tags": [
+            "一人食"
+          ],
+          "sections": [
+            {
+              "text": "推荐它主要是因为很平价，一人食也合适，黯然销魂饭还可以",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "连锁店系列（指很多商圈都有）："
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-28",
+          "name": "八合里",
+          "group": "连锁店系列（指很多商圈都有）：",
+          "regions": [
+            "连锁店系列（指很多商圈都有）："
+          ],
+          "tags": [
+            "聚餐"
+          ],
+          "sections": [
+            {
+              "text": "牛肉火锅店很难做的难吃，聚餐不知道吃什么，遇事不决八合里，同理可得陈记顺和",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "连锁店系列（指很多商圈都有）："
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-685-29",
+          "name": "如轩",
+          "group": "连锁店系列（指很多商圈都有）：",
+          "regions": [
+            "连锁店系列（指很多商圈都有）："
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "喜欢吃砂锅粥的可以试试",
+              "source": {
+                "postId": 685,
+                "kind": "post",
+                "recordId": 685,
+                "date": "2024-10-15",
+                "label": "浅推广州吃过还不错的店1.0（除南校附近）",
+                "url": "https://ssemarket.cn/new/postdetail/685"
+              },
+              "region": "连锁店系列（指很多商圈都有）："
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-1563-30",
+          "name": "孖记士多",
+          "group": "陈家祠",
+          "regions": [
+            "陈家祠"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "椒盐濑尿虾（看时节，忘了什么时候去虾会比较大）、咸蛋黄炒小瓜蛋\nPs.这家店搜出来会有两家同名的，认准老字号有传承那家",
+              "source": {
+                "postId": 1563,
+                "kind": "post",
+                "recordId": 1563,
+                "date": "2025-01-03",
+                "label": "浅推广州吃过还不错的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1563"
+              },
+              "region": "陈家祠"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-1563-31",
+          "name": "陈记沙茶面",
+          "group": "陈家祠",
+          "regions": [
+            "陈家祠"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "店面很小，但有特色",
+              "source": {
+                "postId": 1563,
+                "kind": "post",
+                "recordId": 1563,
+                "date": "2025-01-03",
+                "label": "浅推广州吃过还不错的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1563"
+              },
+              "region": "陈家祠"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-1563-32",
+          "name": "食得好",
+          "group": "陈家祠",
+          "regions": [
+            "陈家祠"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "汤底很特别的一家粉店，第一次吃可以点大杂锦米粉，不会出错",
+              "source": {
+                "postId": 1563,
+                "kind": "post",
+                "recordId": 1563,
+                "date": "2025-01-03",
+                "label": "浅推广州吃过还不错的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1563"
+              },
+              "region": "陈家祠"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-1563-33",
+          "name": "荔园奶茶",
+          "group": "陈家祠",
+          "regions": [
+            "陈家祠"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "是我喝过的内地最正宗的港奶",
+              "source": {
+                "postId": 1563,
+                "kind": "post",
+                "recordId": 1563,
+                "date": "2025-01-03",
+                "label": "浅推广州吃过还不错的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1563"
+              },
+              "region": "陈家祠"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-1563-34",
+          "name": "泽田本家·铜锣烧",
+          "group": "乐峰广场",
+          "regions": [
+            "乐峰广场"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "略贵，但是这家铜锣烧真的好吃",
+              "source": {
+                "postId": 1563,
+                "kind": "post",
+                "recordId": 1563,
+                "date": "2025-01-03",
+                "label": "浅推广州吃过还不错的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1563"
+              },
+              "region": "乐峰广场"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-1563-35",
+          "name": "泰唯美",
+          "group": "乐峰广场",
+          "regions": [
+            "乐峰广场"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "性价比不是很高，可以考虑点套餐，味道ok",
+              "source": {
+                "postId": 1563,
+                "kind": "post",
+                "recordId": 1563,
+                "date": "2025-01-03",
+                "label": "浅推广州吃过还不错的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1563"
+              },
+              "region": "乐峰广场"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-1563-36",
+          "name": "伯友茶记",
+          "group": "乐峰广场",
+          "regions": [
+            "乐峰广场"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "正常的茶餐厅",
+              "source": {
+                "postId": 1563,
+                "kind": "post",
+                "recordId": 1563,
+                "date": "2025-01-03",
+                "label": "浅推广州吃过还不错的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1563"
+              },
+              "region": "乐峰广场"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "food-1563-37",
+          "name": "木卡木卡",
+          "group": "顺路逛逛",
+          "regions": [
+            "顺路逛逛"
+          ],
+          "tags": [],
+          "sections": [
+            {
+              "text": "歪个楼，请女生们都去逛这家店，超级平价好买",
+              "source": {
+                "postId": 1563,
+                "kind": "post",
+                "recordId": 1563,
+                "date": "2025-01-03",
+                "label": "浅推广州吃过还不错的店2.0",
+                "url": "https://ssemarket.cn/new/postdetail/1563"
+              },
+              "region": "顺路逛逛"
+            }
+          ],
+          "notes": []
+        },
+        {
+          "id": "gz-student-huahui",
+          "name": "华辉肠粉",
+          "group": "东门",
+          "tags": [
+            "同学补充"
+          ],
+          "sections": [],
+          "notes": [
+            {
+              "label": "同学补充",
+              "text": "补充推荐：东门出去的华辉能让大家吃到广州一流的肠粉",
+              "source": {
+                "postId": 650,
+                "kind": "comment",
+                "recordId": 1018,
+                "date": "2024-10-10",
+                "label": "同学评论",
+                "url": "https://ssemarket.cn/new/postdetail/650"
+              }
+            }
+          ]
+        }
+      ],
+      "qa": [],
+      "unanswered": []
+    },
+    {
+      "id": "dorm",
+      "title": "组宿舍与回迁指南",
+      "category": "住得舒服",
+      "description": "组队前的准备、安排背后的原因，以及评论里的具体答疑。",
+      "symbol": "住",
+      "accent": "blue",
+      "kind": "qa",
+      "intro": "先确认适用年级与当年的正式通知，再开始组队。这里将 2025 年的提醒和解释、2026 年面向 25 级的安排放在一起，帮助理解，不混用不同年的规则。",
+      "notices": [
+        "2025 年说明与 2026 年 25 级安排分别标注；其他年级以对应通知为准。"
+      ],
+      "sources": [
+        2335,
+        2387,
+        4749
+      ],
+      "entries": [],
+      "qa": [
+        {
+          "question": "找不到作息合适的舍友怎么办？",
+          "answer": "2025 年导员回复：填问卷时可以选择“没有确定的舍友人选”，详细表述作息与生活习惯。学院会尽量在本班统筹匹配，实在没有合适人选也可能考虑个例跨班。",
+          "source": {
+            "postId": 2387,
+            "kind": "reply",
+            "recordId": 4187,
+            "date": "2025-05-30",
+            "label": "导员回复",
+            "url": "https://ssemarket.cn/new/postdetail/2387"
+          }
+        },
+        {
+          "question": "男生原则上必须同班组队吗？",
+          "answer": "2026 年面向 25 级的帖子中，导员回复“原则上是的，有特殊情况的话再按个例安排”。这不是对所有年级的统一规定。",
+          "source": {
+            "postId": 4749,
+            "kind": "reply",
+            "recordId": 8957,
+            "date": "2026-04-28",
+            "label": "导员回复",
+            "url": "https://ssemarket.cn/new/postdetail/4749"
+          }
+        },
+        {
+          "question": "为什么在班级范围内组合？",
+          "answer": "原帖解释包括已有班委工作机制、以宿舍组织活动和收发材料的便利，以及学生意向与学校实际宿位匹配的需要。",
+          "source": {
+            "postId": 2387,
+            "kind": "post",
+            "recordId": 2387,
+            "date": "2025-05-30",
+            "label": "简要解释一下为什么在班级范围内进行新宿舍组合",
+            "url": "https://ssemarket.cn/new/postdetail/2387"
+          }
+        },
+        {
+          "question": "为什么女生可以跨一个班级组合？",
+          "answer": "2025 年解释与 2026 年 25 级安排都提到每班女生人数较少，因此有跨一个班级组合的安排。具体范围仍以当年通知为准。",
+          "source": {
+            "postId": 4749,
+            "kind": "post",
+            "recordId": 4749,
+            "date": "2026-04-28",
+            "label": "关于25级本科宿舍回迁的宿舍分配安排",
+            "url": "https://ssemarket.cn/new/postdetail/4749"
+          }
+        },
+        {
+          "question": "自由组好需要多少人？",
+          "answer": "2026 年面向 25 级的说明要求提前自由组好达到 3 人及以上，并指出珠海校区本科宿舍一般为 4 人间。该要求对应这份年级说明。",
+          "source": {
+            "postId": 4749,
+            "kind": "post",
+            "recordId": 4749,
+            "date": "2026-04-28",
+            "label": "关于25级本科宿舍回迁的宿舍分配安排",
+            "url": "https://ssemarket.cn/new/postdetail/4749"
+          }
+        },
+        {
+          "question": "有特殊情况如何反馈？",
+          "answer": "2025 年原帖提到可写书面申请，说明个人情况、详细理由并附证明材料，由学院核实后酌情处理。2026 年帖子则说特殊情况届时另行通知，不能直接套用旧年办理路径。",
+          "source": {
+            "postId": 2387,
+            "kind": "post",
+            "recordId": 2387,
+            "date": "2025-05-30",
+            "label": "简要解释一下为什么在班级范围内进行新宿舍组合",
+            "url": "https://ssemarket.cn/new/postdetail/2387"
+          }
+        },
+        {
+          "question": "为什么要提前商量宿舍公约？",
+          "answer": "导员提醒提前明确个人生活习惯与作息，做好长期共同生活的准备；宿舍资源有限，调宿难度较大。",
+          "source": {
+            "postId": 2335,
+            "kind": "post",
+            "recordId": 2335,
+            "date": "2025-05-24",
+            "label": "关于大一组宿舍，听我说一句",
+            "url": "https://ssemarket.cn/new/postdetail/2335"
+          }
+        }
+      ],
+      "unanswered": [
+        "转专业同学还没有确定班级，能否提前自由组队？本次读到的原帖未给出明确答复。"
+      ],
+      "steps": [
+        {
+          "title": "先确认通知",
+          "text": "确认当年年级、回迁方案和组队范围，避免先组好却不符合安排。",
+          "source": {
+            "postId": 2335,
+            "kind": "post",
+            "recordId": 2335,
+            "date": "2025-05-24",
+            "label": "关于大一组宿舍，听我说一句",
+            "url": "https://ssemarket.cn/new/postdetail/2335"
+          }
+        },
+        {
+          "title": "聊清生活习惯",
+          "text": "提前沟通作息与生活习惯，商量宿舍公约，认真考虑长期共同生活。",
+          "source": {
+            "postId": 2335,
+            "kind": "post",
+            "recordId": 2335,
+            "date": "2025-05-24",
+            "label": "关于大一组宿舍，听我说一句",
+            "url": "https://ssemarket.cn/new/postdetail/2335"
+          }
+        },
+        {
+          "title": "提交意向与需求",
+          "text": "按学院当年通知提交舍友意向；没有确定舍友时写清自己的作息与需求。",
+          "source": {
+            "postId": 2387,
+            "kind": "reply",
+            "recordId": 4187,
+            "date": "2025-05-30",
+            "label": "导员回复",
+            "url": "https://ssemarket.cn/new/postdetail/2387"
+          }
+        },
+        {
+          "title": "等待统筹安排",
+          "text": "宿位与意向由学院统筹；确有特殊情况时按该年通知的渠道反馈。",
+          "source": {
+            "postId": 4749,
+            "kind": "post",
+            "recordId": 4749,
+            "date": "2026-04-28",
+            "label": "关于25级本科宿舍回迁的宿舍分配安排",
+            "url": "https://ssemarket.cn/new/postdetail/4749"
+          }
+        }
+      ]
+    },
+    {
+      "id": "abroad",
+      "title": "软工本科留学去向参考",
+      "category": "成长参考",
+      "description": "按届别查看 24 届、25 届国（境）外深造去向。",
+      "symbol": "学",
+      "accent": "violet",
+      "kind": "destinations",
+      "intro": "这是一份历史去向汇总，帮助了解同学曾经选择的学校。它没有申请人数、背景与录取过程，不能据此计算成功率或推断申请难度。",
+      "notices": [
+        "学院内部参考，请勿外传。原帖说明 25 届未提供直博数据，不能理解为无人直博。"
+      ],
+      "sources": [
+        4540
+      ],
+      "entries": [],
+      "qa": [],
+      "unanswered": [],
+      "years": [
+        {
+          "label": "24届",
+          "total": 15,
+          "rows": [
+            {
+              "school": "美国普渡大学",
+              "count": 1,
+              "detail": "1 人直博"
+            },
+            {
+              "school": "英国帝国理工大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "新加坡南洋理工大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "香港中文大学",
+              "count": 2,
+              "detail": "1 人直博"
+            },
+            {
+              "school": "香港城市大学",
+              "count": 4,
+              "detail": "1 人直博"
+            },
+            {
+              "school": "香港理工大学",
+              "count": 2,
+              "detail": "1 人直博"
+            },
+            {
+              "school": "纽约大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "查尔姆斯理工学院",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "达姆施塔特工业大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "达特茅斯学院",
+              "count": 1,
+              "detail": "原帖未提供"
+            }
+          ],
+          "source": {
+            "postId": 4540,
+            "kind": "post",
+            "recordId": 4540,
+            "date": "2026-03-19",
+            "label": "软工24届和25届本科留学深造情况",
+            "url": "https://ssemarket.cn/new/postdetail/4540"
+          }
+        },
+        {
+          "label": "25届",
+          "total": 26,
+          "rows": [
+            {
+              "school": "卡耐基梅隆大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "新加坡国立大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "纽约大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "俄勒冈州立大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "加州大学洛杉矶",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "墨尔本大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "多伦多大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "伦敦大学学院",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "滑铁卢大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "东京工业大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "早稻田大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "香港中文大学",
+              "count": 7,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "香港大学",
+              "count": 3,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "香港科技大学",
+              "count": 3,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "香港城市大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            },
+            {
+              "school": "香港浸会大学",
+              "count": 1,
+              "detail": "原帖未提供"
+            }
+          ],
+          "source": {
+            "postId": 4540,
+            "kind": "post",
+            "recordId": 4540,
+            "date": "2026-03-19",
+            "label": "软工24届和25届本科留学深造情况",
+            "url": "https://ssemarket.cn/new/postdetail/4540"
+          }
+        }
+      ]
+    },
+    {
+      "id": "honors",
+      "title": "优秀毕业生：提前准备什么",
+      "category": "成长参考",
+      "description": "低年级先了解准备方向，条件说明与体测答疑一起看。",
+      "symbol": "优",
+      "accent": "green",
+      "kind": "qa",
+      "intro": "十栖在 2025 年评选前，给低年级同学介绍了优秀毕业生的基本条件。这里保留年份与原帖范围，帮助提前了解；正式参评时查看对应年度通知与评选办法。",
+      "notices": [
+        "以下为 2025 年原帖的简要介绍，不是当前年度评选通知。"
+      ],
+      "sources": [
+        2235
+      ],
+      "entries": [
+        {
+          "id": "honor-followup",
+          "name": "后续体测答疑",
+          "group": "历史回复",
+          "tags": [],
+          "sections": [],
+          "notes": [
+            {
+              "label": "2026 年补充",
+              "text": "跟25届差不多，也是75分左右的线",
+              "source": {
+                "postId": 2235,
+                "kind": "reply",
+                "recordId": 11634,
+                "date": "2026-09-14",
+                "label": "导员回复",
+                "url": "https://ssemarket.cn/new/postdetail/2235"
+              }
+            }
+          ]
+        }
+      ],
+      "qa": [
+        {
+          "question": "体测前 30% 大概是多少分？",
+          "answer": "导员在 2025 年回复中说各届不同，当年的线约 75 分，80 分以上比较稳妥；2026 年后续回复也提供约 75 分的历史参考。它们是当时的经验，不是固定分数线，也不保证入选。",
+          "source": {
+            "postId": 2235,
+            "kind": "reply",
+            "recordId": 3724,
+            "date": "2025-05-14",
+            "label": "导员回复",
+            "url": "https://ssemarket.cn/new/postdetail/2235"
+          }
+        },
+        {
+          "question": "满足体测要求就能参评成功吗？",
+          "answer": "不能从这份帖子推断。原帖列出学习表现、毕业成果、体测与其他条件，并有推荐名额限制；具体评选以该年通知为准。",
+          "source": {
+            "postId": 2235,
+            "kind": "post",
+            "recordId": 2235,
+            "date": "2025-05-14",
+            "label": "低年级同学提前了解一下怎么才能参评优秀毕业生吧",
+            "url": "https://ssemarket.cn/new/postdetail/2235"
+          }
+        }
+      ],
+      "unanswered": [
+        "基本条件满足后，是否按绩点排名作为推荐顺序？原帖评论提出了问题，本次读到的内容没有明确回答。"
+      ],
+      "steps": [
+        {
+          "title": "了解名额与基本要求",
+          "text": "原帖介绍推荐比例一般不超过对应类型毕业生人数的 5%，不足一人的按一人推荐；还需满足政治方向、守法守纪等基本要求。",
+          "source": {
+            "postId": 2235,
+            "kind": "post",
+            "recordId": 2235,
+            "date": "2025-05-14",
+            "label": "低年级同学提前了解一下怎么才能参评优秀毕业生吧",
+            "url": "https://ssemarket.cn/new/postdetail/2235"
+          }
+        },
+        {
+          "title": "关注长期学习表现",
+          "text": "本科生在校期间必修专选绩点有三年在所在单位专业排名前 30%，毕业论文、毕业设计或毕业实习鉴定良好及以上。港澳台侨生和国际生按同届同类型排名。",
+          "source": {
+            "postId": 2235,
+            "kind": "post",
+            "recordId": 2235,
+            "date": "2025-05-14",
+            "label": "低年级同学提前了解一下怎么才能参评优秀毕业生吧",
+            "url": "https://ssemarket.cn/new/postdetail/2235"
+          }
+        },
+        {
+          "title": "关注体测与日常积累",
+          "text": "原帖介绍体测在所在单位排名前 30%，按毕业学年总分与其他学年平均分各占 50% 评定，获批免测者除外；还包括美育、社会实践和志愿服务。",
+          "source": {
+            "postId": 2235,
+            "kind": "post",
+            "recordId": 2235,
+            "date": "2025-05-14",
+            "label": "低年级同学提前了解一下怎么才能参评优秀毕业生吧",
+            "url": "https://ssemarket.cn/new/postdetail/2235"
+          }
+        },
+        {
+          "title": "参评时核对正式通知",
+          "text": "原帖还列出未受纪律处分、无无故欠缴费用等条件，并提醒查看评选办法。研究生奖学金等要求见原帖，不能套用本科标准。",
+          "source": {
+            "postId": 2235,
+            "kind": "post",
+            "recordId": 2235,
+            "date": "2025-05-14",
+            "label": "低年级同学提前了解一下怎么才能参评优秀毕业生吧",
+            "url": "https://ssemarket.cn/new/postdetail/2235"
+          }
+        }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "id": 650,
+      "title": "浅浅推荐一下南校附近能吃的店（仅代表个人口味）",
+      "date": "2024-10-10",
+      "author": "十栖",
+      "body": "① 东门：卢家妈妈（便宜大碗味道还行，对标萨莉亚）；海云台（韩料，略远，推荐泡菜饼）\n② 南门：韩卷（韩料+1，拌饭还可以，主要是平价，但个人觉得没有海云台好吃）\n③ 小北门：美味多烧烤（聚餐冲冲，烤猪蹄yyds）；芋缘（吃冰，我记得荔枝冰不错）；37°2 魔法厨房·法越菜（味道挺正常的）\n④ 西门：大欢喜（聚餐🉑，经典粤菜）\n⑤ 合生广场：绿茶餐厅（聚餐便宜，面包诱惑不错）\n⑥ 客村：能吃的店太多了，随便推两家我经常吃的👉 撚手食堂（可以试试香煎黄花鱼）、子曰礼茶居（平价早茶，味道ok的）\n\n【免责声明】推的店如标题所说，仅代表本人个人口味，觉得不好吃的话不要来找我哈～\n\n本期先推到这里！如果这篇帖子有人看的话，后面再发发中珠附近的和广州其他地方的（当然也可能我犯懒就没有2.0了）。",
+      "images": [],
+      "url": "https://ssemarket.cn/new/postdetail/650",
+      "internal": false
+    },
+    {
+      "id": 669,
+      "title": "浅推一下中珠附近能吃的店（没错又是我）",
+      "date": "2024-10-12",
+      "author": "十栖",
+      "body": "一、唐家古镇\n①和记菜馆：焖鸭、叉烧、陈皮排骨…都好吃\n②白马烤鱼：烤鱼一般牛蛙不错\n③明达农庄：适合聚餐，推荐招牌黑豆腐、紫苏排骨\n④卷屋寿司：牛油果炸虾卷、芒果卷、taco都还行\n⑤诸觅：荔枝冰yyds\n\n二、校门附近（分不清哪个门）\n①伟记：在鸡山村，请点蟹皇鸡煲\n②老铁干锅：各方面都正常\n③边山间野：简餐，装修好看，味道过得去\n④小月简餐：比边山好吃一点，但要认准开门时间\n⑤秘密海：简餐+1，猪扒包ok\n⑥小金勺：比较正宗的湘菜\n\n三、离学校有点距离\n①湘水家宴：还是湘菜\n②上菜呷饭：不管到哪里都可以选择湘菜\n③缓归：味道没踩过雷，但菜量比较少\n④不赖咖啡：网红简餐店，味道对得起价格，喜欢氛围感的可以去\n⑤四斤烤肉：安利！带了几波朋友去吃，都说好评\n⑥入火烤肉：味道过关，会员日去吃划算，优势是离学校更近\n⑦品稻：融合菜馆，啥菜系都沾点\n\n中珠附近我的探索度其实一般，欢迎大家在评论区给我多多安利其他好吃的店！（ps.感觉大家都在学习区只有我在美食区，这个系列不知道还有没有3.0，溜啦）\n\n【免责声明】推的店如标题所说，仅代表本人个人口味，觉得不好吃的话不要来找我哈～",
+      "images": [
+        "https://image.ssemarket.cn/i/images/2026/09/10/06f43707-2fc1-4fdb-831f-427e947b0792.jpg",
+        "https://image.ssemarket.cn/i/images/2026/09/10/d77c8e85-934e-40ee-b44f-475dd3b77aae.jpg",
+        "https://image.ssemarket.cn/i/images/2026/09/10/0391850f-b351-4dcb-953d-794be90d7571.jpg",
+        "https://image.ssemarket.cn/i/images/2026/09/10/b6ad9243-8509-49cc-9a65-41b6d788170d.jpg",
+        "https://image.ssemarket.cn/i/images/2026/09/10/cc14ac8a-9a0c-4f43-9174-390a61f28ddc.jpg"
+      ],
+      "url": "https://ssemarket.cn/new/postdetail/669",
+      "internal": false
+    },
+    {
+      "id": 685,
+      "title": "浅推广州吃过还不错的店1.0（除南校附近）",
+      "date": "2024-10-15",
+      "author": "十栖",
+      "body": "写在前面：上次有个小朋友说想看广州除了南校以外地方的美食推荐，浅推一下吧～ 因为广州美食地图范围太大，所以本篇为1.0（有没有2.0不知道），主打一个想到哪里写哪里。欢迎大家给我反向安利！\n\n一、北京路\n①松山咖啡屋：我的宝藏店铺！个人感觉这家很少人知道，推荐拉面和华夫饼系列\n②嘎莉泰泰：挺正常的泰菜，咖喱的味道不错，推荐香兰叶冰露包\n②海鸡岛：鸡爪煲good（江南西也有）\n\n二、广州CBD那一片\n①友达面馆：推荐龙虾面和牛蛙面\n②六运小区的余时冰室：它家的冰是那种绵密的口感，都好吃，没有踩过雷\n③六运小区的秘密旅行：网红西餐，性价比蛮高的，拍照很出片\n④大鸽饭：略贵，鸽子好吃\n⑤费大厨：离开了长沙我也还是在吃费大厨，辣椒炒肉、擂辣椒皮蛋、香煎鲫鱼、金钱蛋、热卤……\nps.天河市中心太多店了，放了几家我经常吃的。\n\n三、琶洲\n江湖翅客：这家烧烤不出挑但飞饼和烤吐司绝了\n\n四、万胜围\n①喳喳煲：煲仔饭不容易踩雷，掌中宝也不错\n②蕉叶：正常的泰国菜\n③三国演义：我的宝藏店铺+1，好吃！\n④湘辣辣：店如其名，我没吃过但挺多朋友说是正宗湘菜\n\n五、连锁店系列（指很多商圈都有）：\n①米仓食堂：懒得想推荐词\n②达美乐：比必胜客好吃的披萨（拉踩一下），一定记得加上卷边的内馅（比如双层芝士卷边）\n③太二酸菜鱼：店如其名\n④文通冰室：推荐它主要是因为很平价，一人食也合适，黯然销魂饭还可以\n⑤八合里：牛肉火锅店很难做的难吃，聚餐不知道吃什么，遇事不决八合里，同理可得陈记顺和\n⑥如轩：喜欢吃砂锅粥的可以试试\n\n【免责声明】推的店如标题所说，仅代表本人个人口味，觉得不好吃的话不要来找我哈～",
+      "images": [
+        "https://image.ssemarket.cn/i/images/2026/09/10/2e548129-51e8-4cf3-82d7-b65687822bbd.jpg",
+        "https://image.ssemarket.cn/i/images/2026/09/10/5fa6bd52-7389-4976-938e-8722abe55145.jpg",
+        "https://image.ssemarket.cn/i/images/2026/09/10/9d1147fa-098c-4b43-86f2-b53d1a2a091a.jpg",
+        "https://image.ssemarket.cn/i/images/2026/09/10/a41c98e0-bd96-422a-b581-e8404b9ba721.jpg"
+      ],
+      "url": "https://ssemarket.cn/new/postdetail/685",
+      "internal": false
+    },
+    {
+      "id": 1563,
+      "title": "浅推广州吃过还不错的店2.0",
+      "date": "2025-01-03",
+      "author": "十栖",
+      "body": "一、陈家祠\n① 孖记士多：椒盐濑尿虾（看时节，忘了什么时候去虾会比较大）、咸蛋黄炒小瓜蛋\nPs.这家店搜出来会有两家同名的，认准老字号有传承那家\n②陈记沙茶面：店面很小，但有特色\n③食得好：汤底很特别的一家粉店，第一次吃可以点大杂锦米粉，不会出错\n③荔园奶茶：是我喝过的内地最正宗的港奶\n\n二、乐峰广场\n（推这里主要是因为离南校很近，然后这个商场人又不算多）\n①泽田本家·铜锣烧：略贵，但是这家铜锣烧真的好吃\n②湘辣辣：上一期推过了，招牌的炒五花趾和炒花龙都不错\n③泰唯美：性价比不是很高，可以考虑点套餐，味道ok\n④伯友茶记：正常的茶餐厅\n⑤木卡木卡（不是吃的）：歪个楼，请女生们都去逛这家店，超级平价好买\n\n这期比较短，3.0准备推各家奶茶店我觉得好喝的品，有友友感兴趣嘛？\n\n按惯例【免责声明】：推的店如标题所说，仅代表本人个人口味，觉得不好吃的话不要来找我哈～",
+      "images": [
+        "https://image.ssemarket.cn/i/images/2026/09/10/44cb6469-04f4-482f-8d74-eee848a37b0b.jpg",
+        "https://image.ssemarket.cn/i/images/2026/09/24/9ea6f6ef-1ac6-4069-8246-7bd8238f8b74.jpg",
+        "https://image.ssemarket.cn/i/images/2026/09/24/bbc346e7-7acd-45db-880b-755ec4f3ad83.jpg",
+        "https://image.ssemarket.cn/i/images/2026/09/24/2cae7cf8-a437-4ea7-b4a3-481ea8198181.jpg"
+      ],
+      "url": "https://ssemarket.cn/new/postdetail/1563",
+      "internal": false
+    },
+    {
+      "id": 1834,
+      "title": "奶茶星人来给大家安利喝的啦1.0",
+      "date": "2025-03-01",
+      "author": "十栖",
+      "body": "先说明本人口味：很爱喝奶茶（一种大类统称）但不喜欢甜的，一般点三分糖或者不另外加糖（建议按个人口味选择糖度），传统奶茶鲜奶茶果茶柠檬茶都喝。\n\n再说明本篇帖子推荐范围：限广州或珠海能喝到的店，一般一家店推一两款。\n\n一、奶茶\n①蜜雪冰城\n奶茶届的“二元店”，伟大无需多言。只是不超过10块钱的价格，需要自动降低期待值。推荐茉莉奶绿+珍珠（我真的喝了很多次），还有棒打鲜橙（解渴解腻）。ps.柠檬芦荟下架了，心碎。\n②一点点\n老牌奶茶店，推一下冰淇淋红茶+波霸。\n③古茗\n布蕾脆脆鲜奶芙不错，最近经常点的红岩咸奶茶下架了，不知道还会不会回归。\n④茶百道\n能接受黄豆粉的请都去试试豆乳玉麒麟。\n⑤ARTEASG\n轻云锡兰红茶，不是那种很重很浓的红茶底。\n⑥茉莉奶白\n茉莉熔岩榛巧+珍珠，这杯偏甜但真的好喝！\n⑦煲珠公\n招牌的红糖珍珠奶茶，这家店的珍珠口感跟其他店的都不一样。\n\n二、鲜奶茶\n①茶理宜世\n茶颜悦色山寨贵替版，我觉得是仿的最像的一家。郁郁幽兰、翠枝玉露、烟雨乌龙、莺莺（青提味）、开心鬼（这个算它家原创吧，奶油顶超好吃，但好像是冬季限定）\n②霸王茶姬\n很多人推，我实在get不到不能加奶油顶不能加料的纯鲜奶茶的魅力，最经典的伯牙绝弦还行，下次我去试试新品玫瑰丛中。\n③83自然茶\n在中珠附近唐家古镇里，推推晨香牧场和茶花云雾。\n④爷茶\n在中大东校附近gogo商场里，海盐焙茶good。\n⑤茶月山\n清心丸单丛奶茶，加的小丸子比较特别。\n\n2.0发果茶柠檬茶那些，然后按惯例【免责声明】：推的奶茶仅代表本人个人口味，觉得不好吃的话不要来找我哈～",
+      "images": [],
+      "url": "https://ssemarket.cn/new/postdetail/1834",
+      "internal": false
+    },
+    {
+      "id": 1840,
+      "title": "奶茶星人来给大家推荐喝的啦2.0",
+      "date": "2025-03-01",
+      "author": "十栖",
+      "body": "一鼓作气火速来出第二期了～\n本人口味：很爱喝奶茶（一种大类统称）但不喜欢甜的，一般点三分糖或者不另外加糖（建议按个人口味选择糖度），传统奶茶鲜奶茶果茶柠檬茶都喝。\n\n本篇帖子推荐范围：限广州或珠海能喝到的店。\n\n三、果茶\n①喜茶\n怀念没降价前的喜茶，那时候虽然28或者32一杯，但真的有很多让人惊艳的品，现在就泯然众店了。喜柿多多（能接受柿子的请喝）、多肉桃李、多肉葡萄、多肉青提、芒芒甘露……降价版也都还行。\n②爷爷不泡茶\n单推荔枝冰酿。\n③宝藏绿洲\n这家店主要是每一杯都长得很好看，要说很好喝倒没有，浅推斑斓葡萄。\n④茉酸奶\n主推款巴旦木牛油果酸奶奶昔是不错的，但这家店的定价很高，优惠价都接近30，不是很喜欢牛油果的话没必要去试。\n⑤森林子\n读书时很爱喝的一家店，定位我觉得是比喜茶便宜但又水果品质还不错的果茶，可以试一下芝士黑提、芝士西瓜、多肉葡萄果茶（如果还在架上）。\n⑥满忆糖水\n中珠校园里就有，也是性价比比较高、水果品质ok的一家店，单推芒果麻薯鲜奶芙不加麻薯。\n\n四、柠檬茶\n①丘大叔\n个人觉得是柠檬茶届的top，雨林茉莉和烟雨龙井柠檬茶是常规的好喝，胭脂有石榴味，好喝！（个人很喜欢，特定时节才会上）。\n②LINLEE邻里\n单推西瓜冰柠茶。\n③茶救星球\n招牌是苦瓜柠檬茶，算特色吧。\n④周容记\n梅子柠绿还行，这家店很粤式，一种很健康的味道。\n⑤泰有feel\n在中大东校附近的贝岗一条街，我会永远想念柠檬利宾纳。\n\n五、其他\n①瑞幸\n其实我很不爱喝咖啡，但有时候确实需要它提神+每周都有9.9，所以我点瑞幸一般都是点水果味拿铁或者它家新出的轻乳茶，大冻梨拿铁、西瓜拿铁、青提拿铁、青苹果拿铁、轻轻茉莉……\n②奈雪的茶\n把奈雪放这里是因为我觉得它家饮料没有哪款是好喝的，但是店里的蛋糕甜品欧包确实不错。\n\n六、避雷\n别的店可能是偶尔有几款会踩雷，但茶话弄和淡马茶坊，我觉得是整家店都不行。——也有好几个朋友跟我说茶话弄好喝，但我给过它四五次机会（不同款），我个人觉得都不好喝（主要原因是奶味很重，跟茶底融合的不好，混在一起各过各的），当然每个人口味不一样，好奇的同学可以去试一试。\n\n\n按惯例【免责声明】：推的奶茶仅代表本人个人口味，觉得不好喝的话不要来找我哈～",
+      "images": [],
+      "url": "https://ssemarket.cn/new/postdetail/1840",
+      "internal": false
+    },
+    {
+      "id": 2235,
+      "title": "低年级同学提前了解一下怎么才能参评优秀毕业生吧",
+      "date": "2025-05-14",
+      "author": "十栖",
+      "body": "最近学院准备开展2025届优秀毕业生的评选工作，给其他年级以后有意向参评的同学提前做个参考～\n\n一、名额方面\n各培养单位国（境）内学生、港澳台侨学生、国际学生的推荐比例一般不超过今年各类型学生毕业总人数（含申请延读并于今年毕业的学生）的 5%，按照以上比例计算，培养单位整体不足一人的按一人推荐。\n\n二、参评条件（简要版，具体得看通知文件）\n（一）德：坚持正确的政治方向，拥护党的领导，遵守法律法规和校纪校规等。\n\n（二）智：本科生在校期间学习成绩（必修专选）绩点有三年在所在单位专业排名前30%；毕业论文（毕业设计）或毕业实习经所在培养单位鉴定为成绩良好及以上。\n【注】：港澳台侨生和国际生的学习成绩绩点是在同一届同类型的学生中进行排名。\n\n研究生在校期间至少有一次获得研究生国家奖学金或二等及以上研究生奖助金（硕士生要求一等及以上，博士生要求二等及以上），或者是各培养单位推荐的当年度“中山大学优秀博士硕士学位论文”获得者候选人。\n\n（三）体：参加大学生体质健康标准测试成绩在所在单位排名前30%（按毕业当年学年测试成绩总分的50%与其他学年测试成绩总分平均得分的50%之和进行评定，获批准免测学生除外）。\n\n（四）美：自觉提高审美能力和人文素养，积极传承和弘扬中华美学。\n\n（五）劳：积极参加社会实践和志愿服务。\n\n（六）其他：在校期间未受任何纪律处分，没有无故欠缴学费、住宿费和水电费等。\n\n（七）其他具体要求详见《中山大学优秀毕业生评选办法》。",
+      "images": [],
+      "url": "https://ssemarket.cn/new/postdetail/2235",
+      "internal": false
+    },
+    {
+      "id": 2335,
+      "title": "关于大一组宿舍，听我说一句",
+      "date": "2025-05-24",
+      "author": "十栖",
+      "body": "这几天看到一些大一的或者降转到大一的同学在学院集市找舍友组队，还是跟大家说明一下：\n\n1.学校什么通知都没出，目前不确定今年的宿舍分配方案（所以大家也不用一个个私聊来问我，最近毕业季我真的消息很多）；\n\n2.大一现在同个宿舍的同学是被分在同一个班级的，主要是为了便于大家开展班级活动、收发材料等，还在考虑如果学校通知允许的情况下可以让大家自由组队，组队范围怎么界定的问题；\n\n3.组队归组队，希望大家商量好宿舍公约，明确个人生活习惯、作息等标准，组好宿舍后，能做好跟自己选的队友一起共度三年宿舍生活的准备（主要是宿舍资源有限，调宿难度非常大）。",
+      "images": [],
+      "url": "https://ssemarket.cn/new/postdetail/2335",
+      "internal": false
+    },
+    {
+      "id": 2387,
+      "title": "简要解释一下为什么在班级范围内进行新宿舍组合",
+      "date": "2025-05-30",
+      "author": "十栖",
+      "body": "1、参考了其他学院做法，一般在同专业或同班内组合（同专业是指有不同专业的院系），收集完大家的分宿舍意向后再由学院统筹安排；\n2、同班的考虑一是目前班委体系比较稳定，工作机制也已经建立，二是方便班级内组织开展以宿舍为单位的活动（包括宿舍检查、文明宿舍评选、收发材料等）；\n3、按去年的经验，完全开放组合的情况下，学院在真正给大家进行新宿舍分配时，会发现跟学校实际提供的宿位情况不一定匹配（学校是按人头数给宿位）；\n4、考虑到每班女生人数较少，女生可以跨一个班级进行组合；\n5、如果有个别同学确实有特殊情况，写书面申请发给我（写明个人情况+详细理由+附上证明材料），学院再核实情况，酌情处理。\n\n最后，希望大家理性看待宿舍回迁的相关工作安排，通过合理的方式、渠道和流程反馈个人合理需求。\n\n提前祝大家端午安康，谢谢！",
+      "images": [],
+      "url": "https://ssemarket.cn/new/postdetail/2387",
+      "internal": false
+    },
+    {
+      "id": 4540,
+      "title": "软工24届和25届本科留学深造情况",
+      "date": "2026-03-19",
+      "author": "十栖",
+      "body": "看有同学在苏院发的帖子底下问学院学生留学深造情况，26届的目前还没法统计，放一下前两届的数据吧（请勿外传请勿外传请勿外传，谢谢理解）～\n\n24届软工本科毕业生国（境）外留学15人：\n美国普渡大学(1直博）、英国帝国理工大学（1人）、新加坡南洋理工大学（1人）、香港中文大学（2人，1直博）、香港城市大学（4人，1直博）、香港理工大学（2人，1直博）、纽约大学（1人）、查尔姆斯理工学院（1人）、达姆施塔特工业大学（1人）、达特茅斯学院（1人）\n\n25届软工本科毕业生国（境）外留学的26人（我这边没有直博数据）：\n卡耐基梅隆大学（1人）、新加坡国立大学（1人）、纽约大学（1人）、俄勒冈州立大学（1人）、加州大学洛杉矶（1人）、墨尔本大学（1人）、多伦多大学（1人）、伦敦大学学院（1人）、滑铁卢大学（1人）、东京工业大学（1人）、早稻田大学（1人）\n\n香港中文大学（7人）、香港大学（3人）、香港科技大学（3人）、香港城市大学（1人）、香港浸会大学（1人）",
+      "images": [],
+      "url": "https://ssemarket.cn/new/postdetail/4540",
+      "internal": true
+    },
+    {
+      "id": 4640,
+      "title": "浅推中珠附近个人觉得能吃的店2.0",
+      "date": "2026-04-08",
+      "author": "十栖",
+      "body": "又攒了一波店，1.0可以搜我之前发过的帖～\n\n1.唐家三公子：鸡煲good！走地煽鸡吃起来感觉肉质嫩嫩的又带点脆\n2.满满家大排档：小龙虾和牛蛙都不错，适合大夏天去吃夜宵\n3.于氏哈尔滨烧烤：没太多印象了，应该是好吃的\n4.于氏老北京涮肉：食材还算新鲜，我喜欢蘸麻酱\n5.潮牛欣：没啥好说的，正常的牛肉火锅\n6.蛇平饭店：老字号粤菜馆，主打性价比\n7.唐家古法烧腊：正常的烧腊\n8.甜心西餐：不能说很好吃，就还可以吧，环境不错\n9.钵钵面：头几次吃觉得很好吃，个人觉得牛筋＞牛肉\n10.徐记煲仔饭：适合一人食或者外卖，它家我最pick的一点是锅巴管够又很脆\n11.万藏烧肉屋：一家小店，日式烧肉，性价比不错\n\n【免责声明】推的店仅代表本人个人口味嗷～",
+      "images": [
+        "https://image.ssemarket.cn/i/images/2026/09/24/66cec27b-5a64-465c-895d-3fab85ec0872.jpg",
+        "https://image.ssemarket.cn/i/images/2026/09/24/7d2febe4-acd5-478e-8fb1-6dd93915b447.jpg",
+        "https://image.ssemarket.cn/i/images/2026/09/24/520ced23-22ed-4d02-98ba-ae30535d7d0a.jpg"
+      ],
+      "url": "https://ssemarket.cn/new/postdetail/4640",
+      "internal": false
+    },
+    {
+      "id": 4749,
+      "title": "关于25级本科宿舍回迁的宿舍分配安排",
+      "date": "2026-04-28",
+      "author": "十栖",
+      "body": "最近陆续看到有25级的同学在找新舍友，还是提前跟大家说一下组宿舍的相关安排（参考24级），以免大家组好了又没法成团。\n\n1、参考其他学院做法，在同班级内进行组合，学院会发通知收集大家的分宿舍意向，然后再由学院统筹安排；\n2、如果是提前自由组好，需达到3人及以上（珠海校区本科生宿舍一般是4人间）；\n3、考虑到每班女生人数较少，女生可以跨一个班级进行组合；\n4、个别同学如果确有特殊情况，届时会另行通知安排。",
+      "images": [],
+      "url": "https://ssemarket.cn/new/postdetail/4749",
+      "internal": false
+    },
+    {
+      "id": 4957,
+      "title": "奶茶星人来给大家推荐喝的啦 3.0",
+      "date": "2026-05-25",
+      "author": "十栖",
+      "body": "先说明本人口味：很爱喝奶茶（一种大类统称）但不喜欢很甜，一般点三分糖或者不另外加糖（建议按个人口味选择糖度）。\n\n再说明本篇帖子推荐范围：限广州或珠海能喝到的店，推的是之前1.0和2.0没涉及的品（不确定有没有下架）。感兴趣的友友可以翻我之前的帖子（现在应该能看到历史发帖记录）。\n\n1. 一点点：四季奶青，很朴实的好喝\n2. 古茗：春橙山茶，橙子味融合得比较好\n3. 茶百道：双球冰淇淋红茶，跟一点点的那款差不多，相比之下还是一点点更经典\n4. 茉莉奶白：开心果茉莉椰，主要是我喜欢开心果酱，茶底口味是清新挂的\n5. 煲珠公：木薯椰椰，首先你要喜欢木薯，其次这款齁甜，建议不加糖\n6. 阿嬷手作：① 斯里兰卡奶茶，我点了很多很多次，完全唯粉；②玉菇甜瓜，喜茶巅峰期的果茶水平\n7. 喜茶：提拉米苏英红、牦牛乳恰安莫、芝士咸酪藏茶，它家近期的奶茶新品是配得上“灵感之茶”的title的\n8. 初茶：海盐冰茶，像东校爷茶家海盐焙茶的代餐\n9. 茶理宜世：①奇遇玫珑和初梦玫珑，前者是蜜瓜味，后者是荔枝味，都是最近的新品；②轻芝明前龙井，平时会喝茶的应该会喜欢\n10. 霸王茶姬：玫珑蜜瓜，夏季限定返场款\n11. 爷爷不泡茶：兰香青柠，有点类似茶颜家族里古德莫柠的品\n12. 东方墨兰：西州甜瓜，这几家蜜瓜味的都差不多\n13. 83自然茶：脆饼蛋糕奶茶，很甜但不腻，不加粉粿、微糖比较好喝\n\nps. 推荐的奶茶仅代表本人个人口味～",
+      "images": [
+        "https://image.ssemarket.cn/i/images/2026/09/24/0b202ad9-ddca-47fe-b1b6-99c890ac5e3b.jpg"
+      ],
+      "url": "https://ssemarket.cn/new/postdetail/4957",
+      "internal": false
+    },
+    {
+      "id": 6724,
+      "title": "奶茶星人来推荐喝的啦4.0",
+      "date": "2026-10-10",
+      "author": "十栖",
+      "body": "（顺便展示一下在集市升到最高级lv8后，自定义的title）\n\n先说明本人口味：很爱喝奶茶（一种大类统称）但不喜欢很甜的，一般点三分糖或者不另外加糖（建议按个人口味选择糖度）。\n\n再说明本篇帖子推荐范围：限广州或珠海能喝到的店，推的是之前1.0-3.0没涉及的品（不确定有没有下架）。感兴趣的友友可以翻我之前的帖子（点开我的头像能看到历史帖）。\n\n1. 茶月山：奶油苹果鸭屎香，好喝好喝好喝，爱苹果味的请务必试试；解构苹果，里面有一整颗苹果夹着果冻，苹果好吃，整体喝起来就还行。\n\n2. 三号椰：开心果椰子糖，挺接近原生椰子水的味道，开心果酱很香；冰椰柿子和红柿炒冰，最近的新品，椰子和柿子融合得不错，没记错的话两杯都有椰肉丁（yummy），后者是吃一杯冰。\n\n3. JPG：我不爱喝咖啡，它家做出了一种咖啡饮料的感觉，茉莉冷萃、青青椰都不错，已爱上。\n\n4. 小红帽咖啡（校内）：推荐它主要是能送校内送外卖，栀子花梨香拿铁ok。\n\n5. 83自然茶（珠海唐家古镇）：青森蜜瓜把燕麦奶换成鲜牛奶，就变成清甜的蜜瓜味鲜奶茶。\n\n6. 茶理宜世：最近出的五星好苹和柚儿圆都正常。\n\n7. 茶颜悦色（广州）：忌廉篇：最经典的幽兰拿铁（有奶油顶）；沫泡篇：栀晓；果乳茶：惟有柚香如故、偷摘一颗梅、白雪戏少年；氮气冰茶：事事好结果（苹果）、生亦如夏花（杨梅）——它家时不时会出一些限定，就不放这了，广州出的葡萄系列我还没试过，改天去品鉴一下。\n\n8. 古德墨柠（广州）：我喜欢争渡争渡，还有16:00后夜酒系列的倒满倒满（含酒精，但选酒精含量最低的话其实没啥酒味）。",
+      "images": [
+        "https://image.ssemarket.cn/i/images/2026/10/10/dd7795cf-222a-4777-b548-01abc4e92424.jpg",
+        "https://image.ssemarket.cn/i/images/2026/10/10/3f5c72e0-f31e-46a1-baaf-4021dc145400.jpg",
+        "https://image.ssemarket.cn/i/images/2026/10/10/2d333cd7-0a59-4dd4-b688-77d77a4e01cf.jpg",
+        "https://image.ssemarket.cn/i/images/2026/10/10/111b2e6d-7264-47a2-80ca-70acfd5d8041.jpg"
+      ],
+      "url": "https://ssemarket.cn/new/postdetail/6724",
+      "internal": false
+    }
+  ]
+}

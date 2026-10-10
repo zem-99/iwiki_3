@@ -10,6 +10,7 @@ import { seedDatabase } from './db/seed.js';
 import { ensureBootstrapAdmins, isPlatformAdmin } from './services/platform-admin.js';
 import { ensureDefaultTeam } from './services/default-team.js';
 import authRoutes from './routes/auth.js';
+import counselorGuideRoutes from './routes/counselor-guide.js';
 import spacesRoutes from './routes/spaces.js';
 import teamsRoutes from './routes/teams.js';
 import pagesRoutes from './routes/pages.js';
@@ -168,6 +169,7 @@ app.use('/api', auditMiddleware);
 
 // 设置路由
 app.use('/api/auth', authRoutes);
+app.use('/api/counselor-guide', counselorGuideRoutes);
 app.use('/api/spaces', spacesRoutes);
 app.use('/api/teams', teamsRoutes);
 app.use('/api/pages', pagesRoutes);

@@ -4,8 +4,6 @@ import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/services/api';
 import { topicDiscussionForFrame } from '@/utils/topic-discussion-bridge';
 import { growthFrameLocation } from '@/utils/growth-home';
-import { researchSpaceApi } from '@/services/research-space-api';
-import { createResearchPortalBridge } from '@/services/research-portal-bridge';
 import type { TopicCommentInput, ResearchModuleId } from '@/types/qa';
 import { getAppBasePath } from '@/config/app-base';
 import { normalizeTopicHash, type KnowledgeTopic } from '@/constants/knowledge-topics';
@@ -20,10 +18,6 @@ const copyStatus = ref('');
 const title = computed(() => ({ research: '科研与项目', postgraduate: '保研：从准备到去向选择', career: '实习与求职' })[props.topic]);
 const frameUrl = ref('');
 let frameHash = '';
-const researchBridge = createResearchPortalBridge(
-  researchSpaceApi,
-  (target, message) => target.postMessage(message, '*'),
-);
 
 watch(() => props.topic, () => {
   frameHash = normalizeTopicHash(props.topic, route.hash);
@@ -42,10 +36,6 @@ async function receiveTopicMessage(event: MessageEvent) {
   if (event.source !== frame.value?.contentWindow || event.origin !== 'null') return;
   const data = event.data;
   if (!data || typeof data !== 'object') return;
-  if (data.type === 'iwiki-research-request') {
-    if (props.topic === 'research') await researchBridge(event);
-    return;
-  }
   const growthTarget = growthFrameLocation(props.topic, data, route.query.space);
   if (growthTarget) { await router.push(growthTarget); return; }
   if (data.type === 'iwiki-discussion-request') {
@@ -57,9 +47,8 @@ async function receiveTopicMessage(event: MessageEvent) {
       if (data.action === 'research-module') {
         if (topic !== 'research' || !['meetings','groups','materials'].includes(data.module)) throw new Error('科研栏目不存在');
         const response = await api.getResearchModule(data.module as ResearchModuleId);
-        const module = response.module.status === 'available'
-          ? {id:data.module,title:response.module.title,status:response.module.status,items:response.module.items}
-          : {id:data.module,title:response.module.title,status:response.module.status,items:[]};
+        // Only public module metadata crosses the opaque-origin frame boundary.
+        const module = {id:data.module,title:response.module.title,status:response.module.status,items:[]};
         target.postMessage({type:'iwiki-discussion-response',requestId:data.requestId,result:{module}},'*');
         return;
       }
