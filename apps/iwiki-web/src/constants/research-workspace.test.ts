@@ -480,3 +480,30 @@ test('completed native projects render with no recruitments and retain separate 
     assert.equal(w.document.querySelector('[data-project-id="smart-bed-history"] a[href^="javascript:"]'), null);
   } finally { await w.happyDOM.abort(); }
 });
+
+test('recruitment deep links open the actual detail outside the first list page', async () => {
+  const { w, requests } = fixture('#/projects?recruitment=rec-deep', { getRecruitment: async () => ({ id: 'rec-deep', title: '目标招募', professor: { name: '吴嘉婧' }, summary: '招募摘要', details: '具体要求' }) });
+  try { await tick(); await tick(); assert.equal(w.document.querySelector('#dialog-title')?.textContent, '目标招募'); assert.match(w.document.querySelector('#dialog-body')?.textContent || '', /具体要求/); assert.equal(requests.find(r=>r.method==='getRecruitment')?.input, 'rec-deep'); } finally { await w.happyDOM.abort(); }
+});
+test('project deep links open a project outside the first list page', async () => {
+  const { w, requests } = fixture('#/projects?project=project-deep', { getProject: async () => ({ id: 'project-deep', title: '目标项目', status: 'active', details: '项目具体说明', professors: [{ name: '黄翰' }] }) });
+  try { await tick(); await tick(); assert.equal(w.document.querySelector('#dialog-title')?.textContent, '目标项目'); assert.match(w.document.querySelector('#dialog-body')?.textContent || '', /项目具体说明/); assert.equal(requests.find(r=>r.method==='getProject')?.input, 'project-deep'); } finally { await w.happyDOM.abort(); }
+});
+test('one failed project feed preserves other available results and reports the error', async () => {
+  const { w } = fixture('#/projects', { getProjects: async () => { throw new Error('项目读取失败'); }, getProjectRecruitments: async () => ({ items: [{ id: 'available', title: '可用招募', summary: '', status: 'published', professor: { name: '吴嘉婧' }, neededRoles: [] }] }) });
+  try { await tick(); assert.match(w.document.querySelector('#workspace-content')?.textContent || '', /可用招募/); assert.match(w.document.querySelector('#research-module-status')?.textContent || '', /项目读取失败/); } finally { await w.happyDOM.abort(); }
+});
+test('late deep link responses cannot open details after leaving the projects page', async () => {
+  let resolveDetail!: (v: unknown) => void;
+  const { w } = fixture('#/projects?recruitment=rec-slow', { getRecruitment: () => new Promise(resolve => { resolveDetail=resolve; }) });
+  try { await tick(); w.location.hash='#/teams'; await tick(); resolveDetail({ title: '旧招募', professor: { name: '导师' } }); await tick(); assert.notEqual(w.document.querySelector('#dialog-title')?.textContent, '旧招募'); } finally { await w.happyDOM.abort(); }
+});
+
+test('failed recruitment and professor feeds preserve available historical projects', async () => {
+  const { w } = fixture('#/projects', { getProjects: async () => ({ items: [{ id: 'available-project', title: '可用历史项目', status: 'completed', professors: [] }] }), getProjectRecruitments: async () => { throw new Error('招募读取失败'); }, getProfessors: async () => { throw new Error('导师读取失败'); } });
+  try { await tick(); assert.ok(w.document.querySelector('[data-project-id="available-project"]')); assert.match(w.document.querySelector('#research-module-status')?.textContent || '', /招募读取失败/); assert.match(w.document.querySelector('#research-module-status')?.textContent || '', /导师读取失败/); } finally { await w.happyDOM.abort(); }
+});
+test('unavailable deep-linked details report failure while keeping the project list', async () => {
+  const { w } = fixture('#/projects?project=removed', { getProjects: async () => ({ items: [{ id: 'available-project', title: '可用项目', status: 'active' }] }), getProject: async () => { throw new w.Error('项目不可访问'); } });
+  try { await tick(); await tick(); assert.ok(w.document.querySelector('[data-project-id="available-project"]')); assert.match(w.document.querySelector('#research-module-status')?.textContent || '', /无法打开详情：项目不可访问/); } finally { await w.happyDOM.abort(); }
+});

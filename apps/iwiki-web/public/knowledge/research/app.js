@@ -475,7 +475,12 @@
         data=await (meetingFilters.view==='admin'&&capabilities?.isResearchAdmin?window.iwikiResearch.getAdminMeetings(query):window.iwikiResearch.getMeetings(query));
       }
       else if(id==='groups') data=await window.iwikiResearch.getResearchGroups({page:1,pageSize:50,status:'active'});
-      else if(id==='projects') { const [projects,recruitments,professors]=await Promise.all([window.iwikiResearch.getProjects({page:1,pageSize:50}),window.iwikiResearch.getProjectRecruitments({page:1,pageSize:50}),window.iwikiResearch.getProfessors({page:1,pageSize:100})]); data={projects,recruitments}; if(request===moduleRequest)meetingOptions.professors=professors.items; }
+      else if(id==='projects') {
+        const results=await Promise.allSettled([window.iwikiResearch.getProjects({page:1,pageSize:50}),window.iwikiResearch.getProjectRecruitments({page:1,pageSize:50}),window.iwikiResearch.getProfessors({page:1,pageSize:100})]);
+        const value=index=>results[index].status==='fulfilled'?results[index].value:{items:[]};
+        data={projects:value(0),recruitments:value(1),errors:results.filter(result=>result.status==='rejected').map(result=>typeof result.reason?.message==='string'?result.reason.message:'部分资料暂时无法读取')};
+        if(request===moduleRequest)meetingOptions.professors=value(2).items||[];
+      }
       else if(id==='competitions') data={
         catalog:await window.iwikiResearch.getCompetitionCatalog(),
         timeline:await window.iwikiResearch.getCompetitionTimeline(),
@@ -490,11 +495,28 @@
       }
       if(workspace!==workspaceRequest||request!==moduleRequest||current.kind!==id)return;
       if(id==='meetings')renderMeetings(data);else renderWorkspace(id,data);
-      $('#research-module-status').textContent='';
+      $('#research-module-status').textContent=(data.errors||[]).join('；');
+      if(id==='projects')void openProjectDeepLink(request,workspace);
     } catch(error) {
       if(request!==moduleRequest||current.kind!==id)return;
       if(workspace!==workspaceRequest||request!==moduleRequest||current.kind!==id)return;
       $('#research-module-status').innerHTML=`暂时无法读取栏目：${esc(error instanceof Error?error.message:'请稍后重试')} <button class="text-button" data-action="retry-module">重新加载</button>`;
+    }
+  }
+  async function openProjectDeepLink(request,workspace) {
+    const route=parseRoute(),recruitment=route.params.get('recruitment'),project=route.params.get('project');
+    if(!recruitment&&!project)return;
+    const generation=dialogGeneration,hash=location.hash;
+    const isCurrent=()=>request===moduleRequest&&workspace===workspaceRequest&&current.kind==='projects'&&location.hash===hash&&generation===dialogGeneration;
+    try {
+      const item=await (recruitment?window.iwikiResearch.getRecruitment(recruitment):window.iwikiResearch.getProject(project));
+      if(!isCurrent())return;
+      if(recruitment)projectDetail(item);
+      else detailDialog(item.title,[['导师',(item.professors||[]).map(professor=>professor.name).join(' · ')],['状态',{planned:'筹备中',active:'进行中',completed:'已完成',cancelled:'已取消'}[item.status]||item.status],['摘要',item.summary],['详情',item.details],['开始日期',item.startsOn],['结束日期',item.endsOn]],safeHref(item.documentUrl)?external(item.documentUrl,'项目文档'):'');
+    } catch(error) {
+      if(!isCurrent())return;
+      const status=$('#research-module-status');
+      status.textContent=[status.textContent,'无法打开详情：'+(error instanceof Error?error.message:'请稍后重试')].filter(Boolean).join('；');
     }
   }
   function fieldLabel(text,name,input) { return `<label class="workspace-field"><span>${esc(text)}</span>${input.replace('__NAME__',esc(name))}</label>`; }

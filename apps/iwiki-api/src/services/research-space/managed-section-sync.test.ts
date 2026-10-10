@@ -155,7 +155,7 @@ test('recruitment create/update/replay/end/withdraw maintains one entry and pres
 
   let page = loadPage(documentId);
   assert.match(page.content, /原始招募标题/);
-  assert.match(page.content, new RegExp(`/research/recruitments/${draft.id}`));
+  assert.match(page.content, new RegExp(`/research#/projects\\?recruitment=${draft.id}`));
   assert.equal(page.content.match(/原始招募标题/g)?.length, 1);
   assert.equal(outsideRecruitmentMarkdown(page.content), manualMarkdownSnapshot);
   assert.equal(outsideRecruitmentDoc(documentId), manualDocSnapshot);

@@ -141,7 +141,7 @@ function recruitmentBlock(row: RecruitmentProjectionRow): ManagedSectionBlockInp
   if (row.requirements) nodes.push(field('要求', row.requirements));
   if (roles.length) nodes.push(field('所需能力', roles.join('、')));
   if (row.deadline_at) nodes.push(field('截止日期', row.deadline_at));
-  nodes.push(detailLink('查看招募详情', `/research/recruitments/${encodeURIComponent(row.id)}`));
+  nodes.push(detailLink('查看招募详情', `/research#/projects?recruitment=${encodeURIComponent(row.id)}`));
   return { sourceType: 'recruitment', sourceId: row.id, sourceVersion: row.version, nodes };
 }
 

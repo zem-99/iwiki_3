@@ -63,6 +63,8 @@ const router = createRouter({
         { path: 'counselor/:topic?', name: 'counselor', component: () => import('@/views/CounselorGuideView.vue') },
         { path: 'military', name: 'military', component: () => import('@/views/MilitaryView.vue') },
         { path: 'research', name: 'research', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'research' } },
+        { path: 'research/recruitments/:id', redirect: to => ({ path: '/research', hash: `#/projects?recruitment=${encodeURIComponent(String(to.params.id))}` }) },
+        { path: 'research/projects/:id', redirect: to => ({ path: '/research', hash: `#/projects?project=${encodeURIComponent(String(to.params.id))}` }) },
         { path: 'student-work', name: 'student-work', component: () => import('@/views/organization-work/OrganizationWorkView.vue') },
         { path: 'growth', name: 'growth', component: () => import('@/views/GrowthView.vue') },
         { path: 'growth/postgraduate', name: 'postgraduate', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'postgraduate' } },

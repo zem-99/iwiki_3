@@ -229,7 +229,7 @@ export function openProjectsForProfessor(professorId: string, database: Database
       title: row.title,
       href: page
         ? `/space/${encodeURIComponent(page.space_id)}/page/${encodeURIComponent(page.id)}`
-        : `/research/projects/${encodeURIComponent(row.id)}`,
+        : `/research#/projects?project=${encodeURIComponent(row.id)}`,
     };
   });
 }

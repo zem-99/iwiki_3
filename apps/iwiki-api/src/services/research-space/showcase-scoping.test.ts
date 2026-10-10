@@ -71,7 +71,7 @@ test('generated showcase Page hrefs resolve only in the configured research scop
   assert.ok([...teacher.selectedPapers, ...teacher.otherPapers]
     .every((paper: { href: string | null }) => paper.href === null), JSON.stringify(teacher.selectedPapers));
   assert.deepEqual(teacher.openProjects.map((project: { href: string }) => project.href), [
-    '/research/projects/showcase-project',
+    '/research#/projects?project=showcase-project',
   ]);
 
   const direction = getShowcaseDocument('showcase-direction-outside', db)!;
