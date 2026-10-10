@@ -43,6 +43,7 @@ function fixture(hash = '', overrides: Record<string, (input: unknown) => unknow
     getMeetings: respond('getMeetings', { items: [meeting], total: 1, page: 1, pageSize: 50, totalPages: 1 }),
     getResearchGroups: respond('getResearchGroups', { items: [{ id: 'group-1', kind: 'research_group', name: '吴嘉婧课题组', description: '', status: 'active', professorIds: [], version: 1 }], total: 1, page: 1, pageSize: 100, totalPages: 1 }),
     getProfessors: respond('getProfessors', { items: [{ id: 'professor-wu', name: '吴嘉婧', title: '教授', avatarUrl: null, profileSummary: '', directions: [], hasActiveOpportunity: false, opportunity: null, contactSummary: '', homepageUrl: null, document: { state: 'ready', clickable: true, pageId: null, spaceId: null, href: null, canEdit: false } }], total: 1, page: 1, pageSize: 100, totalPages: 1 }),
+    getProjects: respond('getProjects', { items: [], total: 0, page: 1, pageSize: 50, totalPages: 0 }),
     getProjectRecruitments: respond('getProjectRecruitments', { items: [], total: 0, page: 1, pageSize: 50, totalPages: 0 }),
     getCompetitionCatalog: respond('getCompetitionCatalog', { technology: [], nonTechnology: [], notices: { '科技类': [], '非科技类': [] } }),
     getCompetitionTimeline: respond('getCompetitionTimeline', []),
@@ -253,20 +254,20 @@ test('ordinary readers see groups without edit controls; professor managers can 
 });
 
 test('source-backed professors and directions extend directories with exact identities and safe documents', async () => {
-  const professor = { id: 'imp_gXpZCPzr8XNTTFFJ1V', name: '陈武辉', title: '教授', profileSummary: '系统研究', directions: [], document: { pageId: 'page-ZYBVstJF', clickable: true } };
+  const professor = { id: 'native-only-professor-1', name: '测试原生导师', title: '教授', profileSummary: '系统研究', directions: [], document: { pageId: 'page-native-only', clickable: true } };
   const direction = { id: 'imp_j-RHnY4RJKVWhLRIyK', name: '大模型与智能体', definition: '研究智能体', professorPreview: [], professorCount: 1, knowledgeRef: { target: { documentId: 'page-FjgyPQGX' } } };
   const { w } = fixture('#/teachers', {
     getProfessors: async () => ({ items: [professor, { ...professor, id: 'imp_WDObZKoRicFACmyaKx', name: '吴嘉婧' }], totalPages: 1 }),
     getDirections: async () => ({ items: [direction], totalPages: 1 }),
     getProfessor: async () => professor,
-    getShowcasePage: async () => ({ kind: 'professor', name: '陈武辉', title: '教授', profileIntroduction: '<script>attack()</script>', resumeSections: [{ title: '简历', body: '官网资料' }], directions: [], selectedPapers: [], otherPapers: [] }),
+    getShowcasePage: async () => ({ kind: 'professor', name: '测试原生导师', title: '教授', profileIntroduction: '<script>attack()</script>', resumeSections: [{ title: '简历', body: '官网资料' }], directions: [], selectedPapers: [], otherPapers: [] }),
   });
   try {
     await tick();
-    assert.equal(w.document.querySelectorAll('#research-directory-results > a').length, 5);
-    assert.ok(w.document.querySelector('a[href="#/teacher/chen-wuhui"]'));
-    w.location.hash = '#/teacher/chen-wuhui'; await tick(); await tick();
-    assert.equal(w.document.querySelector('h1')?.textContent, '陈武辉');
+    assert.equal(w.document.querySelectorAll('#research-directory-results > a').length, 41);
+    assert.ok(w.document.querySelector('a[href="#/teacher/native-only-professor-1"]'));
+    w.location.hash = '#/teacher/native-only-professor-1'; await tick(); await tick();
+    assert.equal(w.document.querySelector('h1')?.textContent, '测试原生导师');
     assert.ok(w.document.querySelector('#document')?.textContent?.includes('<script>attack()</script>'));
     assert.equal(w.document.querySelector('#document script'), null);
     w.location.hash = '#/directions'; await tick();
@@ -314,12 +315,16 @@ test('role query shows source users without assuming admin DTO roles', async () 
 });
 
 test('native professor papers preserve Chinese titles and cited sources', async () => {
-  const { w } = fixture('#/teacher/chen-wuhui', {
-    getProfessor: async () => ({ id: 'imp_gXpZCPzr8XNTTFFJ1V', name: '陈武辉', document: { pageId: 'page-ZYBVstJF' } }),
-    getShowcasePage: async () => ({ kind: 'professor', name: '陈武辉', selectedPapers: [{ chineseTitle: '可信系统', originalTitle: 'Trusted Systems', sourceUrl: 'https://example.com/paper', summary: '论文摘要' }], otherPapers: [] }),
+  const professor = { id: 'native-only-professor-1', name: '测试原生导师', title: '教授', document: { pageId: 'page-native-only' } };
+  const { w } = fixture('#/teachers', {
+    getProfessors: async () => ({ items: [professor], total: 1 }),
+    getShowcasePage: async () => ({ kind: 'professor', name: professor.name, selectedPapers: [{ chineseTitle: '可信系统', originalTitle: 'Trusted Systems', sourceUrl: 'https://example.com/paper', summary: '论文摘要' }], otherPapers: [] }),
   });
-  try { await tick(); await tick(); assert.match(w.document.querySelector('.paper-card h3')?.textContent || '', /可信系统/); assert.ok(w.document.querySelector('.paper-card a[href="https://example.com/paper"]')); }
-  finally { await w.happyDOM.abort(); }
+  try {
+    await tick(); w.location.hash = '#/teacher/native-only-professor-1'; await tick(); await tick();
+    assert.match(w.document.querySelector('.paper-card h3')?.textContent || '', /可信系统/);
+    assert.ok(w.document.querySelector('.paper-card a[href="https://example.com/paper"]'));
+  } finally { await w.happyDOM.abort(); }
 });
 
 test('editing a meeting uses actual named signature and preserves expected version', async () => {
@@ -406,5 +411,72 @@ test('team readers see escaped contact information without author controls', asy
     assert.equal(row?.querySelector('[data-action="close-team-post"]'), null);
     assert.equal(row?.querySelector('img[onerror], script'), null);
     assert.match(row?.innerHTML || '', /&lt;img src=x onerror=alert\(1\)&gt; &amp;/);
+  } finally { await w.happyDOM.abort(); }
+});
+
+for (const kind of ['teacher', 'direction'] as const) {
+  test(`native ${kind} supplement survives save, rerender and navigation with QA retained`, async () => {
+    const route = kind === 'teacher' ? '#/teacher/native-only-professor-1' : '#/direction/llm-agents';
+    const item = kind === 'teacher'
+      ? { id: 'native-only-professor-1', name: '测试原生导师', title: '教授', document: { pageId: 'page-native-only' } }
+      : { id: 'imp_j-RHnY4RJKVWhLRIyK', name: '大模型与智能体', knowledgeRef: { target: { documentId: 'page-FjgyPQGX' } } };
+    const { w } = fixture(kind === 'teacher' ? '#/teachers' : route, {
+      getProfessors: async () => ({ items: kind === 'teacher' ? [item] : [], total: kind === 'teacher' ? 1 : 0 }),
+      getDirection: async () => item,
+      getShowcasePage: async () => ({ kind: kind === 'teacher' ? 'professor' : 'direction', name: item.name, definition: '公开研究资料', profileIntroduction: '公开导师资料', selectedPapers: [], otherPapers: [] }),
+    });
+    try {
+      await tick(); await tick();
+      if (kind === 'teacher') {
+        assert.ok(w.document.querySelector('a[href="#/teacher/native-only-professor-1"]'));
+        w.location.hash = route; await tick(); await tick();
+      }
+      assert.equal(w.document.querySelector('h1')?.textContent, item.name);
+      fire(w, w.document.querySelector('[data-action="edit"]'), 'click');
+      const draft = `## 阅读记录\n${kind} 补充 <script>alert(1)</script>\n[[teacher:wu|吴嘉婧]]`;
+      (w.document.querySelector('#markdown-editor') as unknown as { value: string }).value = draft;
+      fire(w, w.document.querySelector('[data-action="save-editor"]'), 'click'); await tick(); await tick();
+      assert.equal(w.document.querySelector('#supplement')?.textContent?.includes(`${kind} 补充 <script>alert(1)</script>`), true);
+      assert.equal(w.document.querySelector('#supplement script'), null);
+      assert.ok(w.document.querySelector('#supplement a[href="#/teacher/wu"]'));
+      assert.ok(w.document.querySelector('[data-action="general-question"]'));
+      assert.ok(w.document.querySelector('[data-action="qa"]'));
+      w.location.hash = '#/directions'; await tick();
+      w.location.hash = route; await tick(); await tick();
+      assert.equal(w.document.querySelector('#supplement')?.textContent?.includes(`${kind} 补充`), true);
+      fire(w, w.document.querySelector('[data-action="edit"]'), 'click');
+      assert.equal((w.document.querySelector('#markdown-editor') as unknown as { value: string }).value, draft);
+    } finally { await w.happyDOM.abort(); }
+  });
+}
+
+test('completed native projects render with no recruitments and retain separate recruitment actions', async () => {
+  const historicalProject = {
+    id: 'smart-bed-history', title: '智能床项目', summary: '已完成的智能床研究', details: '历史成果', status: 'completed',
+    professors: [{ id: 'huang-han', name: '黄翰', title: '教授', role: 'lead', avatarUrl: null }],
+    startsOn: '2025-09-01', endsOn: '2026-01-31', pageId: 'smart-bed-page',
+    documentUrl: '/space/research-space/page/smart-bed-page', href: '/research-space/projects/smart-bed-history',
+    tags: [], roles: [], canEdit: false, version: 1,
+  };
+  const { w, requests } = fixture('#/projects', { getProjects: async () => ({ items: [historicalProject], total: 1 }) });
+  try {
+    await tick();
+    const row = w.document.querySelector('[data-project-id="smart-bed-history"]');
+    assert.ok(row);
+    assert.equal(row?.textContent?.includes('智能床项目'), true);
+    assert.match(row?.textContent || '', /已完成/);
+    assert.equal(row?.textContent?.includes('黄翰'), true);
+    assert.ok(row?.querySelector('a[href="/space/research-space/page/smart-bed-page"]'));
+    assert.equal(row?.querySelector('[data-action="edit-project-recruitment"], [data-action="end-recruitment"], [data-action="withdraw-recruitment"]'), null);
+    assert.equal(w.document.querySelector('[data-action="project-detail"]'), null);
+    assert.deepEqual(JSON.parse(JSON.stringify(requests.find(r => r.method === 'getProjects')?.input)), { page: 1, pageSize: 50 });
+    (w as any).iwikiResearch.getProjectRecruitments = async () => ({ items: [{ id: 'recruitment-1', title: '真实招募', summary: '另一个项目', status: 'published', professor: { name: '吴嘉婧' }, neededRoles: ['开发'], canEdit: true, version: 2 }], total: 1 });
+    w.location.hash = '#/directions'; await tick(); w.location.hash = '#/projects'; await tick();
+    assert.ok(w.document.querySelector('[data-project-id="smart-bed-history"]'));
+    assert.ok(w.document.querySelector('[data-action="new-project-recruitment"]'));
+    for (const action of ['project-detail', 'edit-project-recruitment', 'end-recruitment', 'withdraw-recruitment']) assert.ok(w.document.querySelector(`[data-action="${action}"][data-id="recruitment-1"]`));
+    (w as any).iwikiResearch.getProjects = async () => ({ items: [{ ...historicalProject, documentUrl: 'javascript:alert(1)' }], total: 1 });
+    w.location.hash = '#/directions'; await tick(); w.location.hash = '#/projects'; await tick();
+    assert.equal(w.document.querySelector('[data-project-id="smart-bed-history"] a[href^="javascript:"]'), null);
   } finally { await w.happyDOM.abort(); }
 });

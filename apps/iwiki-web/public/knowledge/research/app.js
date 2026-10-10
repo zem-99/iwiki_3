@@ -335,7 +335,7 @@
         body+=section('learning','04','从哪里开始学',list(doc.prerequisites,'native-prerequisite')+list(doc.learning,'native-learning'));
         body+=section('people','05','相关导师',(doc.professors||[]).map(p=>`<a class="direction-chip" href="${href('teacher',nativeAlias('teacher',p))}">${esc(p.name)}</a>`).join(''));
       }
-      body+=`<footer class="doc-footer"><p>${esc(doc.sourceStatus||'依据公开资料整理')}</p>${safeHref(item.homepageUrl)?external(safeHref(item.homepageUrl),'公开主页'):''}${safeHref(item.document?.href||item.href)?external(safeHref(item.document?.href||item.href),'原始文档'):''}</footer>`;
+      body+=customNotes()+`<footer class="doc-footer"><p>${esc(doc.sourceStatus||'依据公开资料整理')}</p>${safeHref(item.homepageUrl)?external(safeHref(item.homepageUrl),'公开主页'):''}${safeHref(item.document?.href||item.href)?external(safeHref(item.document?.href||item.href),'原始文档'):''}</footer>`;
       $('#document').innerHTML=body;document.title=`${doc.name} · iWiki`;renderNavigation();renderContext();applyHighlights();
     } catch(error) {
       if(request!==moduleRequest)return;
@@ -395,6 +395,13 @@
     if(kind==='teams'&&capabilities?.canPublishTeamPost) controls.push('<button class="primary-button" type="button" data-action="new-team-post">发布组队</button>');
     return controls.join('');
   }
+  function projectRow(item) {
+    const status={planned:'筹备中',active:'进行中',completed:'已完成',cancelled:'已取消'}[item.status]||item.status;
+    const professors=(item.professors||[]).map(professor=>professor.name).filter(Boolean).join(' · ');
+    const dates=[item.startsOn,item.endsOn].filter(Boolean).join(' 至 ');
+    const documentUrl=safeHref(item.documentUrl);
+    return `<article class="research-directory-row" data-project-id="${esc(item.id)}"><span class="directory-symbol">${icon('file')}</span><div class="directory-copy"><div class="directory-title"><h2>${esc(item.title)}</h2><span class="directory-badge">${esc(status)}</span></div><p>${esc(item.summary||'')}</p><div class="directory-meta">${professors?`<span>${esc(professors)}</span>`:''}${dates?`<span>${esc(dates)}</span>`:''}</div>${documentUrl?`<div class="meeting-actions">${external(documentUrl,'项目文档')}</div>`:''}</div></article>`;
+  }
   function recruitmentRow(item) {
     const actions=[
       '<button class="text-button" type="button" data-action="project-detail" data-id="'+esc(item.id)+'">详情</button>',
@@ -426,7 +433,7 @@
     const toolbar=$('.workspace-toolbar');if(toolbar)toolbar.innerHTML=workspaceControls(kind);
     const root=$('#workspace-content');
     if(kind==='groups') root.innerHTML=data.items.length?data.items.map(item=>adminRow(item.name,[item.kind,item.description||'暂无说明',item.status],capabilities?.isResearchAdmin?`<button class="text-button" type="button" data-action="edit-group" data-id="${esc(item.id)}">编辑</button>`:'')).join(''):'<div class="empty-state" role="status">还未收录科研组。</div>';
-    if(kind==='projects') root.innerHTML=data.items.length?data.items.map(recruitmentRow).join(''):'<div class="empty-state" role="status">当前没有可展示的项目与招募。</div>';
+    if(kind==='projects') { const rows=[...(data.projects.items||[]).map(projectRow),...(data.recruitments.items||[]).map(recruitmentRow)];root.innerHTML=rows.length?rows.join(''):'<div class="empty-state" role="status">当前没有可展示的项目与招募。</div>'; }
     if(kind==='competitions') {
       if(competitionTab==='catalog') root.innerHTML=[...(data.catalog.technology||[]),...(data.catalog.nonTechnology||[])].map(item=>adminRow(item.competitionName,[item.organizer,item.classLevel,item.previousEventDate||'往届时间待补充'],item.awards?.length?`<details class="citation-detail"><summary>获奖等级</summary><div class="all-papers-body">${item.awards.map(award=>`<div>${esc(award.award)} · ${esc(award.bonusLevel)}</div>`).join('')}</div></details>`:'')).join('')||'<div class="empty-state">目录暂未收录。</div>';
       if(competitionTab==='timeline') root.innerHTML=(data.timeline||[]).map(item=>adminRow(item.competitionName,[item.previousEventDate||'待补充',item.organizer,item.source],item.documentUrl?external(item.documentUrl,'关联通知'):'')).join('')||'<div class="empty-state">时间轴暂未收录。</div>';
@@ -468,7 +475,7 @@
         data=await (meetingFilters.view==='admin'&&capabilities?.isResearchAdmin?window.iwikiResearch.getAdminMeetings(query):window.iwikiResearch.getMeetings(query));
       }
       else if(id==='groups') data=await window.iwikiResearch.getResearchGroups({page:1,pageSize:50,status:'active'});
-      else if(id==='projects') { const [rows,professors]=await Promise.all([window.iwikiResearch.getProjectRecruitments({page:1,pageSize:50}),window.iwikiResearch.getProfessors({page:1,pageSize:100})]); data=rows; if(request===moduleRequest)meetingOptions.professors=professors.items; }
+      else if(id==='projects') { const [projects,recruitments,professors]=await Promise.all([window.iwikiResearch.getProjects({page:1,pageSize:50}),window.iwikiResearch.getProjectRecruitments({page:1,pageSize:50}),window.iwikiResearch.getProfessors({page:1,pageSize:100})]); data={projects,recruitments}; if(request===moduleRequest)meetingOptions.professors=professors.items; }
       else if(id==='competitions') data={
         catalog:await window.iwikiResearch.getCompetitionCatalog(),
         timeline:await window.iwikiResearch.getCompetitionTimeline(),
