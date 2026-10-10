@@ -1,0 +1,546 @@
+[
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "paperId": "denseflow",
+    "originalTitle": "DenseFlow: Spotting Cryptocurrency Money Laundering in Ethereum Transaction Graphs",
+    "chineseTitle": "从转账网络中寻找可疑的洗钱路径",
+    "year": "2024",
+    "venue": "WWW",
+    "sourceUrl": "https://openreview.net/pdf?id=d5cXjWT77X",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "交易图中的洗钱群体检测；WWW 成果，区别于单地址风险评分。",
+    "digest": {
+      "problem": "洗钱者可以用很多地址分流、转移和重新汇总资金。逐个账户检查会错过一组账户之间的配合，因此论文把问题放到交易网络上分析。 识别可能共同参与洗钱的账户群，并进一步追踪资金流，而不是仅凭一个地址的金额大小分类。",
+      "approach": "结合可疑稠密子图与最大流思路，分析交易结构及资金沿网络的传播。这里的“图”指交易关系，不是图像。",
+      "conclusion": "作者在指定以太坊数据上评价检测与追踪方法；这里不把数据集结果解释成任意资金流都能可靠判定。 稠密连接是分析线索，不是违法证明；实验标签、时间窗口与正常业务中的相似结构都值得检查。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "paperId": "dappfl",
+    "originalTitle": "DAppFL: Just-in-Time Fault Localization for Decentralized Applications in Web3",
+    "chineseTitle": "链上应用出错以后，定位可疑函数",
+    "year": "2024",
+    "venue": "ISSTA",
+    "sourceUrl": "https://2024.issta.org/details/issta-2024-papers/12/DAppFL-Just-in-Time-Fault-Localization-for-Decentralized-Applications-in-Web3",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "面向链上应用的函数级故障定位；ISSTA 成果，区别于交易检测。",
+    "digest": {
+      "problem": "链上应用执行失败或资产被盗，用户最先看到的是损失。但分析员要进一步找到可能负责错误的函数，并区分资金变化与代码行为。 把执行代码与加密资产资金流结合起来，对去中心化应用中的可疑函数进行定位。",
+      "approach": "论文提出基于执行代码与资金流的学习型故障定位方法。输出是可疑位置的排序，不能直接替代漏洞验证或修复。",
+      "conclusion": "官方摘要介绍了用于故障定位的工具与数据集。需要结合原文实验理解它对哪些错误、链上执行和测试条件有效。 排序靠前不等于已证明错误。新手可以先理解输入和输出，再阅读学习模型和评价指标。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "paperId": "network-restoration",
+    "originalTitle": "Sequential restorations of complex networks after cascading failures",
+    "chineseTitle": "网络连锁失效后，应该先恢复哪个节点",
+    "year": "2021",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://scholars.cityu.edu.hk/en/publications/sequential-restorations-of-complex-networks-after-cascading-failu/",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "复杂网络的级联失效与恢复优化；补充网络科学基础，而非重复区块链检测。",
+    "digest": {
+      "problem": "一个网络节点失败后，负载可能转移到其他节点，引起进一步失效。这种连锁反应被称为级联失效。失效之后，资源有限时应该按什么顺序恢复节点？ 比较以恢复效果和恢复资源为出发点的顺序恢复问题。",
+      "approach": "论文讨论两类目标：尽快尽量恢复网络，以及在给定维修节点数量下尽可能增大恢复网络。方法包括基于节点负载或度的启发式策略和迭代策略。",
+      "conclusion": "作者在模型网络、互联网自治系统网络与电力网络等场景进行模拟。该工作是复杂网络恢复研究，不是大模型或洗钱检测论文。 要检查级联机制与恢复资源的设定能否对应自己关心的真实网络。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "paperId": "riskprop",
+    "originalTitle": "RiskProp: Account Risk Rating on Ethereum via De-anonymous Score and Network Propagation",
+    "chineseTitle": "给链上账户评估风险，而不只判断黑或白",
+    "year": "2024",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2301.00354",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "连续账户风险评分；TDSC 成果，区别于二分类与资金路径追踪。",
+    "digest": {
+      "problem": "银行可以用实名资料理解客户风险，但以太坊地址通常是假名。仅判断地址是不是已知诈骗者，也无法对大量未标记账户评估潜在风险。 为账户建立连续风险评级，并考虑风险通过交易关系传播的过程。",
+      "approach": "RiskProp 结合衡量交易匿名性的分数和网络传播机制，让账户与交易关系共同参与风险估计。",
+      "conclusion": "作者以真实以太坊数据与高风险账户案例评价方法。预印本与正式版可能有不同表述，数值应对照对应版本。 风险评分不是身份去匿名化的保证，更不是司法判断。数据与传播假设会影响结果。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "paperId": "tracer",
+    "originalTitle": "TRacer: Scalable Graph-based Transaction Tracing for Account-based Blockchain Trading Systems",
+    "chineseTitle": "面对海量交易，如何沿图追踪资金",
+    "year": "2023",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2201.05757",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "大规模、多关系交易追踪；展示图算法如何服务资金追踪。",
+    "digest": {
+      "problem": "被盗资金可能经过海量交易和 DeFi 操作。把每一条后续交易都展开会产生很大的搜索空间，固定规则又可能难以覆盖复杂操作。 把账户型区块链上的交易追踪转成可扩展的图搜索任务。",
+      "approach": "TRacer 使用交易图，并设计考虑方向、权重、时间和多种关系的个性化 PageRank 方法，估计账户在追踪任务中的相关性。",
+      "conclusion": "作者提供实验与理论分析，并公开代码。论文讨论的是工具的追踪能力，不保证确定每个假名地址背后的现实身份。 预印本为 2022，学院所列期刊工作为 2023；两种记录在页面中分别保留，不把年份差异静默覆盖。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "paperId": "kyt",
+    "originalTitle": "Know Your Transactions: Real-time and Generic Transaction Semantic Representation on Blockchain & Web3 Ecosystem",
+    "chineseTitle": "把复杂交易解释成有含义的操作",
+    "year": "2023",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://research.polyu.edu.hk/en/publications/know-your-transactions-real-time-and-generic-transaction-semantic/",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "通用交易语义表示；WWW 成果，关注数据表示而非直接检测攻击。",
+    "digest": {
+      "problem": "区块链浏览器能列出金额、地址和调用，但一笔交易可能同时发生交换、转移和多层合约操作，新手很难看出“到底做了什么”。依赖专家为每种协议单独写规则，也不容易跟上快速变化的 Web3 应用。",
+      "approach": "MoTS 用交易中的局部结构模式，也就是 motif，构造实时的交易语义表示。这里的“语义”不是把金额翻译成一句话，而是为不同操作建立可比较的数据表示，让后续分析不必只面对原始转账记录。",
+      "conclusion": "机构收录的摘要报告，该表示能实时区分不同交易语义，并支持多种后续分析任务。它提供理解交易的新入口，但不等于直接知道用户真实意图或自动完成安全审计；跨协议适用范围仍需结合实验条件理解。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "paperId": "asset-flows",
+    "originalTitle": "Towards Understanding Asset Flows in Crypto Money Laundering Through the Lenses of Ethereum Heists",
+    "chineseTitle": "从以太坊盗窃事件理解洗钱资金如何流动",
+    "year": "2024",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://ieeexplore.ieee.org/document/10371347/",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "TIFS 实证研究与数据集建设；说明洗钱行为如何被观察和整理。",
+    "digest": {
+      "problem": "加密资产被盗以后，资金往往经历分散、转移和兑换，最后才进入可兑现的渠道。只有“正常 / 非法”标签的数据，难以说明这个过程具体怎样发生。这项工作研究的是洗钱行为与资金流的实证规律，不是提出一个包治所有诈骗的分类器。",
+      "approach": "作者提出 XBlockFlow，从已知以太坊盗窃事件中的犯罪源账户出发，用污点分析逐层追踪后续地址和交易，再识别末端的服务提供者。由此构建 EthereumHeist 数据集，按洗钱的不同阶段分析特征、演化，以及代币交换等以太坊特有操作。",
+      "conclusion": "摘要报告观察到包括创建仿冒代币、伪装为投机交易者等更复杂的洗钱方式。它的价值是提供行为证据和数据资源，帮助后续检测研究更接近真实资金流；已知事件样本与追踪规则仍会限制覆盖面，不能把被追踪到的所有账户直接认定为犯罪账户。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "paperId": "2dynethnet",
+    "originalTitle": "2DynEthNet: A Two-Dimensional Streaming Framework for Ethereum Phishing Scam Detection",
+    "chineseTitle": "在持续变化的交易流中检测钓鱼诈骗",
+    "year": "2024",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://link.springer.com/chapter/10.1007/978-981-97-4430-5_6",
+    "basis": "依据作者介绍 2DynEthNet 的同主题章节摘要；期刊论文 DOI 与官网著录另行保留。未比较两个版本的全文。",
+    "selectionReason": "TIFS 动态图与增量训练；关注持续增长数据，而非静态交易图。",
+    "digest": {
+      "problem": "以太坊交易不是一张固定的图，而是不断新增的交易流。如果把一段时间的记录压成静态关系图，可能看不到账户行为随时间变化的线索；每来一批数据都重新训练，也会带来较大成本。论文研究怎样在持续增长的数据里识别钓鱼地址。",
+      "approach": "2DynEthNet 从两个层次处理变化：在一个时间片内，把每笔交易的信息放在图的边上，流式更新表示；在不同时间片之间，用元学习快速调整模型参数。直观上，既要跟上每笔新交易，也要适应整段时间里行为规律的变化，而不是反复从零开始。",
+      "conclusion": "作者公开章节摘要报告在大规模真实以太坊数据上，检测效果和训练效率优于所比较的方法，并提供保留未标注账户的 ETGraph 数据集。这里只概述作者结论，不把某个数据集上的效果说成对未来诈骗的保证；未标注账户也不等于正常账户。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-127",
+    "professorName": "黄袁",
+    "paperId": "bytecue",
+    "originalTitle": "ByteCue: enhancing bytecode comment generation with API information",
+    "chineseTitle": "用 API 信息补充字节码注释生成",
+    "year": "2025",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://api.crossref.org/works/10.1145/3772717",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "TOSEM 字节码注释生成；兼顾底层程序表示与自然语言解释。",
+    "digest": {
+      "problem": "软件包里常能得到 Java 字节码，却未必能取得源码和可用的注释。字节码比源码更难直接阅读，仅凭低层指令生成一句说明，也可能丢掉程序调用了什么外部能力。ByteCue 研究如何从这些编译产物自动生成更有信息量的注释。",
+      "approach": "作者把字节码的控制流图、API 调用信息等转换成可供模型使用的表示，再用 Transformer 生成自然语言说明。控制流帮助表达“程序按什么分支执行”，API 信息补充“它调用了什么功能”，而不是只把指令字符串当普通文本。",
+      "conclusion": "出版社登记摘要报告，作者构建来自开源 Maven JAR 的方法级数据，并通过自动生成指标与用户研究评价注释质量，相比所比较方法取得改善。文本指标不等于业务含义完全正确；生成结果仍应与程序实际行为对照。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-127",
+    "professorName": "黄袁",
+    "paperId": "jit-smart",
+    "originalTitle": "JIT-Smart: A Multi-Task Learning Framework for Just-In-Time Defect Prediction and Localization",
+    "chineseTitle": "在代码提交时同时判断风险与定位缺陷",
+    "year": "2024",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://2024.esec-fse.org/details/fse-2024-research-papers/2/JIT-Smart-A-Multi-Task-Learning-Framework-for-Just-In-Time-Defect-Prediction-and-Loc",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "FSE 多任务缺陷预测与定位；关注开发流程中的代码质量。",
+    "digest": {
+      "problem": "开发者一次提交可能修改几十行。检查工具既要判断这次提交有没有缺陷风险，又要帮助审查者找出最值得检查的行。前一个问题是提交级预测，后一个问题是行级定位；预测对了，并不等于定位也对了。 把提交级缺陷预测与行级缺陷定位联合学习，而不是先预测，再依赖事后解释猜测可疑行。",
+      "approach": "JIT-Smart 使用多任务学习统一两个任务，并设计缺陷定位网络，显式利用缺陷行标签进行监督，同时考虑类别不平衡。它让定位信息参与训练，而不仅是在预测结束后附加一个解释。",
+      "conclusion": "FSE 官方摘要报告与多个先进方法对照，并分别评价两个任务及跨项目场景。新手先看评价层级和审查成本，再看具体数值；各项指标含义不同，不能合并成一个通用正确率。 定位靠前只是辅助检查，不代表自动证明缺陷或完成修复。实验结果需要结合数据标注、项目范围和类别分布理解。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-127",
+    "professorName": "黄袁",
+    "paperId": "attacker-contracts",
+    "originalTitle": "Uncover the Premeditated Attacks: Detecting Exploitable Reentrancy Vulnerabilities by Identifying Attacker Contracts",
+    "chineseTitle": "从攻击者合约发现可利用的重入漏洞",
+    "year": "2024",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2403.19112",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "TSE 智能合约重入攻击检测；补充区别于常规代码生成的安全任务。",
+    "digest": {
+      "problem": "重入漏洞涉及外部调用重新进入合约执行。检测到某种代码形态，不一定意味着攻击者在真实条件下能利用。 通过识别攻击者部署的合约及跨合约攻击逻辑，发现真正可利用的重入漏洞。",
+      "approach": "BlockWatchdog 从攻击事件中的攻击者合约总结线索，使用跨合约静态数据流分析识别重入调用流。",
+      "conclusion": "作者以攻击事件与大规模以太坊字节码数据评价工具，报告识别的攻击者与受害合约。 应区分可能重入、实际可利用与已经发生攻击，且不能把静态工具结果当作自动完成的安全证明。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-127",
+    "professorName": "黄袁",
+    "paperId": "outdated-comments",
+    "originalTitle": "When Comments Mislead: An Empirical Study of Outdated Comments in LLM-based Code Completion",
+    "chineseTitle": "过时的注释会怎样误导代码补全模型",
+    "year": "2026",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://conf.researchr.org/details/ase-2026/ase-2026-research-track/29/When-Comments-Mislead-An-Empirical-Study-of-Outdated-Comments-in-LLM-Based-Code-Comp",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "ASE 对大模型上下文误导的实证研究；区别于提出注释生成模型。",
+    "digest": {
+      "problem": "代码已经修改，注释却保留旧逻辑，大模型会相信哪一边？现实项目里这种不完全错误、却局部过时的描述很常见。研究关注它如何误导代码补全，而不是只问注释多一点是否有帮助。",
+      "approach": "作者实证比较过时注释对模型补全的影响，并分析函数签名、长度、复杂度和上下文等因素。关键观察对象是生成代码是否继续沿用旧行为：整体看起来合理，可能恰好在真正修改过的位置出错。",
+      "conclusion": "会议摘要报告过时注释会造成系统性的补全偏向，更丰富的上下文也并非总能消除影响。结论提醒开发者：提供更多文字不等于提供更可靠的信息，注释维护与代码维护需要同步。这里不把特定模型、任务上的发现推广成所有注释都有害。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-127",
+    "professorName": "黄袁",
+    "paperId": "change-patterns",
+    "originalTitle": "Change-Patterns Mapping: A Boosting Way for Change Impact Analysis",
+    "chineseTitle": "一次代码修改会影响哪些其他位置",
+    "year": "2022",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://ira.lib.polyu.edu.hk/handle/10397/101438",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "TSE 代码修改影响分析；利用跨项目历史改动，不是生成文本。",
+    "digest": {
+      "problem": "修改一个函数后，哪些其他文件、方法或类也可能受影响？只看眼前的调用和依赖关系，可能无法准确判断真正需要检查的位置。修改影响分析的目标是缩小检查范围，而不是把整个项目都判为受影响。",
+      "approach": "作者从历史改动里学习哪些实体常以什么模式一起变化，并把跨项目的历史变化模式映射到当前任务。已有工具先给出候选影响集合，再根据候选实体与起始位置是否符合这些模式，提高相应候选的置信度。",
+      "conclusion": "机构公开摘要报告，这种增强方式在 ImpactMiner、JRipples 和 ROSE 三类已有分析工具上提高了准确性。贡献是用历史变化补充传统分析，不是彻底替换依赖分析；历史模式是否适用于当前项目，仍会影响结果。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-127",
+    "professorName": "黄袁",
+    "paperId": "tg-cup",
+    "originalTitle": "TG-CUP: A Transformer and GNN Based Multi-Modal Comment Updating Method",
+    "chineseTitle": "代码改了以后，怎样同步更新注释",
+    "year": "2024",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://api.crossref.org/works/10.1145/3708474",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "TOSEM 注释更新；区别于从零生成注释，研究代码变化后的同步。",
+    "digest": {
+      "problem": "注释生成和注释更新不是同一任务：代码从旧版本变成新版本后，原来的说明哪些部分该保留、哪些必须改？如果只把改动当一串文本，可能错过结构变化，也难处理注释变化不能简单从单个代码词推出来的情况。",
+      "approach": "TG-CUP 结合旧注释、代码编辑序列和抽象语法树的差异图。Transformer 处理文本序列，图神经网络处理结构变化，再共同用于更新注释。直观上，它同时比较“文字怎么改了”和“程序结构怎么改了”。",
+      "conclusion": "出版社登记摘要报告，相比所比较的方法，更新准确性与候选召回有所改善，对较难的非直接代码指示型更新也有帮助。研究支持结构信息的价值，但没有保证每次改动都能自动写出正确注释，特别是需要业务知识的时候。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-127",
+    "professorName": "黄袁",
+    "paperId": "transaction-replay",
+    "originalTitle": "Ethereum Transaction Replay Platform Based on State-wise Account Input Data",
+    "chineseTitle": "重放历史交易，理解状态如何影响执行",
+    "year": "2024",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://huangyuan-hy.github.io/",
+    "basis": "依据作者公开介绍整理工具用途与结论概要；未复核全文实验，不转述未核实的速度数字。",
+    "selectionReason": "TSC 历史交易重放与合约验证；展示工程测试平台。",
+    "digest": {
+      "problem": "修复或优化智能合约之后，怎样判断它面对真实交易还会按预期执行？随手构造的测试交易不一定覆盖用户曾经遇到的情况，而历史交易依赖执行当时的账户状态，不能只把交易参数再发送一次。",
+      "approach": "EthReplayer 面向以太坊历史交易重放，利用执行所需的状态输入恢复交易环境，并支持为测试目的修改交易。可以把它理解为让历史输入在可控环境里再跑一次，以比较修改前后的合约行为，而不是重新在主网上操作资产。",
+      "conclusion": "作者介绍该平台能较快且忠实地重放历史交易，并用于合约修复验证、gas 优化验证等任务。这里不填未经原始摘要进一步复核的加速比例，也不将“测试通过”当成合约不存在其他漏洞的证明。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-127",
+    "professorName": "黄袁",
+    "paperId": "dl-se-survey",
+    "originalTitle": "Deep Learning-based Software Engineering: Progress, Challenges, and Opportunities",
+    "chineseTitle": "深度学习如何帮助软件工程，以及还缺什么",
+    "year": "2024",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2410.13110",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "SCIS 面向任务的综述；用于理解领域地图，不当成新模型实验。",
+    "digest": {
+      "problem": "深度学习在软件工程里应用很多，但按模型名称罗列论文，不容易回答“它在开发的哪一步帮忙”。这篇综述从工程任务出发，整理需求、开发、测试、维护与协作等环节的研究版图，帮助读者先找问题，再认识方法。",
+      "approach": "作者以任务为组织方式归纳软件生命周期中的多个领域，对相关方法、数据集、面临的挑战和研究机会进行梳理。读者可以沿着自己关心的代码理解、测试或维护任务寻找入口，而不必一开始掌握所有深度学习模型。",
+      "conclusion": "主要产出是一张任务导向的领域地图和开放问题清单，不是一个新模型的性能纪录。它适合用于建立整体认识和找后续阅读；综述覆盖受检索范围、时间和分类方式限制，不能当作未来研究的完整目录。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-209",
+    "professorName": "李丹",
+    "paperId": "c4trm",
+    "originalTitle": "Restoring missing gaps and intervals via global consistency and local coherence",
+    "chineseTitle": "连续一段数据丢失时，怎样恢复更合理？",
+    "year": "2026",
+    "venue": "Expert Systems with Applications",
+    "sourceUrl": "https://www.sciencedirect.com/science/article/abs/pii/S0957417425034773",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "ESWA 长段缺失时序恢复；关注数据完整性，不是未来预测。",
+    "digest": {
+      "problem": "传感器可能不是随机少几个点，而是连续一段时间没上传，或不同变量采样频率不同。简单连接缺口两端，可能丢失长时间规律与变量间的关联。 恢复多变量时间序列中的缺失间隙与不同采样间隔，兼顾整体规律和局部变化。",
+      "approach": "论文结合通道与时间上的全局一致性，以及缺失附近的局部连贯性。直觉上，其他变量和较长时间上下文提供约束，缺口附近信息帮助还原局部形态。",
+      "conclusion": "出版社摘要说明方法针对间隙与间隔恢复；具体性能应对照原文的数据与缺失设置。 官网列 2025、出版社卷期 2026，两个记录分别保留。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-209",
+    "professorName": "李丹",
+    "paperId": "licensegpt",
+    "originalTitle": "LicenseGPT: A Fine-tuned Foundation Model for Publicly Available Dataset License Compliance",
+    "chineseTitle": "公开可下载的数据，是否可以按预期使用",
+    "year": "2025",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2501.00106",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "FSE 数据许可证辅助分析；补充时序之外的数据使用问题。",
+    "digest": {
+      "problem": "公开下载数据不等于可以任意训练、再分发或商用。不同许可证对权限和义务有不同规定，专业人员分析也可能耗时。 用经过领域微调的模型辅助分析数据集许可证的使用条件。",
+      "approach": "作者以法律专家标注的许可证数据微调基础模型，并比较模型预测与专家标注的一致程度。",
+      "conclusion": "作者报告以 500 份专家标注许可证训练，并通过 A/B 测试和律师用户研究评价效率与一致性。这里不提供针对具体数据的法律结论。 模型预测一致率不是“许可证判断绝对正确率”。原文也强调复杂情况的人类监督。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-209",
+    "professorName": "李丹",
+    "paperId": "wavemoe",
+    "originalTitle": "WaveMoE: A Wavelet-Enhanced Mixture-of-Experts Foundation Model for Time Series Forecasting",
+    "chineseTitle": "结合小波与多个专家，预测不同形态的序列",
+    "year": "2026",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2604.10544",
+    "basis": "依据作者公开预印本摘要；未将预印本单独视作已确认的正式会议版本。",
+    "selectionReason": "近期时序基础模型；考察时间域、频率域与专家路由，预印本状态单独标注。",
+    "digest": {
+      "problem": "时间序列可能同时包含慢变化趋势、反复出现的周期和短时突变。只从单一时间表示学习，一个统一模型未必能兼顾各种形态。WaveMoE 研究如何让时序基础模型同时看到时间变化与频率信息，并适应不同序列。",
+      "approach": "模型使用时间域与小波域两条路径，小波可以把信号分解到不同尺度；两路表示按时间对齐后，用共享的混合专家路由处理。直观上，不同专家分担不同模式，路由决定当前信息该交给谁，而不是为每个数据集单独训练完全独立的模型。",
+      "conclusion": "预印本摘要报告在多个公开预测数据集上，与比较方法相比取得较强的误差表现。它展示多尺度表示与专家分工的潜力，但这些实验不保证对任意未知业务序列都最好；数据切分、预测长度和成本仍需要在具体应用中验证。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-209",
+    "professorName": "李丹",
+    "paperId": "mad-gan",
+    "originalTitle": "MAD-GAN: Multivariate Anomaly Detection for Time Series Data with Generative Adversarial Networks",
+    "chineseTitle": "学习正常时序的样子，再寻找异常",
+    "year": "2019",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/1901.04997",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "ICANN 多变量无监督异常检测；成熟的工业时序研究切入点。",
+    "digest": {
+      "problem": "工业或楼宇系统有很多传感器和执行器。固定阈值难以覆盖复杂变化，而有标签故障数据往往很少。 在不依赖大量异常标签时，利用多变量之间的时间与关联关系检测异常。",
+      "approach": "MAD-GAN 同时考虑多种变量，利用生成器与判别器，并将重建和判别信息组合为异常评分。",
+      "conclusion": "作者在 SWaT 和 WADI 两个现实信息物理系统数据集上测试网络入侵相关异常。 异常评分不自动解释故障原因。不要与另一篇同名的 Multi-Agent Diverse GAN 混淆。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-209",
+    "professorName": "李丹",
+    "paperId": "mecka",
+    "originalTitle": "MECKA: A Multimodal ECG Classification Framework via Knowledge Augmentation",
+    "chineseTitle": "结合多模态数据与知识理解心电信号",
+    "year": "2026",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://www.sciencedirect.com/science/article/abs/pii/S1746809426012929",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "BSPC 多模态心电知识增强；展示领域知识与信号结合。",
+    "digest": {
+      "problem": "心电信号里既有随时间变化的波形，也有频率特征，单一表示可能遗漏识别心律失常的线索。MECKA 研究如何结合这些信号表示与相关知识，让不同数据条件下的分类更可靠。这里是学术方法介绍，不提供个人诊断。",
+      "approach": "作者用双路结构提取时间和频率信息，并利用经过专门调整的大模型形成与心搏相关的文字知识。再通过跨模态对比学习对齐信号与知识，并做知识蒸馏，目标是既利用额外知识，又控制实际分类模型的运行成本。",
+      "conclusion": "出版社摘要报告，这种知识增强和多模态组合在所测试的跨数据集心律失常分类中取得较好的效果与效率。它说明知识可能帮助信号理解，不代表对任何人群、设备和临床场景都有效，更不能据此替代医生诊断。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-209",
+    "professorName": "李丹",
+    "paperId": "unseen-faults",
+    "originalTitle": "Identifying Unseen Faults by Incorporating Expert Knowledge with Data",
+    "chineseTitle": "没见过的故障，能否结合专家知识识别",
+    "year": "官网未标年",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://escholarship.org/uc/item/2738q3h1",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "Energy and Buildings 未见故障识别；研究知识驱动的跨故障泛化。",
+    "digest": {
+      "problem": "建筑设备的某些故障很少发生，训练集可能根本没有对应样本。如果分类器只学过已有类别，就很难识别新故障。研究希望把专家知道的故障症状，与传感器数据联系起来，减少对每种故障都收集大量样本的依赖。",
+      "approach": "EK-UFI 将专家知识编码成故障特征关系，刻画已见与未见故障的相似性，再结合数据学习潜在表示和迁移关系。可以把它理解为：先知道不同故障各有什么症状组合，再让这些关系帮助模型处理没见过的类别。",
+      "conclusion": "机构公开摘要报告在实际建筑数据上验证了方法对未见故障识别的作用。贡献是知识与数据的结合，并不是仅凭常识自动发现所有故障；专家知识的完整性、设备差异和传感器质量都会影响可迁移性。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-209",
+    "professorName": "李丹",
+    "paperId": "bace-rul",
+    "originalTitle": "BACE-RUL: A Bi-directional Adversarial Network with Covariate Encoding for Machine Remaining Useful Life Prediction",
+    "chineseTitle": "结合协变量预测设备还能使用多久",
+    "year": "2024",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2503.11730",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "TII 设备剩余寿命预测；关注寿命而非故障类别。",
+    "digest": {
+      "problem": "设备是否还能工作一年，通常不能只凭当前某个读数判断，还需要看随时间变化的退化过程。剩余使用寿命预测要利用传感器等协变量，在复杂退化轨迹里估计离寿命终点还有多久，这与“有没有故障”不同。",
+      "approach": "BACE-RUL 在当前已观察到的生命周期信息条件下，结合条件生成与寿命预测，通过双向对抗学习增强两者的关联。直观上，模型既学习怎样形成与退化条件一致的表示，也学习这些信息怎样支持寿命估计。",
+      "conclusion": "摘要报告在涡扇发动机和锂电池退化数据上优于所比较的预测方法。它给出受数据和实验设置约束的寿命估计，不是对具体设备剩余时间的保证；运行条件变了，误差也可能变化。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-209",
+    "professorName": "李丹",
+    "paperId": "finetune-safety",
+    "originalTitle": "Understanding and Preserving Safety in Fine-Tuned LLMs",
+    "chineseTitle": "大模型微调后，安全行为会不会改变",
+    "year": "2026",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2601.10141",
+    "basis": "依据作者公开预印本摘要；正式出版状态仍按官网著录与原始来源分别显示。",
+    "selectionReason": "近期大模型微调安全；补充安全对齐研究，预印本状态单独标注。",
+    "digest": {
+      "problem": "一个原本有安全约束的大模型，即使用看似无害的数据做业务微调，也可能减弱原有安全行为。为什么提升任务能力会影响安全？研究关注微调更新怎样与安全相关的参数方向发生冲突，而不只是检查训练数据里有没有危险内容。",
+      "approach": "作者分析安全梯度所在的低秩子空间与更广泛的任务梯度之间的冲突，提出 SPF，移除更新中冲突的梯度分量。直观上，尽量保留对业务有帮助的改动，同时减少沿着破坏原有安全行为的方向调整。",
+      "conclusion": "作者摘要报告，在评估条件下能够维持下游任务性能并恢复安全对齐表现。贡献是提供解释和更新约束方法，不是证明模型从此安全；换数据、模型或攻击方式后，仍需重新评估。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-221",
+    "professorName": "苏玉鑫",
+    "paperId": "ewapa",
+    "originalTitle": "eWAPA: An eBPF-based WASI Performance Analysis Framework for WebAssembly Runtimes",
+    "chineseTitle": "分析 WebAssembly 运行时的性能",
+    "year": "2024",
+    "venue": "IEEE Services / 作者预印本",
+    "sourceUrl": "https://arxiv.org/abs/2409.10252",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "ISSRE WebAssembly 性能分析；补充系统运行时主题。",
+    "digest": {
+      "problem": "WebAssembly 的独立运行时通过 WASI 使用文件等系统能力。不同运行时可能实现同一接口，但调用开销和实现方式并不相同。 把整体运行时性能进一步分解到 WASI 与系统交互层，分析 I/O 相关瓶颈。",
+      "approach": "框架使用 eBPF 收集不同 I/O 负载下的总执行、启动、WASI 执行和系统调用时间。",
+      "conclusion": "作者进一步分析两个具体 WASI 性能异常，用于指导运行时和接口实现优化。 不能把两个异常推广成所有运行时的共同问题；性能结果依赖负载、平台和测量条件。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-221",
+    "professorName": "苏玉鑫",
+    "paperId": "repo-reasoning",
+    "originalTitle": "From Laboratory to Real-World Applications: Benchmarking Agentic Code Reasoning at the Repository Level",
+    "chineseTitle": "把代码推理测试从片段推进到真实仓库",
+    "year": "2026",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://aclanthology.org/2026.acl-long.399/",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "ACL 仓库级代码推理诊断；区分理解瓶颈与简单代码生成。",
+    "digest": {
+      "problem": "模型能解释一小段代码，不等于能理解跨文件的真实仓库。失败可能来自没读到关键信息、无法模拟执行，或不会整合多个模块。研究希望把这些能力分开诊断，而不是只给一个总分，让人不知道究竟卡在哪里。",
+      "approach": "作者构造基于执行和代码变异的可验证任务，并用动态切片分析需要阅读、模拟和跨模块整合的范围。通过白盒诊断，将断言验证中的不同难度因素拆开，检查模型在仓库级推理中具体哪里失效。",
+      "conclusion": "会议摘要报告，所测试模型在跨文件信息整合上仍存在明显瓶颈。这提示仓库级理解不能只靠扩大上下文，还要检查信息如何被组合；结果针对论文评估的模型与任务，不代表所有后续模型都具有同样问题。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-221",
+    "professorName": "苏玉鑫",
+    "paperId": "eadro",
+    "originalTitle": "Eadro: An End-to-End Troubleshooting Framework for Microservices on Multi-source Data",
+    "chineseTitle": "结合多种数据，为微服务做端到端故障排查",
+    "year": "2023",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2302.05092",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "ICSE 微服务端到端故障排查；结合多种观测数据定位原因。",
+    "digest": {
+      "problem": "微服务产生调用追踪、日志和关键性能指标。只看一种数据可能漏掉异常；先检测再独立定位，也可能把检测误差传到定位环节。 结合多源数据，把异常检测与根因定位放到一个端到端框架中。",
+      "approach": "Eadro 建模服务内部行为和服务间依赖，利用多任务学习共享检测与定位知识。",
+      "conclusion": "作者在两个常用微服务基准上评价方法，并公开代码与数据。 联合建模不能消除低质量观测；要检查部署规模、故障类型和训练数据条件。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-221",
+    "professorName": "苏玉鑫",
+    "paperId": "face-it",
+    "originalTitle": "Face It Yourselves: An LLM-based Two-Stage Strategy to Localize Configuration Errors via Logs",
+    "chineseTitle": "从日志中分两阶段定位配置错误",
+    "year": "2024",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2404.00640",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "ISSTA 配置错误定位；关注最终用户能取得的日志。",
+    "digest": {
+      "problem": "最终用户常能拿到日志，却不一定有源码。配置项很多、互相影响时，日志中的症状不容易直接对应到错误设置。 从最终用户可取得的日志定位根因配置属性，而不是泛泛生成一段错误解释。",
+      "approach": "论文先研究日志辅助定位的机会与困难，再提出大模型两阶段策略并实现 LogConfigLocalizer。",
+      "conclusion": "作者在 Hadoop 上评价工具，并比较方法变体与基线，还提供实际案例。 Hadoop 上的实验表现不能直接作为所有系统的定位准确率。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-221",
+    "professorName": "苏玉鑫",
+    "paperId": "microres",
+    "originalTitle": "MicroRes: Versatile Resilience Profiling in Microservices via Degradation Dissemination Indexing",
+    "chineseTitle": "观察服务降级怎样传播，刻画微服务韧性",
+    "year": "2024",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2212.12850",
+    "basis": "依据已核对的公开摘要 / 作者资料整理概要；不声称阅读全文。",
+    "selectionReason": "ICSE 微服务韧性评估；关注降级传播而非仅定位故障。",
+    "digest": {
+      "problem": "机器指标变化不一定影响用户体验，但如果性能降级不断传播到响应时间和成功率，就可能说明系统缺乏韧性。 用降级传播程度刻画微服务韧性，减少为不同部署手工配置规则的负担。",
+      "approach": "MicroRes 注入故障并收集指标，按对整体降级的贡献排序，再计算从系统性能到用户可感知指标的传播程度。",
+      "conclusion": "作者在两个开源和一个工业微服务系统上评价，并展示生产使用。 韧性指数依赖故障与负载设置。教学示例不是论文实验数值。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-221",
+    "professorName": "苏玉鑫",
+    "paperId": "tracemesh",
+    "originalTitle": "TraceMesh: Scalable and Streaming Sampling for Distributed Traces",
+    "chineseTitle": "面对大量分布式调用，怎样流式采样追踪记录",
+    "year": "2024",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2406.06975",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "CLOUD 追踪采样（官网标注最佳论文）；关注可观测性成本。",
+    "digest": {
+      "problem": "一次用户请求可能穿过许多微服务，留下很长的调用追踪。全部保存成本高，随机删掉又可能丢失少见却关键的异常路径。TraceMesh 研究如何在持续到来的追踪记录里，保留有代表性和新变化的信息。",
+      "approach": "方法先用局部敏感哈希把追踪投影到低维表示，尽量让相似记录仍接近，并处理新出现的特征；再通过不断演化的聚类做流式采样。直观上，重复很多次的常见路径不必全部保留，但新的或变化的模式值得关注。",
+      "conclusion": "摘要报告在开源微服务与生产环境基准上，采样质量和效率优于比较方法。它帮助平衡观测价值与成本，不是保证每个罕见故障都不会漏掉；采样预算和追踪表示会影响最终保留的信息。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-221",
+    "professorName": "苏玉鑫",
+    "paperId": "miohint",
+    "originalTitle": "MioHint: LLM-Assisted Request Mutation for Whitebox REST API Testing",
+    "chineseTitle": "让模型辅助改变请求，以测试 API 的更多行为",
+    "year": "2026",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2504.05738",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "ICSE 大模型辅助 API 白盒测试；关注难覆盖的目标代码。",
+    "digest": {
+      "problem": "测试 API 时，很多随机或一般规则生成的输入只能走到常见分支。某个深层条件需要特定输入组合，测试覆盖率就可能停滞。MioHint 研究怎样利用大模型生成更有针对性的输入，去触达这些难覆盖的代码。",
+      "approach": "方法通过语句级数据依赖找到与目标有关的定义、使用和被调用函数，把必要代码上下文提供给大模型，再请求面向目标的输入变异。它不是把整个仓库一股脑交给模型，而是先用静态分析缩小需要理解的上下文。",
+      "conclusion": "摘要报告在 16 个真实 REST API 服务上，覆盖率与输入变异有效性相比基线有所提升。研究说明程序分析和模型可以互补，但覆盖率提高不等于不存在漏洞，也不保证每个困难分支都能被触达。"
+    }
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-221",
+    "professorName": "苏玉鑫",
+    "paperId": "semparser",
+    "originalTitle": "SemParser: A Semantic Parser for Log Analytics",
+    "chineseTitle": "解析日志时，不只找格式，也理解语义",
+    "year": "2023",
+    "venue": "官网列示论著",
+    "sourceUrl": "https://arxiv.org/abs/2112.12636",
+    "basis": "仅依据公开摘要整理问题、方法概要和作者结论；未作全文评审。",
+    "selectionReason": "ICSE 日志语义解析；作为后续运维任务的数据表示基础。",
+    "digest": {
+      "problem": "日志常由固定文字和变化的路径、参数、编号组成。传统解析能抽出模板，却可能不知道参数代表什么。若后续系统只得到一堆字符串格式，就会丢失对异常检测和故障识别有用的语义信息。",
+      "approach": "SemParser 先从单条日志中挖掘显式语义，再借助上下文知识库共同推断隐含语义并生成结构化结果。它不仅区分哪些字符固定、哪些在变化，还希望保留这些内容在系统事件中承担的角色。",
+      "conclusion": "作者摘要报告，在六类系统日志中能抽取较丰富的语义，并帮助所测试的异常检测和故障识别模型改善表现。它是日志理解的基础步骤，不是独立完成根因定位；不同系统的命名方式与领域语义仍会影响效果。"
+    }
+  }
+]

@@ -17,6 +17,12 @@ test('topic links reject URLs and malformed or oversized messages', () => {
 });
 
 test('research directory and reserved module routes survive share and reload, unknown routes reject',()=>{
-  for(const hash of ['#/directions','#/teachers','#/meetings','#/groups','#/materials']) assert.equal(normalizeTopicHash('research',hash),hash);
-  for(const hash of ['#/unknown','#/meetings?url=evil','#/groups/other']) assert.equal(normalizeTopicHash('research',hash),'#/directions');
+  for(const hash of ['#/directions','#/teachers','#/meetings','#/groups','#/projects','#/competitions','#/teams','#/admin-settings']) assert.equal(normalizeTopicHash('research',hash),hash);
+  for(const hash of ['#/unknown','#/materials','#/meetings?url=evil','#/groups/other']) assert.equal(normalizeTopicHash('research',hash),'#/directions');
 });
+
+ test('project and recruitment anchors survive the bounded portal hash bridge', () => {
+   assert.equal(normalizeTopicHash('research', '#/projects?recruitment=rec-1'), '#/projects?recruitment=rec-1');
+   assert.equal(normalizeTopicHash('research', '#/projects?project=p-1'), '#/projects?project=p-1');
+   assert.equal(normalizeTopicHash('research', '#/projects?project=javascript:alert(1)'), '#/directions');
+ });

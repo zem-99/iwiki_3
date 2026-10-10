@@ -1,0 +1,818 @@
+[
+  {
+    "professorName": "陈武辉",
+    "paperId": "159-selected-01",
+    "studentFriendlyTitle": "消费级电脑跑大模型，怎样让 GPU 和 CPU 别互相拖后腿？",
+    "originalTitle": "Kairox: Adaptive GPU-CPU Hybrid LLM Inference via Online Neuron Balancing",
+    "year": 2026,
+    "venue": "OSDI 2026",
+    "sourceUrl": "https://www.usenix.org/conference/osdi26/presentation/jiang-yapeng",
+    "evidenceGrade": "A 官方会议页面",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "消费级设备做GPU-CPU混合大模型推理时，CPU侧专家/神经元计算和内存搬运容易成为瓶颈，固定冷热划分又难适应输入变化。",
+      "approach": "通过在线神经元负载均衡动态调整GPU/CPU承担的神经元，并结合下一层预取、时间激活动量缓存等机制隐藏传输和调度开销。",
+      "conclusion": "在论文给定消费级平台与模型上显著提升混合推理速度；结论依赖所测硬件、模型和工作负载，不能外推为所有异构推理场景都获得相同加速。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "陈武辉",
+    "paperId": "159-selected-02",
+    "studentFriendlyTitle": "多模态模型一起服务时，怎样让不同模块共享 GPU 不排队？",
+    "originalTitle": "Efficient Multimodal Serving via Module Multiplexing",
+    "year": 2026,
+    "venue": "EuroSys 2026",
+    "sourceUrl": "https://researchportal.hkust.edu.hk/en/publications/efficient-multimodal-serving-via-module-multiplexing/",
+    "evidenceGrade": "A 高校研究门户/论文摘要",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "多模态模型由视觉、语言等模块组成，若把整个模型当成单体服务，容易造成GPU利用率不足和不同模态请求互相等待。",
+      "approach": "Eevee按模块进行复用和并发调度，让不同模态模块独立批处理和分配资源，提高模块级并行度。",
+      "conclusion": "在文中测试的CLIP、BLIP、LLaVA、InternVL等模型/工作负载上提高吞吐与GPU利用率；收益取决于模块结构和请求分布。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "陈武辉",
+    "paperId": "159-selected-03",
+    "studentFriendlyTitle": "MoE 模型放到边缘设备上，怎样提前知道下一层要用哪些专家？",
+    "originalTitle": "Fate: Fast Edge Inference of Mixture-of-Experts Models via Cross-Layer Gate",
+    "year": 2026,
+    "venue": "WWW 2026",
+    "sourceUrl": "https://researchportal.hkust.edu.hk/en/publications/fate-fast-edge-inference-of-mixture-of-experts-models-via-cross-l/",
+    "evidenceGrade": "A 高校研究门户/论文摘要",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "MoE在边缘设备上受内存容量和专家加载开销限制，专家预测不准会让CPU/GPU频繁搬运权重。",
+      "approach": "利用相邻层门控输入预测后续活跃专家，结合缓存、预取及量化等机制减少专家加载等待。",
+      "conclusion": "在论文给定MoE模型与边缘设备上缩短prefill和decode时间；具体倍率只适用于其测试环境，不应泛化到所有设备。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "陈武辉",
+    "paperId": "159-selected-04",
+    "studentFriendlyTitle": "大模型训练显存不够时，怎样把重计算塞进流水线空档？",
+    "originalTitle": "Obscura: Concealing Recomputation Overhead in Training of Large Language Models with Bubble-filling Pipeline Transformation",
+    "year": 2025,
+    "venue": "USENIX ATC 2025",
+    "sourceUrl": "https://www.usenix.org/conference/atc25/presentation/huang-yuzhou",
+    "evidenceGrade": "A 官方会议页面",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "流水线并行训练大模型受显存约束时常用重计算节省激活内存，但重计算会额外消耗时间。",
+      "approach": "把部分重计算放入流水线反向传播后的空泡中，并通过流水线变换、交换和分区调整隐藏这些开销。",
+      "conclusion": "在论文测试的Llama-2/GPT-3训练配置中，相比重计算基线提升吞吐；效果取决于流水线空泡和显存/计算配置。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "陈武辉",
+    "paperId": "159-selected-05",
+    "studentFriendlyTitle": "MoE 专家太多装不下，怎样边加载边推理还不堵流水线？",
+    "originalTitle": "Klotski: Efficient Mixture-of-Expert Inference via Expert-Aware Multi-Batch Pipeline",
+    "year": 2025,
+    "venue": "ASPLOS 2025",
+    "sourceUrl": "https://arxiv.org/abs/2502.06888",
+    "evidenceGrade": "B arXiv作者公开稿",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "MoE模型专家权重大、I/O速度常低于计算速度，权重卸载会产生明显流水线空泡。",
+      "approach": "使用面向专家的多batch流水线平衡计算与I/O，配合约束感知规划和基于专家相关性的预取。",
+      "conclusion": "在论文测试条件下展示更好的吞吐-延迟权衡并大幅提升吞吐；极高加速数字来自特定基线与设置。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "陈武辉",
+    "paperId": "159-selected-06",
+    "studentFriendlyTitle": "Serverless 模型冷启动太慢，能不能从已有模型“变”出目标模型？",
+    "originalTitle": "Optimus: Warming Serverless ML Inference via Inter-Function Model Transformation",
+    "year": 2024,
+    "venue": "EuroSys 2024",
+    "sourceUrl": "https://www.research-collection.ethz.ch/entities/publication/a79284ac-0d9d-40e1-9cb0-ae310daa91bc",
+    "evidenceGrade": "B 高校机构库",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "Serverless机器学习推理中，冷启动的大量时间花在模型加载，导致请求延迟高。",
+      "approach": "利用已有暖容器中的相似模型，通过模型变换而非完整加载来构造目标模型，并设计元算子和调度策略。",
+      "conclusion": "在论文测试的大量模型与负载上降低冷启动延迟；适用性依赖模型之间可变换关系和平台特征。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "陈武辉",
+    "paperId": "159-selected-07",
+    "studentFriendlyTitle": "区块链只靠一种并行还不够，怎样把多个层面的并行一起用起来？",
+    "originalTitle": "Porygon: Scaling Blockchain via 3D Parallelism",
+    "year": 2024,
+    "venue": "ICDE 2024",
+    "sourceUrl": "https://scholars.hkbu.edu.hk/en/publications/porygon-scaling-blockchain-via-3d-parallelism/",
+    "evidenceGrade": "B 高校学术库",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "无状态区块链能减少节点存储压力，但整体吞吐仍受共识、区块执行和跨片协调限制。",
+      "approach": "从存储-共识并行、区块间流水线和区块内分片三个维度提升并行性，并设计轻量跨片协调。",
+      "conclusion": "在论文实验中提高吞吐并降低网络/存储开销；这些结果基于其原型和实验参数。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "陈武辉",
+    "paperId": "159-selected-08",
+    "studentFriendlyTitle": "交易热点不断变化时，区块链怎样动态重新分片？",
+    "originalTitle": "Scaling Blockchain via Dynamic Sharding",
+    "year": 2026,
+    "venue": "IEEE Transactions on Computers",
+    "sourceUrl": "https://ieeexplore.ieee.org/document/11218168/",
+    "evidenceGrade": "A IEEE Xplore",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "静态分片难以适应交易积压、节点变化和攻击，可能让负载和安全性随时间恶化。",
+      "approach": "建立动态分片评估框架，利用深度强化学习进行分片决策并按运行状态自适应重分片。",
+      "conclusion": "在论文模拟测试中相较静态方案提高TPS并维持安全性；不能直接外推到未经验证的真实公链环境。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "黄翰",
+    "paperId": "1052-selected-01",
+    "studentFriendlyTitle": "图像增强时，怎样生成“更像这一类”的新样本？",
+    "originalTitle": "Positive Data Augmentation Based on Manifold Heuristic Optimization for Image Classification",
+    "year": 2026,
+    "venue": "IEEE TPAMI",
+    "sourceUrl": "https://pubmed.ncbi.nlm.nih.gov/41576130/",
+    "evidenceGrade": "A PubMed/IEEE元数据",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "常见正样本增强往往没有显式考虑类别特征分布，可能生成偏离原分布的样本。",
+      "approach": "以流形启发式优化在低维邻域中搜索候选增强样本，并用特征指标约束其与原数据统计分布一致。",
+      "conclusion": "在论文测试的多种网络/数据集上提升分类表现；优势与特征分布和所选增强设置相关。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "黄翰",
+    "paperId": "1052-selected-02",
+    "studentFriendlyTitle": "不同优化阶段，该换哪种约束处理策略？",
+    "originalTitle": "Learning-Based Temporal Sequence of Constrained Handling Selection for Constrained Multi-Objective Evolutionary Optimization",
+    "year": 2025,
+    "venue": "IEEE TEVC",
+    "sourceUrl": "https://ieeexplore.ieee.org/document/11058982/",
+    "evidenceGrade": "A IEEE Xplore",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "约束多目标优化中，不同进化阶段适合的约束处理方法和遗传操作可能不同，固定策略不够灵活。",
+      "approach": "把各代的约束处理/算子选择看成时间序列决策，用深度强化学习根据历史表现选择下一阶段组合。",
+      "conclusion": "在37个基准问题和无人机路径规划任务上优于多种对比算法；结论针对所测问题族和参数设置。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "黄翰",
+    "paperId": "1052-selected-03",
+    "studentFriendlyTitle": "透明物体边界看不清，怎样更准确地把它从背景里抠出来？",
+    "originalTitle": "Enhancing Transparent Object Matting Using Predicted Definite Foreground and Background",
+    "year": 2025,
+    "venue": "IEEE TCSVT",
+    "sourceUrl": "https://doi.org/10.1109/TCSVT.2024.3452512",
+    "evidenceGrade": "A IEEE DOI",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "透明物体抠图常缺少可靠的确定前景区域，传统trimap/先验难以准确估计透明边界。",
+      "approach": "先预测确定前景/背景置信信息，再通过引导式渐进细化网络估计alpha matte。",
+      "conclusion": "在论文使用的透明物体抠图数据集上优于对比方法；结果不能直接代表所有复杂透明材质和拍摄条件。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "黄翰",
+    "paperId": "1052-selected-04",
+    "studentFriendlyTitle": "神经网络结构太多搜不过来，怎样用二部图缩小搜索空间？",
+    "originalTitle": "Neural Architecture Search Based on Bipartite Graphs for Text Classification",
+    "year": 2024,
+    "venue": "IEEE TNNLS",
+    "sourceUrl": "https://pubmed.ncbi.nlm.nih.gov/40030796/",
+    "evidenceGrade": "A PubMed/IEEE元数据",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "基于DAG的神经架构搜索往往难充分表示拓扑顺序，搜索成本也较高。",
+      "approach": "将DAG转换为对偶图和二部图，通过多二部图匹配描述结构，并用次模优化下界搜索和规则剪枝缩小搜索空间。",
+      "conclusion": "在公开文本分类基准上取得更好的性能/搜索效率；结论针对论文定义的搜索空间和任务。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "黄翰",
+    "paperId": "1052-selected-05",
+    "studentFriendlyTitle": "约束优化的计算预算，什么时候该花在目标、什么时候花在约束？",
+    "originalTitle": "Correlation-Based Dynamic Allocation Scheme of Fitness Evaluations for Constrained Evolutionary Optimization",
+    "year": 2024,
+    "venue": "IEEE TEVC",
+    "sourceUrl": "https://ieeexplore.ieee.org/document/10210690/",
+    "evidenceGrade": "A IEEE Xplore",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "受约束进化优化中，目标函数优化和约束违反处理的评价预算若固定分配，难适应不同问题。",
+      "approach": "利用目标与约束之间的相关性动态决定评价资源更偏向目标比较还是约束比较。",
+      "conclusion": "在论文基准问题上相比固定/随机分配和多种对比算法获得更好的可行性与目标质量；依赖所测问题分布。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "黄翰",
+    "paperId": "1052-selected-06",
+    "studentFriendlyTitle": "多个视角的数据，怎样既拉开不同簇又聚拢同一簇？",
+    "originalTitle": "Dual Contrast-Driven Deep Multi-View Clustering",
+    "year": 2024,
+    "venue": "IEEE TIP",
+    "sourceUrl": "https://pubmed.ncbi.nlm.nih.gov/39186410/",
+    "evidenceGrade": "A PubMed/IEEE元数据",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "多视图聚类的共识表示可能不利于聚类，既没有充分拉开不同簇，也没有压紧同簇样本。",
+      "approach": "设计双重对比目标：通过动态簇扩散增强簇间可分性，并利用可靠邻居对齐强化簇内一致性，再自适应融合多视图。",
+      "conclusion": "在论文公开基准上改善多视图聚类表示和聚类性能；具体提升依赖数据与对比策略设置。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "黄翰",
+    "paperId": "1052-selected-07",
+    "studentFriendlyTitle": "机器要维护、任务还会外包，工厂怎样自动安排生产顺序？",
+    "originalTitle": "Self-Organizing Neural Scheduler for the Flexible Job Shop Problem With Periodic Maintenance and Mandatory Outsourcing Constraints",
+    "year": 2023,
+    "venue": "IEEE TCYB",
+    "sourceUrl": "https://pubmed.ncbi.nlm.nih.gov/35380979/",
+    "evidenceGrade": "A PubMed/IEEE元数据",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "真实柔性作业车间同时存在周期维护和强制外包等约束，传统调度模型往往假设过于简化。",
+      "approach": "用LSTM编码可变结构状态，并通过强化学习策略生成/选择调度决策。",
+      "conclusion": "在300多个实例和论文统计检验中表现出较好的有效性与稳健性；结论受其车间模型和计算预算约束。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "黄翰",
+    "paperId": "1052-selected-08",
+    "studentFriendlyTitle": "多目标优化里，什么时候先满足约束，什么时候先追求目标？",
+    "originalTitle": "Balancing Constraints and Objectives by Considering Problem Types in Constrained Multiobjective Optimization",
+    "year": 2023,
+    "venue": "IEEE TCYB",
+    "sourceUrl": "https://pubmed.ncbi.nlm.nih.gov/34236986/",
+    "evidenceGrade": "A PubMed/IEEE元数据",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "约束多目标优化中，约束与目标的优先级取决于受约束Pareto前沿和无约束Pareto前沿的关系。",
+      "approach": "区分多种问题类型，并针对不同类型动态设置约束满足与目标优化的侧重点及切换策略。",
+      "conclusion": "在38个基准问题和真实软件工程问题上取得较好权衡；方法效果依赖问题类型判定和测试范围。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "黄华威",
+    "paperId": "161-selected-01",
+    "studentFriendlyTitle": "异步区块链怎样用更少的同步步骤完成共识？",
+    "originalTitle": "Feather: A Two-Phase Propose-and-Endorse Consensus Protocol for Asynchronous Blockchains",
+    "year": 2026,
+    "venue": "IEEE Transactions on Computers",
+    "sourceUrl": "https://eurekamag.com/research/110/713/110713814.php",
+    "evidenceGrade": "B 二级学术摘要页",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "传统BFT式共识多阶段同步带来较高通信和确认延迟，异步环境下尤为明显。",
+      "approach": "提出两阶段propose-and-endorse协议，让部分提议者异步生成区块，并通过局部近似共识区域减少全局同步。",
+      "conclusion": "论文报告在其测试场景下降低通信与同步延迟；具体性能依赖网络规模、故障模型和实现设置。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "黄华威",
+    "paperId": "161-selected-02",
+    "studentFriendlyTitle": "区块链分片怎样同时减少跨片交易和负载不均？",
+    "originalTitle": "ShardCutter: A Blockchain Sharding Protocol Achieving Transaction Workload Balance Across State Shards",
+    "year": 2026,
+    "venue": "IEEE Transactions on Networking",
+    "sourceUrl": "https://www.researchgate.net/publication/390696927_ShardCutter_A_Blockchain_Sharding_Protocol_Achieving_Transaction_Workload_Balance_Across_State_Shards",
+    "evidenceGrade": "B 作者/公开论文页",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "降低跨片交易比例和均衡各分片工作负载往往相互冲突，静态划分容易产生热点。",
+      "approach": "把账户分片建模为网络划分问题，先利用社区结构分区，再通过细粒度账户迁移修正负载。",
+      "conclusion": "论文实验显示相较对比方案改善吞吐、完工时间、跨片比例和负载均衡；结果依赖所用交易图与参数。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "黄华威",
+    "paperId": "161-selected-03",
+    "studentFriendlyTitle": "DeFi 里小额参与者总吃亏，怎样用流动性池改善收益公平？",
+    "originalTitle": "LiquidityPool: Game-Theoretic Analysis of Stakeholder Revenue in Ranking-Dependent DeFi",
+    "year": 2026,
+    "venue": "WWW 2026",
+    "sourceUrl": "https://www.researchgate.net/publication/400068018_LiquidityPool_Game-Theoretic_Analysis_of_Stakeholder_Revenue_in_Ranking-Dependent_DeFi",
+    "evidenceGrade": "B 作者公开稿",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "排名依赖型DeFi机制可能让高余额参与者占据优势，小额持有者难以参与并获得收益。",
+      "approach": "把资金聚合为流动性池，并建立多领导者-多跟随者Stackelberg博弈分析参与者收益与社会福利。",
+      "conclusion": "在真实Ethereum数据和论文模型下改善小额参与者可参与性并分析福利变化；结论限于其排名型DeFi机制与博弈假设。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "黄华威",
+    "paperId": "161-selected-04",
+    "studentFriendlyTitle": "跨片交易太多拖慢区块链，能不能用“中介账户”帮忙转？",
+    "originalTitle": "BrokerChain: A Blockchain Sharding Protocol by Exploiting Broker Accounts",
+    "year": 2025,
+    "venue": "IEEE Transactions on Parallel and Distributed Systems",
+    "sourceUrl": "https://arxiv.org/abs/2412.07202",
+    "evidenceGrade": "B arXiv作者公开稿",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "分片区块链容易出现热点分片和大量跨片交易，造成排队和确认延迟。",
+      "approach": "通过细粒度账户/状态划分，并引入broker账户中转跨片交易，重新组织跨片执行流程。",
+      "conclusion": "在BlockEmulator/论文实验中改善吞吐、延迟、队列和负载均衡；收益取决于交易分布和broker设计。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "黄华威",
+    "paperId": "161-selected-05",
+    "studentFriendlyTitle": "研究区块链分片，怎样在真实上链前做统一、可复现的实验？",
+    "originalTitle": "BlockEmulator: An Emulator Enabling to Test Blockchain Sharding Protocols",
+    "year": 2025,
+    "venue": "IEEE Transactions on Services Computing",
+    "sourceUrl": "https://arxiv.org/abs/2311.03612",
+    "evidenceGrade": "B arXiv作者公开稿",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "区块链分片研究缺少统一、可复现、可扩展的实验平台来实现和比较不同协议。",
+      "approach": "构建分层的轻量仿真/模拟框架和协议接口，让研究者实现分片、共识、跨片机制并统一采集指标。",
+      "conclusion": "论文验证其结果与理论趋势一致，并支持吞吐、延迟、跨片比例等指标；它是实验平台，不等同真实公链生产环境。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "黄华威",
+    "paperId": "161-selected-06",
+    "studentFriendlyTitle": "跨片交易更慢更贵，怎样设计激励让它更公平？",
+    "originalTitle": "Justitia: An Incentive Mechanism towards the Fairness of Cross-shard Transactions",
+    "year": 2025,
+    "venue": "IEEE INFOCOM",
+    "sourceUrl": "https://scholars.hkbu.edu.hk/en/publications/justitia-an-incentive-mechanism-towards-the-fairness-of-cross-sha/",
+    "evidenceGrade": "B 高校学术库",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "跨片交易通常由多个子交易完成，却可能只支付一次费用并承担更长排队时间，影响公平性和参与激励。",
+      "approach": "设计面向跨片交易的补贴/激励机制，在保持原子性要求下补偿跨片执行成本和等待。",
+      "conclusion": "论文实验中降低跨片交易延迟并改善公平性；经济效果取决于费用、负载和协议参数，不能泛化到所有链上市场。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "黄华威",
+    "paperId": "161-selected-07",
+    "studentFriendlyTitle": "账户换分片时一定要全锁住吗？怎样边迁移边继续处理交易？",
+    "originalTitle": "Account Migration across Blockchain Shards using Fine-tuned Lock Mechanism",
+    "year": 2024,
+    "venue": "IEEE INFOCOM",
+    "sourceUrl": "https://ieeexplore.ieee.org/document/10621249",
+    "evidenceGrade": "A IEEE Xplore",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "账户跨分片迁移时，传统锁机制会同时冻结账户状态和相关交易，迁移时间长且影响正常处理。",
+      "approach": "设计Fine-tuned Lock，使迁移期间部分受影响交易仍可处理，并相应修改账本、区块和中继流程。",
+      "conclusion": "论文在云端/BlockEmulator实验中显著缩短交易完工时间；效果依赖迁移频率和协议实现。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "黄华威",
+    "paperId": "161-selected-08",
+    "studentFriendlyTitle": "谁愿意给跨片交易垫资金？怎样让 Broker 有收益、系统也有流动性？",
+    "originalTitle": "Broker2Earn: Towards Maximizing Broker Revenue and System Liquidity for Sharded Blockchains",
+    "year": 2024,
+    "venue": "IEEE INFOCOM",
+    "sourceUrl": "https://www.infocom.info/day/1/track/Track%20A",
+    "evidenceGrade": "A 会议日程/论文信息",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "BrokerChain依赖broker账户提供跨片流动性，但若缺少收益激励，参与者可能不愿锁定资金。",
+      "approach": "设计DeFi式激励协议，以抵押/质押收益建模broker收入，并求解收益最大化和流动性分配问题。",
+      "conclusion": "论文实验展示可提高broker参与激励和系统流动性；结论基于其经济模型与实验负载。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "余阳",
+    "paperId": "163-selected-01",
+    "studentFriendlyTitle": "微服务扩容不能只看自己，怎样预判整个调用链的压力？",
+    "originalTitle": "DeepScaler: Holistic Autoscaling for Microservices Based on Spatiotemporal GNN with Adaptive Graph Learning",
+    "year": 2023,
+    "venue": "ASE 2023",
+    "sourceUrl": "https://arxiv.org/abs/2308.08849",
+    "evidenceGrade": "B arXiv作者公开稿",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "微服务之间存在动态调用依赖，局部扩缩容可能把压力转移到其他服务并引发级联SLA违约。",
+      "approach": "构建微服务关联/亲和矩阵，利用带注意力的图神经网络学习时空依赖，再整体分配资源。",
+      "conclusion": "论文实验中在更低资源成本下减少SLA违约；结果依赖其云工作负载和服务拓扑。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "余阳",
+    "paperId": "163-selected-02",
+    "studentFriendlyTitle": "跨组织流程有很多参与者，怎样自动生成可执行智能合约？",
+    "originalTitle": "Smart Contract Generation Supporting Multi-instance for Inter-Organizational Process Collaboration",
+    "year": 2024,
+    "venue": "CCIS / ChineseCSCW",
+    "sourceUrl": "https://www.researchgate.net/publication/377174222_Smart_Contract_Generation_Supporting_Multi-instance_for_Inter-Organizational_Process_Collaboration",
+    "evidenceGrade": "B 公开论文页",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "组织间流程协作常包含多实例参与者，但已有智能合约生成方法对这类BPMN结构支持不足。",
+      "approach": "总结BPMN多实例元素，利用CSP#进行形式化建模与验证，并从语法树自动翻译为智能合约。",
+      "conclusion": "论文实现与实验验证了多实例功能及执行成本；适用范围主要是其支持的BPMN语义与转换规则。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "余阳",
+    "paperId": "163-selected-03",
+    "studentFriendlyTitle": "云业务流程有不同服务等级，怎样自动调度又不浪费资源？",
+    "originalTitle": "Deep Reinforcement Learning-Based Scheduling Algorithm for Service Differentiation in Cloud Business Process Management System",
+    "year": 2023,
+    "venue": "Cloud BPM",
+    "sourceUrl": "https://link.springer.com/article/10.1007/s10723-023-09663-4",
+    "evidenceGrade": "A Springer",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "云BPM需要对不同服务等级请求进行差异化调度，同时避免为了满足SLA而过度配置资源。",
+      "approach": "把调度建模为MDP，用深度强化学习学习请求调度策略，在资源开销和服务质量之间权衡。",
+      "conclusion": "论文实验中在保持较低SLA违约的同时减少过度配置；结论依赖其负载模型与服务等级设置。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "余阳",
+    "paperId": "163-selected-04",
+    "studentFriendlyTitle": "大规模无线共享场景里，哪些交易上链、哪些留在链下？",
+    "originalTitle": "Scalable On-Chain and Off-Chain Blockchains for Sharing Economy in Large-Scale Wireless Networks",
+    "year": 2022,
+    "venue": "IEEE Wireless Communications",
+    "sourceUrl": "https://ieeexplore.ieee.org/document/9847232",
+    "evidenceGrade": "A IEEE Xplore",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "大规模无线/物联网共享经济中，链上交易量大且网络不稳定，单层区块链难以兼顾扩展性和实时性。",
+      "approach": "构建链上+链下两层结构：链上采用面向共享场景的分片处理宏交易，跨区域高频微交易放到链下通道。",
+      "conclusion": "电动汽车共享等原型验证了方案可行性；效果依赖网络、交易模式和通道管理假设。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "余阳",
+    "paperId": "163-selected-05",
+    "studentFriendlyTitle": "众包任务边做边变，怎样用低代码流程把协作组织起来？",
+    "originalTitle": "A Low-Code Framework for Complex Crowdsourcing Work Based on Process Modeling",
+    "year": 2022,
+    "venue": "Computational Intelligence and Neuroscience",
+    "sourceUrl": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8997164/",
+    "evidenceGrade": "A PMC全文",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "创意型复杂众包任务在运行时才逐渐明确，任务顺序和协作关系难在开始时完全建模。",
+      "approach": "通过按需任务组合、树形协作结构和多种消息模式构建低代码CrowdModeller框架。",
+      "conclusion": "两组评估展示框架可支持动态复杂众包；结论针对其流程建模与实验任务。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "余阳",
+    "paperId": "163-selected-06",
+    "studentFriendlyTitle": "云工作流负载要涨了，怎样提前扩容而不是等超时再救火？",
+    "originalTitle": "Reinforcement Learning-Based Auto-scaling Algorithm for Elastic Cloud Workflow Service",
+    "year": 2020,
+    "venue": "Cloud Workflow",
+    "sourceUrl": "https://link.springer.com/article/10.1007/s11227-020-03211-z",
+    "evidenceGrade": "A Springer",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "云工作流容器启动耗时，传统扩缩容常在负载上升后才响应，容易造成SLA违约或资源浪费。",
+      "approach": "将扩缩容建模为半马尔可夫决策过程，用强化学习提前学习弹性调整策略。",
+      "conclusion": "模拟实验中能够更早扩容并适应流量变化，降低SLA违约、提高可用性；结论受模拟负载和参数影响。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "余阳",
+    "paperId": "163-selected-07",
+    "studentFriendlyTitle": "容器扩缩容能不能一边预测流量，一边自己学策略？",
+    "originalTitle": "A-SARSA: A Predictive Container Auto-Scaling Algorithm Based on Reinforcement Learning",
+    "year": 2020,
+    "venue": "IEEE ICWS 2020",
+    "sourceUrl": "https://scispace.com/papers/a-sarsa-a-predictive-container-auto-scaling-algorithm-based-1af664ybfu",
+    "evidenceGrade": "B 二级论文摘要",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "容器弹性调度若只根据当前负载反应，可能扩缩容不及时或预测不准，造成SLA/SLO违约。",
+      "approach": "结合SARSA强化学习与ARIMA/神经网络工作负载预测，提前决定容器扩缩容动作。",
+      "conclusion": "公开摘要/二级论文信息报告其在及时性、预测准确性和SLO违约方面优于对比方法；正式导读需保留来源不是完整主文页面这一限制。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "余阳",
+    "paperId": "163-selected-08",
+    "studentFriendlyTitle": "多个参与者同时协作时，怎样验证内部流程没有违背外部约定？",
+    "originalTitle": "Conformance Between Choreography and Collaboration in BPMN Involving Multi-Instance Participants",
+    "year": 2022,
+    "venue": "BPMN / Formal Methods",
+    "sourceUrl": "https://link.springer.com/chapter/10.1007/978-3-031-11644-5_6",
+    "evidenceGrade": "A Springer",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "包含多实例参与者的BPMN协作流程，需要验证内部collaboration是否符合外部choreography约束。",
+      "approach": "定义BNF语法和结构化CSP#语义，形式化多实例参与者及消息通信模式，并集成自动一致性验证。",
+      "conclusion": "论文实验验证了方法对所定义BPMN模式的有效性；适用范围受其语义子集和通信模式约束。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "郑子彬",
+    "paperId": "100-selected-01",
+    "studentFriendlyTitle": "想快速看懂区块链，应该先抓住哪些技术、应用和关键挑战？",
+    "originalTitle": "Blockchain Challenges and Opportunities: A Survey",
+    "year": 2018,
+    "venue": "International Journal of Web and Grid Services",
+    "sourceUrl": "https://doi.org/10.1504/IJWGS.2018.095647",
+    "evidenceGrade": "A 期刊DOI",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "区块链快速发展，但当时缺少兼顾底层技术、应用场景和关键挑战的系统综述。",
+      "approach": "建立区块链技术分类，梳理共识机制、典型应用、主要挑战、已有进展和未来研究方向。",
+      "conclusion": "属于综述型工作，价值在于框架化理解区块链技术，不是对某一系统性能的实验验证。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "郑子彬",
+    "paperId": "100-selected-02",
+    "studentFriendlyTitle": "一条区块链到底由什么组成，不同共识机制怎么理解？",
+    "originalTitle": "An Overview of Blockchain Technology: Architecture, Consensus, and Future Trends",
+    "year": 2017,
+    "venue": "IEEE BigData Congress",
+    "sourceUrl": "https://scholars.hkbu.edu.hk/en/publications/an-overview-of-blockchain-technology-architecture-consensus-and-f/",
+    "evidenceGrade": "B 高校学术库",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "区块链应用快速增加，但架构、共识和扩展/安全问题需要统一介绍。",
+      "approach": "从区块链体系结构出发比较多种共识协议，并归纳当时的技术挑战和发展趋势。",
+      "conclusion": "是概览/路线图性质论文，用于理解技术版图；不应把其中趋势判断当作后续系统的实验结论。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "郑子彬",
+    "paperId": "100-selected-03",
+    "studentFriendlyTitle": "智能合约里藏着庞氏骗局，怎样自动把可疑合约筛出来？",
+    "originalTitle": "Detecting Ponzi Schemes on Ethereum: Towards Healthier Blockchain Technology",
+    "year": 2018,
+    "venue": "The Web Conference 2018",
+    "sourceUrl": "https://doi.org/10.1145/3178876.3186046",
+    "evidenceGrade": "A ACM DOI",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "Ethereum上的庞氏骗局智能合约会给用户带来资金风险，需要自动发现。",
+      "approach": "提取账户行为和智能合约opcode等特征，训练分类模型识别可能的庞氏合约。",
+      "conclusion": "论文在其标注数据上取得较高检测准确率并估计出更多可疑合约；模型输出不是法律意义上的诈骗认定。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "郑子彬",
+    "paperId": "100-selected-04",
+    "studentFriendlyTitle": "区块链节点这么多，怎样挑到更可靠的 Peer？",
+    "originalTitle": "Selecting Reliable Blockchain Peers via Hybrid Blockchain Reliability Prediction",
+    "year": 2023,
+    "venue": "IET Software",
+    "sourceUrl": "https://ietresearch.onlinelibrary.wiley.com/doi/abs/10.1049/sfw2.12118",
+    "evidenceGrade": "A Wiley/IET",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "无许可区块链中，不同节点可靠性和不同用户体验不同，随机选peer可能浪费资源或降低成功率。",
+      "approach": "构建区块链特定可靠性因素，并结合相似用户/相似peer的信息进行个性化混合可靠性预测。",
+      "conclusion": "在论文数据集上获得较低预测误差并优于基线；结果取决于其节点数据和无许可链设置。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "郑子彬",
+    "paperId": "100-selected-05",
+    "studentFriendlyTitle": "分片链跨片调用太慢，能不能先缓存和预执行？",
+    "originalTitle": "Sparrow: Expediting Smart Contract Execution for Blockchain Sharding via Inter-Shard Caching",
+    "year": 2025,
+    "venue": "IEEE TPDS",
+    "sourceUrl": "https://ieeexplore.ieee.org/document/10949836",
+    "evidenceGrade": "A IEEE Xplore",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "分片链上智能合约跨片调用需要多轮协调，造成高延迟和低吞吐。",
+      "approach": "通过跨片缓存、预执行和推测式状态分发减少等待，并设计多分支回滚和冲突处理保证错误推测可恢复。",
+      "conclusion": "原型实验中相较现有分片方案提升吞吐、降低延迟；效果依赖工作负载的跨片访问模式。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "郑子彬",
+    "paperId": "100-selected-06",
+    "studentFriendlyTitle": "DApp 活跃度可能被机器人刷出来，怎样跨多条链识别作弊账户？",
+    "originalTitle": "DAppCheat: Detecting Cheating Robots for DApps on Multiple Blockchains",
+    "year": 2025,
+    "venue": "IEEE Transactions on Services Computing",
+    "sourceUrl": "https://research.polyu.edu.hk/en/publications/dappcheat-detecting-cheating-robots-for-dapps-on-multiple-blockch/",
+    "evidenceGrade": "B 高校学术库",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "DApp排名和活跃度可能被自动化机器人刷量，不同链、交易所和大户行为又会干扰检测。",
+      "approach": "基于多链大规模用户数据建立通用父账户机制，并通过权重设计减弱交易所和鲸鱼账户对检测的影响。",
+      "conclusion": "在Ethereum、EOSIO、TRON、BSC等论文数据上验证有效性；结论受其链类型和标签策略限制。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "郑子彬",
+    "paperId": "100-selected-07",
+    "studentFriendlyTitle": "只看字节码，怎样发现更隐蔽的庞氏合约？",
+    "originalTitle": "PonziHunter: Hunting Ethereum Ponzi Contract via Static Analysis and Contrastive Learning on the Bytecode Level",
+    "year": 2026,
+    "venue": "ACM TOSEM",
+    "sourceUrl": "https://dl.acm.org/doi/10.1145/3765357",
+    "evidenceGrade": "A ACM",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "已有Ethereum庞氏合约检测在适用性、语义信息和对抗鲁棒性方面存在不足。",
+      "approach": "从字节码反编译并构造跨函数CFG、状态依赖和代码切片图，再结合对比学习预训练与图分类。",
+      "conclusion": "论文报告平均检测性能提升并发现新的可疑合约；仍属于检测模型，不能替代法律/审计结论。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "郑子彬",
+    "paperId": "100-selected-08",
+    "studentFriendlyTitle": "区块链客户端经常出什么功能 Bug，现有工具到底漏掉了哪些？",
+    "originalTitle": "Toward Understanding Functional Bugs in EVM-Based Blockchain Systems",
+    "year": 2026,
+    "venue": "IEEE TSE",
+    "sourceUrl": "https://ieeexplore.ieee.org/document/11222663",
+    "evidenceGrade": "A IEEE Xplore",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "EVM区块链系统中的功能性bug长期缺少系统分类，现有工具覆盖范围也不清楚。",
+      "approach": "分析真实GitHub issue，构建功能bug数据集和分类体系，归纳根因、检测方法并据此寻找未知问题。",
+      "conclusion": "论文整理205个bug、18类问题并发现新的未知bug；结论主要适用于EVM类系统和所调查项目。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "周育人",
+    "paperId": "696-selected-01",
+    "studentFriendlyTitle": "怎样更准确地估算一个进化算法还要跑多久？",
+    "originalTitle": "Drift Analysis with Fitness Levels for Elitist Evolutionary Algorithms",
+    "year": 2025,
+    "venue": "Evolutionary Computation",
+    "sourceUrl": "https://doi.org/10.1162/evco_a_00349",
+    "evidenceGrade": "A MIT Press DOI",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "传统fitness-level方法给进化算法运行时间下界时可能很松，难刻画更复杂搜索过程。",
+      "approach": "把drift analysis与fitness levels结合，将最紧下界构造成受约束多目标问题并给出新的距离/线性界分析框架。",
+      "conclusion": "在含/不含shortcut的理论景观上得到更紧运行时间界；这是理论分析结果，不是工程性能保证。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "周育人",
+    "paperId": "696-selected-02",
+    "studentFriendlyTitle": "不同搜索阶段该用哪种变异算子，能不能让算法自己学会选择？",
+    "originalTitle": "Runtime Analysis of Adaptive Selection Variation Operators in Evolutionary Algorithm with Reinforcement Learning",
+    "year": 2025,
+    "venue": "Applied Intelligence",
+    "sourceUrl": "https://link.springer.com/article/10.1007/s10489-025-06325-y",
+    "evidenceGrade": "A Springer",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "不同优化问题和搜索阶段适合不同变异算子，固定算子会限制进化算法效率。",
+      "approach": "使用Q-learning在每一代从候选变异算子中自适应选择，并对伪布尔问题进行理论运行时间分析。",
+      "conclusion": "论文证明在所分析问题上其期望运行时间可优于或不差于(1+1) EA，并构造Singular Point基准；结论属于特定理论模型。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "周育人",
+    "paperId": "696-selected-03",
+    "studentFriendlyTitle": "多目标优化里常见的分解方法，为什么有的快、有的可能慢到指数级？",
+    "originalTitle": "Runtime Analysis of Typical Decomposition Approaches in MOEA/D for Many-Objective Optimization Problems",
+    "year": 2021,
+    "venue": "IJCAI 2021",
+    "sourceUrl": "https://www.ijcai.org/proceedings/2021/232",
+    "evidenceGrade": "A IJCAI官方",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "MOEA/D常用加权和、Tchebycheff、PBI等分解方式，但它们在多目标问题上的理论效率差异不清楚。",
+      "approach": "对两个多目标基准问题进行严格运行时间分析，比较不同分解方法到达Pareto前沿的难易。",
+      "conclusion": "加权和在所分析子问题上可多项式时间收敛但可能得到重复解；TCH/PBI某些情形需指数时间，体现收敛与多样性的理论权衡。"
+    },
+    "preview": true
+  },
+  {
+    "professorName": "周育人",
+    "paperId": "696-selected-04",
+    "studentFriendlyTitle": "进化算法解最大割，什么时候能给出好近似，什么时候会很慢？",
+    "originalTitle": "Approximation and Parameterized Runtime Analysis of Evolutionary Algorithms for the Maximum Cut Problem",
+    "year": 2015,
+    "venue": "IEEE Transactions on Cybernetics",
+    "sourceUrl": "https://pubmed.ncbi.nlm.nih.gov/25222964/",
+    "evidenceGrade": "A PubMed/IEEE元数据",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "虽然进化算法在MAX-CUT上有经验效果，但对其近似质量和参数化运行时间缺少严格理论解释。",
+      "approach": "对(1+1) EA及其变体建立近似比和参数化运行时间分析，研究不同图实例下的搜索行为。",
+      "conclusion": "论文给出理论界，并说明某些实例上可优于局部搜索、某些实例仍不高效；结论针对具体算法与问题参数。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "周育人",
+    "paperId": "696-selected-05",
+    "studentFriendlyTitle": "惩罚系数调高还是调低，为什么会让进化算法从多项式变成指数时间？",
+    "originalTitle": "A Runtime Analysis of Evolutionary Algorithms for Constrained Optimization Problems",
+    "year": 2007,
+    "venue": "IEEE Transactions on Evolutionary Computation",
+    "sourceUrl": "https://research.birmingham.ac.uk/en/publications/a-runtime-analysis-of-evolutionary-algorithms-for-constrained-opt/",
+    "evidenceGrade": "B 高校机构库",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "受约束优化中惩罚系数会显著影响进化算法，但当时缺少严谨的运行时间理论。",
+      "approach": "分析不同惩罚系数与约束处理的等价性，并对包括0-1背包在内的问题建立命中时间/运行时间模型。",
+      "conclusion": "不同实例可能偏好高或低惩罚系数，平均命中时间甚至可从多项式变成指数；说明不存在统一最优惩罚设置。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "周育人",
+    "paperId": "696-selected-06",
+    "studentFriendlyTitle": "蚁群算法解旅行商问题，参数会怎样影响它要跑多久？",
+    "originalTitle": "Runtime Analysis of an Ant Colony Optimization Algorithm for TSP Instances",
+    "year": 2009,
+    "venue": "IEEE Transactions on Evolutionary Computation",
+    "sourceUrl": "https://www.researchgate.net/publication/224575768_Runtime_Analysis_of_an_Ant_Colony_Optimization_Algorithm_for_TSP_Instances",
+    "evidenceGrade": "B 公开论文页",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "蚁群算法在TSP上广泛使用，但其严格运行时间理论长期不足。",
+      "approach": "对一种(1+1)蚁群优化算法进行理论分析，给出完整/非完整TSP实例上的期望运行时间界并分析参数作用。",
+      "conclusion": "论文说明信息素和启发式参数会显著影响运行时间；结果针对所定义算法和实例类别。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "周育人",
+    "paperId": "696-selected-07",
+    "studentFriendlyTitle": "一个最简单的进化算法解子集和，为什么有时很快、有时几乎跑不出来？",
+    "originalTitle": "On the Running Time Analysis of the (1+1) Evolutionary Algorithm for the Subset Sum Problem",
+    "year": 2007,
+    "venue": "LSMS 2007",
+    "sourceUrl": "https://link.springer.com/chapter/10.1007/978-3-540-74769-7_45",
+    "evidenceGrade": "A Springer",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "Subset Sum是经典NP难问题，需要理解简单进化算法在不同实例上的真实搜索复杂度。",
+      "approach": "采用二进制表示和优先可行解的约束处理，并用吸收马尔可夫链分析(1+1) EA命中最优解的时间。",
+      "conclusion": "不同实例上运行时间可能是多项式、指数甚至无限，说明问题结构会根本改变算法效率。"
+    },
+    "preview": false
+  },
+  {
+    "professorName": "周育人",
+    "paperId": "696-selected-08",
+    "studentFriendlyTitle": "演化与机器学习方法，怎样落到真实的区块链诈骗检测问题上？",
+    "originalTitle": "Detecting Ponzi Schemes on Ethereum: Towards Healthier Blockchain Technology",
+    "year": 2018,
+    "venue": "The Web Conference 2018",
+    "sourceUrl": "https://doi.org/10.1145/3178876.3186046",
+    "evidenceGrade": "A ACM DOI",
+    "basis": "依据公开摘要/作者公开稿/出版社或会议页面整理；不声称阅读全文。",
+    "digest": {
+      "problem": "Ethereum庞氏合约检测既是区块链安全问题，也体现优化/机器学习方法在实际软件系统中的应用。",
+      "approach": "提取账户与智能合约opcode特征并训练分类模型识别可疑庞氏合约。",
+      "conclusion": "在论文标注数据上取得较高检测表现；这里作为周育人的跨领域应用代表作，不能把分类结果等同法律认定。"
+    },
+    "preview": false
+  }
+]

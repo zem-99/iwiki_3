@@ -1,0 +1,163 @@
+[
+  {
+    "professor": "sysu-sse-teacher-162",
+    "direction": "direction:blockchain",
+    "isPrimary": true,
+    "sortOrder": 0,
+    "officialLabelForThisProfessor": "区块链安全与智能反欺诈"
+  },
+  {
+    "professor": "sysu-sse-teacher-162",
+    "direction": "direction:agent-chain",
+    "isPrimary": false,
+    "sortOrder": 10,
+    "officialLabelForThisProfessor": "智能体驱动的代码安全分析"
+  },
+  {
+    "professor": "sysu-sse-teacher-162",
+    "direction": "direction:graph-finance",
+    "isPrimary": false,
+    "sortOrder": 20,
+    "officialLabelForThisProfessor": "大模型赋能的图挖掘与金融科技"
+  },
+  {
+    "professor": "sysu-sse-teacher-127",
+    "direction": "direction:code",
+    "isPrimary": true,
+    "sortOrder": 0,
+    "officialLabelForThisProfessor": "基于 LLM 的代码自动生成"
+  },
+  {
+    "professor": "sysu-sse-teacher-127",
+    "direction": "direction:code-hallucination",
+    "isPrimary": false,
+    "sortOrder": 10,
+    "officialLabelForThisProfessor": "代码大模型幻觉检测与消除"
+  },
+  {
+    "professor": "sysu-sse-teacher-127",
+    "direction": "direction:defect-repair",
+    "isPrimary": false,
+    "sortOrder": 20,
+    "officialLabelForThisProfessor": "代码缺陷定位与修复"
+  },
+  {
+    "professor": "sysu-sse-teacher-209",
+    "direction": "direction:timeseries",
+    "isPrimary": true,
+    "sortOrder": 0,
+    "officialLabelForThisProfessor": "时序分析与时序基座大模型"
+  },
+  {
+    "professor": "sysu-sse-teacher-209",
+    "direction": "direction:timeseries-multimodal",
+    "isPrimary": false,
+    "sortOrder": 10,
+    "officialLabelForThisProfessor": "时序多模态大模型"
+  },
+  {
+    "professor": "sysu-sse-teacher-209",
+    "direction": "direction:data-quality",
+    "isPrimary": false,
+    "sortOrder": 20,
+    "officialLabelForThisProfessor": "工业数据治理、数据质量控制与评估"
+  },
+  {
+    "professor": "sysu-sse-teacher-209",
+    "direction": "direction:anomaly",
+    "isPrimary": false,
+    "sortOrder": 30,
+    "officialLabelForThisProfessor": "异常检测、故障诊断与预测性维护"
+  },
+  {
+    "professor": "sysu-sse-teacher-209",
+    "direction": "direction:stat-learning",
+    "isPrimary": false,
+    "sortOrder": 40,
+    "officialLabelForThisProfessor": "统计学习方法"
+  },
+  {
+    "professor": "sysu-sse-teacher-209",
+    "direction": "direction:math-model",
+    "isPrimary": false,
+    "sortOrder": 50,
+    "officialLabelForThisProfessor": "数学建模"
+  },
+  {
+    "professor": "sysu-sse-teacher-209",
+    "direction": "direction:data-mining",
+    "isPrimary": false,
+    "sortOrder": 60,
+    "officialLabelForThisProfessor": "数据挖掘"
+  },
+  {
+    "professor": "sysu-sse-teacher-209",
+    "direction": "direction:sequence",
+    "isPrimary": false,
+    "sortOrder": 70,
+    "officialLabelForThisProfessor": "序列预测 / 数据生成"
+  },
+  {
+    "professor": "sysu-sse-teacher-209",
+    "direction": "direction:data-privacy",
+    "isPrimary": false,
+    "sortOrder": 80,
+    "officialLabelForThisProfessor": "数据生成与隐私保护"
+  },
+  {
+    "professor": "sysu-sse-teacher-221",
+    "direction": "direction:systems",
+    "isPrimary": true,
+    "sortOrder": 0,
+    "officialLabelForThisProfessor": "系统软件可靠性分析与软件性能优化"
+  },
+  {
+    "professor": "sysu-sse-teacher-221",
+    "direction": "direction:os",
+    "isPrimary": false,
+    "sortOrder": 10,
+    "officialLabelForThisProfessor": "操作系统"
+  },
+  {
+    "professor": "sysu-sse-teacher-221",
+    "direction": "direction:distributed",
+    "isPrimary": false,
+    "sortOrder": 20,
+    "officialLabelForThisProfessor": "分布式系统"
+  },
+  {
+    "professor": "sysu-sse-teacher-221",
+    "direction": "direction:cloud",
+    "isPrimary": false,
+    "sortOrder": 30,
+    "officialLabelForThisProfessor": "云计算与云原生系统"
+  },
+  {
+    "professor": "sysu-sse-teacher-221",
+    "direction": "direction:logs",
+    "isPrimary": false,
+    "sortOrder": 40,
+    "officialLabelForThisProfessor": "日志分析"
+  },
+  {
+    "professor": "sysu-sse-teacher-221",
+    "direction": "direction:aiops",
+    "isPrimary": false,
+    "sortOrder": 50,
+    "officialLabelForThisProfessor": "云系统可靠性与智能运维（AIOps）"
+  },
+  {
+    "professor": "sysu-sse-teacher-221",
+    "direction": "direction:wasm",
+    "isPrimary": false,
+    "sortOrder": 60,
+    "officialLabelForThisProfessor": "WebAssembly"
+  },
+  {
+    "professor": "sysu-sse-teacher-221",
+    "direction": "direction:code",
+    "isPrimary": false,
+    "sortOrder": 70,
+    "officialLabelForThisProfessor": "软件工程、代码智能与 Vibe Coding"
+  }
+]

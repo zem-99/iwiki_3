@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "issues": [],
+  "counts": {
+    "professors": 4,
+    "directionsUsed": 22,
+    "professorDirectionLinks": 23,
+    "officialPapers": 84,
+    "selectedPaperDigests": 32,
+    "documents": 4,
+    "avatars": 4
+  }
+}

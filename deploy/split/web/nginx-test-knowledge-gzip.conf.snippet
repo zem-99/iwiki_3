@@ -1,0 +1,13 @@
+# Insert inside the HTTPS server for test.iwiki.ssemarket.cn only.
+    # Compress static knowledge resources; retain no-store to prevent stale module code.
+    location ^~ /knowledge/ {
+      root /usr/share/nginx/iwiki-test;
+      gzip on;
+      gzip_vary on;
+      gzip_min_length 1024;
+      gzip_comp_level 5;
+      gzip_types application/javascript text/javascript text/css application/json image/svg+xml;
+      add_header Cache-Control "no-cache, no-store, must-revalidate";
+      try_files $uri $uri/ /index.html;
+    }
+

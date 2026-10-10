@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { militaryBank, filterMilitaryQuestions } from './bank';
+import { originalMilitaryBank as militaryBank, filterMilitaryQuestions } from './bank';
 import { isGradeable, gradeMilitaryAnswer } from './grading';
 import { orderMilitaryQuestions } from './ordering';
 import type { MilitaryQuestion } from '../../types/military';

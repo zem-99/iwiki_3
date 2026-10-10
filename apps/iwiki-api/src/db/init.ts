@@ -4,7 +4,9 @@ import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import * as sqliteVec from 'sqlite-vec';
 import { initCourseSchema } from '../services/course-resources/schema.js';
+import { initResearchMeetingSchema } from '../services/research-meetings.js';
 import { initOrganizationSchema } from '../services/organization-work/schema.js';
+import { ensureResearchSpaceSchema } from './research-space-schema.js';
 import { initMilitarySchema } from '../services/military-resources/schema.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -349,8 +351,10 @@ export function initSchema() {
   ensureTeamJoinTables();
   ensureGlossaryTermsTable();
   initCourseSchema(db);
+  initResearchMeetingSchema(db);
   initOrganizationSchema(db);
   initMilitarySchema(db);
+  ensureResearchSpaceSchema(db);
 }
 
 /**
@@ -1082,6 +1086,31 @@ export function isSeeded(): boolean {
 export function resetDatabase() {
   db.exec('PRAGMA foreign_keys = OFF');
   const tables = [
+    'research_sync_logs',
+    'research_domain_events',
+    'research_managed_sections',
+    'research_knowledge_refs',
+    'research_space_admins',
+    'research_professor_document_bindings',
+    'research_team_post_roles',
+    'research_team_posts',
+    'research_recruitments',
+    'research_project_professors',
+    'research_projects',
+    'research_activities',
+    'research_competitions',
+    'research_meeting_schedules',
+    'research_group_professors',
+    'research_groups',
+    'research_professor_directions',
+    'research_directions',
+    'research_professors',
+    'research_import_runs',
+    'research_catalog_import_state',
+    'research_competition_catalog',
+    'research_space_role_memberships',
+    'research_space_publishers',
+
     'military_resources',
     'military_uploads',
     'organization_item_files',
@@ -1093,6 +1122,7 @@ export function resetDatabase() {
     'organization_leaders',
     'organization_members',
     'audit_logs',
+    'research_meetings',
     'page_annotations',
     'page_comments',
     'page_comment_settings',

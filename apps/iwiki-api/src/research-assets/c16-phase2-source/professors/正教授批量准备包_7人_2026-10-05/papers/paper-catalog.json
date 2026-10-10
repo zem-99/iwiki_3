@@ -1,0 +1,1677 @@
+[
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-001",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[22]. Y. Jiang, M. Gan, Z. Hong, W. Chen, J. Liang, Y. Yu, M. Guo, Z. Zheng. Kairox: Adaptive GPU-CPU Hybrid LLM Inference via Online Neuron Balancing. OSDI 2026.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "159-selected-01"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-002",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[21]. Y. Jiang, W. Chen, G. Huang, Y. Huang, Z. Hong, S. Guo, Y. Yu. Crimson: Collaborative Parameter Updates for Efficient Pipeline Training of Large Language Models. EuroSys 2026.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-003",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[20]. Z. Hong, Y. Chen, H. Zhang, P. Li, W. Chen, S. Guo, X. Shen. Efficient Multi-modal Serving via Module Multiplexing. EuroSys 2026.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "159-selected-02"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-004",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[19]. Z. Fang, X. Yu, Y. Huang, Z. Hong, Y. Lyu, W. Chen, Y. Yu and F. Yu. Fate: Fast Edge Inference of Mixture-of-Experts Models via Cross-Layer Gate. WWW 2026.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "159-selected-03"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-005",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[18]. Y. Huang, Y. Jiang, Z. Hong, W. Chen*, B. Wang, W. Zhu, Y. Yu, Z. Zheng. Obscura: Concealing Recomputation Overhead in Training of Large Language Models with Bubble-filling Pipeline Transformation. ATC 2025. (通讯作者、CCF-A类会议，接收率15.7%)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "159-selected-04"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-006",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[17]. Z. Fang, Y. Huang, Z. Hong, Y. Lyu, W. Chen, Y. Yu*, F. Yu, Z. Zheng. Klotski: Efficient Mixture-of-Expert Inference via Expert-Aware Multi-Batch Pipeline. ASPLOS 2025. (CCF-A类会议，接收率15.7%)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "159-selected-05"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-007",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[16]. Z. Hong, J. Lin, S. Guo, S. Luo, W. Chen*, R. Wattenhofer, Y. Yu. Optimus: Warming Serverless ML Inference via Inter-Function Model Transformation. EuroSys 2024. (通讯作者、CCF-A类会议，接收率15.9%)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "159-selected-06"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-008",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[15]. W. Chen, D. Xia, T. Cai, H. N. Dai, J. Zhang, Z. Hong, J. Liang, Z. Zheng. Porygon: Scaling Blockchain via 3D Parallelism, ICDE 2024. (CCF-A类会议)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "159-selected-07"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-009",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[14]. W. Chen, Y. Kai, J. Zhang, Z. Cai, H. Dai*, Z. Zheng. Auncel: Fair Byzantine Consensus Protocol with High Performance. Infocom 2024. (CCF-A类会议，接收率19.5%)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-010",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[13]. J. Zhang, W. Chen*, Z. Hong, G. Xiao, L. Du and Z. Zheng. Efficient Execution of Arbitrarily Complex Cross-shard Contracts for Blockchain Sharding. IEEE Transactions on Computers. (通信作者，CCF-A类期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-011",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[12]. T. Cai, W. Chen*, J. Zhang, Z. Zheng. SmartChain: A Dynamic and Self-Adaptive Sharding Framework for IoT Blockchain. IEEE Transactions on Services Computing, 2024. (通信作者，CCF-A类期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-012",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[11]. W. Chen, X. Qiu, Z. Cai, B. Tang, L. Du, Z. Zheng. Graph Neural Network-enhanced Reinforcement Learning for Payment Channel Rebalancing. IEEE Transactions on Mobile Computing. (CCF-A类期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-013",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[10]. J. Zhang, W. Chen*, S. Luo, T. Gong, Z. Hong, A. Kate*. Front-running Attack in Sharded Blockchains and Fair Cross-shard Consensus. NDSS 2024. (共同通讯作者、CCF-A类会议)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-014",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[9]. W. Chen, Z. Yang, J. Zhang, J. Liang, Q. Sun. Enhancing Blockchain Performance via On-chain and Off-chain Collaboration. ICSOC 2023. (CCF-B类会议，接收率17%)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-015",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[8]. Z. Cai, J. Liang, W. Chen*, Z.Cong, H. Dai, J. Zhang, Z. Zheng. Benzene: Scaling Blockchain With Cooperation-Based Sharding, IEEE Transactions on Parallel & Distributed Systems, 2022. (通信作者，CCF-A类期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-016",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[7]. W. Chen, X. Qiu, Z. Hong, Z. Zheng, H. Dai, J. Zhang. Proactive look-ahead control of transaction flows for high-throughput payment channel network. ACM SoCC 2022: 429-444. (CCF-B类，云计算方向系统顶会)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-017",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[6]. T. Cai, Z. Hong, S. Liu, W. Chen*, Z. Zheng and Y. Yu. SocialChain: Decoupling Social Data and Applications to Return Your Data Ownership. IEEE Transactions on Services Computing, 2022. (通信作者，CCF-A类期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-018",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[5]. X. Qiu, W. Chen*, B. Tang, J. Liang, H. Dai and Z. Zheng. A Distributed and Privacy-Aware High-Throughput Transaction Scheduling Approach for Scaling Blockchain. IEEE Transactions on Dependable and Secure Computing, 2022. (通信作者，CCF-A类期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-019",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[4]. Z. Yang, K. Liu, Y. Chen, W. Chen* and M. Tang. Two-Level Stackelberg Game for IoT Computational Resource Trading Mechanism: A Smart Contract Approach. IEEE Transactions on Services Computing, vol. 15, no. 04, pp. 1883-1895, 2022. (通信作者，CCF-A类期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-020",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[3]. Z. Hong, S. Guo, P. Li, W. Chen*. Pyramid: A Layered Sharding Blockchain System. IEEE International Conference on Computer Communications, 2021.(通信作者，CCF-A类会议)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-021",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[2]. X. Qiu, W. Zhang, W. Chen*, Z. Zheng. Distributed and Collective Deep Reinforcement Learning for Computation Offloading: A Practical Perspective. IEEE Transactions on Parallel and Distributed Systems, 2021, 32(5): 1085-1101. (通信作者，CCF-A类期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-official-022",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[1]. J. Zhang, Z. Hong, X. Qiu, Y. Zhan, S. Guo, W. Chen*, SkyChain: A Deep Reinforcement Learning-Empowered Dynamic Blockchain Sharding System. 49th International Conference on Parallel Processing (ICPP), 2020. (通信作者，CCF-B类会议，最佳论文亚军奖)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-159",
+    "professorName": "陈武辉",
+    "catalogueId": "159-selected-08",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://ieeexplore.ieee.org/document/11218168/",
+    "selectedDigest": true,
+    "selectedPaperId": "159-selected-08",
+    "title": "Scaling Blockchain via Dynamic Sharding",
+    "year": 2026,
+    "venue": "IEEE Transactions on Computers"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-001",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[1]Fangqing Liu, Han Huang*, Fujian Feng, Xueming Yan, Zhifeng Hao; Positive Data Augmentation Based on Manifold Heuristic Optimization for Image Classification; IEEE Transactions on Pattern Analysis and Machine Intelligence; 2026. [DOI: 10.1109/TPAMI.2026.3657249] (IF = 18.6,中科院一区期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "1052-selected-01"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-002",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[2]Chaoda Peng, Siyuan Yan, Cankun Zhong, Qiong Huang, Chunguo Wu and Han Huang*. Learning-Based Temporal Sequence of Constrained Handling Selection for Constrained Multi-objective Evolutionary Optimization, IEEE Transactions on Evolutionary Computation, 2025. [DOl:10.1109/TEVC.2025.3584207]. (IF=12.0,中科院一区期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "1052-selected-02"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-003",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[3] Yihui Liang, Qian Fu, Kun Zou, Guisong Liu*, Han Huang*, Enhancing transparent object matting using predicted definite foreground and background, IEEE Transactions on Circuits and Systems for Video Technology, 2025, 35(1): 62-74. (IF=11.1,中科院一区)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "1052-selected-03"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-004",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[4] Xueming Yan, Han Huang*, Yaochu Jin, Liang Chen and Zhifeng Hao; Neural Architecture Search Based on Bipartite Graphs for Text Classification; IEEE Transactions on Neural Networks and Learning Systems, 2024, 36(6): 10749-10763 (IF=8.9,中科院一区期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "1052-selected-04"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-005",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[5] Han Huang, Yueting Xu*, Yi Xiang and Zhifeng Hao; Correlation-based dynamic allocation scheme of fitness evaluations for constrained evolutionary optimization; IEEE Transactions on Evolutionary Computation; 2024, 28(5): 1250–1264. (IF=12.0,中科院一区期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "1052-selected-05"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-006",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[6] Jinrong Cui, Yuting Li, Han Huang*, and Jie Wen*, Dual Contrast-Driven Deep Multi-View Clustering. IEEE Transactions on Image Processing, 2024, 33: 4753-4764. (IF=13.7, 中科院一区)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "1052-selected-06"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-007",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[7] Junpeng Su, Han Huang*, Gang Li, Xueqiang Li and Zhifeng Hao; Self-organizing neural scheduler for the flexible job shop problem with periodic maintenance and mandatory outsourcing constraints; IEEE Transactions on Cybernetics; 2023, 53(9): 5533-5544. (IF=10.5, 中科院一区期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "1052-selected-07"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-008",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[8] Yi Xiang, Xiaowei Yang, Han Huang* and Jiahai Wang; Balancing constraints and objectives by considering problem types in constrained multiobjective optimization; IEEE Transactions on Cybernetics; 2023, 53(1): 88-101. (IF=10.5, 中科院一区期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "1052-selected-08"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-009",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[9] Han Huang, Fujian Feng, Shuqiang Huang*, Liang Chen and Zhifeng Hao; Micro-scale searching algorithm for coupling matrix optimization of automated microwave filter tuning; IEEE Transactions on Cybernetics; 2023, 53(5): 2829-2840. (IF=10.5, 中科院一区期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-010",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[10] Yi Xiang, Han Huang*, Sizhe Li, Miqing Li, Chuan Luo, Xiaowei Yang*, Automated test suite generation for software product lines based on quality-diversity optimization, ACM Transactions on Software Engineering and Methodology, 2023, 33(2): 1-52. (IF= 6.2, 中科院一区期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-011",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[1]Haining Wang, Yi Xiang*, Han Huang*, Jie Cao, Kaichen Chen, Xiaowei Yang. A Low-Cost Feature Interaction Fault Localization Approach for Software Product Lines. Proceedings of the ACM on Software Engineering, 2025, 2: 940-962.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-012",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[2]Fangqing Liu, Huang Han*, Yi Xiang. Micro-scale Concolic Testing Framework for Automated Test Data Generation Based on Path Coverage. Proceedings of the 2024 IEEE/ACM 46th International Conference on Software Engineering: Companion Proceedings. 2024: 284-285.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-013",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[3]Yi Xiang, Huang Han*, Yuren Zhou, Sizhe Li, Chuan Luo, Qingwei Lin, Miqing Li, Xiaowei Yang. Search-based diverse sampling from real-world software product lines. Proceedings of the 44th International Conference on Software Engineering. 2022: 1945-1957.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-014",
+    "workType": "官网列示论著",
+    "officialRawCitation": "CCF A类中文学术期刊",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-015",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[1] 王海宁, 向毅*, 黄翰*, 吴春国, 冯夫健, 杨晓伟. 一种融合因果效应的高效软件产品线缺陷定位方法，软件学报，2026, doi: 10.13328/j.cnki.jos.000000.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-016",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[2] 袁中锦，黄翰*，向毅*，刘方青，郝志峰. 融合中文需求文本语义特征的UML活动图自动生成方法，软件学报，2025, doi: 10.13328/j.cnki.jos.007456.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-017",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[3] 颜学明，黄翰*，金耀初，钟国，郝志峰.面向不平衡短文本情感多分类的三阶语义图数据增广方法，计算机学报，2024,47(12):2742-2759.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-018",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[4] 向毅, 黄翰*, 罗川, 杨晓伟. 基于多样性SAT求解器和新颖性搜索的软件产品线测试, 软件学报, 2024, 35(6): 2821-2843.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-019",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[5] 徐杨，陈晓杰，汤德佑，黄翰*.面向代码搜索的函数功能多重图嵌入,软件学报，2024，35(08)：3809-3823.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-020",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[1]Jingyi Wen, Lingxuan Zou, Jiying Liu, Xi Guo, Changkun Liu, Bensu Wang, Tongtong Deng, Chang Liu, Risheng Tang, Yanbin Yang, Yucheng Huang, Lijia Yang, Hui Wang, Zihao Li, Shengming Lin, Shipping Liu, Yuhu Zhang, Zhifeng Hao, Haiyu Zhou*, Han Huang*, Fei Ling*; PRTS: Predicting Single-Cell Spatial Transcriptomic Maps from Histological Images; Research, 2025.[ DOI: 10.34133/research.0961] (IF=10.9, 中科院一区)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-021",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[2]Han Huang, Weiyi Chen, Qiuxia Wu*, Huanjun Wang, Qian Cai, and Yan Guo. T2WI-BCMIC: Non-Fat Saturated T2-Weighted Imaging Dataset for Bladder Cancer Muscle Invasion Classification[C]//International Conference on Medical Image Computing and Computer-Assisted Intervention. Cham: Springer Nature Switzerland, 2025: 573-583.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-1052",
+    "professorName": "黄翰",
+    "catalogueId": "1052-official-022",
+    "workType": "官网列示论著",
+    "officialRawCitation": "[3] Jiarui Su, Zhiyuan Liu, Haiming Li, Li Kang, Kaihong Huang, Jiawei Wu, Han Huang*, Fei Ling*, Xueqing Yao*, Chengzhi Huang*; Artificial intelligence-based model to predict recurrence after local excision in T1 rectal cancer；European Journal of Surgical Oncology, 2025. [DOI: 10.1016/j.ejso.2025.109717].",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-001",
+    "workType": "著作",
+    "officialRawCitation": "[Book 1] Huawei Huang（黄华威), Zibin Zheng, Song Guo, (2026) “Blockchain Sharding: Theory and Practice,” Springer, March 2026. ISBN: 978-981-95-9256-2. [Springer Link]\n链接：https://link.springer.com/book/9789819592562",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-002",
+    "workType": "著作",
+    "officialRawCitation": "[Book 2] Huawei Huang（黄华威), Jiajing Wu, Zibin Zheng, (2023) “From Blockchain to Web3 & Metaverse,” Springer, Sep. 6, 2023. ISSBN: 978-981-99-3647-2.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-003",
+    "workType": "著作",
+    "officialRawCitation": "[Book 3] Wuhui Chen, Zibin Zheng, Huawei Huang（黄华威), (2023) “Blockchain Scalability,” Springer, June 2023. ISSBN: 978-981-99-1058-8.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-004",
+    "workType": "著作",
+    "officialRawCitation": "[Book 4] 黄华威，杨青林、林建入、郑子彬，《从区块链到 Web3》，人民邮电出版社，2023年12月.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-005",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ TC ] Xiaofei Luo (罗肖飞，博士后), Jian Zheng, Huawei Huang* (黄华威, 通讯作者), Zhaokang Yin, Guang Ye, Bin Xiao*, “Feather: A Two-Phase Propose-and-Endorse Consensus Protocol for Asynchronous Blockchains,” IEEE Transactions on Computers (TC), 2026. (CCF A类，计算机系统结构顶刊) [公众号介绍文章]\n链接：https://mp.weixin.qq.com/s/vMwZQa0YNG6E-71jQbSIuQ",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "161-selected-01"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-006",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ ToN ] Huawei Huang, Jian Zheng, Xuanye Zhu, Yue Lin, Ting Cai, Lu Zhou, Zibin Zheng, Song Guo*, \"ShardCutter: A Protocol Achieving Scalability and Load Balance across Blockchain Shards,\" IEEE Transactions on Networking (ToN/TNet), vol. 34, pp. 3393-3407, 2026. (IEEE Xplore) (CCF A类，计算机网络顶刊) [公众号介绍文章]\n链接：https://ieeexplore.ieee.org/document/11392810\n链接：https://mp.weixin.qq.com/s/018tjd-tZjjnmP3qJd4KnA?clicktime=1771053442&enterid=1771053442&scene=126&sessionid=1771053439&subscene=91",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-007",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ WWW ] Qinde Chen (陈钦德, 博士生), Huawei Huang* (黄华威, 通讯作者), Jian Zheng (郑简，博士生), \"LiquidityPool: Game-Theoretic Analysis of Stakeholder Revenue in Ranking-Dependent DeFi,\" The Web Conference 2026 (WWW'26), April 13-17, 2026, Dubai, UAE.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "161-selected-03"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-008",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ ToN ] Huawei Huang, Zhaokang Yin, Qinde Chen, Jian Zheng, Xiaofei Luo, Guang Ye, Xiaowen Peng, Yue Lin, Zibin Zheng*, Song Guo, “BrokerChain: A Blockchain Sharding Protocol by Exploiting Broker Accounts,” IEEE Transactions on Networking (ToN/TNet), vol. 33, no. 4, pp. 1930-1945, Mar. 2025. (CCF A类，计算机网络顶刊) [公众号介绍文章]\n链接：https://mp.weixin.qq.com/s/fXW3b29HB4hM5sALrMyJOQ",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "161-selected-04"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-009",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ TSC ] Huawei Huang, Guang Ye, Qinglin Yang, Qinde Chen, Zhaokang Yin, Xiaofei Luo, Jianru Lin, Jian Zheng, Taotao Li, Zibin Zheng, “BlockEmulator: An Emulator Enabling to Test Blockchain Sharding Protocols,\" IEEE Transactions on Services Computing (TSC), vol. 18, no. 2, pp. 690-703, Mar.03, 2025. (CCF A类，服务计算领域顶刊) [公众号介绍文章]\n链接：https://mp.weixin.qq.com/s/xDZaBp6RUrymogcTUmBtcQ",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "161-selected-05"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-010",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ INFOCOM ] Jian Zheng (郑简，博士生), Huawei Huang* (黄华威, 通讯作者), Yinqiu Liu, Taotao Li, Hong-Ning Dai, Zibin Zheng, “Justitia: An Incentive Mechanism towards the Fairness of Cross-shard Transactions,” IEEE International Conference on Computer Communications ( INFOCOM’25 ), May 19-22, 2025, London, United Kingdom. (CCF A类，计算机网络顶会) [两篇区块链论文被 INFOCOM 2025 接收]\n链接：https://mp.weixin.qq.com/s/rU3zytC2xurI1S7VH1msZw",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "161-selected-06"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-011",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ INFOCOM ] Huawei Huang (黄华威), YueLin, Zibin Zheng*, “Account Migration across Blockchain Shards using Fine-tuned Lock Mechanism,” IEEE International Conference on Computer Communications (INFOCOM’24), 20–23 May 2024, Vancouver, Canada. (CCF A类，计算机网络顶会) [HuangLab 两篇区块链论文被INFOCOM'24接收]\n链接：https://mp.weixin.qq.com/s/WxuNjGmqil5GmYYSFJ0qVw",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "161-selected-07"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-012",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ INFOCOM ] Qinde Chen (陈钦德, 博士生), Huawei Huang* (黄华威, 通讯作者), Zhaokang Yin (殷昭伉), Guang Ye (叶光), Qinglin Yang (杨青林), “Broker2Earn: Towards Maximizing Broker Revenue and System Liquidity for Sharded Blockchains”, IEEE International Conference on Computer Communications (INFOCOM’24), 20–23 May 2024, Vancouver, Canada. (CCF A类，计算机网络顶会) [HuangLab 两篇区块链论文被INFOCOM'24接收]\n链接：https://mp.weixin.qq.com/s/WxuNjGmqil5GmYYSFJ0qVw",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "161-selected-08"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-013",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ INFOCOM ] Huawei Huang, Xiaowen Peng, Jianzhou Zhan, Shenyang Zhang, Yue Lin, Zibin Zheng, Song Guo, \"BrokerChain: A Cross-Shard Blockchain Protocol for Account/Balance-based State Sharding,\" INFOCOM 2022. (CCF A类，计算机网络顶会) [ResearchGate page]， [公众号介绍文章]\n链接：https://www.researchgate.net/publication/356789473_BrokerChain_A_Cross-Shard_Blockchain_Protocol_for_AccountBalance-based_State_Sharding\n链接：https://mp.weixin.qq.com/s/5MelID6kVMQeM1LAET-37w",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-014",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ ToN ] Huawei Huang, Xiaowen Peng, Yue Lin, Miaoyong Xu, Guang Ye, Zibin Zheng, Song Guo, “Scheduling Most Valuable Committees for the Sharded Blockchain,” IEEE/ACM Transactions on Networking (ToN/TNet), vol. 31, no. 6, pp.3284-3299, 2023. (CCF A类，计算机网络顶刊) [ PDF ] [公众号介绍文章]\n链接：https://www.researchgate.net/publication/370671128_Scheduling_Most_Valuable_Committees_for_the_Sharded_Blockchain\n链接：https://mp.weixin.qq.com/s/06dRqi75z1s9iCWHPfK2tw",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-015",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ TDSC ] Jian Zheng (郑简，本文投稿时郑简是研究组的本科实习生), Huawei Huang* (黄华威, 通讯作者), Zibin Zheng, Song Guo, “Adaptive Double-Spending Attacks on PoW-based Blockchains,” IEEE Transactions on Dependable and Secure Computing (TDSC), vol. 21, no. 3, pp. 1098-1110, 2024. (CCF A类, 网络与信息安全领域顶刊) [ 论文介绍 ] [公众号介绍文章]\n链接：http://xintelligence.pro/archives/1093\n链接：https://mp.weixin.qq.com/s/COM9Blpqj8eFYqCX1jykmg",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-016",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ TPDS ] Huawei Huang, Zhengyu Yue, Xiaowen Peng, Liuding He, Wuhui Chen, Hong-Ning Dai, Zibin Zheng, Song Guo, \"Elastic Resource Allocation against Imbalanced Transaction Assignments in Sharding-based Permissioned Blockchains,” IEEE Transactions on Parallel and Distributed Systems (TPDS), vol. 33, no. 10, pp.2372–2385, Oct. 2022. (CCF A类, 并行分布式计算系统顶刊) [ResearchGate page]， [公众号介绍文章]\n链接：https://www.researchgate.net/publication/357395156_Elastic_Resource_Allocation_against_Imbalanced_Transaction_Assignments_in_Sharding-based_Permissioned_Blockchains\n链接：https://mp.weixin.qq.com/s/RoC83zHBFy0gmksmVHTeNA",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-017",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ TMC ] Huawei Huang, Song Guo, Weifa Liang, Kun Wang, and Yasuo Okabe, “Coflow-like Online Data Acquisition from Low-Earth-Orbit Datacenters,” IEEE Transactions on Mobile Computing (TMC), vol.19, no. 12, pp.2743–2760, Dec. 1, 2020. (CCF A类，计算机网络顶刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-018",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ JSAC ] Huawei Huang, Song Guo, Weifa Liang, Keqiu Li, Baoliu Ye, and Weihua Zhuang, “Near-Optimal Routing Protection for In-Band Software-Defined Heterogeneous Networks,” IEEE Journal on Selected Areas in Communications (JSAC), vol. 16, no. 20, pp. 7421-7432, October 2016. (CCF A类，计算机网络顶刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-019",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ TPDS ] Huawei Huang, Song Guo, Peng Li, Weifa Liang, and Albert Y. Zomaya, “Cost Minimization for Rule Caching in Software-Defined Networking,” IEEE Transactions on Parallel and Distributed Systems (TPDS), vol. 27, no. 4, pp. 1007-1016, April 2016. (CCF A类，并行分布式计算系统顶刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-official-020",
+    "workType": "官网代表论文",
+    "officialRawCitation": "[ TC ] Huawei Huang, Song Guo, Peng Li, Baoliu Ye, and Ivan Stojmenovic, “Joint Optimization of Rule Placement and Traffic Engineering for QoS Provisioning in Software Defined Network,” IEEE Transactions on Computers (TC), vol. 64, no. 12, pp. 3488-3499, Dec. 2015. (CCF A类)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-161",
+    "professorName": "黄华威",
+    "catalogueId": "161-selected-02",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://www.researchgate.net/publication/390696927_ShardCutter_A_Blockchain_Sharding_Protocol_Achieving_Transaction_Workload_Balance_Across_State_Shards",
+    "selectedDigest": true,
+    "selectedPaperId": "161-selected-02",
+    "title": "ShardCutter: A Blockchain Sharding Protocol Achieving Transaction Workload Balance Across State Shards",
+    "year": 2026,
+    "venue": "IEEE Transactions on Networking"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "catalogueId": "162-official-001",
+    "workType": "官网列示论著",
+    "officialRawCitation": "1 [Book] J. Wu, D. Lin, Z. Zheng, “Blockchain Transaction Data Analytics,” Springer, 2024.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "catalogueId": "162-official-002",
+    "workType": "官网列示论著",
+    "officialRawCitation": "2 J. Wu, D. Lin*, Q. Fu, S. Yang, T. Chen, Z. Zheng, \"Towards Understanding Asset Flows in Crypto Money Laundering Through the Lenses of Ethereum Heists\", IEEE Transactions on Information Forensics and Security, vol. 19, 1994-2009, 2024. (CCF-A类，中科院一区期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "162-selected-07"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "catalogueId": "162-official-003",
+    "workType": "官网列示论著",
+    "officialRawCitation": "3 D. Lin（博士生）, J. Wu*, Q. Fu, Z. Zheng, and T. Chen, “RiskProp: Account Risk Rating on Ethereum via De-anonymous Score and Network Propagation.” IEEE Transactions on Dependable and Secure Computing, doi: 10.1109/TDSC.2024.3475825, 2024. (CCF-A类，中科院一区期刊)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "162-selected-04"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "catalogueId": "162-official-004",
+    "workType": "官网列示论著",
+    "officialRawCitation": "4 Z. Wu（博士生）, J. Wu*, H. Zhang, Z, Li, J, Chen, Z. Zheng, Q. Xia, G. Fan, and Y. Zhen, \"DAppFL: Just-in-Time Fault Localization for Decentralized Applications in Web3,\" The ACM SIGSOFT International Symposium on Software Testing and Analysis (ISSTA）, 2024. （CCF-A类会议）",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "162-selected-02"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "catalogueId": "162-official-005",
+    "workType": "官网列示论著",
+    "officialRawCitation": "5 D. Lin（博士生）, J. Wu*, Y. Yu, Q. Fu, Z. Zheng, C. Yang, \"DenseFlow: Spotting Cryptocurrency Money Laundering in Ethereum Transaction Graphs\", in ACM Web Conference. May. 2023. (CCF-A类会议)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "162-selected-01"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "catalogueId": "162-official-006",
+    "workType": "官网列示论著",
+    "officialRawCitation": "6 Z. Wu（博士生），J. Liu（博士生）, J. Wu*, Z. Zheng, T. Chen, “TRacer: Scalable Graph-based Transaction Tracing for Account-based Blockchain Trading Systems.” IEEE Transactions on Information Forensics and Security, 2023. （CCF A类，中科院一区期刊）",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "162-selected-05"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "catalogueId": "162-official-007",
+    "workType": "官网列示论著",
+    "officialRawCitation": "7 Z. Wu（博士生）, J. Wu*, J. Liu, Z. Zheng, X. Luo, T. Chen, “Know Your Transactions: Real-time and Generic Transaction Semantic Representation on Blockchain & Web3 Ecosystem”. in ACM Web Conference. May. 2023. (CCF-A类会议)",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "162-selected-06"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "catalogueId": "162-official-008",
+    "workType": "官网列示论著",
+    "officialRawCitation": "8 J. Liu（博士生）, J. Chen, J. Wu*, Z. Wu, J. Fang and Z. Zheng, “Fishing for Fraudsters: Uncovering Ethereum Phishing Gangs With Blockchain Data,” IEEE Transactions on Information Forensics and Security, vol. 19, pp. 3038-3050, 2024.（CCF A类，中科院一区期刊）",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "catalogueId": "162-official-009",
+    "workType": "官网列示论著",
+    "officialRawCitation": "9 J. Yang（硕士生）, W. Yu, J. Wu*, D. Lin, Z. Wu, Z. Zheng, Q. Yuan, D. Lin, W. You, W. Chen, C. Chen and Z. Zheng, \"2DynEthNet: A Two-Dimensional Streaming Framework for Ethereum Phishing Scam Detection.” IEEE Transactions on Information Forensics and Security, vol. 19, pp. 9924-9937, 2024. （CCF A类，中科院一区期刊）",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "162-selected-08"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-162",
+    "professorName": "吴嘉婧",
+    "catalogueId": "162-official-010",
+    "workType": "官网列示论著",
+    "officialRawCitation": "10 Y. Huang（本科生）, J. Wu*, W. Ren, Chi K. Tse, and Z. Zheng, “Sequential restorations of complex networks after cascading failures,” IEEE Transactions on Systems, Man, and Cybernetics: Systems, vol. 51, no.1, 400-411, 2021. （ESI高被引论文，中科院一区期刊）",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "162-selected-03"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-001",
+    "workType": "官网列示论著",
+    "officialRawCitation": "1.《系统架构设计师教程》，全国计算机技术与软件专业技术资格（水平）考试指定用书，清华大学出版社，2009年6月出版。 编委会副主任，主要编写者之一。",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-002",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Chunyang Meng, Shijie Song, Haogang Tong, Maolin Pan and Yang Yu*. DeepScaler: Holistic Autoscaling for Microservices Based on Spatiotemporal GNN with Adaptive Graph Learning. The 38th IEEE/ACM International Conference on Automated Software Engineering (ASE 2023), September 11 – 15, 2023. Kirchberg, Luxembourg. Accepted. 【EI, CCF A】软件工程领域国际顶级会议, ACM SIGSOFT杰出论文奖.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "163-selected-01"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-003",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Shangqing Feng, Chang Jia, Maolin Pan, and Yang Yu*. Smart Contract Generation Supporting Multi-instance for Inter-Organizational Process Collaboration. The 18th CCF Conference on Computer Supported Cooperative Work and Social Computing(ChineseCSCW 2023), August 18–20, 2023. Haerbin, China. Accepted. 【EI】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "163-selected-02"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-004",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Haogang Tong, Chunyang Meng, Shijie Song, Yang Yu* and Maolin Pan. GMA: Graph Multi-agent Microservice Autoscaling Algorithm in Edge-Cloud Environment. The 2023 IEEE International Conference on Web Services(ICWS 2023), July 2-8, 2023, CHICAGO, ILLINOIS USA. Accepted.【EI, CCF-B】服务计算领域国际顶级会议.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-005",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Yunzhi Wu, Yang Yu*, and Maolin Pan. Deep Reinforcement Learning-Based Scheduling Algorithm for Service Differentiation in Cloud Business Process Management System. The 17th CCF Conference on Computer Supported Cooperative Work and Social Computing(ChineseCSCW 2022), November 25–27, 2022. Taiyuan, China. CCIS 1682, pp. 175–186, 13 May 2023. 【EI】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "163-selected-06"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-006",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Chunyang Meng, Jingwan Tong, Maolin Pan and Yang Yu*. HRA:An Intelligent Holistic Resource Autoscaling Framework for Multi-service Applications. The 2022 IEEE International Conference on Web Services(ICWS 2022), JULY 11-15, 2022, Barcelona, Spain. pp. 129-139.【EI, CCF-B】服务计算领域国际顶级会议，最佳学生论文奖.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-007",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Tianyang Wu, Maolin Pan and Yang Yu*. A Long-term Cloud Workload Prediction Framework for Reserved Resource Allocation. The 2022 IEEE International Conference on Services Computing (SCC 2022), JULY 11-15, 2022, Barcelona, Spain. pp. 134-139.【EI,CCF-C】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-008",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Ting Cai, Wuhui Chen, Kostas E. Psannis, Sotirios K. Goudos, Yang Yu, Zibin Zheng, Shaohua Wan.Scalable On-Chain and Off-Chain Blockchain for Sharing Economy in Large-Scale Wireless Networks. IEEE Wireless Communications,2022.29(3):32-38, June 2022, doi: 10.1109/MWC.004.2100616. IF: 12.777,中科院1区, TOP期刊.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "163-selected-04"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-009",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Tianhong Xiong, Maolin Pan, Yang Yu*, and Dingjun Lou. A Low-Code Framework for Complex Crowdsourcing Work Based on Process Modeling. Computational Intelligence and Neuroscience. Vol.2022, Article ID 9496741,14 pages.DOI: 10.1155/2022/9496741. IF:3.633,中科院3区.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "163-selected-05"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-010",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Tianhong Xiong, Maolin Pan, Yang Yu* and Dingjun Lou. Conformance Between Choreography and Collaboration in BPMN Involving Multi-Instance Participants. International Journal of Pattern Recognition and Artificial Intelligence. Vol.36, No.4(2022),Article ID 2259013,21 pages. DOI: 10.1142/S0218001422590133. IF:1.373,中科院4区.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "163-selected-08"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-011",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Jing Yang, Chun Ouyang, Wil M.P. van der Aalst, Arthur H.M. ter Hofstede, Yang Yu. OrdinoR: A framework for discovering, evaluating, and analyzing organizational models using event logs. Decision Support Systems. Vol.158(2022), Article ID 113771, 14 pages. Online:9 March 2022. DOI:10.1016/j.dss.2022.113771, IF:5.79,中科院2区.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-012",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Jianbin Lu, Yang Yu* and Maolin Pan.Reinforcement Learning-based Auto-scaling Algorithm for Elastic Cloud Workflow Service. The 22nd International Conference on Parallel and Distributed Computing, Applications and Technologies (PDCAT'21),December 17-19, 2021, Guangzhou, China. LNCS 13148, pp. 303–310. 16 March 2022.【CORE B】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-013",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Tianhong Xiong, Yang Xu, Yang Yu*, Dingjun Lou. Research on Temporal Workflow Task Assignment Strategy. The 16th CCF Conference on Computer Supported Cooperative Work and Social Computing(ChineseCSCW 2021),November 26-28,2021.Xiangtan,China. CCIS 1491, pp. 148–163, 20 July 2022. 【EI】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-014",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Ting Cai, Zicong Hong, Shuo Liu, Wuhui Chen, Zibin Zheng and Yang Yu. SocialChain: Decoupling Social Data and Applications to Return Your Data Ownership. IEEE Transactions on Services Computing(TSC), doi: 10.1109/TSC.2021.3128959. 2023.16(1):600-614. Early Access,11/18,2021. IF:8.216,【EI,CCF-A】.服务计算顶刊.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-015",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Ting Cai, Zhihua Yang, Yufei Chen, Wuhui Chen, Zibin Zheng, Yang Yu and Hong-Ning Dai. Cooperative Data Sensing and Computation Offloading in UAV-assisted Crowdsensing with Multi-agent Deep Reinforcement Learning. IEEE Transactions on Network Science and Engineering(TNSE), 2022.9(5):3197-3211. doi: 10.1109/TNSE.2021.3121690. Online:10/23,2021. IF:3.894,中科院2区/JCR Q2, TOP期刊.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-016",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Jingwan Tong, Mingchang Wei, Maolin Pan and Yang Yu(通讯作者). A Holistic Auto-Scaling Algorithm for Multi-Service Applications Based on Balanced Queuing Network. 2021 IEEE International Conference on Web Services(ICWS 2021), September 5–10,2021, ONLINE VIRTUAL CONGRESS. pp. 531-540. DOI: 10.1109/ICWS53863.2021.00074.【EI, CCF-B】服务计算领域国际顶级会议",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-017",
+    "workType": "官网列示论著",
+    "officialRawCitation": "唐玄昭, 余阳, 吴荆璞, 潘茂林. 一种基于区块链的业务流程互操作服务框架. 计算机集成制造系统, 2021.27(9): 2508-2516. 【EI, CCF-中文C类】.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-018",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Chun Ouyang, Michael Adams, Arthur H.M.Ter Hofstede, Yang Yu. Design and Realisation of Scalable Business Process Management Systems for Deployment in the Cloud. ACM Transactions on Management Information Systems(TMIS), 2021.12(4):Article No.36, pp1–26. Online:08 Sept. 2021. DOI:10.1145/3460123. IF:6.032, JCR Q1.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-019",
+    "workType": "官网列示论著",
+    "officialRawCitation": "蔡婷,林晖,陈武辉,郑子彬,余阳. 区块链赋能的高效物联网数据激励共享方案. 软件学报, 2021,32(4):953-972. 【EI, CCF-中文A类】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-020",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Jingxuan Xie, Shubo Zhang, Maolin Pan, and Yang Yu(通讯作者). A Comprehensive Evaluation Method for Container Auto-Scaling Algorithms on Cloud. The 15th CCF Conference on Computer Supported Cooperative Work and Social Computing(ChineseCSCW 2020),November 7-9,2020.Shenzhen,China. CCIS 1330,pp616–627. DOI:10.1007/978-981-16-2540-4_45【EI】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-021",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Mingchang Wei,Hongzhen Yang,Maolin Pan,Chaomeng Zhang and Yang Yu(通讯作者). An Algorithm Controlling Response Time of Multi-Service Application Based On Bayesian Optimization. The 2020 IEEE 22nd International Conference on High Performance Computing and Communications(HPCC 2020),Dec.14-16,2020. Yanuca Island, Cuvu, Fiji. pp682-687. DOI:10.1109/HPCC-SmartCity-DSS50907.2020.00088【EI, CCF-C】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-022",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Shubo Zhang, Tianyang Wu, Maolin Pan, Chaomeng Zhang and Yang Yu(通讯作者). A-SARSA: A Predictive Container Auto-Scaling Algorithm Based on Reinforcement Learning. 2020 IEEE International Conference on Web Services(ICWS 2020), October 19–23,2020, Beijing, China. pp. 489-497. DOI: 10.1109/ICWS49710.2020.00072【EI, CCF-B】服务计算领域国际顶级会议",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": true,
+    "selectedPaperId": "163-selected-07"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-023",
+    "workType": "官网列示论著",
+    "officialRawCitation": "熊天虹,余阳（通讯作者）,娄定俊. 工作流系统中的PRBAC访问控制模型研究. 应用科学学报. 2020.38(5): 672-681. 2020.9.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-024",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Tianhong Xiong, Maolin Pan, Yang Yu(通讯作者) and Dingjun Lou, \"Detecting Data Flow Errors Across Processes in Business Process Collaboration,\" in IEEE Access, vol. 8, pp. 170862-170871, September 18, 2020, doi: 10.1109/ACCESS.2020.3024689. 【中科院2区】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-025",
+    "workType": "官网列示论著",
+    "officialRawCitation": "林国丹,黄钦开,余阳（通讯作者），潘茂林. Activiti引擎的无状态云工作流调度算法. 计算机集成制造系统, 2020, 26(6): 1456-1464. 【EI, CCF-中文C类】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-026",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Ting Cai, Zetao Yang, Wuhui Chen, Zibin Zheng and Yang Yu, \"A Blockchain-Assisted Trust Access Authentication System for Solid,\" in IEEE Access, vol. 8, pp. 71605-71616, 2020. 【中科院2区】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-027",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Ting Cai, Wuhui Chen, and Yang Yu. BCSolid: A Blockchain-Based Decentralized Data Storage and Authentication Scheme for Solid. 2019 International Conference on Blockchain and Trustworthy Systems(BlockSys 2019),December 7-8,2019.Guangzhou,China. CCIS 1156,pp676-689. DOI:10.1007/978-981-15-2777-7_55【EI】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-028",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Jiexuan Chen, Yang Yu(通讯作者) and Maolin Pan. A Method of Business Process Bottleneck Detection. The 2019 10th International Symposium on Parallel Architectures, Algorithms and Programming (PAAP 2019), Dec 18-20, 2019, Guangzhou, China. CCIS 1163, pp. 249–261,2020.2. DOI:10.1007/978-981-15-2767-8_23. 【EI】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-029",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Haotian Zhang, Yang Yu(通讯作者) and Maolin Pan. Heuristic Load Scheduling Algorithm for Stateful Cloud BPM Engine. The 10th International Symposium on Parallel Architectures, Algorithms and Programming (PAAP 2019), Dec 18-20, 2019, Guangzhou, China. CCIS 1163, pp.209-220,2020.2. DOI:10.1007/978-981-15-2767-8_20. 【EI】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-030",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Yuchen Fang, Xuanzhao Tang, Maolin Pan(通讯作者) and Yang Yu. A Workflow Interoperability Approach Based on Blockchain. the 9th IEEE International Symposium on Cloud and Service Computing (IEEE SC2 2019), Nov. 18-21, 2019, Kaohsiung, Taiwan. LNCS 11894, pp. 303–317, 2020.2. DOI:10.1007/978-3-030-38651-1_24【EI】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-031",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Jingze Lv, Mingchang Wei and Yang Yu(通讯作者). A Container Scheduling Strategy Based on Machine Learning in Microservice Architecture. The 2019 IEEE International Conference on Services Computing (SCC 2019), JULY 8-13, 2019, MILAN, ITALY. pp65-71. DOI:10.1109/SCC.2019.00023 【CCF-C类会议】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-032",
+    "workType": "官网列示论著",
+    "officialRawCitation": "郑婷婷，陈洁璇，许洋,余阳（通讯作者），潘茂林. 业务流程中一种个性化的任务完成时间预测方法. 计算机集成制造系统, 2019, 25(4): 993-1000. 【EI, CCF-中文C类】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-033",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Tianhong Xiong, Yang Yu(通讯作者), Maolin Pan, and Jing Yang. SmartCrowd: A Workflow Framework for Complex Crowdsourcing Tasks. BPM 2018 International Workshops, Sydney, NSW, Australia, September 9-14, 2018. LNBIP 342, pp.387–398, 2019",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-034",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Michael Adams, Chun Ouyang, Arthur H.M. ter Hofstede, and Yang Yu. Design and Performance Analysis of Load Balancing Strategies for Cloud-Based Business Process Management Systems. Proceedings of On the Move to Meaningful Internet Systems OTM 2018 Conferences — CoopIS2018. October 22-26, 2018, Valletta, Malta. pp 390-406. 【EI, CCF-C、CORE-A类会议】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-035",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Chun Ouyang, Michael Adams, Arthur H. M. ter Hofstede, Yang Yu(通讯作者). Towards the Design of a Scalable Business Process Management System Architecture in the Cloud. Proceedings of the 37th International Conference on Conceptual Modeling (ER 2018). October 22-25,2018,Xi’an, China. pp 334-348. 【EI, CCF-C、CORE-A类会议】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-036",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Jing Yang, Chun Ouyang, Maolin Pan, Yang Yu(通讯作者) and Arthur Ter Hofstede. Finding the Liberos: Discover Organizational Models with Overlaps. Proceedings of the 16th International Conference on Business Process Management(BPM 2018).September 9-14,2018,Sydney, Australia. pp 339–355. 【EI, CORE-A类会议】工作流/BPM领域国际顶级会议",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-037",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Xiaohui Shi, Jia Lin, Gaojia Hu and Yang Yu(通讯作者). Business Objects -A New Business Process Modeling Approach. Proceedings of 25th International Conference on Web Services(ICWS 2018,Research Track),June 25-30,2018,Seattle,USA. P3-18.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-038",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Xuanyu Lu, Maolin Pan, and Yang Yu(通讯作者). QRS Detection Based on Improved Adaptive Threshold. Journal of Healthcare Engineering. 2018.3(7):1-8. DOI: 10.1155/2018/5694595. 【中科院4区】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-039",
+    "workType": "官网列示论著",
+    "officialRawCitation": "林佳,石晓辉,胡高佳,余阳(通讯作者). 面向业务对象的工作流模型执行环境. 计算机集成制造系统, 2018, 24(7): 1714-1722. 【EI, CCF-中文C类】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-040",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Weijun Chen, Jing Yang and Yang Yu(通讯作者). Analysis on Communication Cost and Team Performance in Team Formation. Proceedings of the 13th EAI International Conference on Collaborative Computing: Networking, Applications and Worksharing (CollaborateCom 2017), December 11-13, 2017, Edinburgh, Great Britain. pp 435-443. 【EI,CCF C类会议】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-041",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Xiaohui Shi, Jia Lin, Yang Yu(通讯作者). A Business Object-oriented Approach for Process Modeling. Proceedings of the 12th Chinese Conference on Computer Supported Cooperative Work and Social Computing(ChineseCSCW '17), September 22-23, 2017, Chongqing, China. P239-240. 【EI】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-042",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Yang Yu, Weijun Chen, Jing Yang. Team Formation in Business Process Context. Proceedings of the 21th IEEE International Conference on Computer Supported Cooperative Work in Design (CSCWD 2017), April 26-28, 2017, Wellington, New Zealand. P73-78【EI,CCF C类会议】.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-043",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Lina Zhang, Yang Yu(通讯作者). Social Relation-based Massive Service Composition Method. International Journal of Hybrid Information Technology. will be published in September, 2017 (Volume 10, Number 9) .",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-044",
+    "workType": "官网列示论著",
+    "officialRawCitation": "张丽娜,余阳(通讯作者). 一种面向海量 O2O 服务组合的优化方法. 浙大学学报（工学版）, 2017.51(6):1259-1268.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-045",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Qiang Zheng, Wenyan Wang, Yang Yu(通讯作者), Maolin Pan and Xiaohui Shi. Crowdsourcing Complex Task Automatically by Workflow Technology. Communications in Computer and Information Science(Springer), 2017.686:17-30. 【EI】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-046",
+    "workType": "官网列示论著",
+    "officialRawCitation": "ShiBo Wang, Wenyan Wang, Yang Yu*，Han Han. Construction of Virtual Organization based on Social Context. Proceedings of the 20th IEEE International Conference on Computer Supported Cooperative Work in Design (CSCWD 2016), Nanchang, China, May 4-6,2016. P521-526. 【EI、ISTP、CCF C类】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-047",
+    "workType": "官网列示论著",
+    "officialRawCitation": "余阳,王颍,刘醒梅,陈健. 基于社会关系的工作流任务分派策略研究. 软件学报, 2015,26(3):562−573. http://www.jos.org.cn/1000-9825/4766.htm 【EI, CCF-中文A类】\n链接：http://www.jos.org.cn/1000-9825/4766.htm",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-048",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Yang Yu, Jian Chen, Shangquan Lin and Ying Wang. A Dynamic QoS-Aware Logistics Service Composition Algorithm Based on Social Network. IEEE Transactions on Emerging Topics in Computing(TETC). 2014.2(4):399-410. DOI: 10.1109/TETC.2014.2316524. 【中科院2区】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-049",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Xingmei Liu, Jian Chen, Yu Ji, Yang Yu(通讯作者). Q-learning Algorithm for Task Allocation Based on Social Relation. Proceedings of First International Workshop on Process-Aware Systems(PAS 2014) , Shanghai, China, October 17, 2014. P49-58.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-050",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Jian Chen, Yongjian Yan, Xingmei Liu and Yang Yu(通讯作者). A Method of Process Similarity Measure Based On Task Clustering Abstraction. Proceedings of 2014 Asia Pacific conference on Business Process Management(APBPM2014) , Brisbane, Australia, July 3-4, 2014. p89-102. 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-051",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Shangquan Lin, Zilong Luo, Yang Yu(通讯作者), Maolin Pan. Effective Team Formation in Workflow Process Context. Proceedings of International Conference on Cloud and Green Computing(CGC2013), Karlsruhe, Germany,2013.9. p508-513. DOI:10.1109/CGC.2013.85. 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-052",
+    "workType": "官网列示论著",
+    "officialRawCitation": "肖东，严泳键，余阳（通讯作者）. 一种科学工作流视图抽象方法. 计算机集成制造系统, 2013.19(8):1794-1801【EI, CCF-中文C类】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-053",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Yang YU, Ting Xie, Xiaoyan Wang, A Handling Algorithm for Workflow Time Exception Based on History Logs. Journal of Supercomputing, 2013.63(1):89-106, DOI:10.1007/s11227-010-0543-7 【中科院3区】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-054",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Maolin PAN, Miaomiao LI, Yang YU(通讯作者). A Group-Choose Algorithm Supporting VO Creation for Workflow Deployment in Cloud Environment. Concurrency and Computation: Practice and Experience, 2013.25(9):1894-1908. DOI:10.1002/cpe.2986,. 【中科院4区】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-055",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Hai WAN, Yang YU, Jian-tian ZHENG. Design and Implementation of P2P Reasoning System based on Description Logic. International Journal of Ad Hoc and Ubiquitous Computing, May 2013.13(2):140-154. 【中科院4区】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-056",
+    "workType": "官网列示论著",
+    "officialRawCitation": "黄振光，徐家兴，余阳（通讯作者）. 三段式动态物流服务组合优化算法研究. 计算机集成制造系统, 2012.18(8):1711-1718【EI, CCF-中文C类】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-057",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Jiaxing Xu, Zhenguang Huang, Yang Yu and Maolin Pan. A Performance Analysis on Task Allocation using Social Context. Proceedings of International Conference on Cloud and Green Computing(CGC2012), Xiangtan,China,2012.11. p637-644. 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-058",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Siming Liu, Yang YU(通讯作者), Jiaxing Xu, Zhenguang Huang. A Preventing Fraud Trust Model in P2P Networks. Proceedings of The 26th IEEE International Parallel & Distributed Processing Symposium, Shanghai, China. May 21-25,2012. p2305–2311. 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-059",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Hai WAN, Yang YU, Jian-Tian ZHENG. Design and Implementation of P2P reasoning system based on Description logic. Proceedings of The 9th IEEE International Conference on Pervasive Intelligence and Computing(PICom2011)，Sydney, Australia，2011.12，p222-229. 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-060",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Miaomiao Li, Yang YU(通讯作者), Zhenguang Huang. A Group-Choose Model for Partner Selection in Virtual Organization. Proceedings of International Conference on Cloud and Green Computing(CGC2011), Sydney, Australia,2011.12, p674-681. 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-061",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Hai Wan, Yang YU. Migrating Complex Business Process to Cloud based on Mspoa and CBPM. Proceedings of International Conference on Cloud and Green Computing(CGC2011), Sydney, Australia,2011.12, p457-464. 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-062",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Yang YU, Maolin PAN, Xuguang LI, Huan JIANG. Tabu Search Heuristics for Workow Resource Allocation Simulation Optimization. Concurrency and Computation: Practice and Experience, 2011.23(16): 2020–2033, http://dx.doi.org/ 10.1002/cpe.1736 【中科院4区】.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-063",
+    "workType": "官网列示论著",
+    "officialRawCitation": "潘茂林，余阳（通讯作者），李绪光. 工作流资源配置禁忌搜索算法优化. 计算机集成制造系统, 2011.17(8): 1677-1685. 【EI, CCF-中文C类】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-064",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Jie Wang, Miaomiao Li, Yang YU(通讯作者) and Zhenguang Huang. A Dynamic Self-Adaptive Trust Model for P2P E-Commerce System，Proceedings of the 13th IEEE International Conference on Computational Science and Engineering，Hong Kong SAR, China，2010.12，p415-420. 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-065",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Xiaoyan Wang, Yang YU(通讯作者). Semantic-Driven Model of Dynamic Logistic Services Composition and Optimization Based on Qos,Proceedings of 2010 IEEE Fifth International Conference on Bio-Inspored Computing:Theories and Applications，Changsha, China，2010.9，Volume-2,p918-922. 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-066",
+    "workType": "官网列示论著",
+    "officialRawCitation": "余阳，汤庸，潘茂林等. 时态工作流过程模型及其合理性验证（长篇）. 软件学报, 2010.21(6):1233-1253【EI, CCF-中文A类】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-067",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Ting Xie, Yang YU(通讯作者), Guoshen Kuang. A Time Exception Handling Algorithm of Temporal Workflow，Proceedings of 2009 IEEE International Symposium on Parallel and Distributed Processing with Applications，Chengdu China，2009.8，p641-646. 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-068",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Jia Lu，余阳（通讯作者），Guanxing Li. State Machine Workflow Modeling and Dataflow Analysis. Proceedings of IEEE Symposium on Advanced Management of Information for Globalized Enterprises, Tianjin, 2008.9. p121-125. 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-069",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Xiaohui Li，Jie Wang，余阳（通讯作者）.An Optimal Partner Selection Approach Based on Prospect Theory. Proceedings of IEEE Symposium on Advanced Management of Information for Globalized Enterprises，Tianjin, 2008.9. p116-120.【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-070",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Cong Chen, 余阳（通讯作者），Jinfan Lei等. Research on Scheduling Algorithm for workflow-based Grid Resource. Proceedings of The 3th International Conference on Grid and Pervasive Computing Symposia, Kunming, 2008.5. p37-42.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-071",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Yang Yu(余阳), Xiaohui Li. A Workflow Model with Temporal Logic Constraints and Its Automated Verification. Proceedings of The 6th International Conference on Grid and Cooperative Computing(IEEE Computer Society), Xinjiang, 2007.8. p681-684 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-072",
+    "workType": "官网列示论著",
+    "officialRawCitation": "饶志敏，余阳（通信作者），李长森. 基于Web Portal的工作流客户端的研究与设计. 计算机应用研究，2007.24(4):212-213,216 【INSPEC】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-073",
+    "workType": "官网列示论著",
+    "officialRawCitation": "黄兰, 余阳（通信作者）, 李长森等. XForm在工作流管理系统中的应用研究. 计算机工程与应用，2007.43(6): 81-84 【INSPEC】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-074",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Wei-Neng，Jun Zhang，Yang YU. Workflow Scheduling in Grids: An Ant Colony Optimization, Proceedings of IEEE Congress on Evolutionary Computation 2007. Singapore, 2007.1. p3308-3315【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-075",
+    "workType": "官网列示论著",
+    "officialRawCitation": "余阳，汤庸，梁路等. 一个工作流元模型的分析及其时态扩展. 小型微型计算机系统，2006.27(8): 1526-1530 【INSPEC】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-076",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Teng Zhang, Yang YU(余阳，通信作者), Zejian Lin,et al. Research on Dynamic Task Assignment in Grid Workflow System. Proceedings of the 5th International Conference on Grid and Cooperative Computing (IEEE Computer Society 2006930711)，Changsha, 2006.10. p235-242 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-077",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Qiumei Yang, Yang YU(余阳，通信作者), Changsen LI. A Time Workflow Model with Temporal Logic Constraints and Its Verification. Proceedings of the 4th International Conference on Cooperative Internet Computing，Hong Kong，2006.10. p15-22",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-078",
+    "workType": "官网列示论著",
+    "officialRawCitation": "杨秋妹, 余阳(通信作者), 李长森. 基于Spin的工作流模型验证. 计算机科学，2006.33(11suppl): 432-435.",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-079",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Yang Yu(余阳), Yong Tang, Na Tang, et al，A Meta Model of Temporal Workflow and Its Formalization，Proceedings of The 3th International Conference on Grid and Cooperative Computing (LNCS 3251)，2004.10: 987-992. 【ISTP、INSPEC】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-080",
+    "workType": "官网列示论著",
+    "officialRawCitation": "Yang Yu(余阳), Yong Tang, Lu Liang, et al. Temporal Extension of Workflow Meta-model and Its Application. Proceedings of The 8th International Conference on CSCW in Design (CSCWD’2004) Volume Ⅱ(IEEE Cat. No.04EX709), 2004.5: 293-297. 【EI、ISTP】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-081",
+    "workType": "官网列示论著",
+    "officialRawCitation": "王路帮，汤庸，余阳. 基于BCDM的双时态关系代数,计算机研究与发展,2004.11, 1949-1953【EI】",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-163",
+    "professorName": "余阳",
+    "catalogueId": "163-official-082",
+    "workType": "官网列示论著",
+    "officialRawCitation": "梁路，汤庸， 余阳. 基于SIDSS的时态知识与数据的表示模型TPOKR, 计算机研究与发展,2004.10（suppl）, 265-269",
+    "sourceBasis": "学院教师主页",
+    "selectedDigest": false
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-100",
+    "professorName": "郑子彬",
+    "catalogueId": "100-selected-01",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://doi.org/10.1504/IJWGS.2018.095647",
+    "selectedDigest": true,
+    "selectedPaperId": "100-selected-01",
+    "title": "Blockchain Challenges and Opportunities: A Survey",
+    "year": 2018,
+    "venue": "International Journal of Web and Grid Services"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-100",
+    "professorName": "郑子彬",
+    "catalogueId": "100-selected-02",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://scholars.hkbu.edu.hk/en/publications/an-overview-of-blockchain-technology-architecture-consensus-and-f/",
+    "selectedDigest": true,
+    "selectedPaperId": "100-selected-02",
+    "title": "An Overview of Blockchain Technology: Architecture, Consensus, and Future Trends",
+    "year": 2017,
+    "venue": "IEEE BigData Congress"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-100",
+    "professorName": "郑子彬",
+    "catalogueId": "100-selected-03",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://doi.org/10.1145/3178876.3186046",
+    "selectedDigest": true,
+    "selectedPaperId": "100-selected-03",
+    "title": "Detecting Ponzi Schemes on Ethereum: Towards Healthier Blockchain Technology",
+    "year": 2018,
+    "venue": "The Web Conference 2018"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-100",
+    "professorName": "郑子彬",
+    "catalogueId": "100-selected-04",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://ietresearch.onlinelibrary.wiley.com/doi/abs/10.1049/sfw2.12118",
+    "selectedDigest": true,
+    "selectedPaperId": "100-selected-04",
+    "title": "Selecting Reliable Blockchain Peers via Hybrid Blockchain Reliability Prediction",
+    "year": 2023,
+    "venue": "IET Software"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-100",
+    "professorName": "郑子彬",
+    "catalogueId": "100-selected-05",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://ieeexplore.ieee.org/document/10949836",
+    "selectedDigest": true,
+    "selectedPaperId": "100-selected-05",
+    "title": "Sparrow: Expediting Smart Contract Execution for Blockchain Sharding via Inter-Shard Caching",
+    "year": 2025,
+    "venue": "IEEE TPDS"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-100",
+    "professorName": "郑子彬",
+    "catalogueId": "100-selected-06",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://research.polyu.edu.hk/en/publications/dappcheat-detecting-cheating-robots-for-dapps-on-multiple-blockch/",
+    "selectedDigest": true,
+    "selectedPaperId": "100-selected-06",
+    "title": "DAppCheat: Detecting Cheating Robots for DApps on Multiple Blockchains",
+    "year": 2025,
+    "venue": "IEEE Transactions on Services Computing"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-100",
+    "professorName": "郑子彬",
+    "catalogueId": "100-selected-07",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://dl.acm.org/doi/10.1145/3765357",
+    "selectedDigest": true,
+    "selectedPaperId": "100-selected-07",
+    "title": "PonziHunter: Hunting Ethereum Ponzi Contract via Static Analysis and Contrastive Learning on the Bytecode Level",
+    "year": 2026,
+    "venue": "ACM TOSEM"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-100",
+    "professorName": "郑子彬",
+    "catalogueId": "100-selected-08",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://ieeexplore.ieee.org/document/11222663",
+    "selectedDigest": true,
+    "selectedPaperId": "100-selected-08",
+    "title": "Toward Understanding Functional Bugs in EVM-Based Blockchain Systems",
+    "year": 2026,
+    "venue": "IEEE TSE"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-696",
+    "professorName": "周育人",
+    "catalogueId": "696-selected-01",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://doi.org/10.1162/evco_a_00349",
+    "selectedDigest": true,
+    "selectedPaperId": "696-selected-01",
+    "title": "Drift Analysis with Fitness Levels for Elitist Evolutionary Algorithms",
+    "year": 2025,
+    "venue": "Evolutionary Computation"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-696",
+    "professorName": "周育人",
+    "catalogueId": "696-selected-02",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://link.springer.com/article/10.1007/s10489-025-06325-y",
+    "selectedDigest": true,
+    "selectedPaperId": "696-selected-02",
+    "title": "Runtime Analysis of Adaptive Selection Variation Operators in Evolutionary Algorithm with Reinforcement Learning",
+    "year": 2025,
+    "venue": "Applied Intelligence"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-696",
+    "professorName": "周育人",
+    "catalogueId": "696-selected-03",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://www.ijcai.org/proceedings/2021/232",
+    "selectedDigest": true,
+    "selectedPaperId": "696-selected-03",
+    "title": "Runtime Analysis of Typical Decomposition Approaches in MOEA/D for Many-Objective Optimization Problems",
+    "year": 2021,
+    "venue": "IJCAI 2021"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-696",
+    "professorName": "周育人",
+    "catalogueId": "696-selected-04",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://pubmed.ncbi.nlm.nih.gov/25222964/",
+    "selectedDigest": true,
+    "selectedPaperId": "696-selected-04",
+    "title": "Approximation and Parameterized Runtime Analysis of Evolutionary Algorithms for the Maximum Cut Problem",
+    "year": 2015,
+    "venue": "IEEE Transactions on Cybernetics"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-696",
+    "professorName": "周育人",
+    "catalogueId": "696-selected-05",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://research.birmingham.ac.uk/en/publications/a-runtime-analysis-of-evolutionary-algorithms-for-constrained-opt/",
+    "selectedDigest": true,
+    "selectedPaperId": "696-selected-05",
+    "title": "A Runtime Analysis of Evolutionary Algorithms for Constrained Optimization Problems",
+    "year": 2007,
+    "venue": "IEEE Transactions on Evolutionary Computation"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-696",
+    "professorName": "周育人",
+    "catalogueId": "696-selected-06",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://www.researchgate.net/publication/224575768_Runtime_Analysis_of_an_Ant_Colony_Optimization_Algorithm_for_TSP_Instances",
+    "selectedDigest": true,
+    "selectedPaperId": "696-selected-06",
+    "title": "Runtime Analysis of an Ant Colony Optimization Algorithm for TSP Instances",
+    "year": 2009,
+    "venue": "IEEE Transactions on Evolutionary Computation"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-696",
+    "professorName": "周育人",
+    "catalogueId": "696-selected-07",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://link.springer.com/chapter/10.1007/978-3-540-74769-7_45",
+    "selectedDigest": true,
+    "selectedPaperId": "696-selected-07",
+    "title": "On the Running Time Analysis of the (1+1) Evolutionary Algorithm for the Subset Sum Problem",
+    "year": 2007,
+    "venue": "LSMS 2007"
+  },
+  {
+    "professorExternalKey": "sysu-sse-teacher-696",
+    "professorName": "周育人",
+    "catalogueId": "696-selected-08",
+    "workType": "精选论文（外部公开来源补充）",
+    "officialRawCitation": null,
+    "sourceBasis": "https://doi.org/10.1145/3178876.3186046",
+    "selectedDigest": true,
+    "selectedPaperId": "696-selected-08",
+    "title": "Detecting Ponzi Schemes on Ethereum: Towards Healthier Blockchain Technology",
+    "year": 2018,
+    "venue": "The Web Conference 2018"
+  }
+]

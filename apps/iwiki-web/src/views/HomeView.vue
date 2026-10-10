@@ -8,6 +8,7 @@ import { emptyPortalFeed, loadPortalFeeds, portalEntries, type PortalFeed, type 
 import type { HomeSectionKey } from '@/constants/home-sections';
 import { qaSearchText } from '@/utils/qa-search';
 import type { QaQuestion } from '@/types/qa';
+import CounselorPortalCard from '@/components/CounselorPortalCard.vue';
 
 const router = useRouter();
 const wiki = useWikiStore();
@@ -244,6 +245,8 @@ onMounted(async () => {
         </div>
       </section>
 
+      <div class="portal-side">
+      <CounselorPortalCard />
       <aside class="portal-personal" aria-labelledby="portal-personal-title">
         <header>
           <h2 id="portal-personal-title">我的知识空间</h2>
@@ -294,6 +297,7 @@ onMounted(async () => {
           </button>
         </nav>
       </aside>
+      </div>
     </div>
 
     <p v-if="contentError" class="portal-load-error" role="status">{{ contentError }} <button type="button" :disabled="loadingContent" @click="loadContent">重新加载</button></p>
@@ -1009,4 +1013,28 @@ onMounted(async () => {
 .portal-secondary { grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); }
 .portal-secondary > section { min-width:0; }
 @media(max-width:700px){ .portal-secondary { grid-template-columns:minmax(0,1fr); } .portal-hero h1 span { display:block; } }
+
+/* Share the directory's total height so the personal card ends level with panels 03/04. */
+.portal-main { --portal-board-height:432px; --portal-directory-heading:46px; }
+.portal-side { display:grid; gap:14px; min-width:0; }
+@media(min-width:901px){
+  .portal-directory>.portal-section-head { min-height:29px; margin-bottom:17px; }
+  .portal-spaces { height:var(--portal-board-height); }
+  .portal-side { height:calc(var(--portal-board-height) + var(--portal-directory-heading)); grid-template-rows:106px minmax(0,1fr); }
+  .portal-personal { display:flex; flex-direction:column; padding:15px 18px; min-height:0; }
+  .portal-personal>header { align-items:center; }
+  .portal-personal h2 { font-size:18px; }
+  .portal-personal>p { margin-top:5px; font-size:11px; }
+  .portal-recent { padding:12px 0 10px; max-height:91px; overflow:auto; flex:none; }
+  .portal-recent h3 { margin-bottom:5px; font-size:11px; }
+  .portal-recent__empty { font-size:11px; }
+  .portal-personal>nav { margin-top:auto; }
+  .portal-personal__entry { min-height:46px; gap:11px; }
+  .portal-personal__entry b,.portal-create b { font-size:12px; }
+  .portal-personal__entry small,.portal-create small { font-size:10px; }
+  .portal-create { margin-top:10px; padding:9px 11px; min-height:53px; }
+}
+@media(min-width:1550px){ .portal-main { --portal-board-height:450px; } }
+@media(max-width:1150px) and (min-width:901px){.portal-personal{padding:15px 14px}.portal-personal h2{font-size:16px}.portal-personal .portal-text-link{font-size:9px}}
+@media(max-width:900px){.portal-side{height:auto;grid-template-rows:auto auto;gap:16px}}
 </style>

@@ -4,7 +4,7 @@
   const research = location.pathname.includes('/research/');
   const growth = /\/(?:postgraduate|career)\//.test(location.pathname);
   const pattern = research
-    ? /^#\/(?:(?:directions|teachers|meetings|groups|materials)|(?:direction|teacher|paper|course)\/[a-zA-Z0-9_.%~-]+(?:\?comment=[a-zA-Z0-9_.%~-]+)?)$/
+    ? /^#\/(?:(?:directions|teachers|meetings|groups|competitions|teams|admin-settings)|projects(?:\?(?:project|recruitment)=[a-zA-Z0-9_.%~-]+)?|(?:direction|teacher|paper|course)\/[a-zA-Z0-9_.%~-]+(?:\?comment=[a-zA-Z0-9_.%~-]+)?)$/
     : /^#[a-zA-Z][a-zA-Z0-9_-]*$/;
   const hash = () => pattern.test(location.hash) && location.hash.length <= 500
     ? location.hash : research ? '#/directions' : '#top';
@@ -22,12 +22,12 @@
 
   const pending = new Map();
   let sequence = 0;
-  function request(action, extra = {}) {
+  function request(action, extra = {}, type = 'iwiki-discussion-request') {
     return new Promise((resolve, reject) => {
       const requestId = `discussion-${++sequence}`;
       const timer = setTimeout(() => { pending.delete(requestId); reject(new Error('请求超时，请重试')); }, 20000);
       pending.set(requestId, { resolve, reject, timer });
-      parent.postMessage({ type:'iwiki-discussion-request', requestId, action, ...extra }, location.origin);
+      parent.postMessage({ type, requestId, action, ...extra }, location.origin);
     });
   }
   window.iwikiDiscussion = {
@@ -35,14 +35,36 @@
     resolve: (id, resolved) => request('resolve', {id, resolved}),
     openQa: () => parent.postMessage({type:'iwiki-discussion-request',requestId:`discussion-${++sequence}`,action:'qa'},location.origin),
   };
-  if (research) window.iwikiResearch = {
-    loadModule: module => request('research-module', {module}),
-  };
+  const researchMethods = [
+  'getCapabilities', 'getConfiguration', 'getShowcasePage',
+  'getProfessors', 'getProfessor', 'createProfessor', 'updateProfessor',
+  'searchProfessorBindingUsers', 'setProfessorUserBinding', 'replaceProfessorDirections',
+  'initializeProfessorManualBody', 'getProfessorDocument', 'bindProfessorDocument', 'createProfessorDocument',
+  'getDirections', 'getDirection', 'getDirectionProfessors', 'createDirection', 'updateDirection',
+  'getMeetings', 'getAdminMeetings', 'getMeeting', 'createMeeting', 'updateMeeting', 'deactivateMeeting',
+  'getResearchGroups', 'getResearchGroup', 'createResearchGroup', 'updateResearchGroup', 'deactivateResearchGroup',
+  'getCompetitionCatalog', 'getCompetitionTimeline', 'getCompetitions', 'getCompetition',
+  'createCompetition', 'updateCompetition',
+  'getActivities', 'getActivity', 'createActivity', 'updateActivity', 'withdrawActivity', 'restoreActivity',
+  'getProjects', 'getProject', 'getRecruitments', 'getProjectRecruitments', 'getRecruitment',
+  'createRecruitment', 'createPublishedProjectRecruitment', 'updatePublishedProjectRecruitment',
+  'updateRecruitment', 'transitionRecruitment', 'publishRecruitment', 'endRecruitment', 'withdrawRecruitment',
+  'getTeamPosts', 'getTeamPost', 'createTeamPost', 'updateTeamPost',
+  'searchPermissionUsers', 'grantResearchRole', 'revokeResearchRole', 'getResearchAdmins',
+];
+  if (research) {
+    window.iwikiResearch = Object.fromEntries(researchMethods.map(method => [
+      method,
+      (...args) => request('research-rpc', { method, args }, 'iwiki-research-request'),
+    ]));
+    // Existing static documents and tests still use the original module adapter.
+    window.iwikiResearch.loadModule = module => request('research-module', { module });
+  }
   window.addEventListener('hashchange' , () => publish('iwiki-topic-hash'));
   window.addEventListener('message', event => {
     if (event.source !== parent || event.origin !== location.origin) return;
     const data = event.data;
-    if(data?.type === 'iwiki-discussion-response') {
+    if(['iwiki-discussion-response','iwiki-research-response'].includes(data?.type)) {
       const entry = pending.get(data.requestId);
       if(!entry) return;
       clearTimeout(entry.timer); pending.delete(data.requestId);

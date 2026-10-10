@@ -50,7 +50,7 @@ test('corrupt and structurally invalid data safely returns defaults with warning
 });
 test('invalid filters and index are normalized to bank-safe values', () => {
   const storage = memory();
-  storage.setItem(militaryProgressKey('alice',militaryBank),JSON.stringify({attempts:null,groupId:'unknown',type:'judge',scope:'evil',order:'evil',index:-1}));
+  storage.setItem(militaryProgressKey('alice',militaryBank),JSON.stringify({attempts:null,groupId:'unknown',type:'unknown',scope:'evil',order:'evil',index:-1}));
   assert.deepEqual(loadMilitaryProgress(storage,'alice',militaryBank),{attempts:{},groupId:'ch1',type:'all',scope:'all',order:'sequence',index:0});
   storage.setItem(militaryProgressKey('alice',militaryBank),JSON.stringify({...progress,type:'single',index:99999,attempts:{}}));
   assert.equal(loadMilitaryProgress(storage,'alice',militaryBank).index,49);
