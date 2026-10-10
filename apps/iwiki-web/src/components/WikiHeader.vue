@@ -374,7 +374,7 @@ function logout() {
         <EditRequestButton v-else-if="page && route.name !== 'page'" :page="page" />
 
         <button
-          v-if="canCreateHere && !businessShell"
+          v-if="canCreateHere && !businessShell && !topicNavigation"
           type="button"
           class="wiki-header__new"
           @click="startNewDocument()"

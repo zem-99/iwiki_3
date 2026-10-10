@@ -28,6 +28,7 @@ for(const[id,c]of Object.entries(D.courses)){ref('sources',c.source,id);for(cons
 for(const[id,p]of Object.entries(P))need(crypto.createHash('sha256').update(p.bodyText).digest('hex')===p.bodySha256,`${id}: captured body hash mismatch`);
 for(const[t,rows]of Object.entries(C))for(const[n,p]of rows){ref('teachers',t,'catalogue');ref('papers',p,'catalogue');need(P[t].blocks.some(b=>b.id===`block-${String(n).padStart(3,'0')}`),`${t}: catalogue block missing`);}
 need(Object.keys(D.teachers).length===40,'must retain all 40 teachers');
+for(const id of Object.keys(D.teachers).filter(id=>!['wu','huang','li','su'].includes(id)))need(D.teachers[id].papers.length===0,`${id}: auto-extracted publication entity must not replace full original citation`);
 for(const id of ['zheng-zibin-ieee-open-software-award','yuan-jianwen-paper-1'])need(!D.papers[id],`non-paper retained: ${id}`);
 assert.deepEqual(errors,[]);
 });

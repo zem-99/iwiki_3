@@ -101,13 +101,14 @@
     const planList=plans[id]||[];
     if(planList.length){
       t.directionLabels=planList.map(([direction,label])=>({direction,label}));t.directionAliases=aliases[id]||[];
+      t.focus=planList.map(([,label])=>label).join('；');
       t.directions=[...new Set(planList.map(r=>r[0]).filter(Boolean))];
     } else {
       t.directionLabels=[];
       t.directionAliases=[];
       t.directions=[];
     }
-    if(C[id]&&C[id].length)t.papers=C[id].map(r=>r[1]);t.supplementalPapers=existingExtras[id]||[];
+    t.papers=(C[id]||[]).map(r=>r[1]);t.supplementalPapers=existingExtras[id]||[];
     t.research=planList.map(([direction,name])=>({direction,name,text:''})).filter(r=>r.direction);
     if(id==='li')t.websiteLinks=[{label:'官网标注的「个人主页」',url:'https://scholar.google.com.sg/citations?user=YYig2NUAAAAJ&hl=en'},{label:'官网标注的「Google Scholar 主页」',url:'https://sites.google.com/view/dr-dan-li/home'}];
     else t.websiteLinks=[];
