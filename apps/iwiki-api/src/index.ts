@@ -42,6 +42,7 @@ import { createCourseDownloadService } from './services/course-resources/downloa
 import type { AttachmentPlatform } from './services/course-resources/contracts.js';
 import { createCourseAttachmentPlatform } from './services/course-resources/attachment-platform.js';
 import notificationsRoutes from './routes/notifications.js';
+import { createFeedbackRouter } from './routes/feedback.js';
 import commentsRoutes from './routes/comments.js';
 import glossaryRoutes from './routes/glossary.js';
 import { oauthConfig } from './config/oauth.js';
@@ -190,6 +191,7 @@ app.use('/api/course-resources', createCourseResourcesRouter({ query: courseQuer
 app.use('/api/organization-work', createOrganizationWorkRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'organization-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/military-resources', createMilitaryResourcesRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'military-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/notifications', notificationsRoutes);
+app.use('/api/feedback', createFeedbackRouter({ db, authMiddleware }));
 app.use('/api/glossary', glossaryRoutes);
 app.use('/api', commentsRoutes);
 app.use('/api/uploads/files', express.static(getUploadDir(), { fallthrough: false, maxAge: '7d' }));

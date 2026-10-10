@@ -75,4 +75,6 @@ const emit = defineEmits<{
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+@media(max-width:640px){.anno-toolbar{max-width:calc(100vw - 16px);flex-wrap:wrap;box-sizing:border-box}.anno-toolbar__btn{min-height:44px;min-width:44px}}
 </style>

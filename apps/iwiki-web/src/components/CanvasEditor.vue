@@ -244,6 +244,7 @@ onBeforeUnmount(() => {
       <button type="button" @click="add('skill')">技能条</button>
 
       <strong class="canvas-editor__gap">选中元素</strong>
+      <button v-if="selected?.kind === 'text'" type="button" @click="startEditing(selected)">编辑文字</button>
       <button type="button" :disabled="!selected" @click="duplicateSelected">复制一份</button>
       <button type="button" :disabled="!selected" @click="bringToFront">置于顶层</button>
       <button type="button" :disabled="!selected" @click="sendToBack">置于底层</button>
@@ -316,4 +317,6 @@ onBeforeUnmount(() => {
 .canvas-editor__element--divider { padding: 0; background: #cbd5e1; }
 .canvas-editor__element--icon { justify-content: center; font-size: 2rem; }
 .canvas-editor__element--skill { border-radius: 4px; background: #dbeafe; color: #1d4ed8; }
+
+@media(max-width:900px){.canvas-editor{flex-direction:column;min-height:65dvh}.canvas-editor__tools{width:100%;flex:0 0 auto;max-height:150px;flex-direction:row;flex-wrap:wrap;padding:8px;gap:6px;box-sizing:border-box}.canvas-editor__tools strong,.canvas-editor__hint{display:none}.canvas-editor__tools button{min-height:44px;white-space:nowrap}.canvas-editor__viewport{padding:12px}}
 </style>

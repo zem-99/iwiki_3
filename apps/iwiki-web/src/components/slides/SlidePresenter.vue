@@ -76,9 +76,24 @@ function onWheel(event: WheelEvent) {
   else prev();
 }
 
+let swipeStart: { x: number; y: number; id: number } | null = null;
+let ignoreClickUntil = 0;
+function onTouchStart(event: PointerEvent) {
+  if (event.pointerType !== 'touch' || (event.target as HTMLElement)?.closest('.sl-present__bar')) return;
+  swipeStart = { x: event.clientX, y: event.clientY, id: event.pointerId };
+}
+function onTouchEnd(event: PointerEvent) {
+  const start = swipeStart; swipeStart = null;
+  if (!start || event.pointerId !== start.id) return;
+  const dx = event.clientX - start.x, dy = event.clientY - start.y;
+  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  ignoreClickUntil = Date.now() + 600;
+  if (dx < 0) next(); else prev();
+}
 function onStageClick(event: MouseEvent) {
+  if (Date.now() < ignoreClickUntil) return;
   const target = event.currentTarget as HTMLElement;
-  const ratio = event.clientX / target.clientWidth;
+  const ratio = (event.clientX - target.getBoundingClientRect().left) / target.clientWidth;
   if (ratio < 0.35) prev();
   else next();
 }
@@ -104,7 +119,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="sl-present" @click="onStageClick">
+  <div ref="rootRef" class="sl-present" @click="onStageClick" @pointerdown="onTouchStart" @pointerup="onTouchEnd" @pointercancel="swipeStart = null">
     <div class="sl-present__stage">
       <SlideCanvas
         v-if="current"
@@ -176,4 +191,6 @@ onBeforeUnmount(() => {
   font-size: 0.78rem;
   font-variant-numeric: tabular-nums;
 }
+
+@media(hover:none) and (pointer:coarse){.sl-present{touch-action:pan-y}.sl-present__bar button{min-height:44px;padding:6px 10px}.sl-present__bar{width:max-content;max-width:calc(100% - 16px);gap:4px;box-sizing:border-box;bottom:calc(12px + env(safe-area-inset-bottom))}.sl-present__count{min-width:40px}}
 </style>

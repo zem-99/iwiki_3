@@ -199,9 +199,11 @@ export function useSlidesDoc(opts: {
     const list = arr.toArray();
     const target = list[from];
     if (!target) return;
+    // 已挂接的 Y.Map 不能删除后再次插入；先克隆，保留全部嵌套元素数据。
+    const moved = target.clone();
     doc.value.transact(() => {
       arr.delete(from, 1);
-      arr.insert(from < to ? to - 1 : to, [target]);
+      arr.insert(from < to ? to - 1 : to, [moved]);
     }, LOCAL_ORIGIN);
   }
 

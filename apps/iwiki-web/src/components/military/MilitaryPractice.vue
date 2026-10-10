@@ -5,6 +5,7 @@ import { militaryBank, MILITARY_PRACTICE_CATEGORIES, militaryCategoryForGroup, m
 import { isGradeable } from '@/utils/military/grading';
 import { useMilitaryPractice } from '@/composables/military/useMilitaryPractice';
 import { militaryRouteQuery, type MilitaryQuery } from '@/composables/military/military-route';
+import MilitaryFeedbackButton from '@/components/military/MilitaryFeedbackButton.vue';
 import type { MilitaryProgress } from '@/types/military';
 const props=defineProps<{accountId:string;selection:MilitaryQuery}>();
 const {progress,questions,current,index,choices,revealed,result,submittedChoices,lastCorrected,warning,stats,favorites,isFavorite,favoriteWarning,toggleFavorite,setType,setOrder,jump,reveal,redo,submit}=useMilitaryPractice(()=>props.accountId,()=>props.selection);
@@ -74,6 +75,7 @@ function optionFeedback(value:string){
       <div class="military-pager"><button type="button" :disabled="index===0" @click="jump(index-1)">上一题</button><span>{{ index+1 }} / {{ questions.length }}</span><button type="button" :disabled="index===questions.length-1" @click="jump(index+1)">下一题</button></div>
       <details class="military-card" open><summary>答题卡</summary><nav aria-label="答题卡" class="military-card__grid"><button v-for="(question,i) in questions" :key="question.id" type="button" :data-question-id="question.id" :aria-current="i===index?'step':undefined" :aria-label="`跳转第 ${i+1} 题${progress.attempts[question.id]?(progress.attempts[question.id].correct?'，已答对':'，错题'):''}`" @click="jump(i)">{{ i+1 }}<small v-if="progress.attempts[question.id]">{{ progress.attempts[question.id].correct?'●':'○' }}</small></button></nav></details>
     </div>
+    <MilitaryFeedbackButton :selection="selection" :current-question-id="current?.id" />
   </section>
 </template>
 

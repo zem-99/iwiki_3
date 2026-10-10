@@ -4,6 +4,7 @@ import { useWikiStore } from '@/stores/wiki';
 import type { PageVisibility } from '@/stores/wiki';
 import { useStartNewDocument } from '@/composables/wiki/useStartNewDocument';
 import { useFavoriteStore } from '@/stores/wiki/useFavoriteStore';
+import { useDocumentMove } from '@/composables/wiki/useDocumentMove';
 import type { TreeContextMenuItem, TreeContextTarget } from '@/composables/wiki/tree-context-types';
 
 export function useWikiTreeContextMenu(options: {
@@ -11,6 +12,7 @@ export function useWikiTreeContextMenu(options: {
   onPageCreated?: (spaceId: string, pageId: string, parentId: string | null) => void;
 } = {}) {
   const router = useRouter();
+  const { openDocumentMove } = useDocumentMove();
   const wiki = useWikiStore();
   const favoriteStore = useFavoriteStore();
   const { startNewDocument } = useStartNewDocument();
@@ -171,6 +173,7 @@ export function useWikiTreeContextMenu(options: {
           items.push({ id: 'create-sub-page', label: '新建子文档', dividerBefore: true });
         }
         items.push({ id: 'rename-page', label: '重命名', dividerBefore: true });
+        items.push({ id: 'move-page', label: '移动到…' });
       }
 
       if (t.isPersonal && page.editorId === wiki.currentUser.id) {
@@ -302,6 +305,12 @@ export function useWikiTreeContextMenu(options: {
         window.alert(e instanceof Error ? e.message : '操作失败');
       }
       return;
+    }
+
+    if (id === 'move-page' && t?.pageId) {
+      const page = wiki.getPage(t.pageId);
+      if (!page || !wiki.canEditPage(page)) return;
+      closeMenu(); openDocumentMove(page.id); return;
     }
 
     if (id === 'rename-page' && t?.pageId) {

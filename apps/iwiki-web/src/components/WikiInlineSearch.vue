@@ -329,4 +329,8 @@ function snippetParts(page: WikiPage): HighlightSegment[] {
   border-radius: var(--iwiki-radius);
 }
 .wiki-inline-search__advanced:hover { text-decoration: underline; }
+
+@media(max-width:900px){.wiki-inline-search{min-height:calc(100dvh - var(--iwiki-header-h));padding:24px 16px}.wiki-inline-search__results{max-height:60dvh}.wiki-inline-search__close{width:44px;height:44px}}
+@media(max-width:640px){.wiki-inline-search__bar{height:auto;min-height:48px;padding-inline:10px}.wiki-inline-search__input{font-size:16px;min-width:0}.wiki-inline-search__hit{align-items:flex-start;gap:8px;flex-direction:column}.wiki-inline-search__hit-title{overflow-wrap:anywhere}.wiki-inline-search__hit-meta{white-space:normal}.wiki-inline-search__advanced{min-height:44px}}
+
 </style>

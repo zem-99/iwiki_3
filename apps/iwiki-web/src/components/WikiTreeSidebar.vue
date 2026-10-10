@@ -692,7 +692,9 @@ async function onHeadAdd(e: MouseEvent) {
     </button>
 
     <template v-else>
-      <header class="wiki-tree__head" @contextmenu="onRootContextMenu">
+      <header class="wiki-tree__head" v-long-press
+      @contextmenu="onRootContextMenu">
+        <button type="button" class="touch-action-button" data-long-press-ignore aria-label="目录操作" @click.stop="onRootContextMenu($event)">⋯</button>
         <div class="wiki-tree__head-text">
           <span class="wiki-tree__head-title">{{ headTitle }}</span>
           <span class="wiki-tree__head-sub">{{ headSub }}</span>
@@ -736,17 +738,19 @@ async function onHeadAdd(e: MouseEvent) {
         </button>
       </header>
 
-      <nav class="wiki-tree__nav" aria-label="文档目录" @contextmenu="onRootContextMenu">
+      <nav class="wiki-tree__nav" aria-label="文档目录" v-long-press
+      @contextmenu="onRootContextMenu">
         <!-- 首页：知识库列表（不展示任何文件内容/目录树） -->
         <ul v-if="isHome" class="kb-list">
           <li v-for="s in knowledgeBases" :key="s.id">
-            <button
-              type="button"
+            <div
+              role="button" tabindex="0" @keydown.enter.prevent="openKnowledgeBase(s.id)" @keydown.space.prevent="openKnowledgeBase(s.id)"
               class="kb-item"
               :class="{ 'kb-item--active': activeSpaceId === s.id }"
               :title="s.name"
               @click="openKnowledgeBase(s.id)"
-              @contextmenu="onKnowledgeBaseContextMenu(s.id, $event)"
+              v-long-press
+      @contextmenu="onKnowledgeBaseContextMenu(s.id, $event)"
             >
               <span class="kb-item__icon" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
@@ -760,18 +764,19 @@ async function onHeadAdd(e: MouseEvent) {
                   <path d="M9 18l6-6-6-6" />
                 </svg>
               </span>
-            </button>
+            <button type="button" class="touch-action-button" data-long-press-ignore :aria-label="`操作：${s.name}`" @keydown.stop @click.stop="onKnowledgeBaseContextMenu(s.id, $event)">⋯</button></div>
           </li>
           <template v-if="myKnowledgeBases.length">
             <li class="kb-section">我的知识库</li>
             <li v-for="s in myKnowledgeBases" :key="s.id">
-              <button
-                type="button"
+              <div
+                role="button" tabindex="0" @keydown.enter.prevent="openKnowledgeBase(s.id)" @keydown.space.prevent="openKnowledgeBase(s.id)"
                 class="kb-item"
                 :class="{ 'kb-item--active': activeSpaceId === s.id }"
                 :title="s.name"
                 @click="openKnowledgeBase(s.id)"
-                @contextmenu="onKnowledgeBaseContextMenu(s.id, $event)"
+                v-long-press
+      @contextmenu="onKnowledgeBaseContextMenu(s.id, $event)"
               >
                 <span class="kb-item__icon" aria-hidden="true">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
@@ -785,7 +790,7 @@ async function onHeadAdd(e: MouseEvent) {
                     <path d="M9 18l6-6-6-6" />
                   </svg>
                 </span>
-              </button>
+              <button type="button" class="touch-action-button" data-long-press-ignore :aria-label="`操作：${s.name}`" @keydown.stop @click.stop="onKnowledgeBaseContextMenu(s.id, $event)">⋯</button></div>
             </li>
           </template>
           <li v-if="!knowledgeBases.length && !myKnowledgeBases.length" class="kb-empty">
@@ -1114,4 +1119,6 @@ async function onHeadAdd(e: MouseEvent) {
   .wiki-tree--mobile-open { transform: translateX(0); }
   .wiki-tree__resize { display: none; }
 }
+
+@media(hover:none) and (pointer:coarse){.kb-item{min-height:44px;padding-block:2px}.kb-item__chevron{display:none}.wiki-tree__head-btn{width:44px;height:44px;flex:none}.wiki-tree__head{gap:4px}.wiki-tree__head-text{min-width:0}.wiki-tree__nav{touch-action:pan-y}}
 </style>

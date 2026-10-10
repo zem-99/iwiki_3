@@ -217,4 +217,6 @@ onBeforeUnmount(() => {
   font-size: 0.6875rem;
   color: var(--iwiki-muted-fg, #9ca3af);
 }
+
+@media(hover:none) and (pointer:coarse){.user-select__chip-remove{opacity:1;min-width:44px;min-height:44px}.user-select__chip{min-height:44px}}
 </style>

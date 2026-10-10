@@ -1763,10 +1763,15 @@ onBeforeUnmount(() => {
   window.removeEventListener('scroll', refreshInsertAffordance, true);
   document.removeEventListener('selectionchange', refreshCurrentHeading);
 });
+const mobileToolsOpen = ref(false);
 </script>
 
 <template>
-  <div class="sl-live" :class="{ 'sl-live--fullscreen': fullscreen }" @dragover.prevent @drop.prevent="onDrop">
+  <div class="sl-live" :class="{ 'sl-live--fullscreen': fullscreen, 'sl-live--tools-open': mobileToolsOpen }" @dragover.prevent @drop.prevent="onDrop">
+    <div class="sl-live__mobile-bar">
+      <button v-if="!insertFlow" type="button" :aria-expanded="mobileToolsOpen" @click="mobileToolsOpen = !mobileToolsOpen">{{ mobileToolsOpen ? '收起格式工具' : '格式与插入' }}</button>
+      <button v-else type="button" @mousedown.prevent @click="openInsertPanel()">＋ 插入内容</button>
+    </div>
     <div class="sl-live__chrome" @mousedown="keepFocus">
       <div v-if="!insertFlow" class="sl-live__bar" role="toolbar" aria-label="格式工具">
         <!-- 段落样式：与 WPS 一样用一个下拉，不再排 7 个按钮 -->
@@ -1913,7 +1918,8 @@ onBeforeUnmount(() => {
         @paste="onPaste"
         @click="onEditorClick"
         @keydown="onKeydown"
-        @contextmenu="onTableContextMenu"
+        v-long-press
+      @contextmenu="onTableContextMenu"
       />
 
       <!-- 插入流：悬停某一段（或光标停在空行）时行首浮出的「+」 -->
@@ -2802,4 +2808,10 @@ onBeforeUnmount(() => {
   .sl-live__editor :deep(.sl-md-table th),
   .sl-live__editor :deep(.sl-md-table td) { padding: 0.5rem 0.625rem; }
 }
+
+.sl-live__mobile-bar{display:none}
+@media(max-width:900px){.sl-live__mobile-bar{display:flex;gap:8px;padding:6px 12px;border-bottom:1px solid #eef0f3}.sl-live__mobile-bar button{min-height:44px;padding:0 12px;border:1px solid #dbe2ea;border-radius:8px;background:white;color:#475569;font:inherit;font-size:14px}.sl-live:not(.sl-live--tools-open) .sl-live__bar{display:none}}
+@media(hover:none) and (pointer:coarse){.sl-live__plus{width:44px;height:44px;background:white;box-shadow:0 2px 10px #0f172a12}.sl-live__insert-item{min-height:44px}.sl-live__tablebar{overflow-x:auto;flex-wrap:nowrap}.sl-live__tablebar button{min-height:44px;white-space:nowrap;flex:none}}
+@media(max-width:640px){.sl-live__insert-panel,.sl-live__insert{left:12px!important;right:12px;max-width:calc(100vw - 24px);width:auto!important;max-height:65dvh;overflow:auto}}
+
 </style>
