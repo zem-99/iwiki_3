@@ -30,7 +30,7 @@
   let notes = readStore('notes',{}); if(!notes || typeof notes!=='object' || Array.isArray(notes)) notes={};
   let favorites = readStore('favorites',[]); if(!Array.isArray(favorites)) favorites=[];
   const materials = {};
-  let current = {kind:'directions',id:''}, contextTab='discussion', paperFilter='all';
+  let current = {kind:'teachers',id:''}, contextTab='discussion', paperFilter='all';
   let selected = null, commentDraft = null, activeComment = null, observer, toastTimer, previewTimer;
   let pptDeck = null, slideIndex = 0;
   const baseEdges=[];
@@ -244,8 +244,8 @@
   /* 「科研组」「科研宣传资料」为早期规划预留栏目，尚无确定的数据、权限与发布流程，
      空入口会误导使用者，故不再展示（后端预留接口保留，见 docs/research/portal-navigation.md）。 */
   const portalSections = [
-    {id:'directions',title:'研究方向',icon:'network'},
     {id:'teachers',title:'导师资料',icon:'user'},
+    {id:'directions',title:'研究方向',icon:'network'},
     {id:'meetings',title:'组会橱窗',icon:'message'}
   ];
   const isPortal = () => portalSections.some(section=>section.id===current.kind);
@@ -262,7 +262,7 @@
   }
   function directoryDocument() {
     const teachers=current.kind==='teachers';
-    return `<header class="directory-header"><span class="directory-eyebrow">RESEARCH & PROJECTS</span><h1>${teachers?'导师资料':'研究方向'}</h1><p>${teachers?'从公开资料了解导师，继续阅读研究方向与代表成果。':'从一个方向开始，了解研究问题、代表工作与入门路径。'}</p></header><div class="directory-toolbar"><label class="directory-search">${icon('search')}<input id="research-directory-search" type="search" aria-label="搜索${teachers?'导师':'研究方向'}" placeholder="${teachers?'搜索导师姓名、职称':'搜索方向、关键词或导师'}"></label><span id="research-directory-count" role="status"></span></div><div id="research-directory-results" class="research-directory"></div>`;
+    return `<header class="directory-header"><span class="directory-eyebrow">RESEARCH & PROJECTS</span><h1>${teachers?'导师资料':'研究方向'}</h1></header><div class="directory-toolbar"><label class="directory-search">${icon('search')}<input id="research-directory-search" type="search" aria-label="搜索${teachers?'导师':'研究方向'}" placeholder="${teachers?'搜索导师姓名、职称':'搜索方向、关键词或导师'}"></label><span id="research-directory-count" role="status"></span></div><div id="research-directory-results" class="research-directory"></div>`;
   }
   function reservedDocument(id) {
     const section=portalSections.find(section=>section.id===id);
@@ -319,7 +319,7 @@
     const [path,query='']=location.hash.replace(/^#/,'').split('?');
     const parts=path.split('/').filter(Boolean);let id;
     try { id=decodeURIComponent(parts[1]||''); } catch { id=''; }
-    return {kind:parts[0]||'directions',id,params:new URLSearchParams(query)};
+    return {kind:parts[0]||'teachers',id,params:new URLSearchParams(query)};
   }
   function renderRoute() {
     const route=parseRoute(), changed=current.kind!==route.kind||current.id!==route.id;

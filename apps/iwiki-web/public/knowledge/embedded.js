@@ -7,7 +7,7 @@
     ? /^#\/(?:(?:directions|teachers|meetings|groups|materials)|(?:direction|teacher|paper|course)\/[a-zA-Z0-9_.%~-]+(?:\?comment=[a-zA-Z0-9_.%~-]+)?)$/
     : /^#[a-zA-Z][a-zA-Z0-9_-]*$/;
   const hash = () => pattern.test(location.hash) && location.hash.length <= 500
-    ? location.hash : research ? '#/directions' : '#top';
+    ? location.hash : research ? '#/teachers' : '#top';
   const publish = type => parent.postMessage({ type, hash: hash() }, location.origin);
 
   // The sandbox has an opaque origin: preserve demo interactions in memory,

@@ -7,6 +7,8 @@ export interface ExperienceGuideDefinition {
   topics: string[];
   tone: 'blue' | 'green' | 'orange' | 'violet';
   icon: 'study' | 'document' | 'career' | 'growth';
+  /** 暂时隐藏前台入口（收录与已发布内容不受影响） */
+  hidden?: boolean;
 }
 
 export const EXPERIENCE_GUIDES: readonly ExperienceGuideDefinition[] = [
@@ -17,6 +19,7 @@ export const EXPERIENCE_GUIDES: readonly ExperienceGuideDefinition[] = [
     topics: ['学习方法', '课程复习', '项目协作'],
     tone: 'blue',
     icon: 'study',
+    hidden: true,
   },
   {
     key: 'postgraduate',
@@ -41,6 +44,7 @@ export const EXPERIENCE_GUIDES: readonly ExperienceGuideDefinition[] = [
     topics: ['校园生活', '办事指南', '大学规划'],
     tone: 'violet',
     icon: 'growth',
+    hidden: true,
   },
 ] as const;
 
