@@ -265,3 +265,43 @@ test('topic lists bound records and topic writes share the native anti-spam limi
   for (let i = 0; i < 1002; i++) insert.run(`topic-bound-${i}`, `2030-${String(i).padStart(4, '0')}`, '2030');
   assert.equal((await call('/topics/career/discussions', 'other')).json.comments.length, 1000);
 });
+
+test('QA directories filter before pagination and never include private sources in counts or guides', async () => {
+ const prefix='qimp-94b7a65b8ee7089b-';
+ const rows=[
+  ['00694337-b88a-4945-ae38-30231ba875e0','public','绩点与奖学金'],
+  ['18976ef4-07ff-4c91-84bb-6a6f800f686c','public','课程绩点计算'],
+  ['1f73c82e-7135-4de7-922c-d4b1617fd6e4','private','私人绩点经验'],
+  ['13f184e9-f576-4ca3-be14-6f56e6afa367','public','宿舍报修入口'],
+  ['7550b97b-db41-4ac9-abb5-2c141e78ee3c','private','另一个报修回答'],
+ ];
+ const insert=db.prepare(`INSERT INTO page_comments(id,page_id,user_id,parent_id,content,created_at,updated_at,comment_type) VALUES (?,?, 'owner',NULL,?,'2026-04-21','2026-04-21','question')`);
+ for(const [id,pageId,content] of rows)insert.run(prefix+id,pageId,content);
+ db.prepare(`INSERT INTO page_comments(id,page_id,user_id,parent_id,content,created_at,updated_at,comment_type) VALUES ('qa-directory-answer','public','owner',?,'原始回答','2026-04-22','2026-04-22','comment')`).run(prefix+rows[0][0]);
+ try {
+  const result=await call('/qa/questions?theme=study&group=gpa&limit=1&offset=1','other');
+  assert.equal(result.status,200);assert.equal(result.json.total,2);assert.equal(result.json.questions.length,1);
+  assert.equal(result.json.questions[0].classification.group,'gpa');
+  assert.equal(result.json.directory.themes.find((x:any)=>x.id==='study').count,2);
+  assert.equal(result.json.directory.groups.find((x:any)=>x.id==='repair').count,1);
+  assert.ok(!result.json.guides.some((x:any)=>x.id==='dorm-repair'),'guide must not expose a private source');
+  const answered=await call('/qa/questions?theme=study&group=gpa&status=answered&q='+encodeURIComponent('绩点')+'&limit=20','other');
+  assert.equal(answered.json.total,1);assert.equal(answered.json.questions[0].id,prefix+rows[0][0]);
+  const owner=await call('/qa/questions?group=repair&limit=20','owner');
+  assert.equal(owner.json.total,2);
+  const guide=owner.json.guides.find((x:any)=>x.id==='dorm-repair');assert.ok(guide);
+  assert.equal(guide.sources.length,2);assert.ok(guide.sources.every((x:any)=>x.href.includes('?comment='+prefix)));
+  assert.equal((await call('/qa/questions?group=gpa&theme=campus&limit=20','other')).json.total,0);
+ } finally {
+  db.prepare("DELETE FROM page_comments WHERE id='qa-directory-answer'").run();
+  for(const [id]of rows)db.prepare('DELETE FROM page_comments WHERE id=?').run(prefix+id);
+ }
+});
+
+test('QA directory selectors validate known values and leave new uncategorized questions discoverable', async () => {
+ for(const query of ['theme=unknown','group=unknown','scene=unknown','theme[]=study'])assert.equal((await call('/qa/questions?'+query,'other')).status,400);
+ const general=await call('/qa/questions?q='+encodeURIComponent('归档问题')+'&limit=20','other');
+ assert.equal(general.json.total,125);assert.equal(general.json.directory.uncategorized,125);
+ assert.equal((await call('/qa/questions?group=uncategorized&q='+encodeURIComponent('归档问题')+'&limit=20','other')).json.total,125);
+ assert.equal((await call('/qa/questions?scene=learn&q='+encodeURIComponent('归档问题')+'&limit=20','other')).json.total,0);
+});

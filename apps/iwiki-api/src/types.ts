@@ -225,6 +225,7 @@ export interface QaQuestion {
   pageId?: string;
   topic?: KnowledgeTopic;
   hash?: string;
+  classification?: { theme: string; group: string };
 }
 
 /**

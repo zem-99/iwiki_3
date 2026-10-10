@@ -11,7 +11,7 @@ import { militaryBank } from '../../utils/military/bank';
 import type { MilitaryClient,MilitaryResource } from '../../types/military';
 
 const dom=new Window({url:'http://localhost/military'});
-for(const name of ['window','document','navigator','Node','Document','ShadowRoot','Element','HTMLElement','SVGElement','Event','history'] as const)
+for(const name of ['window','document','navigator','Node','Document','ShadowRoot','Element','HTMLElement','SVGElement','Event','File','history'] as const)
   Object.defineProperty(globalThis,name,{value:name==='window'?dom:dom[name as keyof Window],configurable:true});
 const {createApp,h,ref,nextTick}=await import('vue');
 const {createRouter,createMemoryHistory}=await import('vue-router');

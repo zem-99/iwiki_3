@@ -13,6 +13,7 @@ import PageCreateMenu from '@/components/PageCreateMenu.vue';
 import DraftResumeModal from '@/components/DraftResumeModal.vue';
 import { useOnboardingStore } from '@/stores/onboarding';
 import { useBuildWatcher } from '@/composables/useBuildWatcher';
+import GrowthNavigation from '@/components/growth/GrowthNavigation.vue';
 import OrganizationNavigation from '@/components/organization-work/OrganizationNavigation.vue';
 import MilitaryNavigation from '@/components/military/MilitaryNavigation.vue';
 import CourseNavigation from '@/components/course-resources/CourseNavigation.vue';
@@ -22,6 +23,7 @@ import { loadCourseContext, prefetchCourseContext } from '@/composables/course-r
 import { prefetchCoursePlaza } from '@/composables/course-resources/course-plaza-cache';
 import { api } from '@/services/api';
 import '@/styles/course-topic.css';
+import '@/styles/topic-navigation.css';
 
 const route = useRoute();
 const ui = useWikiUiStore();
@@ -72,12 +74,13 @@ const showSidebar = computed(() =>
 
 const isOrganizationWork = computed(() => route.name === 'student-work');
 const isMilitary = computed(() => route.name === 'military');
-const showModuleShell = computed(() => showBusinessShell.value || isOrganizationWork.value || isMilitary.value);
+const isGrowthHome = computed(() => route.name === 'growth');
+const hasTopicCanvas = computed(() => showBusinessShell.value || isOrganizationWork.value || isGrowthHome.value);
+const showModuleShell = computed(() => hasTopicCanvas.value || isMilitary.value);
+const topicNavigation = computed(() => isGrowthHome.value ? { id: 'growth-navigation', label: '打开成长经验导航' } : isOrganizationWork.value ? { id: 'organization-navigation', label: '打开组织工作导航' } : showBusinessShell.value ? { id: 'course-navigation', label: '打开课程导航' } : undefined);
 
 const isDocPage = computed(() => route.name === 'page' || route.name === 'page-edit');
 const isKnowledgeTopic = computed(() => ['research', 'postgraduate', 'career'].includes(String(route.name)));
-const isGrowthHome = computed(() => route.name === 'growth');
-
 /**
  * 移动端底部标签栏：只在「浏览型」页面出现。
  * 阅读/编辑文档时让位给正文（沉浸阅读，对齐飞书文档手机版），
@@ -95,8 +98,6 @@ const showMobileTabBar = computed(
   <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar, 'iwiki-app--course': showModuleShell }">
     <div class="iwiki-shell">
       <MilitaryNavigation v-if="isMilitary" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
-      <OrganizationNavigation v-else-if="isOrganizationWork" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
-      <CourseNavigation v-else-if="showBusinessShell" :root-space-id="courseRootSpaceId ?? undefined" :open="ui.sidebarMobileOpen" :warm="warmCourseTarget" @close="ui.closeSidebarMobile()" />
       <AppRail v-else />
       <WikiTreeSidebar v-if="showSidebar" />
       <div
@@ -108,7 +109,7 @@ const showMobileTabBar = computed(
         @click="ui.closeSidebarMobile()"
       />
       <div class="iwiki-column">
-        <WikiHeader :show-sidebar-toggle="showSidebar || showModuleShell" :business-shell="showModuleShell" :organization-shell="isOrganizationWork" :military-shell="isMilitary" :course-root-space-id="courseRootSpaceId ?? undefined" />
+        <WikiHeader :show-sidebar-toggle="showSidebar || showModuleShell" :business-shell="isMilitary" :topic-title="showBusinessShell ? '课程教学资源库' : undefined" :topic-navigation="topicNavigation" :organization-shell="isOrganizationWork" :military-shell="isMilitary" :course-root-space-id="courseRootSpaceId ?? undefined" />
         <ModuleReturnBar v-if="route.name !== 'home'" />
         <main
           class="iwiki-main"
@@ -124,8 +125,11 @@ const showMobileTabBar = computed(
           }"
         >
           <WikiInlineSearch v-if="ui.searchOpen" />
-          <div v-else class="iwiki-main__view">
-            <RouterView />
+          <div v-else class="iwiki-main__view" :class="{ 'topic-canvas': hasTopicCanvas }" :data-topic-canvas="hasTopicCanvas ? '' : undefined">
+            <GrowthNavigation v-if="isGrowthHome" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
+            <OrganizationNavigation v-else-if="isOrganizationWork" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
+            <CourseNavigation v-else-if="showBusinessShell" :root-space-id="courseRootSpaceId ?? undefined" :open="ui.sidebarMobileOpen" :warm="warmCourseTarget" @close="ui.closeSidebarMobile()" />
+            <div class="iwiki-route-view"><RouterView /></div>
           </div>
         </main>
       </div>
@@ -225,6 +229,8 @@ const showMobileTabBar = computed(
   display: flex;
   flex-direction: column;
 }
+.iwiki-route-view { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.iwiki-main__view.topic-canvas { flex-direction: row; background: #fff; font-family: var(--course-topic-font); }
 .iwiki-sidebar-backdrop {
   display: none;
 }

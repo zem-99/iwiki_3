@@ -2,6 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { build } from 'esbuild';
 import { resolve } from 'node:path';
+
+class TestFile extends Blob {
+  name: string;
+  lastModified: number;
+
+  constructor(parts: BlobPart[], name: string, options: { type?: string; lastModified?: number } = {}) {
+    super(parts, options);
+    this.name = name;
+    this.lastModified = options.lastModified ?? Date.now();
+  }
+}
+globalThis.File = TestFile as unknown as typeof File;
+
 const bundle = await build({ stdin: { contents: 'export async function client(){return import("./military-api.ts")}', resolveDir: resolve('apps/iwiki-web/src/services') }, bundle: true, write: false, platform: 'node', format: 'esm', alias: { '@': resolve('apps/iwiki-web/src') }, define: { 'import.meta.env': '{}' } }).catch(() => null);
 test('client preserves authenticated upload bytes, encoded filters/ids, versions, signals and blob response', async () => {
   assert.ok(bundle, 'Military client implementation required');
