@@ -1,4 +1,8 @@
 import importlib.util
+import io
+import subprocess
+import sys
+from contextlib import redirect_stderr, redirect_stdout
 import json
 import re
 import sqlite3
@@ -221,6 +225,45 @@ class SelectiveImportTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,'verify missing row'):
             self.run_import(mode='verify')
         self.assertEqual(self.db.read_bytes(),before)
+
+    def test_cli_rejects_relative_backup_absolute_report_alias_before_mutation(self):
+        before = self.db.read_bytes()
+        report_path = self.base / 'same-file.db'
+        command = [sys.executable, str(SCRIPT), 'apply',
+                   '--database', str(self.db), '--upload', str(self.upload),
+                   '--package', str(PACKAGE), '--space-id', 'new',
+                   '--owner-id', 'owner', '--actor-id', 'actor',
+                   '--team-id', 'team', '--space-name', 'Research',
+                   '--backup', report_path.name, '--report', str(report_path)]
+        result = subprocess.run(command, cwd=self.base, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('--report must be a new independent file', result.stderr)
+        self.assertEqual(self.db.read_bytes(), before)
+        self.assertEqual(list(self.upload.iterdir()), [])
+        self.assertFalse(report_path.exists())
+        c = sqlite3.connect(self.db)
+        self.assertEqual(c.execute("SELECT count(*) FROM pages WHERE space_id='new'").fetchone()[0], 0)
+        c.close()
+
+    def test_cli_report_io_failure_says_import_committed_and_prints_recovery_report(self):
+        report_path = self.base / 'apply-report.json'
+        argv = [str(SCRIPT), 'apply', '--database', str(self.db),
+                '--upload', str(self.upload), '--package', str(PACKAGE),
+                '--space-id', 'new', '--owner-id', 'owner', '--actor-id', 'actor',
+                '--team-id', 'team', '--space-name', 'Research',
+                '--backup', str(self.options['backup']), '--report', str(report_path)]
+        output, error = io.StringIO(), io.StringIO()
+        with patch.object(sys, 'argv', argv), patch.object(m.os, 'fdopen', side_effect=OSError('simulated report I/O failure')):
+            with redirect_stdout(output), redirect_stderr(error):
+                with self.assertRaises(SystemExit) as exit_status:
+                    m.main()
+        self.assertEqual(exit_status.exception.code, 1)
+        self.assertIn('import committed', error.getvalue())
+        self.assertIn('report write failed', error.getvalue())
+        self.assertIn('verify', error.getvalue())
+        self.assertEqual(json.loads(output.getvalue())['inserted_rows'], 476)
+        self.assertEqual(self.run_import(mode='verify')['skipped_rows'], 476)
+        self.assertTrue(self.options['backup'].is_file())
 
     def test_misleading_provenance_checksum_is_rejected(self):
         import shutil

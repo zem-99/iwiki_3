@@ -57,6 +57,8 @@ For the already reviewed test target, the controller proposed `space-research-20
 
 4. Run the same CLI with `apply`, pointing `--database` at the initialized target and supplying **a new private `--backup` filename** and a new report path. The package path defaults to this source directory and may be supplied with `--package` when executing outside the checkout. Never use the legacy snapshot apply script or a full database restore as an import method.
 
+The CLI resolves both `--backup` and `--report` paths and reserves a new report file exclusively before import. Use distinct private paths, including when one argument is relative. If import aborts, its own empty report reservation is removed. If the CLI instead says **`import committed; report write failed`**, the database and assets have already committed: keep the JSON printed to stdout, run `verify` against the target, and inspect the private before-apply backup. Do not interpret that status as rollback or immediately retry `apply`.
+
 ```bash
 python3 apps/iwiki-api/scripts/research-selective-import.py apply \
   --database /absolute/target/iwiki.db \
