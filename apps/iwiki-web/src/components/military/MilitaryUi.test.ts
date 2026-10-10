@@ -192,6 +192,27 @@ test('multi options remain editable and ungraded until explicit submission, then
 });
 
 
+test('practice and catalog omit redundant explanatory fine print',async()=>{
+  dom.localStorage.clear();
+  const practice=await mount(ui.Practice,{accountId:'fine-print',selection:{section:'practice',group:'ch1',scope:'all',kind:''}});
+  try{
+    assert.equal(practice.host.querySelector('.military-source'),null);
+    assert.equal(practice.host.querySelector('.military-card summary small'),null);
+    assert.doesNotMatch(practice.host.textContent!,/题库来源|答案沿用原资料|不补写解析|收藏与学习记录/);
+  }finally{practice.stop();}
+
+  const catalog=await mount(ui.Catalog,{accountId:'fine-print',selection:{section:'overview',group:'',scope:'all',kind:''}});
+  try{
+    assert.equal(catalog.host.querySelector('.military-catalog__note'),null);
+    assert.doesNotMatch(catalog.host.textContent!,/收藏与学习记录/);
+  }finally{catalog.stop();}
+
+  const navigation=await mount(ui.Navigation,{});
+  try{assert.equal(navigation.host.querySelector('.military-navigation__title small'),null);}
+  finally{navigation.stop();}
+});
+
+
 test('landing offers exactly the three pools before choosing a topic, with a separate favorites entry',async()=>{
   dom.localStorage.clear();
   const{host,router,stop}=await mount(ui.Catalog,{accountId:'catalog',selection:{section:'overview',group:'ch1',scope:'all',kind:''}});
@@ -238,7 +259,6 @@ test('uploaded judgments show true/false radio controls, grade immediately, and 
     (host.querySelector('input[value="A"]') as HTMLInputElement).click();await flush();
     assert.match(host.querySelector('[aria-label="答案与解析"]')!.textContent!,/回答正确/);assert.match(host.querySelector('[aria-label="答案与解析"]')!.textContent!,/正确答案：正确/);
     const favorite=host.querySelector('.military-favorite-button') as HTMLButtonElement;assert.equal(favorite.disabled,false);favorite.click();await flush();assert.equal(favorite.getAttribute('aria-pressed'),'true');
-    assert.match(host.textContent!,/军理试题（最新版）.docx/);
   }finally{stop();}
 });
 

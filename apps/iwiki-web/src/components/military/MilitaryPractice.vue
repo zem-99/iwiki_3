@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { militaryBank, MILITARY_PRACTICE_CATEGORIES, militaryCategoryForGroup, militaryGroupsForCategory, militarySourceForGroup } from '@/utils/military/bank';
+import { militaryBank, MILITARY_PRACTICE_CATEGORIES, militaryCategoryForGroup, militaryGroupsForCategory } from '@/utils/military/bank';
 import { isGradeable } from '@/utils/military/grading';
 import { useMilitaryPractice } from '@/composables/military/useMilitaryPractice';
 import { militaryRouteQuery, type MilitaryQuery } from '@/composables/military/military-route';
@@ -12,7 +12,6 @@ const group=computed(()=>militaryBank.groups.find(g=>g.id===props.selection.grou
 const router=useRouter();
 const category=computed(()=>MILITARY_PRACTICE_CATEGORIES.find(c=>c.id===militaryCategoryForGroup(props.selection.group)));
 const categoryGroups=computed(()=>militaryGroupsForCategory(category.value?.id??''));
-const source=computed(()=>militarySourceForGroup(current.value?.groupId??props.selection.group));
 const questionType=(type:string)=>type==='single'?'单选题':type==='judge'?'判断题':'多选题';
 const optionLabel=(value:string)=>current.value?.type==='judge'?(value==='A'?'正确':'错误'):value;
 function groupChanged(event:Event){void router.push({path:'/military',query:militaryRouteQuery({...props.selection,category:undefined,group:(event.target as HTMLSelectElement).value})});}
@@ -47,7 +46,7 @@ function optionFeedback(value:string){
       <label>练习顺序<select aria-label="练习顺序" :value="progress.order" @change="orderChanged"><option value="sequence">顺序练习</option><option value="random">随机练习</option></select></label>
     </div>
     <p class="military-progress" role="status">已做 {{ stats.done }} / {{ stats.total }} · 正确率 {{ stats.done?Math.round(stats.correct/stats.done*100):0 }}% · 错题 {{ stats.wrong }}</p>
-    <p class="military-muted">收藏与学习记录保存在当前浏览器，按登录账号区分。{{ stats.done===0?'还没有完成过可判分题目。':'' }}</p>
+    <p v-if="stats.done===0" class="military-muted">还没有完成过可判分题目。</p>
     <p v-if="favoriteWarning" class="military-warning" role="status">{{ favoriteWarning }}</p>
     <p v-if="warning==='unavailable'" class="military-warning" role="status">浏览器存储不可用，仍可练习；本次记录无法在刷新后保留。</p>
     <p v-else-if="warning==='invalid'" class="military-warning" role="status">部分旧记录无效，已忽略无法核对的内容。</p>
@@ -73,9 +72,8 @@ function optionFeedback(value:string){
         <p>正确答案：{{ current.answer?.map(optionLabel).join('、') || '原题未提供答案' }}</p><p class="military-explanation">{{ current.explanation || '原题未提供解析' }}</p>
       </section>
       <div class="military-pager"><button type="button" :disabled="index===0" @click="jump(index-1)">上一题</button><span>{{ index+1 }} / {{ questions.length }}</span><button type="button" :disabled="index===questions.length-1" @click="jump(index+1)">下一题</button></div>
-      <details class="military-card" open><summary>答题卡 <small>点击题号跳转；● 正确，○ 错题</small></summary><nav aria-label="答题卡" class="military-card__grid"><button v-for="(question,i) in questions" :key="question.id" type="button" :data-question-id="question.id" :aria-current="i===index?'step':undefined" :aria-label="`跳转第 ${i+1} 题${progress.attempts[question.id]?(progress.attempts[question.id].correct?'，已答对':'，错题'):''}`" @click="jump(i)">{{ i+1 }}<small v-if="progress.attempts[question.id]">{{ progress.attempts[question.id].correct?'●':'○' }}</small></button></nav></details>
+      <details class="military-card" open><summary>答题卡</summary><nav aria-label="答题卡" class="military-card__grid"><button v-for="(question,i) in questions" :key="question.id" type="button" :data-question-id="question.id" :aria-current="i===index?'step':undefined" :aria-label="`跳转第 ${i+1} 题${progress.attempts[question.id]?(progress.attempts[question.id].correct?'，已答对':'，错题'):''}`" @click="jump(i)">{{ i+1 }}<small v-if="progress.attempts[question.id]">{{ progress.attempts[question.id].correct?'●':'○' }}</small></button></nav></details>
     </div>
-    <footer class="military-source">题库来源：<a v-if="source.url" :href="source.url" target="_blank" rel="noopener noreferrer">{{ source.author }}</a><span v-else>{{ source.author }}</span> · 导入 {{ source.importedOn }}。答案沿用原资料；原题未提供解析时不补写解析。</footer>
   </section>
 </template>
 
@@ -87,6 +85,6 @@ function optionFeedback(value:string){
 .military-option{display:flex;align-items:flex-start;gap:12px;margin:10px 0;padding:14px 16px;border:1px solid var(--course-topic-line);border-radius:6px;cursor:pointer;line-height:1.8;font-size:14px;overflow-wrap:anywhere}.military-option input{margin:5px 0 0;flex:none;accent-color:var(--course-topic-blue)}.military-option--selected{background:var(--course-topic-soft);border-color:#b7caee}.military-option span{white-space:pre-wrap}.military-option strong{margin-right:6px}.military-question fieldset:disabled .military-option{cursor:default}
 .military-option__text{flex:1;min-width:0}.military-option .military-option__feedback{align-self:center;flex:none;font-size:12px;font-weight:600;white-space:nowrap}.military-option--correct{background:#edf8f1;border-color:#93c9a5;color:#226541}.military-option--incorrect{background:#fff0f0;border-color:#e8aaaa;color:#982e2e}.military-option--correct input{accent-color:#226541}.military-option--incorrect input{accent-color:#982e2e}
 .military-progress{font-size:13px;color:var(--course-topic-ink);padding-top:10px}.military-answer{margin:22px 0;padding:20px;border-left:3px solid var(--course-topic-blue);background:var(--course-topic-wash);font-size:14px;line-height:1.8}.military-answer--correct{background:#edf8f1;border-color:#3d9159;color:#226541}.military-answer--incorrect{background:#fff0f0;border-color:#c45252;color:#982e2e}.military-explanation{white-space:pre-wrap;overflow-wrap:anywhere}.military-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:26px 0;font-size:13px;color:var(--course-topic-muted)}
-.military-card{border-top:1px solid var(--course-topic-line);padding:20px 0}.military-card summary{font-size:14px;cursor:pointer}.military-card summary small{font-size:11px;color:var(--course-topic-muted);margin-left:10px}.military-card__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(43px,1fr));gap:7px;margin-top:18px}.military-card__grid button{position:relative;padding:8px 3px;min-height:36px}.military-card__grid button[aria-current=step]{background:var(--course-topic-soft);border-color:var(--course-topic-blue);color:var(--course-topic-blue)}.military-card__grid small{position:absolute;right:3px;top:1px;font-size:9px}.military-source{border-top:1px solid var(--course-topic-line);padding-top:18px;margin-top:20px;font-size:11px;line-height:1.8;color:var(--course-topic-muted)}.military-source a{color:var(--course-topic-blue)}
-@media(max-width:600px){.military-question__stem{font-size:16px}.military-option{padding:12px;font-size:13px}.military-card summary small{display:block;margin:7px 0 0 18px}}
+.military-card{border-top:1px solid var(--course-topic-line);padding:20px 0}.military-card summary{font-size:14px;cursor:pointer}.military-card__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(43px,1fr));gap:7px;margin-top:18px}.military-card__grid button{position:relative;padding:8px 3px;min-height:36px}.military-card__grid button[aria-current=step]{background:var(--course-topic-soft);border-color:var(--course-topic-blue);color:var(--course-topic-blue)}.military-card__grid small{position:absolute;right:3px;top:1px;font-size:9px}
+@media(max-width:600px){.military-question__stem{font-size:16px}.military-option{padding:12px;font-size:13px}}
 </style>

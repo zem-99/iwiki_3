@@ -23,7 +23,7 @@ const modal = useOrganizationModal(() => props.open===true && mobile.value,sideb
   <aside id="military-navigation" ref="sidebar" class="military-navigation" :class="{'military-navigation--open':open}"
     :role="open&&mobile?'dialog':undefined" :aria-modal="open&&mobile?true:undefined" aria-label="军理导航" tabindex="-1" @keydown="modal.handleKeydown">
     <div class="military-navigation__brand"><CourseBrand/><button type="button" class="military-navigation__close" aria-label="关闭军理导航" @click="emit('close')">×</button></div>
-    <div class="military-navigation__title"><strong>军理学习</strong><small>刷题练习与学习资料</small></div>
+    <div class="military-navigation__title"><strong>军理学习</strong></div>
     <nav aria-label="军理功能">
       <RouterLink data-section="practice" class="military-navigation__section" :aria-current="selection.section!=='resources'?'page':undefined"
         :to="{path:'/military'}" @click="emit('close')">刷题练习</RouterLink>
@@ -35,7 +35,7 @@ const modal = useOrganizationModal(() => props.open===true && mobile.value,sideb
 <style scoped>
 .military-navigation{display:flex;flex-direction:column;flex:none;width:224px;height:100dvh;position:sticky;top:0;align-self:flex-start;box-sizing:border-box;background:#fafbfd;border-right:1px solid var(--course-topic-line);z-index:41;font-family:var(--course-topic-font);overflow:auto}
 .military-navigation__brand{display:flex;align-items:center;flex:none;height:62px;padding:0 25px;border-bottom:1px solid var(--course-topic-line);background:#fff}
-.military-navigation__title{padding:27px 25px 22px}.military-navigation__title strong{display:block;color:var(--course-topic-ink);font-size:13px}.military-navigation__title small{display:block;color:var(--course-topic-muted);font-size:10px;margin-top:5px}
+.military-navigation__title{padding:27px 25px 22px}.military-navigation__title strong{display:block;color:var(--course-topic-ink);font-size:13px}
 nav{padding:0 17px 24px}.military-navigation a{display:block;padding:10px;border-radius:6px;color:#6c7d94;text-decoration:none;font-size:12px;line-height:1.7;overflow-wrap:anywhere}.military-navigation a:hover{background:#edf2fa}.military-navigation a[aria-current=page]{color:var(--course-topic-blue);background:var(--course-topic-soft)}
 .military-navigation__section{font-weight:600;margin:5px 0}
 .military-navigation__close{display:none}.military-navigation :focus-visible{outline:2px solid var(--course-topic-blue);outline-offset:2px}
