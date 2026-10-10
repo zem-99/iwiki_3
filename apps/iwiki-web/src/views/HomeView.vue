@@ -91,7 +91,9 @@ function focusSection(key: HomeSectionKey, event: FocusEvent) {
   clearTimers(); expand(key);
 }
 function blurBoard(event: FocusEvent) {
-  if (!(event.currentTarget as Element).contains(event.relatedTarget as Node | null)) {
+  // A blank-area pointer click blurs the toggle before the card's click runs.
+  // Pointer leave handles that case; only a real focus target outside collapses here.
+  if (event.relatedTarget && !(event.currentTarget as Element).contains(event.relatedTarget as Node)) {
     clearTimers(); expandedSection.value = null;
   }
 }

@@ -310,6 +310,24 @@ test('blank area enters each expanded section while collapsed touch cards first 
   } finally { page.stop(); }
 });
 
+test('blank click after the expansion button survives focus leaving to the page body', async () => {
+  const page = await mountHome();
+  try {
+    const card = page.host.querySelector('[data-section-entry]')!;
+    const toggle = card.querySelector('button')!;
+    toggle.dispatchEvent(new dom.MouseEvent('click', { bubbles: true }));
+    await nextTick();
+    toggle.dispatchEvent(new dom.FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+    card.dispatchEvent(new dom.MouseEvent('click', { bubbles: true }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(page.router.currentRoute.value.path, '/research');
+    await page.router.push('/home');
+    toggle.dispatchEvent(new dom.FocusEvent('focusout', { bubbles: true, relatedTarget: page.host.querySelector('[data-home-search-input]')! }));
+    await nextTick();
+    assert.ok(!card.classList.contains('is-expanded'), 'keyboard focus outside the board still collapses it');
+  } finally { page.stop(); }
+});
+
 test('expanded card controls and subsection links retain their own action', async () => {
   const page = await mountHome();
   try {
