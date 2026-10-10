@@ -57,3 +57,28 @@ test('classic embedded iframe RPC round-trip uses the host bridge and keeps all 
     assert.equal((w as any).iwikiResearch.fetch, undefined);
   } finally { await w.happyDOM.abort(); }
 });
+
+for (const key of ['project', 'recruitment']) {
+  test(`real embedded bridge preserves ${key} startup, share and host-driven navigation`, async () => {
+    const initial=`#/projects?${key}=first-id`,next=`#/projects?${key}=next-id`;
+    const w=new Window({url:`https://iwiki.example/knowledge/research/index.html${initial}`,settings:{disableJavaScriptEvaluation:false}});
+    const sent: Array<{type:string;hash:string}>=[],host={postMessage:(message:any)=>sent.push(message)};
+    Object.defineProperty(w,'parent',{value:host});
+    try {
+      w.document.body.innerHTML='<button data-action="share">分享</button>';
+      w.eval(readFileSync(new URL('../../public/knowledge/embedded.js',import.meta.url),'utf8'));
+      assert.equal(sent.find(m=>m.type==='iwiki-topic-hash')?.hash,initial);
+      (w.document.querySelector('[data-action="share"]') as any).click();
+      assert.equal(sent.find(m=>m.type==='iwiki-topic-share')?.hash,initial);
+      const navigate=(hash:string,origin='https://iwiki.example',source:any=host)=>w.dispatchEvent(new w.MessageEvent('message',{origin,source,data:{type:'iwiki-topic-navigate',hash}}));
+      navigate(next,'https://evil.example');assert.equal(w.location.hash,initial);
+      navigate(next,'https://iwiki.example',{});assert.equal(w.location.hash,initial);
+      navigate('#/projects?project=javascript:alert(1)');assert.equal(w.location.hash,initial);
+      navigate(next);assert.equal(w.location.hash,next);
+      w.dispatchEvent(new w.Event('hashchange'));
+      assert.equal(sent.filter(m=>m.type==='iwiki-topic-hash').at(-1)?.hash,next);
+      (w.document.querySelector('[data-action="share"]') as any).click();
+      assert.equal(sent.filter(m=>m.type==='iwiki-topic-share').at(-1)?.hash,next);
+    } finally {await w.happyDOM.abort();}
+  });
+}

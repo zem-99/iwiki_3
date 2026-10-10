@@ -4,7 +4,7 @@
   const research = location.pathname.includes('/research/');
   const growth = /\/(?:postgraduate|career)\//.test(location.pathname);
   const pattern = research
-    ? /^#\/(?:(?:directions|teachers|meetings|groups|projects|competitions|teams|admin-settings)|(?:direction|teacher|paper|course)\/[a-zA-Z0-9_.%~-]+(?:\?comment=[a-zA-Z0-9_.%~-]+)?)$/
+    ? /^#\/(?:(?:directions|teachers|meetings|groups|competitions|teams|admin-settings)|projects(?:\?(?:project|recruitment)=[a-zA-Z0-9_.%~-]+)?|(?:direction|teacher|paper|course)\/[a-zA-Z0-9_.%~-]+(?:\?comment=[a-zA-Z0-9_.%~-]+)?)$/
     : /^#[a-zA-Z][a-zA-Z0-9_-]*$/;
   const hash = () => pattern.test(location.hash) && location.hash.length <= 500
     ? location.hash : research ? '#/directions' : '#top';
