@@ -39,7 +39,8 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
-      port: Number(env.VITE_DEV_PORT || 5173),
+      // PORT 环境变量优先（预览工具/容器编排通过它指派端口），VITE_DEV_PORT 兜底
+      port: Number(process.env.PORT || env.VITE_DEV_PORT || 5173),
       strictPort: true,
       open: true,
       fs: {

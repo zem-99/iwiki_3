@@ -56,6 +56,12 @@
   /* 列表型页面（首页 / 管理后台）：铺满可用宽度，避免两侧大片留白 */
   --iwiki-content-wide: 84rem;
 
+  /* 全局断点（唯一权威：src/constants/breakpoints.ts）。
+     新代码只用这三档，禁止再手写新断点值；交互分支（长按/hover 常显）
+     不看屏宽，用 @media (hover: none) and (pointer: coarse)。 */
+  --iwiki-bp-phone: 640px;
+  --iwiki-bp-narrow: 900px;
+
   /* 兼容旧引用 */
   --iwiki-surface: var(--iwiki-card);
   --iwiki-text-muted: var(--iwiki-muted-fg);

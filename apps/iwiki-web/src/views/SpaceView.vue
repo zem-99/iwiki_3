@@ -521,6 +521,12 @@ async function submitSubSpace() {
   color: var(--iwiki-muted-fg);
   line-height: 1.5;
 }
+@media (max-width: 900px) {
+  /* 大屏手机 / 平板竖屏：header 收成两行，不再与操作按钮挤同一行 */
+  .space-view__inner { padding: 1.5rem 1.25rem 2rem; }
+  .space-view__header { flex-wrap: wrap; gap: 0.75rem; }
+  .space-view__item-arrow { opacity: 1; } /* 触屏无 hover，箭头常显当「可进入」提示 */
+}
 @media (max-width: 560px) {
   .space-view__inner { padding: 1.5rem 1rem 2rem; }
   .space-view__header { flex-direction: column; }

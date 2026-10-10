@@ -2187,6 +2187,18 @@ onBeforeUnmount(() => {
   padding: 0.35rem 0.25rem;
   border-bottom: 1px solid var(--iwiki-border-subtle, #eef0f3);
 }
+/* 手机上工具栏收成单行横向滚动（WPS/飞书移动端惯例）：保住全部能力又不挤占正文 */
+@media (max-width: 640px) {
+  .sl-live__bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding: 0.35rem 0.5rem;
+  }
+  .sl-live__bar::-webkit-scrollbar { display: none; }
+  .sl-live__bar > * { flex: none; }
+}
 
 /* 表格右键菜单：固定定位，点选后自行关闭 */
 .sl-live__table-menu {

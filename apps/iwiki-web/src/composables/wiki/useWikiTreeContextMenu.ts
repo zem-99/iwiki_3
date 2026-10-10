@@ -199,6 +199,24 @@ export function useWikiTreeContextMenu(options: {
     menuOpen.value = true;
   }
 
+  /* ---- 触屏长按：同一份菜单数据，改弹底部动作面板（SlActionSheet） ---- */
+  const sheetOpen = ref(false);
+  const sheetItems = ref<TreeContextMenuItem[]>([]);
+
+  function openSheet(t: TreeContextTarget, anchor: HTMLElement | null = null) {
+    const items = buildMenuItems(t);
+    if (!items.length) return;
+    anchorEl.value = anchor;
+    target.value = t;
+    sheetItems.value = items;
+    sheetOpen.value = true;
+  }
+
+  /** 长按入口的菜单项选择：与右键 handleMenuSelect 完全同一条处理链路 */
+  async function handleSheetSelect(id: string) {
+    await handleMenuSelect(id);
+  }
+
   function closeMenu() {
     menuOpen.value = false;
     target.value = null;
@@ -512,6 +530,10 @@ export function useWikiTreeContextMenu(options: {
     openMenu,
     closeMenu,
     handleMenuSelect,
+    sheetOpen,
+    sheetItems,
+    openSheet,
+    handleSheetSelect,
     showCreateSpace,
     openCreateSubSpace,
     openCreateRootSpace,

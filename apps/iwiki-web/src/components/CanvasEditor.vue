@@ -117,6 +117,17 @@ function nudge(dx: number, dy: number) {
 const dragBefore = ref<CanvasElement[] | null>(null);
 
 function startDrag(event: PointerEvent, el: CanvasElement) {
+  // 触屏没有双击惯例：已选中的文本元素再点一下即进入编辑（第一次点 = 选中）
+  if (
+    event.pointerType === 'touch' &&
+    el.kind === 'text' &&
+    selectedId.value === el.id &&
+    editingId.value !== el.id
+  ) {
+    selectedId.value = el.id;
+    startEditing(el);
+    return;
+  }
   selectedId.value = el.id;
   // 点别的元素时先退出文字编辑（双击才会重新进入编辑）
   if (editingId.value && editingId.value !== el.id) editingId.value = null;

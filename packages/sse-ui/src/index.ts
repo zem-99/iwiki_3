@@ -26,6 +26,7 @@ import SlDocViewer from './components/SlDocViewer.vue';
 import SlImageViewer from './components/SlImageViewer.vue';
 import SlSpinner from './components/SlSpinner.vue';
 import SlPagination from './components/SlPagination.vue';
+import SlActionSheet from './components/SlActionSheet.vue';
 
 import './styles/tokens.css';
 
@@ -56,6 +57,7 @@ export {
   SlImageViewer,
   SlSpinner,
   SlPagination,
+  SlActionSheet,
 };
 
 export { normalizeMarkdownContent } from './markdown/normalize';
@@ -104,6 +106,7 @@ const components = {
   SlImageViewer,
   SlSpinner,
   SlPagination,
+  SlActionSheet,
 };
 
 export default {
@@ -120,3 +123,4 @@ export type { DiagramEmbedConfig, DiagramNodeItem, DiagramEdgeItem } from './emb
 
 // 文件直链前缀注入（生产环境后端挂在 /iwiki-api 下）
 export { setFileBasePath, getFileBasePath } from './embed/embed-types';
+

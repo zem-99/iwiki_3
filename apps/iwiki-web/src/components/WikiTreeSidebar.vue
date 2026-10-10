@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
 import { useWikiUiStore } from '@/stores/wiki-ui';
+import { SlActionSheet } from '@sse/ui';
 import { useSidebarResize } from '@/composables/useSidebarResize';
+import { useLongPress, type LongPressPoint } from '@/composables/useLongPress';
 import { onCatalogChange } from '@/services/websocket-client';
 import WikiTreeBranch, { type BranchNode } from '@/components/WikiTreeBranch.vue';
 import WikiTreeContextMenu from '@/components/WikiTreeContextMenu.vue';
@@ -30,6 +32,10 @@ const {
   openMenu,
   closeMenu,
   handleMenuSelect,
+  sheetOpen,
+  sheetItems,
+  openSheet,
+  handleSheetSelect,
   showCreateSpace,
   openCreateSubSpace,
   openCreateRootSpace,
@@ -623,6 +629,16 @@ function onKnowledgeBaseContextMenu(spaceId: string, e: MouseEvent) {
   openMenu(e, { kind: 'space', spaceId, label: wiki.getSpace(spaceId)?.name });
 }
 
+/* ---- 触屏长按（手机的「右键」）：树节点与知识库列表项均弹底部动作面板 ---- */
+function onNodeLongPress(node: BranchNode, point: LongPressPoint) {
+  openSheet(nodeToTarget(node), point.target.closest('.tree-branch__row') as HTMLElement | null);
+}
+
+const kbLongPress = useLongPress<string>((_point, spaceId) => {
+  if (!spaceId) return;
+  openSheet({ kind: 'space', spaceId, label: wiki.getSpace(spaceId)?.name });
+});
+
 /** 侧栏头部「+」：首页=新建知识库；wiki 内=在根空间新建 */
 const showHeadAdd = computed(() => {
   if (isHome.value) return wiki.isPlatformAdmin || !myKnowledgeBases.value.length;
@@ -747,6 +763,10 @@ async function onHeadAdd(e: MouseEvent) {
               :title="s.name"
               @click="openKnowledgeBase(s.id)"
               @contextmenu="onKnowledgeBaseContextMenu(s.id, $event)"
+              @touchstart="kbLongPress.handlers.onTouchstart($event, s.id)"
+              @touchmove="kbLongPress.handlers.onTouchmove"
+              @touchend="kbLongPress.handlers.onTouchend"
+              @touchcancel="kbLongPress.handlers.onTouchcancel"
             >
               <span class="kb-item__icon" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
@@ -772,6 +792,10 @@ async function onHeadAdd(e: MouseEvent) {
                 :title="s.name"
                 @click="openKnowledgeBase(s.id)"
                 @contextmenu="onKnowledgeBaseContextMenu(s.id, $event)"
+                @touchstart="kbLongPress.handlers.onTouchstart($event, s.id)"
+                @touchmove="kbLongPress.handlers.onTouchmove"
+                @touchend="kbLongPress.handlers.onTouchend"
+                @touchcancel="kbLongPress.handlers.onTouchcancel"
               >
                 <span class="kb-item__icon" aria-hidden="true">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
@@ -805,6 +829,7 @@ async function onHeadAdd(e: MouseEvent) {
             @toggle="toggle"
             @select="onSelect"
             @contextmenu="onNodeContextMenu"
+            @longpress="onNodeLongPress"
             @drop="onDrop"
             @drop-root="onDropRoot"
           />
@@ -820,6 +845,14 @@ async function onHeadAdd(e: MouseEvent) {
       :items="menuItems"
       @select="handleMenuSelect"
       @close="closeMenu"
+    />
+
+    <!-- 触屏长按菜单：与右键同一份菜单数据，改弹底部动作面板 -->
+    <SlActionSheet
+      v-model="sheetOpen"
+      :items="sheetItems"
+      title="操作"
+      @select="handleSheetSelect"
     />
 
     <SlModal

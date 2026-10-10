@@ -412,6 +412,10 @@ const ITEM_TYPES: { value: ResumeItemType; label: string }[] = [
   opacity: 0; transition: opacity .12s;
 }
 .resume-edit__photo:hover .resume-edit__photo-tools { opacity: 1; }
+/* 触屏没有 hover：照片工具常显，否则无法换/删照片 */
+@media (hover: none) and (pointer: coarse) {
+  .resume-edit__photo-tools { opacity: 1; }
+}
 .resume-edit__photo-tools button {
   padding: 1px 5px; border: 0; border-radius: 3px; background: rgb(255 255 255 / 88%);
   color: #111827; font: inherit; font-size: .68rem; cursor: pointer;
@@ -447,6 +451,14 @@ const ITEM_TYPES: { value: ResumeItemType; label: string }[] = [
 .resume-edit__add-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; opacity: 0; transition: opacity .12s; }
 .resume-edit__section:hover .resume-edit__add-row,
 .resume-edit__section:focus-within .resume-edit__add-row { opacity: 1; }
+/* 触屏没有 hover：加行/加条目按钮常显 */
+@media (hover: none) and (pointer: coarse) {
+  .resume-edit__contacts,
+  .resume-edit__add-row,
+  .resume-edit__section-head .resume-edit__tools,
+  .resume-edit__tools--entry { opacity: 1; }
+  .resume-edit__contacts { max-height: 22rem; }
+}
 .resume-edit__error { margin: 6px 0 0; color: #b42318; font-size: .75rem; }
 
 /* 分区标题与条目：纸面保持排版样式，操作按钮悬停浮出 */

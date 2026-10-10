@@ -194,6 +194,10 @@ function formatTime(iso: string) {
 .comment-item__actions { margin-left: auto; display: flex; gap: 0.25rem; opacity: 0; transition: opacity 0.12s ease; }
 /* 飞书式：悬停评论卡时才浮现操作按钮 */
 .comment-item:hover .comment-item__actions { opacity: 1; }
+/* 触屏设备没有 hover：操作按钮常显，否则无法回复/删除评论 */
+@media (hover: none) and (pointer: coarse) {
+  .comment-item__actions { opacity: 1; }
+}
 .comment-item__btn {
   padding: 0.12rem 0.45rem;
   border: 0;

@@ -1357,6 +1357,10 @@ watch([size, () => slides.value.length], () => void nextTick(fitCanvas));
   transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease);
 }
 .sl-thumbs__item:hover .sl-thumbs__del { opacity: 1; }
+/* 触屏设备没有 hover：删除按钮常显，否则无法删除幻灯片 */
+@media (hover: none) and (pointer: coarse) {
+  .sl-thumbs__del { opacity: 1; }
+}
 .sl-thumbs__add { flex: none; margin: 0 0.5rem 0.6rem; padding: 0.45rem; border: 1px dashed var(--iwiki-border, #cbd5e1); border-radius: 6px; background: transparent; color: var(--iwiki-fg-secondary, #475569); font: inherit; font-size: 0.75rem; cursor: pointer; }
 .sl-thumbs__add:hover { border-color: var(--iwiki-primary, #2563eb); color: var(--iwiki-primary, #2563eb); }
 .sl-stage { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1rem; overflow: hidden; }

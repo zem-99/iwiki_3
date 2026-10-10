@@ -76,7 +76,31 @@ function onWheel(event: WheelEvent) {
   else prev();
 }
 
+/** 触屏横滑翻页：位移超阈值且以横向为主才触发，避免与纵向滚动/点按冲突 */
+let touchStartX = 0;
+let touchStartY = 0;
+let touchTracking = false;
+/** 滑动已翻页时吞掉 touchend 合成的 click，防止同一次手势翻两页 */
+let swipeConsumedUntil = 0;
+function onTouchStart(event: TouchEvent) {
+  if (event.touches.length !== 1) { touchTracking = false; return; }
+  touchStartX = event.touches[0].clientX;
+  touchStartY = event.touches[0].clientY;
+  touchTracking = true;
+}
+function onTouchEnd(event: TouchEvent) {
+  if (!touchTracking) return;
+  touchTracking = false;
+  const touch = event.changedTouches[0];
+  const dx = touch.clientX - touchStartX;
+  const dy = touch.clientY - touchStartY;
+  if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+  swipeConsumedUntil = Date.now() + 500;
+  if (dx < 0) next();
+  else prev();
+}
 function onStageClick(event: MouseEvent) {
+  if (Date.now() < swipeConsumedUntil) return;
   const target = event.currentTarget as HTMLElement;
   const ratio = event.clientX / target.clientWidth;
   if (ratio < 0.35) prev();
@@ -104,7 +128,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="sl-present" @click="onStageClick">
+  <div ref="rootRef" class="sl-present" @click="onStageClick" @touchstart="onTouchStart" @touchend="onTouchEnd">
     <div class="sl-present__stage">
       <SlideCanvas
         v-if="current"

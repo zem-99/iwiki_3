@@ -329,4 +329,18 @@ function snippetParts(page: WikiPage): HighlightSegment[] {
   border-radius: var(--iwiki-radius);
 }
 .wiki-inline-search__advanced:hover { text-decoration: underline; }
+
+/* ---- 移动端：占满屏宽、输入≥16px 防 iOS 缩放、命中行加大触点 ---- */
+@media (max-width: 640px) {
+  .wiki-inline-search {
+    padding: 1.5rem 0.875rem 2rem;
+    min-height: calc(100dvh - var(--iwiki-header-h));
+  }
+  .wiki-inline-search__input { font-size: 1rem; }
+  .wiki-inline-search__bar { height: 3rem; }
+  .wiki-inline-search__close { width: 2.4rem; height: 2.4rem; }
+  .wiki-inline-search__hit { padding: 0.8rem 0.875rem; }
+  .wiki-inline-search__hit-meta { max-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wiki-inline-search__results { max-height: min(62vh, 30rem); }
+}
 </style>

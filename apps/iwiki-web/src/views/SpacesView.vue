@@ -484,6 +484,12 @@ const greetingHint = computed(() => {
 .home__row-del:focus-visible {
   opacity: 1;
 }
+/* 触屏设备没有 hover：删除按钮改为常显（低对比度由按钮自身颜色承担） */
+@media (hover: none) and (pointer: coarse) {
+  .home__row-del {
+    opacity: 1;
+  }
+}
 .home__row-del:hover {
   border-color: var(--iwiki-danger-border, var(--iwiki-border-subtle));
   background: var(--iwiki-danger-soft, #fef2f2);

@@ -291,6 +291,10 @@ function leaveFocusMode() {
   place-items: center;
   color: var(--iwiki-muted-fg);
 }
+@media (max-width: 900px) {
+  /* 大屏手机 / 平板竖屏：标题区收成两行 */
+  .space-catalog__heading { flex-wrap: wrap; gap: 0.75rem; }
+}
 @media (max-width: 560px) {
   .space-catalog__heading {
     flex-direction: column;
