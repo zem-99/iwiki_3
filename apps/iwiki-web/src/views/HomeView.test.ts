@@ -288,3 +288,44 @@ test('QA search truncation does not split an emoji in a homepage link', async ()
     assert.equal(target.searchParams.get('q'), 'a'.repeat(499));
   } finally { page.stop(); }
 });
+
+
+test('blank area enters each expanded section while collapsed touch cards first expand', async () => {
+  const page = await mountHome();
+  try {
+    const cards = [...page.host.querySelectorAll('[data-section-entry]')];
+    const paths = ['/research', '/space/course-root', '/growth', '/student-work'];
+    for (let i = 0; i < cards.length; i++) {
+      await page.router.push('/home');
+      cards[i].dispatchEvent(new dom.MouseEvent('click', { bubbles: true }));
+      await nextTick();
+      assert.equal(page.router.currentRoute.value.path, '/home');
+      assert.ok(cards[i].classList.contains('is-expanded'));
+      cards[i].dispatchEvent(new dom.MouseEvent('click', { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      assert.equal(page.router.currentRoute.value.path, paths[i]);
+      cards[i].querySelector('button')!.dispatchEvent(new dom.MouseEvent('click', { bubbles: true }));
+      await nextTick();
+    }
+  } finally { page.stop(); }
+});
+
+test('expanded card controls and subsection links retain their own action', async () => {
+  const page = await mountHome();
+  try {
+    const card = page.host.querySelector('[data-section-entry]')!;
+    const toggle = card.querySelector('button')!;
+    toggle.dispatchEvent(new dom.MouseEvent('click', { bubbles: true }));
+    await nextTick();
+    assert.equal(page.router.currentRoute.value.path, '/home');
+    const teacher = [...card.querySelectorAll('a')].find(a => a.textContent === '导师')!;
+    teacher.dispatchEvent(new dom.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(page.router.currentRoute.value.fullPath, '/research#/teachers');
+    await page.router.push('/home');
+    toggle.dispatchEvent(new dom.MouseEvent('click', { bubbles: true }));
+    await nextTick();
+    assert.equal(page.router.currentRoute.value.path, '/home');
+    assert.ok(!card.classList.contains('is-expanded'));
+  } finally { page.stop(); }
+});

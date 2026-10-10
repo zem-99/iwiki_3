@@ -50,7 +50,7 @@
     li:[['timeseries','时序分析与时序基座大模型'],['timeseries-multimodal','时序多模态大模型'],['data-quality','工业数据治理、数据质量控制与评估'],['anomaly','异常检测、故障诊断与预测性维护'],['stat-learning','统计学习方法'],['math-model','数学建模'],['data-mining','数据挖掘'],['sequence','序列预测 / 数据生成'],['data-privacy','数据生成与隐私保护']],
     su:[['systems','系统软件可靠性分析与软件性能优化'],['os','操作系统'],['distributed','分布式系统'],['cloud','云计算与云原生系统'],['logs','日志分析'],['aiops','云系统可靠性与智能运维（AIOps）'],['wasm','WebAssembly'],['code','软件工程、代码智能与 Vibe Coding']]
   ,
-    'zheng-zibin':[['blockchain','可信大模型，软件可靠性，程序分析，区块链，智能合约，可信软件'],['code','本科、硕士和博士招生：常年欢迎报名，详情请联系陈同学chenzhx69@mail2.sysu.edu.cn了解课题组相关信息']],
+    'zheng-zibin':[['blockchain','可信大模型，软件可靠性，程序分析，区块链，智能合约，可信软件']],
     'wang-ruomei':[['code','计算机图形学理论和应用，三维计算机仿真, 视频数据分析与处理']],
     'huang-han':[['code','微计算方法（微小代价人工智能方法）、智能体工程、AI赋能肿瘤医学与生化反应计算机等']],
     'chen-wuhui':[['systems','大模型系统软件栈、算子自动生成及调优、端侧大模型系统软件、大模型系统训练与推理加速技术']],
@@ -58,12 +58,12 @@
     'nan-yuhong':[['code','系统软件安全攻防'],['code','智能体应用安全'],['code','大模型辅助安全攻防（漏洞检测、漏洞验证、漏洞利用）'],['blockchain','区块链平台安全（智能合约安全、客户端安全）'],['code','APT攻击检测'],['ai-safety','个人隐私保护'],['ai-safety','智能体、端侧模型隐私保护'],['code','敏感数据识别、数据脱敏']],
     'liu-mingwei':[['code','AI4SE（AI赋能软件工程）聚焦于将大模型（LLM）、知识图谱（KG）等人工智能技术应用于软件开发的各个环节，旨在提升开发效率、保障软件可靠性'],['code','具体研究方向包括：知识驱动的软件开发：构建软件开发知识图谱，增强大模型能力，实现开发过程的智能化和自动化'],['code','智能化开发支持：代码生成与补全、代码翻译、代码搜索、文档生成等'],['code','软件质量保障：测试生成、漏洞检测与修复、缺陷定位与修复等'],['code','SE4AI（软件工程赋能AI）致力于解决AI系统开发和维护中的关键问题，确保AI模型的可信性和可靠性'],['code','具体研究方向包括：大模型可信评测：研究大模型的可信性评估方法，特别是可信代码大模型的评测与优化'],['code','AI系统质量保障：探索AI模型的测试与验证、性能优化、数据质量问题检测与治理'],['code','AI系统工程化：将软件工程方法应用于AI系统的开发、部署和维护，提升AI系统的可维护性和可扩展性']],
     'jiang-shan':[['code','边缘大模型：边缘大模型推理加速、大模型联邦微调等'],['code','Edge LLM: edge LLM inference acceleration, federated LLM fine-tuning.'],['blockchain','Web3：分布式物理基础设施（DePIN）中的物理资源验证、物理资源共享验证、激励机制，可信数据空间等'],['blockchain','Web3: decentralized physical infrastructure networks (DePINs).'],['blockchain','区块链：分片、自主可控数据共享、链上数据检索、区块链即服务等'],['blockchain','Blockchain: sharding, data infrastructure, blockchain as a service.']],
-    'liao-guocheng':[['systems','课题组研究基于边缘智能的大模型系统优化，致力于实现大模型在分布式边缘环境下的高效部署和微调，从边缘算力基础设施和大模型系统两个角度开展研究：'],['systems','边缘计算：云-边-端算网资源协同管理，任务/服务调度，模型路由，算力路由'],['systems','大模型系统：大模型分布式高效推理与微调，参数高效微调，联邦微调，大小模型协同，大模型轻量化，智能体自进化'],['code','欢迎感兴趣的本科生和有意读研的同学通过邮箱(liaogch6@mail.sysu.edu.cn)与我联系'],['code','优秀的毕业生可推荐到国内外高校深造，或推荐至各大互联网公司实习就业'],['code','个人主页：https://liaogch.github.io/']],
-    'zhang-yongshan':[['code','人工智能、计算机视觉、遥感图像解译、多模态数据融合'],['code','邮箱：zhangysh95@mail.sysu.edu.cn']],
+    'liao-guocheng':[['systems','课题组研究基于边缘智能的大模型系统优化，致力于实现大模型在分布式边缘环境下的高效部署和微调，从边缘算力基础设施和大模型系统两个角度开展研究：'],['systems','边缘计算：云-边-端算网资源协同管理，任务/服务调度，模型路由，算力路由'],['systems','大模型系统：大模型分布式高效推理与微调，参数高效微调，联邦微调，大小模型协同，大模型轻量化，智能体自进化']],
+    'zhang-yongshan':[['code','人工智能、计算机视觉、遥感图像解译、多模态数据融合']],
     'chen-zhuangbin':[['systems','主攻研究领域为软件可靠性、大模型系统、云计算、机器学习、智能运维等']],
     'li-taotao':[['blockchain','区块链跨链理论与技术应用（高性能跨链协议、跨链隐私保护机制、跨元宇宙协议）'],['code','可信智能体（面向 OpenHarmory 场景的代码智能体设计）'],['code','数据交易/共享（公平交易、可信共享）']],
-    'zheng-peilin':[['blockchain','区块链、智能合约'],['code','联系方式 邮箱：me@zhengpeilin.com']],
-    'lin-dan':[['blockchain','区块链、金融监管、反洗钱、交易挖掘、复杂网络'],['code','谷歌学术主页https://scholar.google.com/citations?user=iTGMohsAAAAJ&hl=zh-CN'],['code','联系方式lind29@mail.sysu.edu.cn']],
+    'zheng-peilin':[['blockchain','区块链、智能合约']],
+    'lin-dan':[['blockchain','区块链、金融监管、反洗钱、交易挖掘、复杂网络']],
     'yuan-jianwen':[['blockchain','区块链、金融衍生品、控制论、博弈论']]
 };
   const aliases={
@@ -72,7 +72,7 @@
     li:[['timeseries','时序基座大模型'],['timeseries','时序分析'],['timeseries-multimodal','时序多模态大模型'],['data-quality','工业数据治理'],['anomaly','预测性维护'],['anomaly','异常检测'],['anomaly','故障诊断'],['stat-learning','统计学习方法'],['math-model','数学建模'],['data-mining','数据挖掘'],['sequence','序列预测/数据生成'],['data-quality','数据质量控制与评估'],['data-privacy','数据生成与隐私保护']],
     su:[['systems','系统软件可靠性分析'],['systems','软件性能优化'],['os','操作系统'],['distributed','分布式系统'],['cloud','云计算'],['cloud','云原生系统'],['logs','日志分析'],['aiops','云系统可靠性与智能运维(AIOps)'],['wasm','WebAssembly'],['code','软件工程'],['code','代码智能']]
   ,
-    'zheng-zibin':[['blockchain','可信大模型，软件可靠性，程序分析，区块链，智能合约，可信软件'],['code','本科、硕士和博士招生：常年欢迎报名，详情请联系陈同学chenzhx69@mail2.sysu.edu.cn了解课题组相关信息']],
+    'zheng-zibin':[['blockchain','可信大模型，软件可靠性，程序分析，区块链，智能合约，可信软件'],],
     'wang-ruomei':[['code','计算机图形学理论和应用，三维计算机仿真, 视频数据分析与处理']],
     'huang-han':[['code','微计算方法（微小代价人工智能方法）、智能体工程、AI赋能肿瘤医学与生化反应计算机等']],
     'chen-wuhui':[['systems','大模型系统软件栈、算子自动生成及调优、端侧大模型系统软件、大模型系统训练与推理加速技术']],
@@ -80,26 +80,32 @@
     'nan-yuhong':[['code','系统软件安全攻防'],['code','智能体应用安全'],['code','大模型辅助安全攻防（漏洞检测、漏洞验证、漏洞利用）'],['blockchain','区块链平台安全（智能合约安全、客户端安全）'],['code','APT攻击检测'],['ai-safety','个人隐私保护'],['ai-safety','智能体、端侧模型隐私保护'],['code','敏感数据识别、数据脱敏']],
     'liu-mingwei':[['code','AI4SE（AI赋能软件工程）聚焦于将大模型（LLM）、知识图谱（KG）等人工智能技术应用于软件开发的各个环节，旨在提升开发效率、保障软件可靠性'],['code','具体研究方向包括：知识驱动的软件开发：构建软件开发知识图谱，增强大模型能力，实现开发过程的智能化和自动化'],['code','智能化开发支持：代码生成与补全、代码翻译、代码搜索、文档生成等'],['code','软件质量保障：测试生成、漏洞检测与修复、缺陷定位与修复等'],['code','SE4AI（软件工程赋能AI）致力于解决AI系统开发和维护中的关键问题，确保AI模型的可信性和可靠性'],['code','具体研究方向包括：大模型可信评测：研究大模型的可信性评估方法，特别是可信代码大模型的评测与优化'],['code','AI系统质量保障：探索AI模型的测试与验证、性能优化、数据质量问题检测与治理'],['code','AI系统工程化：将软件工程方法应用于AI系统的开发、部署和维护，提升AI系统的可维护性和可扩展性']],
     'jiang-shan':[['code','边缘大模型：边缘大模型推理加速、大模型联邦微调等'],['code','Edge LLM: edge LLM inference acceleration, federated LLM fine-tuning.'],['blockchain','Web3：分布式物理基础设施（DePIN）中的物理资源验证、物理资源共享验证、激励机制，可信数据空间等'],['blockchain','Web3: decentralized physical infrastructure networks (DePINs).'],['blockchain','区块链：分片、自主可控数据共享、链上数据检索、区块链即服务等'],['blockchain','Blockchain: sharding, data infrastructure, blockchain as a service.']],
-    'liao-guocheng':[['systems','课题组研究基于边缘智能的大模型系统优化，致力于实现大模型在分布式边缘环境下的高效部署和微调，从边缘算力基础设施和大模型系统两个角度开展研究：'],['systems','边缘计算：云-边-端算网资源协同管理，任务/服务调度，模型路由，算力路由'],['systems','大模型系统：大模型分布式高效推理与微调，参数高效微调，联邦微调，大小模型协同，大模型轻量化，智能体自进化'],['code','欢迎感兴趣的本科生和有意读研的同学通过邮箱(liaogch6@mail.sysu.edu.cn)与我联系'],['code','优秀的毕业生可推荐到国内外高校深造，或推荐至各大互联网公司实习就业'],['code','个人主页：https://liaogch.github.io/']],
-    'zhang-yongshan':[['code','人工智能、计算机视觉、遥感图像解译、多模态数据融合'],['code','邮箱：zhangysh95@mail.sysu.edu.cn']],
+    'liao-guocheng':[['systems','课题组研究基于边缘智能的大模型系统优化，致力于实现大模型在分布式边缘环境下的高效部署和微调，从边缘算力基础设施和大模型系统两个角度开展研究：'],['systems','边缘计算：云-边-端算网资源协同管理，任务/服务调度，模型路由，算力路由'],['systems','大模型系统：大模型分布式高效推理与微调，参数高效微调，联邦微调，大小模型协同，大模型轻量化，智能体自进化'],],
+    'zhang-yongshan':[['code','人工智能、计算机视觉、遥感图像解译、多模态数据融合'],],
     'chen-zhuangbin':[['systems','主攻研究领域为软件可靠性、大模型系统、云计算、机器学习、智能运维等']],
     'li-taotao':[['blockchain','区块链跨链理论与技术应用（高性能跨链协议、跨链隐私保护机制、跨元宇宙协议）'],['code','可信智能体（面向 OpenHarmory 场景的代码智能体设计）'],['code','数据交易/共享（公平交易、可信共享）']],
-    'zheng-peilin':[['blockchain','区块链、智能合约'],['code','联系方式 邮箱：me@zhengpeilin.com']],
-    'lin-dan':[['blockchain','区块链、金融监管、反洗钱、交易挖掘、复杂网络'],['code','谷歌学术主页https://scholar.google.com/citations?user=iTGMohsAAAAJ&hl=zh-CN'],['code','联系方式lind29@mail.sysu.edu.cn']],
+    'zheng-peilin':[['blockchain','区块链、智能合约'],],
+    'lin-dan':[['blockchain','区块链、金融监管、反洗钱、交易挖掘、复杂网络'],],
     'yuan-jianwen':[['blockchain','区块链、金融衍生品、控制论、博弈论']]
 };
+  const nonPaperBlocks={"zheng-zibin":["block-013","block-014","block-020"],"yu-yang":["block-082","block-083","block-085","block-086","block-087","block-088","block-089","block-090","block-092","block-094","block-096","block-098","block-099","block-102","block-103","block-105","block-106","block-107","block-108","block-111","block-112"],"wang-ruomei":["block-027"],"lou-jian":["block-029","block-031","block-032"],"li-taotao":["block-017","block-018","block-019","block-020","block-022","block-023"],"yuan-jianwen":["block-001"]};
   const existingExtras={huang:['esgen']};
   Object.entries(P).forEach(([id,p])=>{
     const t=D.teachers[id];if(!t)return;t.official=p;
     t.sourceGroups=(groups[id]||[]).map(([key,title,a,b])=>({key,title,blockIds:seq(a,b)}));
     if(!t.sourceGroups.some(g=>g.key==='works'))t.sourceGroups.push({key:'works',title:'学术论文与著作',blockIds:[]});
+    const removedBlocks=new Set(nonPaperBlocks[id]||[]);
+    t.sourceGroups.forEach(g=>{if(g.key==='works')g.blockIds=g.blockIds.filter(b=>!removedBlocks.has(b));});
+    const extraBlocks=[...removedBlocks].filter(b=>!t.sourceGroups.some(g=>g.blockIds.includes(b)));
+    if(extraBlocks.length)t.sourceGroups.push({key:'public-resume',title:'其他公开履历',blockIds:extraBlocks});
     const planList=plans[id]||[];
     if(planList.length){
       t.directionLabels=planList.map(([direction,label])=>({direction,label}));t.directionAliases=aliases[id]||[];
       t.directions=[...new Set(planList.map(r=>r[0]).filter(Boolean))];
     } else {
-      t.directionLabels=(t.directions||[]).map(d=>({direction:d,label:''}));
-      t.directionAliases=(t.directions||[]).map(d=>[d,d]);
+      t.directionLabels=[];
+      t.directionAliases=[];
+      t.directions=[];
     }
     if(C[id]&&C[id].length)t.papers=C[id].map(r=>r[1]);t.supplementalPapers=existingExtras[id]||[];
     t.research=planList.map(([direction,name])=>({direction,name,text:''})).filter(r=>r.direction);

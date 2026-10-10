@@ -182,20 +182,21 @@
     const preview=resumeSummaries[group.key]||'教师官网公开的补充履历信息';
     return `<details class="resume-card"><summary><span class="resume-card-icon">${icon(group.key==='projects'?'file':group.key==='service'?'user':'book')}</span><span class="resume-card-copy"><strong>${esc(group.title)}</strong><em>${esc(preview)}</em></span>${icon('chevron')}</summary><div class="resume-card-body">${originalGroup(teacher,group.key)}</div></details>`;
   }
-  function researchDirectionGrid(t) {
+  function researchDirectionGrid(t,id) {
+    if(!t.directionLabels.length)return t.sourceGroups.some(g=>g.key==='research'&&g.blockIds.length)?originalGroup(id,'research'):'<p class="empty-state">官网暂无单列研究方向信息，请查看个人简历。</p>';
     return `<div class="research-direction-grid">${t.directionLabels.map((r,i)=>{const d=D.directions[r.direction];return `<a class="research-direction-card" href="${href('direction',r.direction)}" data-entity="direction:${r.direction}"><span class="direction-index">${String(i+1).padStart(2,'0')}</span><h3>${esc(r.label)}</h3><p>${esc(d?.definition||'打开方向文档，查看研究问题、代表工作和学习入口。')}</p><span class="direction-click">${icon('cursor')}点击查看 ${icon('arrow')}</span></a>`;}).join('')}</div>`;
   }
   function teacherDocument(id) {
     const t=D.teachers[id];
-    const personHero=`<header class="hero teacher-identity"><div class="document-hero-person"><img class="portrait-large" src="${t.photo}" alt="${esc(t.name)}"><div><div class="identity-line"><h1>${t.name}</h1><span>${esc(t.title)}</span></div><div class="email-row"><a href="mailto:${t.email}">${t.email}</a><button data-action="copy-email" data-email="${t.email}">复制</button></div></div></div></header>`;
-    const worksGroup=t.sourceGroups.find(g=>g.key==='works');
-    const remainingWorks=worksGroup.blockIds.filter(block=>!t.papers.some(pid=>D.papers[pid].citations.some(c=>c.teacher===id&&c.block.id===block)));
+    const personHero=`<header class="hero teacher-identity"><div class="document-hero-person"><img class="portrait-large" src="${t.photo}" alt="${esc(t.name)}"><div><div class="identity-line"><h1>${t.name}</h1><span>${esc(t.title)}</span></div>${t.email?`<div class="email-row"><a href="mailto:${esc(t.email)}">${esc(t.email)}</a><button data-action="copy-email" data-email="${esc(t.email)}">复制</button></div>`:'<div class="email-row">官网未公开文本邮箱，请查看资料来源。</div>'}</div></div></header>`;
+    const workBlocks=[...new Set(t.sourceGroups.filter(g=>g.key==='works').flatMap(g=>g.blockIds))];
+    const remainingWorks=workBlocks.filter(block=>!t.papers.some(pid=>D.papers[pid].citations.some(c=>c.teacher===id&&c.block.id===block)));
     const extraGroups=t.sourceGroups.filter(g=>!fixedTeacherGroups.has(g.key));
     const courses=t.courses.length?`<div class="profile-courses"><strong>承担课程</strong><div>${t.courses.map(c=>link('course',c)).join('')}</div></div>`:'';
     const resume=`<div class="profile-introduction">${originalGroup(id,'intro')}${t.official.fields.map((f,i)=>para(`official-field-${id}-${i}`,esc(f.text),'official-text')).join('')}${courses}</div>${extraGroups.length?`<div class="resume-summary"><h3>更多履历</h3><p>点击卡片查看完整信息</p></div><div class="resume-card-grid">${extraGroups.map(g=>resumeCard(id,g)).join('')}</div>`:'<p class="empty-state">官网暂无其他简历信息。</p>'}`;
     const recruitment=`<div class="recruitment-grid"><article class="profile-info-card"><div class="profile-info-heading"><span>01</span><h3>招生与联系</h3></div>${t.sourceGroups.some(g=>g.key==='admission')?originalGroup(id,'admission'):'<p class="empty-state">暂无</p>'}</article><article class="profile-info-card"><div class="profile-info-heading"><span>02</span><h3>学生培养情况</h3></div>${t.sourceGroups.some(g=>g.key==='training')?originalGroup(id,'training'):'<p class="empty-state">暂无</p>'}</article></div>${materialsBlock()}`;
     return docTop()+personHero
-      +section('research','01','研究方向',researchDirectionGrid(t))
+      +section('research','01','研究方向',researchDirectionGrid(t,id))
       +section('resume','02','个人简历',resume)
       +section('recruitment','03','招生与学生培养',recruitment)
       +section('works','04','相关著作',`${remainingWorks.map(block=>originalBlock(id,t.official.blocks.find(b=>b.id===block))).join('')}${paperList(t.papers,false)}${t.supplementalPapers.length?`<details class="all-papers"><summary>补充阅读 · 非本页独立论著清单 ${icon('chevron')}</summary><div class="all-papers-body">${t.supplementalPapers.map(paperTitleCard).join('')}</div></details>`:''}`)

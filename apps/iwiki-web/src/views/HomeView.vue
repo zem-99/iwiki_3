@@ -80,6 +80,12 @@ function toggleSection(key: HomeSectionKey) {
   if (expandedSection.value === key) expandedSection.value = null;
   else expand(key);
 }
+function activateSection(section: typeof sectionEntries.value[number], event: MouseEvent) {
+  if ((event.target as Element).closest('a, button, input, select, textarea, [aria-disabled]')) return;
+  if (window.getSelection()?.isCollapsed === false) return;
+  if (expandedSection.value !== section.key) { clearTimers(); expand(section.key); return; }
+  if (section.destination) void router.push(section.destination);
+}
 function focusSection(key: HomeSectionKey, event: FocusEvent) {
   if ((event.target as Element).closest('.portal-space__expand')) return;
   clearTimers(); expand(key);
@@ -185,10 +191,10 @@ onMounted(async () => {
             v-for="(section, index) in sectionEntries"
             :key="section.key"
             class="portal-space"
-            :class="[`portal-space--${section.key}`, { 'is-expanded': expandedSection === section.key }]"
+            :class="[`portal-space--${section.key}`, { 'is-expanded': expandedSection === section.key, 'is-linked': Boolean(section.destination) }]"
             data-section-entry
             :style="slotStyle(index)"
-            @pointerenter="hoverSection(section.key, $event)" @pointerleave="cancelEnter" @focusin="focusSection(section.key, $event)"
+            @click="activateSection(section, $event)" @pointerenter="hoverSection(section.key, $event)" @pointerleave="cancelEnter" @focusin="focusSection(section.key, $event)"
           >
             <span class="portal-space__serial" aria-hidden="true">0{{ index + 1 }}</span>
             <p class="portal-space__caption"><span aria-hidden="true"></span>{{ serials[index] }}</p>
@@ -228,7 +234,7 @@ onMounted(async () => {
               </li>
               <li v-if="!feeds[section.key].rows.length" class="portal-space__empty" role="status">{{ loadingContent ? '正在加载内容…' : feeds[section.key].error || feeds[section.key].notice || '还没有可展示的内容' }}</li>
             </ul>
-            <footer class="portal-space__footer"><span><b>0{{ index + 1 }}</b> / 04</span><small>悬停展开</small>
+            <footer class="portal-space__footer"><span><b>0{{ index + 1 }}</b> / 04</span><small>{{ expandedSection === section.key ? '点击空白进入' : '悬停或点击展开' }}</small>
               <RouterLink v-if="section.destination" data-section-link :to="section.destination">进入板块 →</RouterLink>
               <span v-else class="is-disabled">入口确认后开放</span>
             </footer>
@@ -305,6 +311,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.portal-space.is-linked { cursor: pointer; }
 .portal {
   width: 100%;
   max-width: 1400px;

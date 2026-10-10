@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {computed,onMounted,onBeforeUnmount,ref} from 'vue';
 import {useRoute} from 'vue-router';
-import CourseBrand from '@/components/course-resources/CourseBrand.vue';
 import {organizationApi} from '@/services/organization-work/api';
 import {ORGANIZATION_SECTIONS,normalizeOrganizationQuery} from '@/composables/organization-work/organization-route';
 import {useOrganizationModal} from '@/composables/organization-work/useOrganizationModal';
@@ -15,12 +14,12 @@ function link(values:Record<string,string>){return {path:'/student-work',query:{
 onMounted(async()=>{window.addEventListener('organization-method-type-created',methodCreated);try{const client=props.client||organizationApi;const access=await client.access(controller.signal);if(!access.allowed||controller.signal.aborted)return;catalog.value=await client.catalog(controller.signal);if(!controller.signal.aborted)allowed.value=true;}catch{allowed.value=false;}});onBeforeUnmount(()=>{controller.abort();window.removeEventListener('organization-method-type-created',methodCreated);});
 </script>
 <template>
- <aside id="organization-navigation" ref="sidebar" class="organization-navigation" :class="{'organization-navigation--open':open}" tabindex="-1" @keydown="modal.handleKeydown">
-  <div class="organization-navigation__brand"><CourseBrand/><button class="organization-navigation__close" aria-label="关闭组织工作导航" @click="$emit('close')">×</button></div>
-  <div class="organization-navigation__title"><strong>组织工作传承库</strong><small>学生工作知识空间</small></div>
+ <aside id="organization-navigation" ref="sidebar" class="organization-navigation topic-navigation" :class="{'organization-navigation--open':open,'is-open':open}" tabindex="-1" @keydown="modal.handleKeydown">
+  <button class="topic-navigation__close" aria-label="关闭组织工作导航" @click="$emit('close')">×</button>
+  <div class="topic-navigation__heading"><span class="topic-navigation__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><path d="M2 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6M18 15a5 5 0 0 1 4 5"/></svg></span><div><strong>组织工作传承库</strong><small>学生工作知识空间</small></div></div>
   <nav aria-label="组织工作导航">
    <template v-for="section in ORGANIZATION_SECTIONS" :key="section.id">
-    <RouterLink :data-section="section.id" :to="{path:'/student-work',query:{section:section.id}}" class="organization-navigation__section" :aria-current="query.section===section.id?'page':undefined" @click="$emit('close')">{{section.name}}</RouterLink>
+    <RouterLink :data-section="section.id" :to="{path:'/student-work',query:{section:section.id}}" class="organization-navigation__section" :aria-current="query.section===section.id?'page':undefined" @click="$emit('close')"><svg viewBox="0 0 24 24" aria-hidden="true"><path v-if="section.id==='plans'" d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h4"/><path v-else-if="section.id==='methods'" d="M4 5h7v15H4zM13 5h7v15h-7z"/><path v-else-if="section.id==='notices'" d="M4 4h16v13H9l-5 4zM8 8h8M8 12h5"/><path v-else d="M3 4h18v16H3zM3 16l5-5 4 4 4-6 5 7"/></svg>{{section.name}}</RouterLink>
     <div v-if="allowed && query.section===section.id && section.id!=='notices'" class="organization-navigation__tree">
      <template v-if="section.id==='methods'"><RouterLink v-for="type in catalog.methodTypes" :key="type.id" :to="link({methodTypeId:type.id})" :aria-current="query.methodTypeId===type.id?'page':undefined" @click="$emit('close')">{{type.name}}</RouterLink></template>
      <template v-else>
@@ -34,5 +33,11 @@ onMounted(async()=>{window.addEventListener('organization-method-type-created',m
  </aside>
 </template>
 <style scoped>
-.organization-navigation{display:flex;flex-direction:column;flex:none;width:224px;height:100dvh;position:sticky;top:0;align-self:flex-start;box-sizing:border-box;background:#fafbfd;border-right:1px solid var(--course-topic-line);z-index:41;font-family:var(--course-topic-font);overflow:auto}.organization-navigation__brand{display:flex;align-items:center;flex:none;height:62px;padding:0 25px;border-bottom:1px solid var(--course-topic-line);background:#fff}.organization-navigation__title{padding:27px 25px 22px}.organization-navigation__title strong{display:block;color:var(--course-topic-ink);font-size:13px}.organization-navigation__title small{display:block;color:var(--course-topic-muted);font-size:10px;margin-top:5px}nav{padding:0 17px 24px}.organization-navigation a{display:block;padding:10px;border-radius:6px;color:#6c7d94;text-decoration:none;font-size:12px;line-height:1.7;overflow-wrap:anywhere}.organization-navigation a:hover{background:#edf2fa}.organization-navigation a[aria-current=page]{color:var(--course-topic-blue);background:var(--course-topic-soft)}.organization-navigation__section{font-weight:600;margin:5px 0}.organization-navigation__tree{padding:0 0 10px 9px}.organization-navigation__tree a{padding:7px 9px;font-size:11px}.organization-navigation__departments{padding-left:12px}.organization-navigation__switch{display:flex;gap:4px;margin:5px 0}.organization-navigation__switch a{font-size:10px;padding:4px 7px}.organization-navigation__close{display:none}.organization-navigation :focus-visible{outline:2px solid var(--course-topic-blue);outline-offset:2px}@media(max-width:900px){.organization-navigation{display:none;position:fixed;inset:0 auto 0 0;width:min(224px,85vw);z-index:50;box-shadow:10px 0 35px #243b5917}.organization-navigation--open{display:flex}.organization-navigation__brand{height:53px;padding:0 17px}.organization-navigation__close{display:block;margin-left:auto;border:0;background:none;font-size:24px;color:var(--course-topic-muted)}}
+.organization-navigation__tree { padding: 0 0 10px 9px; }
+.organization-navigation__tree a { display: block; padding: 7px 9px; border-radius: 6px; font-size: 11px; line-height: 1.7; color: #6c7d94; text-decoration: none; overflow-wrap: anywhere; }
+.organization-navigation__tree a:hover { background: #edf2fa; }
+.organization-navigation__tree a[aria-current=page] { color: var(--course-topic-blue); background: var(--course-topic-soft); }
+.organization-navigation__departments { padding-left: 12px; }
+.organization-navigation__switch { display: flex; gap: 4px; margin: 5px 0; }
+.organization-navigation__switch a { font-size: 10px; padding: 4px 7px; }
 </style>

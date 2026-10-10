@@ -594,180 +594,9 @@ window.OFFICIAL_CATALOGUE = {
       "用 eBPF 估计程序真正使用的内存工作集",
       "systems"
     ]
-  ]
-,
-
-  "zheng-zibin": [
-    [
-      13,
-      "zheng-zibin-ieee-open-software-award",
-      "- IEEE Open Software Award",
-      "- IEEE Open Software Award",
-      "code"
-    ],
-    [
-      14,
-      "zheng-zibin-ieee-tcsvc-rising-star",
-      "- IEEE TCSVC Rising Star Award",
-      "- IEEE TCSVC Rising Star Award",
-      "code"
-    ],
-    [
-      20,
-      "zheng-zibin-sigsoft-distinguished-paper-award",
-      "- ACM SIGSOFT Distinguished Paper Award，ICSE",
-      "- ACM SIGSOFT Distinguished Paper Award，ICSE",
-      "code"
-    ]
   ],
+  "zheng-zibin": [],
   "yu-yang": [
-    [
-      82,
-      "yu-yang-asia-pacific-conference-business",
-      "Asia Pacific conference on Business Process Management：AP-BPM2013、AP-BPM2014、AP-BPM2015",
-      "Asia Pacific conference on Business Process Management：AP-BPM2013、AP-B…",
-      "code"
-    ],
-    [
-      83,
-      "yu-yang-ieee-international-conference-data",
-      "IEEE International Conference on Data Science and Data Intensive Systems: DSDIS2015",
-      "IEEE International Conference on Data Science and Data Intensive Syste…",
-      "code"
-    ],
-    [
-      85,
-      "yu-yang-international-conference-cloud-green",
-      "International Conference on Cloud and Green Computing：CGC2011&WMSC2011(Session Chair)、CGC2012&WMSC2012、CGC2013&WMSC2013.",
-      "International Conference on Cloud and Green Computing：CGC2011&WMSC2011…",
-      "code"
-    ],
-    [
-      86,
-      "yu-yang-ieee-international-conference-computer",
-      "The 12th IEEE International Conference on Computer and Information Technology, Oct",
-      "The 12th IEEE International Conference on Computer and Information Tec…",
-      "code"
-    ],
-    [
-      87,
-      "yu-yang-sigbps-workshop-business-processes",
-      "SIGBPS Workshop on Business Processes and Services (BPS'12), December 15, 2012, Orlando, Florida, USA.",
-      "SIGBPS Workshop on Business Processes and Services (BPS'12), December …",
-      "code"
-    ],
-    [
-      88,
-      "yu-yang-international-conference-computer-science",
-      "The International Conference on Computer Science and Service System (CSSS2011), June 27-29 2011, Nanjing, China.",
-      "The International Conference on Computer Science and Service System (C…",
-      "code"
-    ],
-    [
-      89,
-      "yu-yang-international-conference-computer-design",
-      "2011 3rd International Conference on Computer Design and Applications(ICCDA2011), May 27-29, 2011, Xi'an, Shaanxi, China",
-      "2011 3rd International Conference on Computer Design and Applications(…",
-      "code"
-    ],
-    [
-      90,
-      "yu-yang-international-conference-electronics-optoelectronics",
-      "2011 International Conference on Electronics and Optoelectronics(ICEOE2011), July 29-31, 2011, DaLian, China.",
-      "2011 International Conference on Electronics and Optoelectronics(ICEOE…",
-      "code"
-    ],
-    [
-      92,
-      "yu-yang-international-workshop-workflow-management",
-      "The 2st International Workshop on Workflow Management in Service and Cloud Computing (WMSC2010), December 11-13, 2010, H",
-      "The 2st International Workshop on Workflow Management in Service and C…",
-      "code"
-    ],
-    [
-      94,
-      "yu-yang-ifip-international-conference-network",
-      "6th IFIP International Conference on Network and Parallel Computing (NPC 2009), Oct 19-21, Gold Coast, Australia",
-      "6th IFIP International Conference on Network and Parallel Computing (N…",
-      "code"
-    ],
-    [
-      96,
-      "yu-yang-ieee-symposium-advanced-management",
-      "IEEE Symposium on Advanced Management of Information for Globalized Enterprises (AMIGE’08), Sep",
-      "IEEE Symposium on Advanced Management of Information for Globalized En…",
-      "code"
-    ],
-    [
-      98,
-      "yu-yang-ieee-transactions-services-computing",
-      "IEEE Transactions on Services Computing(TSC) 2016年8月起",
-      "IEEE Transactions on Services Computing(TSC) 2016年8月起",
-      "code"
-    ],
-    [
-      99,
-      "yu-yang-journal-computer-science-technology",
-      "Journal of Computer Science and Technology(JCST) 2016年7月起",
-      "Journal of Computer Science and Technology(JCST) 2016年7月起",
-      "code"
-    ],
-    [
-      102,
-      "yu-yang-transactions-multimedia-computing-communications",
-      "ACM Transactions on Multimedia Computing, Communications and Applications(TOMM) 2016年2月起",
-      "ACM Transactions on Multimedia Computing, Communications and Applicati…",
-      "code"
-    ],
-    [
-      103,
-      "yu-yang-ieee-transactions-cloud-computing",
-      "IEEE Transactions on Cloud Computing (TCC) 2015年1月起",
-      "IEEE Transactions on Cloud Computing (TCC) 2015年1月起",
-      "code"
-    ],
-    [
-      105,
-      "yu-yang-ieee-transactions-emerging-topics",
-      "IEEE Transactions on Emerging Topics in Computing(TETC) 2014年2月起",
-      "IEEE Transactions on Emerging Topics in Computing(TETC) 2014年2月起",
-      "code"
-    ],
-    [
-      106,
-      "yu-yang-ieee-transactions-computers",
-      "IEEE Transactions on Computers (TC) 2013年12月起",
-      "IEEE Transactions on Computers (TC) 2013年12月起",
-      "code"
-    ],
-    [
-      107,
-      "yu-yang-ieee-transactions-parallel-distributed",
-      "IEEE Transactions on Parallel and Distributed Systems(TPDS) 2013年12月起",
-      "IEEE Transactions on Parallel and Distributed Systems(TPDS) 2013年12月起",
-      "systems"
-    ],
-    [
-      108,
-      "yu-yang-international-journal-ubiquitous-computing",
-      "International Journal of Ad Hoc and Ubiquitous Computing 2012年5月起",
-      "International Journal of Ad Hoc and Ubiquitous Computing 2012年5月起",
-      "code"
-    ],
-    [
-      111,
-      "yu-yang-journal-supercomputing",
-      "Journal of Supercomputing 2010年6月起",
-      "Journal of Supercomputing 2010年6月起",
-      "code"
-    ],
-    [
-      112,
-      "yu-yang-ieee-transactions-automation-science",
-      "IEEE Transactions on Automation Science and Engineering(TASE) 2008年10月起",
-      "IEEE Transactions on Automation Science and Engineering(TASE) 2008年10月…",
-      "code"
-    ],
     [
       120,
       "yu-yang-chunyang-meng-shijie-song",
@@ -902,15 +731,7 @@ window.OFFICIAL_CATALOGUE = {
       "code"
     ]
   ],
-  "wang-ruomei": [
-    [
-      27,
-      "wang-ruomei-paper-1",
-      "主动健康和老龄化科技应对",
-      "主动健康和老龄化科技应对",
-      "code"
-    ]
-  ],
+  "wang-ruomei": [],
   "zhou-yuren": [],
   "huang-han": [
     [
@@ -2357,27 +2178,6 @@ window.OFFICIAL_CATALOGUE = {
     ]
   ],
   "lou-jian": [
-    [
-      29,
-      "lou-jian-area-chair-icml-neurips",
-      "领域主席(Area Chair): 人工智能顶会ICML、NeurIPS、ICLR、ACL",
-      "领域主席(Area Chair): 人工智能顶会ICML、NeurIPS、ICLR、ACL",
-      "code"
-    ],
-    [
-      31,
-      "lou-jian-member-usenix-security-asiaccs",
-      "程序委员(PC Member): 信息安全顶会ACM CCS，USENIX Security, 信息安全会议ACM AsiaCCS、IEEE EuroS&P",
-      "程序委员(PC Member): 信息安全顶会ACM CCS，USENIX Security, 信息安全会议ACM AsiaCCS、IEEE…",
-      "code"
-    ],
-    [
-      32,
-      "lou-jian-neurips-iclr-aaai-ijcai",
-      "审稿人：NeurIPS、ICLR、KDD、AAAI、IJCAI、TDSC、TKDE等顶会顶刊",
-      "审稿人：NeurIPS、ICLR、KDD、AAAI、IJCAI、TDSC、TKDE等顶会顶刊",
-      "code"
-    ],
     [
       39,
       "lou-jian-https-sites-google-view",
@@ -4039,48 +3839,6 @@ window.OFFICIAL_CATALOGUE = {
   ],
   "li-taotao": [
     [
-      17,
-      "li-taotao-paper-1",
-      "2026 年第十九届全国大学生软件创新大赛全国总决赛 二等奖",
-      "2026 年第十九届全国大学生软件创新大赛全国总决赛 二等奖",
-      "code"
-    ],
-    [
-      18,
-      "li-taotao-paper-2",
-      "2026 年第十九届全国大学生软件创新大赛 华南赛区 一等奖",
-      "2026 年第十九届全国大学生软件创新大赛 华南赛区 一等奖",
-      "code"
-    ],
-    [
-      19,
-      "li-taotao-paper-3",
-      "2025 年第二届全国大学生“区块链+”应用大赛 二等奖",
-      "2025 年第二届全国大学生“区块链+”应用大赛 二等奖",
-      "blockchain"
-    ],
-    [
-      20,
-      "li-taotao-paper-4",
-      "2025 年第二届全国大学生“区块链+”应用大赛华南赛区 一等奖",
-      "2025 年第二届全国大学生“区块链+”应用大赛华南赛区 一等奖",
-      "blockchain"
-    ],
-    [
-      22,
-      "li-taotao-paper-5",
-      "2024、2025 全国大学生数学建模竞赛 广东省赛区 一等奖",
-      "2024、2025 全国大学生数学建模竞赛 广东省赛区 一等奖",
-      "code"
-    ],
-    [
-      23,
-      "li-taotao-paper-6",
-      "2024、2025 全国大学生数学建模竞赛 广东省赛区 二等奖",
-      "2024、2025 全国大学生数学建模竞赛 广东省赛区 二等奖",
-      "code"
-    ],
-    [
       24,
       "li-taotao-xuanye",
       "Xuanye Zhu (大二本科生朱玄烨，学生一作)",
@@ -4310,15 +4068,7 @@ window.OFFICIAL_CATALOGUE = {
       "code"
     ]
   ],
-  "yuan-jianwen": [
-    [
-      1,
-      "yuan-jianwen-paper-1",
-      "袁剑文，现任中山大学软件工程学院科研博士后",
-      "袁剑文，现任中山大学软件工程学院科研博士后",
-      "blockchain"
-    ]
-  ],
+  "yuan-jianwen": [],
   "kong-queping": [],
   "liang-junyuan": [],
   "yang-haonan": []

@@ -16,7 +16,7 @@ const bundle = await build({
   plugins: [{ name: 'actual-vue-components', setup(builder) {
     builder.onResolve({ filter: /^(vue|vue-router|pinia)$/ }, args => ({ path: import.meta.resolve(args.path), external: true }));
     builder.onLoad({ filter: /\.vue$/ }, args => {
-      if (!args.path.endsWith('WikiLayout.vue')) return { contents: 'export default { name: "LayoutStub", render: () => null }', loader: 'js', resolveDir: dirname(args.path) };
+      if (!args.path.endsWith('WikiLayout.vue')) return { contents: `import { h } from 'vue'; export default { name: 'LayoutStub', render: () => h('div', { 'data-layout-component': '${args.path.split('/').pop()}' }) }`, loader: 'js', resolveDir: dirname(args.path) };
       const { descriptor } = parse(readFileSync(args.path, 'utf8'), { filename: args.path });
       return { contents: compileScript(descriptor, { id: args.path, inlineTemplate: true }).content, loader: 'ts', resolveDir: dirname(args.path) };
     });
@@ -57,3 +57,19 @@ test('ordinary library pages keep their existing layout padding', async () => {
 test("organization module uses its own integrated sidebar and the shared header/return canvas", async()=>{const html=await render("/student-work");assert.match(html,/iwiki-app--course/);assert.match(html,/iwiki-main--with-sidebar/);assert.doesNotMatch(html,/iwiki-app--tabbar/);});
 
 test('military module gets the integrated sidebar canvas without the mobile tab bar',async()=>{const html=await render('/military');assert.match(html,/iwiki-app--course/);assert.match(html,/iwiki-main--with-sidebar/);assert.doesNotMatch(html,/iwiki-app--tabbar/);});
+
+
+test('organization navigation shares the research canvas below the header and return bar', async () => {
+  const html = await render('/student-work');
+  assert.ok(html.includes('data-layout-component="AppRail.vue"'));
+  const canvas = html.indexOf('data-topic-canvas');
+  assert.ok(canvas > html.indexOf('data-layout-component="ModuleReturnBar.vue"'));
+  assert.ok(html.indexOf('data-layout-component="OrganizationNavigation.vue"') > canvas);
+});
+
+test('growth navigation uses the same module canvas and mobile drawer', async () => {
+  const html = await render('/growth');
+  assert.ok(html.includes('data-topic-canvas'));
+  assert.ok(html.includes('data-layout-component="GrowthNavigation.vue"'));
+  assert.doesNotMatch(html, /iwiki-app--tabbar/);
+});
