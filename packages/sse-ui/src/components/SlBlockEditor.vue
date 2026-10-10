@@ -2063,10 +2063,15 @@ const headingLabel = computed(() => {
   }
   return '正文';
 });
+const mobileToolsOpen = ref(false);
 </script>
 
 <template>
-  <div ref="root" class="sl-block" :class="{ 'sl-block--fullscreen': fullscreen }" @compositionstart="onCompositionStart" @compositionend="onCompositionEnd">
+  <div ref="root" class="sl-block" :class="{ 'sl-block--fullscreen': fullscreen, 'sl-block--tools-open': mobileToolsOpen }" @compositionstart="onCompositionStart" @compositionend="onCompositionEnd">
+    <div class="sl-block__mobile-bar" v-if="!readonly">
+      <button v-if="!insertFlow" type="button" :aria-expanded="mobileToolsOpen" @click="mobileToolsOpen = !mobileToolsOpen">{{ mobileToolsOpen ? '收起格式工具' : '格式与插入' }}</button>
+      <button v-else type="button" @mousedown.prevent @click="openInsertPanel()">＋ 插入内容</button>
+    </div>
     <div v-if="!readonly && !insertFlow" class="sl-block__chrome" @mousedown="onChromeMouseDown">
       <!-- 段落样式：当前行是标题就显示对应级别，否则是正文 -->
       <select
@@ -2257,6 +2262,7 @@ const headingLabel = computed(() => {
       ref="canvasRef"
       class="sl-block__canvas"
       @keydown="onKeydown"
+      v-long-press
       @contextmenu="onTableContextMenu"
       @click="onCanvasClick"
       @mousemove="onCanvasMouseMove"
@@ -2768,4 +2774,10 @@ const headingLabel = computed(() => {
   .sl-block__canvas :deep(ul), .sl-block__canvas :deep(ol) { padding-left: 1.15rem; }
   .sl-block__canvas :deep(blockquote) { padding: 0.625rem 0.75rem; }
 }
+
+.sl-block__mobile-bar{display:none}
+@media(max-width:900px){.sl-block__mobile-bar{display:flex;gap:8px;padding:6px 12px;border-bottom:1px solid #eef0f3}.sl-block__mobile-bar button{min-height:44px;padding:0 12px;border:1px solid #dbe2ea;border-radius:8px;background:white;color:#475569;font:inherit;font-size:14px}.sl-block:not(.sl-block--tools-open) .sl-block__chrome{display:none}}
+@media(hover:none) and (pointer:coarse){.sl-block__plus{width:44px;height:44px;background:white;box-shadow:0 2px 10px #0f172a12}.sl-block__insert-item{min-height:44px}.sl-block__tablebar{overflow-x:auto;flex-wrap:nowrap}.sl-block__tablebar button{min-height:44px;white-space:nowrap;flex:none}}
+@media(max-width:640px){.sl-block__insert-panel,.sl-block__insert{left:12px!important;right:12px;max-width:calc(100vw - 24px);width:auto!important;max-height:65dvh;overflow:auto}}
+
 </style>

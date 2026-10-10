@@ -15,6 +15,7 @@ import '@fontsource/plus-jakarta-sans/latin-700-italic.css';
 import '@fontsource/plus-jakarta-sans/latin-800-italic.css';
 
 import '@/styles/iwiki-theme.css';
+import '@/styles/mobile-experience.css';
 
 import App from './App.vue';
 import router from './router';

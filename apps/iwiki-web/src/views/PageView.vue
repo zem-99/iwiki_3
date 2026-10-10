@@ -1848,6 +1848,18 @@ function onDocBodyMouseOut(event: MouseEvent) {
   scheduleGlossaryHide();
 }
 
+function onDocTouchGlossary(event: PointerEvent) {
+  if (event.pointerType !== 'touch') return;
+  const term = (event.target as HTMLElement | null)?.closest('.iwiki-glossary');
+  if (!term) { glossaryTip.value = null; return; }
+  onDocBodyMouseOver(event);
+}
+function closeTouchGlossary(event: Event) {
+  if (event.type === 'pointerdown' && (event.target as HTMLElement | null)?.closest('.iwiki-glossary,.doc-glossary-tip')) return;
+  glossaryTip.value = null;
+}
+onMounted(() => { window.addEventListener('scroll', closeTouchGlossary, true); document.addEventListener('pointerdown', closeTouchGlossary); });
+onBeforeUnmount(() => { window.removeEventListener('scroll', closeTouchGlossary, true); document.removeEventListener('pointerdown', closeTouchGlossary); });
 function onDocBodyMouseOver(event: MouseEvent) {
   const el = (event.target as HTMLElement | null)?.closest?.('.iwiki-glossary') as
     | HTMLElement
@@ -2180,6 +2192,7 @@ function formatReadTime(readAt: string): string {
           v-if="isEditorHost"
           ref="editorHostRef"
           class="doc-article__editor-host"
+          @pointerup="onDocTouchGlossary"
           @mouseover="onDocBodyMouseOver"
           @mouseout="onDocBodyMouseOut"
           @mouseleave="scheduleGlossaryHide()"
@@ -2203,7 +2216,8 @@ function formatReadTime(readAt: string): string {
             :data-doc-font="docFont || undefined"
             :data-doc-align="docAlign || undefined"
             @click="onClickDocBody"
-            @mouseover="onDocBodyMouseOver"
+            @pointerup="onDocTouchGlossary"
+          @mouseover="onDocBodyMouseOver"
             @mouseout="onDocBodyMouseOut"
             @mouseleave="scheduleGlossaryHide()"
           >
@@ -3526,4 +3540,6 @@ function formatReadTime(readAt: string): string {
     transition-duration: 0.01ms !important;
   }
 }
+
+@media(max-width:640px){.doc-glossary-tip{max-width:calc(100vw - 16px);box-sizing:border-box}.doc-glossary-tip__link{min-height:44px}}
 </style>

@@ -224,4 +224,6 @@ function formatTime(iso: string) {
   padding-left: 0.7rem;
   border-left: 2px solid var(--iwiki-border-subtle);
 }
+
+@media(hover:none) and (pointer:coarse){.comment-item__actions{opacity:1;flex-wrap:wrap}.comment-item__btn{min-height:44px;min-width:44px}.comment-item__head{flex-wrap:wrap}}
 </style>

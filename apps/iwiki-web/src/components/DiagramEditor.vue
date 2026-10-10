@@ -1437,7 +1437,8 @@ onMounted(() => { if (config.value.nodes.length) void nextTick(fit); });
           @pointerdown="onPointerDown"
           @pointermove="onPointerMove"
           @dblclick="onDoubleClick"
-          @contextmenu="onContextMenu"
+          v-long-press
+      @contextmenu="onContextMenu"
         >
           <DiagramCanvas
             :config="config"
@@ -1951,4 +1952,9 @@ onMounted(() => { if (config.value.nodes.length) void nextTick(fit); });
   padding: .2rem; border: 1px solid var(--iwiki-primary, #2563eb); border-radius: 6px; background: #fff;
   box-shadow: 0 8px 20px rgb(15 23 42 / 18%);
 }
+
+@media(hover:none) and (pointer:coarse){.diagram-editor__float-export{opacity:1;pointer-events:auto}.diagram-editor button{min-height:44px}}
+
+@media(max-width:900px){.diagram-editor:not(.is-readonly){flex-direction:column;min-height:65dvh}.diagram-editor__palette{width:100%;flex:none;max-height:160px;padding:8px;box-sizing:border-box;border-right:0;border-bottom:1px solid #e5e7eb}.diagram-editor__shapes{grid-template-columns:repeat(5,minmax(0,1fr))}.diagram-editor__palette-hint,.diagram-editor__palette-note{display:none}.diagram-editor__main{min-height:45dvh}.diagram-editor__bar{flex-wrap:nowrap;overflow-x:auto;max-width:100%;box-sizing:border-box}.diagram-editor__bar>button{flex:none;white-space:nowrap}.diagram-editor__menu{max-width:calc(100vw - 16px);max-height:70dvh;overflow:auto}.diagram-editor__hint{flex-wrap:wrap}}
+
 </style>

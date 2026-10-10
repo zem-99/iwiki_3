@@ -318,7 +318,7 @@ export function slidesToMarkdown(config: SlidesConfig): string {
   return config.slides
     .map((slide, index) => {
       const texts = slide.elements.filter((el) => el.type === 'text' && elementText(el).trim());
-      const title = elementText(texts[0]!).trim() || `第 ${index + 1} 页`;
+      const title = (texts[0] ? elementText(texts[0]).trim() : '') || `第 ${index + 1} 页`;
       const parts = [`## ${title}`];
       const rest = texts.slice(1).map((el) => elementText(el).trim()).filter(Boolean);
       if (rest.length) parts.push(rest.join('\n'));

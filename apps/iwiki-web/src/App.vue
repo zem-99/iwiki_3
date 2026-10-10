@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import DocumentMoveDialog from '@/components/DocumentMoveDialog.vue';
 import { useRoute } from 'vue-router';
 import { useAppBootstrap } from '@/composables/auth/useAppBootstrap';
 import { isPublicPath, isOAuthCallbackLocation } from '@/composables/auth/oauth-guard';
@@ -44,6 +45,7 @@ async function onRetryBootstrap() {
   </div>
   <div v-else class="sse-ui-root">
     <RouterView />
+    <DocumentMoveDialog />
   </div>
 </template>
 

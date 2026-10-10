@@ -4255,4 +4255,6 @@ onUnmounted(() => {
   .ai-msg__stage { animation: none; }
   .ai-panel *, .ai-float-trigger { transition: none; }
 }
+
+@media(hover:none) and (pointer:coarse){.ai-panel__attachment-x{opacity:1;width:44px;height:44px}.ai-panel__resize{display:none}}
 </style>

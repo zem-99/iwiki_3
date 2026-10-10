@@ -214,7 +214,8 @@ onBeforeUnmount(() => {
                 type="button"
                 class="my-docs__fav-main"
                 @click="openPage(entry.page.spaceId, entry.page.id)"
-                @contextmenu="onPageContextMenu($event, { id: entry.page.id, spaceId: entry.page.spaceId, title: entry.page.title || '无标题文档' })"
+                v-long-press
+      @contextmenu="onPageContextMenu($event, { id: entry.page.id, spaceId: entry.page.spaceId, title: entry.page.title || '无标题文档' })"
               >
                 <span class="my-docs__doc-icon" aria-hidden="true">
                   <svg
@@ -238,6 +239,7 @@ onBeforeUnmount(() => {
                   <small>{{ entry.space.name || spaceLabel(entry.page.spaceId) }}</small>
                 </span>
               </button>
+              <button type="button" class="touch-action-button" :aria-label="`操作：${entry.page.title || '无标题文档'}`" @click.stop="onPageContextMenu($event, { id: entry.page.id, spaceId: entry.page.spaceId, title: entry.page.title || '无标题文档' })">⋯</button>
               <button
                 type="button"
                 class="my-docs__fav-btn"
@@ -256,13 +258,14 @@ onBeforeUnmount(() => {
         <section v-if="recentDocuments.length" class="my-docs__section">
           <h2 class="iwiki-section-label">最近编辑</h2>
           <div class="my-docs__recent-grid">
-            <button
+            <div
               v-for="page in recentDocuments"
               :key="page.id"
-              type="button"
+              role="button" tabindex="0" @keydown.enter.prevent="openPage(page.spaceId, page.id)" @keydown.space.prevent="openPage(page.spaceId, page.id)"
               class="my-docs__recent-card iwiki-surface"
               @click="openPage(page.spaceId, page.id)"
-              @contextmenu="onPageContextMenu($event, { id: page.id, spaceId: page.spaceId, title: page.title || '无标题文档' })"
+              v-long-press
+      @contextmenu="onPageContextMenu($event, { id: page.id, spaceId: page.spaceId, title: page.title || '无标题文档' })"
             >
               <span class="my-docs__doc-icon" aria-hidden="true">
                 <svg
@@ -280,7 +283,7 @@ onBeforeUnmount(() => {
               </span>
               <span class="my-docs__recent-title">{{ page.title || '无标题文档' }}</span>
               <span class="my-docs__recent-meta">{{ spaceLabel(page.spaceId) }} · {{ page.updatedAt }}</span>
-            </button>
+            <button type="button" class="touch-action-button" data-long-press-ignore :aria-label="`操作：${page.title || '无标题文档'}`" @keydown.stop @click.stop="onPageContextMenu($event, { id: page.id, spaceId: page.spaceId, title: page.title || '无标题文档' })">⋯</button></div>
           </div>
         </section>
 
@@ -291,13 +294,14 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="documents.length" class="my-docs__list iwiki-surface">
-            <button
+            <div
               v-for="page in pagedDocuments"
               :key="page.id"
-              type="button"
+              role="button" tabindex="0" @keydown.enter.prevent="openPage(page.spaceId, page.id)" @keydown.space.prevent="openPage(page.spaceId, page.id)"
               class="my-docs__row"
               @click="openPage(page.spaceId, page.id)"
-              @contextmenu="onPageContextMenu($event, { id: page.id, spaceId: page.spaceId, title: page.title || '无标题文档' })"
+              v-long-press
+      @contextmenu="onPageContextMenu($event, { id: page.id, spaceId: page.spaceId, title: page.title || '无标题文档' })"
             >
               <span class="my-docs__doc-icon" aria-hidden="true">
                 <svg
@@ -320,7 +324,7 @@ onBeforeUnmount(() => {
               <span class="my-docs__mode">{{ page.editorMode === 'markdown' ? 'Markdown' : '富文本' }}</span>
               <span class="my-docs__time">{{ page.updatedAt }}</span>
               <span class="my-docs__arrow" aria-hidden="true">→</span>
-            </button>
+            <button type="button" class="touch-action-button" data-long-press-ignore :aria-label="`操作：${page.title || '无标题文档'}`" @keydown.stop @click.stop="onPageContextMenu($event, { id: page.id, spaceId: page.spaceId, title: page.title || '无标题文档' })">⋯</button></div>
           </div>
 
           <div v-else class="my-docs__empty iwiki-surface">
@@ -569,4 +573,6 @@ onBeforeUnmount(() => {
   .my-docs__row { grid-template-columns: auto minmax(0, 1fr) auto; }
   .my-docs__mode, .my-docs__time { display: none; }
 }
+
+@media(max-width:640px){.my-docs__fav-row{flex-wrap:wrap;gap:4px}.my-docs__fav-main{min-width:0;flex:1 1 70%}.my-docs__recent-card{position:relative;padding-right:48px}.my-docs__recent-card .touch-action-button{position:absolute;right:2px;top:4px}.my-docs__row{cursor:pointer}.my-docs__row-main{min-width:0}.my-docs__row .touch-action-button{margin-left:auto}.my-docs__fav-btn{min-height:44px}}
 </style>

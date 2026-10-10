@@ -299,4 +299,6 @@ function leaveFocusMode() {
     display: none;
   }
 }
+
+@media(max-width:900px){.space-catalog{padding:20px 16px;min-width:0}.space-catalog__header{flex-wrap:wrap;gap:12px}.space-catalog__title{overflow-wrap:anywhere}.space-catalog__item{min-height:44px;min-width:0}.space-catalog__item-label{white-space:normal;overflow-wrap:anywhere}}
 </style>

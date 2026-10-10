@@ -277,7 +277,8 @@ async function submitSubSpace() {
       <SlButton @click="goSpaces">返回知识库</SlButton>
     </ResourceNotFound>
   </div>
-  <div v-else-if="space" class="space-view" :class="{ 'space-view--course': isCourseLibrary }" @contextmenu="!isCourseLibrary && onContentContextMenu($event)">
+  <div v-else-if="space" class="space-view" :class="{ 'space-view--course': isCourseLibrary }" v-long-press
+      @contextmenu="!isCourseLibrary && onContentContextMenu($event)">
     <p v-if="contextLoading" class="space-view__hint" role="status">正在确认空间内容…</p>
     <p v-else-if="contextError" class="space-view__hint" role="alert">空间内容加载失败，请刷新重试。</p>
     <div v-else class="space-view__inner">
@@ -526,4 +527,6 @@ async function submitSubSpace() {
   .space-view__header { flex-direction: column; }
   .space-view__item-desc { display: none; }
 }
+
+@media(max-width:900px){.space-view{padding:20px 16px}.space-view__header{flex-wrap:wrap;gap:12px}.space-view__item{min-width:0}.space-view__item-title{overflow-wrap:anywhere}.space-view__item-arrow{opacity:1}.space-view__more{min-height:44px}}
 </style>
