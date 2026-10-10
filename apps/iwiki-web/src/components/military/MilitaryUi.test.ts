@@ -15,6 +15,9 @@ for(const name of ['window','document','navigator','Node','Document','ShadowRoot
   Object.defineProperty(globalThis,name,{value:name==='window'?dom:dom[name as keyof Window],configurable:true});
 const {createApp,h,ref,nextTick}=await import('vue');
 const {createRouter,createMemoryHistory}=await import('vue-router');
+// Download fixtures use synthetic blob URLs. happy-dom otherwise navigates them
+// instead of performing the browser's native file download.
+document.addEventListener('click',event=>{if((event.target as HTMLElement).closest?.('a[download]'))event.preventDefault();});
 const require=createRequire(import.meta.url);
 const bundle=await build({stdin:{contents:"export {default as Practice} from './MilitaryPractice.vue'; export {default as Catalog} from './MilitaryPracticeCatalog.vue'; export {default as Navigation} from './MilitaryNavigation.vue'; export {default as Resources} from './MilitaryResources.vue'; export {default as Preview} from './MilitaryPreview.vue'",resolveDir:resolve('apps/iwiki-web/src/components/military')},bundle:true,write:false,platform:'node',format:'esm',alias:{'@':resolve('apps/iwiki-web/src')},define:{'import.meta.env':'{}'},plugins:[{name:'military-ui',setup(builder){
   builder.onResolve({filter:/^(vue|vue-router)$/},args=>({path:args.path==='vue-router'?import.meta.resolve(args.path):pathToFileURL(require.resolve(args.path)).href,external:true}));
@@ -236,5 +239,36 @@ test('uploaded judgments show true/false radio controls, grade immediately, and 
     assert.match(host.querySelector('[aria-label="答案与解析"]')!.textContent!,/回答正确/);assert.match(host.querySelector('[aria-label="答案与解析"]')!.textContent!,/正确答案：正确/);
     const favorite=host.querySelector('.military-favorite-button') as HTMLButtonElement;assert.equal(favorite.disabled,false);favorite.click();await flush();assert.equal(favorite.getAttribute('aria-pressed'),'true');
     assert.match(host.textContent!,/军理试题（最新版）.docx/);
+  }finally{stop();}
+});
+
+
+test('bookshelves keep every document, accessible cover previews, and owner actions scoped to the right file',async()=>{
+  const files=[
+    {...item,id:'book1',kind:'课件',title:'中国国防课件',originalName:'国防课件.PDF',note:'完整课件说明'},
+    {...item,id:'book2',kind:'课件',title:'战略环境讲义',originalName:'战略环境.pptx',canManage:false},
+    {...item,id:'book3',kind:'真题',title:'期末回忆卷',originalName:'回忆卷.docx',year:2025},
+    {...item,id:'book4',kind:'复习笔记',title:'重点知识复习',originalName:'复习笔记.pdf',canManage:false},
+    {...item,id:'book5',kind:'其他资料',title:'军理学习补充资料',originalName:'学习资料.doc',previewable:false},
+  ] as MilitaryResource[];
+  const requested:string[]=[];
+  const{host,stop}=await mount(ui.Resources,{accountId:'book-reader',selection:{section:'resources',group:'ch1',scope:'all',kind:''},client:client({listResources:async()=>files,file:async(id)=>{requested.push(id);return new Blob(['pdf'],{type:'application/pdf'});}})});
+  try{
+    assert.equal(host.querySelectorAll('.military-book').length,5);
+    for(const kind of ['课件','真题','复习笔记','其他资料'])assert.ok(host.querySelector(`[aria-label="${kind}书架"]`));
+    const readOnly=host.querySelector('[data-resource-id="book2"]')!;
+    assert.equal(Array.from(readOnly.querySelectorAll('button')).filter(b=>['编辑','移除'].includes(b.textContent!.trim())).length,0);
+    assert.equal(readOnly.querySelector('.military-book__format')!.textContent,'PPTX');
+    const book=host.querySelector('[data-resource-id="book1"]')!;
+    assert.equal(book.querySelector('.military-book__format')!.textContent,'PDF');
+    const cover=book.querySelector('.military-book__cover') as HTMLButtonElement;
+    assert.match(cover.getAttribute('aria-label')!,/预览.*中国国防课件/);cover.click();await flush();
+    const dialog=document.querySelector('[aria-labelledby="military-preview-title"]')!;
+    assert.equal(dialog.querySelector('h2')!.textContent,'中国国防课件');assert.match(dialog.textContent!,/完整课件说明/);assert.ok(requested.includes('book1'));
+    button(dialog,'关闭').click();await flush();assert.equal(document.querySelector('[aria-labelledby="military-preview-title"]'),null);
+    button(host.querySelector('[data-resource-id="book3"]')!,'编辑').click();await flush();
+    assert.equal((document.querySelector('[aria-label="资料标题"]') as HTMLInputElement).value,'期末回忆卷');button(document.body,'取消').click();await flush();
+    (host.querySelector('[data-resource-id="book5"] .military-book__cover') as HTMLButtonElement).click();await flush();
+    assert.equal(document.querySelector('#military-preview-title')!.textContent,'军理学习补充资料');assert.ok(button(document.querySelector('.military-preview')!,'下载原文件'));
   }finally{stop();}
 });
