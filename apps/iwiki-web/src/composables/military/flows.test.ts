@@ -7,6 +7,18 @@ import { useMilitaryPractice } from './useMilitaryPractice';
 import { useMilitaryResources } from './useMilitaryResources';
 import type { MilitaryClient, MilitaryResource } from '../../types/military';
 
+class TestFile extends Blob {
+  name: string;
+  lastModified: number;
+
+  constructor(parts: BlobPart[], name: string, options: { type?: string; lastModified?: number } = {}) {
+    super(parts, options);
+    this.name = name;
+    this.lastModified = options.lastModified ?? Date.now();
+  }
+}
+globalThis.File = TestFile as unknown as typeof File;
+
 const flush = async () => { await new Promise(resolve => setImmediate(resolve)); await nextTick(); };
 const memory = () => { const map = new Map<string,string>(); return { getItem: (key:string) => map.get(key) ?? null, setItem: (key:string,value:string) => { map.set(key,value); } }; };
 const resource:MilitaryResource = { id:'r1',title:'复习提纲',kind:'复习笔记',year:2026,note:'第一章',originalName:'notes.pdf',mime:'application/pdf',sizeBytes:50,authorId:'alice',authorName:'Alice',createdAt:'2026-10-08T08:00:00Z',updatedAt:'2026-10-08T08:00:00Z',version:1,canManage:true,previewable:true };

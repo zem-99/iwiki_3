@@ -51,6 +51,10 @@ const router = createRouter({
       },
     },
     {
+      path: '/academy',
+      redirect: () => ({ path: HOME_PATH }),
+    },
+    {
       path: '/',
       component: () => import('@/layouts/WikiLayout.vue'),
       children: [

@@ -11,7 +11,7 @@ import { useStartNewDocument } from '@/composables/wiki/useStartNewDocument';
 import { useUserAvatar } from '@/composables/useUserAvatar';
 import CourseBrand from '@/components/course-resources/CourseBrand.vue';
 
-const props = defineProps<{ showSidebarToggle?: boolean; courseRootSpaceId?: string; businessShell?: boolean; organizationShell?: boolean; militaryShell?: boolean }>();
+const props = defineProps<{ showSidebarToggle?: boolean; courseRootSpaceId?: string; businessShell?: boolean; organizationShell?: boolean; militaryShell?: boolean; topicTitle?: string; topicNavigation?: { id: string; label: string } }>();
 
 const route = useRoute();
 const router = useRouter();
@@ -239,8 +239,8 @@ function logout() {
         v-if="props.showSidebarToggle"
         type="button"
         class="wiki-header__icon-btn wiki-header__sidebar-btn"
-        :aria-label="militaryShell ? '打开军理导航' : organizationShell ? '打开组织工作导航' : businessShell ? '打开课程导航' : '打开文档目录'"
-        :aria-controls="militaryShell ? 'military-navigation' : organizationShell ? 'organization-navigation' : businessShell ? 'course-navigation' : undefined"
+        :aria-label="topicNavigation?.label || (militaryShell ? '打开军理导航' : organizationShell ? '打开组织工作导航' : businessShell ? '打开课程导航' : '打开文档目录')"
+        :aria-controls="topicNavigation?.id || (militaryShell ? 'military-navigation' : organizationShell ? 'organization-navigation' : businessShell ? 'course-navigation' : undefined)"
         :aria-expanded="ui.sidebarMobileOpen"
         @click="ui.toggleSidebarMobile()"
       >
@@ -278,7 +278,7 @@ function logout() {
       <h1 v-if="showBack" class="wiki-header__mobile-title" :title="mobileTitle">{{ mobileTitle }}</h1>
 
       <!-- 面包屑：空间段用书本图标、文档段用文档图标，避免同名空间/文档混淆 -->
-      <nav v-if="showCrumbs" class="wiki-header__crumbs" aria-label="位置">
+      <nav v-if="showCrumbs && !topicTitle" class="wiki-header__crumbs" aria-label="位置">
         <template v-for="(crumb, idx) in visibleCrumbs" :key="`${crumb.kind}-${idx}`">
           <span v-if="idx > 0" class="wiki-header__crumb-sep">/</span>
           <span v-if="crumb.kind === 'ellipsis'" class="wiki-header__crumb-ellipsis">…</span>
@@ -340,7 +340,7 @@ function logout() {
           </span>
         </template>
       </nav>
-      <h1 v-else class="wiki-header__plain-title">{{ plainTitle }}</h1>
+      <h1 v-else class="wiki-header__plain-title">{{ topicTitle || plainTitle }}</h1>
       </template>
 
       <div class="wiki-header__actions">
@@ -374,7 +374,7 @@ function logout() {
         <EditRequestButton v-else-if="page && route.name !== 'page'" :page="page" />
 
         <button
-          v-if="canCreateHere && !businessShell"
+          v-if="canCreateHere && !businessShell && !topicNavigation"
           type="button"
           class="wiki-header__new"
           @click="startNewDocument()"

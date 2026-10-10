@@ -32,7 +32,8 @@ function warmIntent() { warmCourseDocumentView(); props.warm?.(); }
   <component :is="href ? 'a' : 'button'" :href="href" :type="href ? undefined : 'button'"
     class="course-card" @click="openCourse($event)" @mouseenter="warmIntent" @focusin="warmIntent">
     <img v-if="course.coverUrl && !imageFailed" :src="course.coverUrl" alt="" class="course-card__image" @error="imageFailed = true" />
-    <span class="course-card__name">{{ course.name }}</span>
+    <span v-else class="course-card__symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h6a3 3 0 0 1 3 3v13a4 4 0 0 0-4-3H4V5Zm9 3a3 3 0 0 1 3-3h5v13h-4a4 4 0 0 0-4 3" /></svg></span>
+    <span class="course-card__name">{{ course.name }}</span><span class="course-card__arrow" aria-hidden="true">→</span>
   </component>
 </template>
 
@@ -40,4 +41,12 @@ function warmIntent() { warmCourseDocumentView(); props.warm?.(); }
 .course-card { box-sizing: border-box; display: flex; align-items: center; gap: 11px; min-width: 0; min-height: 98px; padding: 17px; border: 1px solid #e5eaf3; border-radius: 7px; background: #fff; text-align: left; text-decoration: none; color: #566d8e; cursor: pointer; font: inherit; transition: border-color .15s,background .15s; }.course-card:hover { border-color: #b8ccef; background: #fafcff; }.course-card:focus-visible { outline: 2px solid #789de9; outline-offset: 4px; }.course-card__image { flex: none; width: 42px; height: 42px; object-fit: contain; border-radius: 7px; }.course-card__name { font-size: 15px; font-weight: 600; line-height: 1.8; overflow-wrap: anywhere; }
 @media(max-width:600px) { .course-card { min-height: 88px; padding: 16px; } }
 @media(prefers-reduced-motion:reduce) { .course-card { transition: none; } }
+.course-card { padding: 22px; border-radius: 12px; border-color: #e2e9f2; gap: 18px; }
+.course-card:hover { background: #fff; border-color: #9eb9e0; box-shadow: 0 5px 18px rgb(47 77 119 / 6%); }
+.course-card__symbol { display: grid; place-items: center; flex: 0 0 48px; height: 48px; border-radius: 11px; color: var(--course-topic-blue); background: #edf3fd; }
+.course-card__symbol svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.course-card__image { width: 48px; height: 48px; border-radius: 11px; }
+.course-card__name { flex: 1; color: #314563; font-size: 16px; line-height: 1.5; }
+.course-card__arrow { color: #7e9dc8; font-size: 20px; }
+@media(max-width:680px) { .course-card { padding: 16px 13px; gap: 12px; } .course-card__symbol { flex-basis: 38px; height: 38px; } .course-card__symbol svg { width: 20px; height: 20px; } .course-card__image { width: 38px; height: 38px; } .course-card__name { font-size: 14px; } .course-card__arrow { display: none; } }
 </style>

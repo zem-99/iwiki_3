@@ -3,6 +3,16 @@ import type { Page, QaQuestion } from '../types.js';
 import { canViewPage, getGrantedPageIds, getSpaceRow, mapPage, mapSpace, sanitizeUserName } from './permission.js';
 import { listCommentReplies } from './page-comments.js';
 import { listTopicQuestions, listTopicReplies } from './topic-discussions.js';
+import { QA_CURATION } from './qa-curation.js';
+
+const importPrefix = 'qimp-94b7a65b8ee7089b-';
+const classifications = new Map<string, { theme: string; group: string }>(QA_CURATION.records.map(row => [importPrefix + row.id, { theme: row.theme, group: row.group }]));
+export function validQaDirectorySelector(kind: 'theme'|'group'|'scene', value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  if (!value || (kind === 'group' && value === 'uncategorized')) return true;
+  const rows = kind === 'theme' ? QA_CURATION.themes : kind === 'group' ? QA_CURATION.groups : QA_CURATION.scenes;
+  return rows.some(row => row.id === value);
+}
 
 export const QA_QUESTION_LIMIT = 100;
 interface NativeQuestionRow {
@@ -45,6 +55,7 @@ export function listQaQuestions(viewerId: string, role?: string, window = QA_QUE
       createdAt: question.created_at,
       replyCount: replies.length,
       replies: replies.map(reply => ({ ...reply, userId:'', avatarUrl:undefined })),
+      classification: classifications.get(question.id),
     });
     // Limit after visibility filtering so hidden questions cannot starve the result.
     if (native.length >= window) break;
@@ -67,10 +78,35 @@ export function listQaQuestions(viewerId: string, role?: string, window = QA_QUE
 /** Search/pagination run after live visibility checks, including total counts. */
 export function queryQaQuestions(viewerId: string, role: string | undefined, options: {
   q: string; offset: number; limit: number; status: 'all'|'open'|'answered';
+  theme?: string; group?: string; scene?: string;
 }) {
   const search=options.q.trim().toLocaleLowerCase();
-  const rows=listQaQuestions(viewerId,role,2147483647).filter(question =>
+  const accessible=listQaQuestions(viewerId,role,2147483647);
+  const candidates=accessible.filter(question =>
     (!search || `${question.content} ${question.title} ${question.quote}`.toLocaleLowerCase().includes(search))
     && (options.status==='all' || (options.status==='answered' ? question.replyCount>0 : question.replyCount===0)));
-  return {questions:rows.slice(options.offset,options.offset+options.limit),total:rows.length,offset:options.offset,limit:options.limit};
+  const scene=QA_CURATION.scenes.find(row=>row.id===options.scene);
+  const matches=(theme: string|undefined, group: string|undefined) =>
+    (!options.theme || theme===options.theme)
+    && (!options.group || (options.group==='uncategorized' ? !group : group===options.group))
+    && (!scene || (scene.groups as readonly string[]).includes(group ?? ''));
+  const rows=candidates.filter(question=>matches(question.classification?.theme,question.classification?.group));
+  const visibleById=new Map(accessible.map(question=>[question.id,question]));
+  const guides=QA_CURATION.guides.filter(guide=>
+    guide.sourceIds.every(id=>visibleById.has(importPrefix+id))
+    && (!options.theme || guide.theme===options.theme)
+    && (!options.group || guide.group===options.group)
+    && (!scene || (scene.guides as readonly string[]).includes(guide.id))
+    && (!search || `${guide.title} ${guide.summary} ${guide.aliases}`.toLocaleLowerCase().includes(search)
+      || guide.sourceIds.some(id=>candidates.some(q=>q.id===importPrefix+id)))
+    && (options.status==='all' || guide.sourceIds.some(id=>candidates.some(q=>q.id===importPrefix+id)))
+  ).map(guide=>({id:guide.id,title:guide.title,theme:guide.theme,group:guide.group,summary:guide.summary,steps:guide.steps,
+    sources:guide.sourceIds.map(id=>{const q=visibleById.get(importPrefix+id)!;return {id:q.id,title:q.content,href:q.href};})}));
+  const directory={
+    themes:QA_CURATION.themes.map(row=>({...row,count:candidates.filter(q=>q.classification?.theme===row.id).length})),
+    groups:QA_CURATION.groups.map(row=>({...row,count:candidates.filter(q=>q.classification?.group===row.id).length})),
+    scenes:QA_CURATION.scenes.map(row=>({...row,count:candidates.filter(q=>(row.groups as readonly string[]).includes(q.classification?.group ?? '')).length})),
+    uncategorized:candidates.filter(q=>!q.classification).length,
+  };
+  return {questions:rows.slice(options.offset,options.offset+options.limit),total:rows.length,offset:options.offset,limit:options.limit,directory,guides};
 }

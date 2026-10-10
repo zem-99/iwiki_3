@@ -2,7 +2,6 @@
 import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useWikiStore, type WikiPage } from '@/stores/wiki';
-import GrowthNavigation from '@/components/growth/GrowthNavigation.vue';
 import GrowthExperienceView from '@/views/GrowthExperienceView.vue';
 import { loadGrowthExperience } from '@/utils/growth-home';
 import { api } from '@/services/api';
@@ -34,7 +33,6 @@ onBeforeUnmount(() => { version++; });
 
 <template>
   <div class="growth-home">
-    <GrowthNavigation />
     <GrowthExperienceView :pages="pages" :loading="loading" :error="error" @retry="load" />
   </div>
 </template>

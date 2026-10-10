@@ -66,8 +66,8 @@ function topicLabel(page: WikiPage) {
     <div class="experience-view__inner">
       <header class="experience-hero">
         <div>
-          <p class="iwiki-eyebrow">同学们走过的路</p>
-          <h1 class="iwiki-page-title">学生成长经验库</h1>
+          <p class="iwiki-eyebrow">GROWTH &amp; STORIES</p>
+          <h1 class="iwiki-page-title">{{ activeTab === 'guides' ? '成长经验' : '精华帖子' }}</h1>
           <p class="experience-hero__desc">按主题阅读整理后的指南，也可以回到精华帖子查看完整经验。</p>
         </div>
       </header>
@@ -170,54 +170,51 @@ function topicLabel(page: WikiPage) {
 </template>
 
 <style scoped>
-.experience-view { background: var(--iwiki-card); }
-.experience-view__inner { width: 100%; max-width: 68rem; margin: 0 auto; padding: 2rem 2rem 4rem; }
-.experience-view__hint { color: var(--iwiki-muted-fg); font-size: .875rem; }
-.experience-hero { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0 1.75rem; }
-.experience-hero__desc { margin: .55rem 0 0; color: var(--iwiki-muted-fg); font-size: .9rem; line-height: 1.65; }
-.experience-section__head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
-.experience-section__head h2 { margin: 0; color: var(--iwiki-fg); font-size: 1.25rem; }
-.experience-section__head p { margin: .4rem 0 0; color: var(--iwiki-muted-fg); font-size: .85rem; }
-.experience-section__head > span { color: var(--iwiki-muted-fg); font-size: .75rem; }
-.guide-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.35rem; width: min(100%, 52rem); }
-.guide-card { --guide-color: #3370ff; --guide-bg: #eef5ff; display: flex; min-height: 18rem; flex-direction: column; align-items: flex-start; padding: 1.75rem 1.6rem 1.45rem; border: 1px solid color-mix(in srgb, var(--guide-color) 26%, #e4e9f0); border-radius: 1rem; background: var(--guide-bg); text-align: left; font: inherit; text-decoration: none; cursor: pointer; transition: transform .18s ease, box-shadow .18s ease, background-color .18s ease; }
-.guide-card:hover:not(.guide-card--pending) { transform: translateY(-2px); box-shadow: 0 10px 25px rgb(15 23 42 / 8%); }
-.guide-card--green { --guide-color: #00a87b; --guide-bg: #effbf7; }
-.guide-card--orange { --guide-color: #ef6c2c; --guide-bg: #fff6ef; }
-.guide-card--violet { --guide-color: #8658e8; --guide-bg: #f7f2ff; }
-.guide-card--pending { cursor: default; opacity: .68; }
-.guide-card:focus-visible, .guide-card__additional a:focus-visible, .featured-list button:focus-visible, .featured-filters button:focus-visible { outline: 2px solid var(--iwiki-primary); outline-offset: 4px; }
+.experience-view { background: #fff; font-family: var(--course-topic-font); color: var(--course-topic-ink); }
+.experience-view__inner { box-sizing: border-box; width: 100%; max-width: 1080px; margin: 0 auto; padding: 48px clamp(24px,5vw,68px) 64px; }
+.experience-hero { margin-bottom: 30px; }
+.experience-hero .iwiki-eyebrow { margin: 0; color: #8399ba; font-size: 10px; letter-spacing: .15em; font-style: normal; }
+.experience-hero .iwiki-page-title { margin: 12px 0; color: var(--course-topic-ink); font-size: 32px; line-height: 1.5; font-weight: 750; letter-spacing: -.03em; font-style: normal; }
+.experience-hero__desc { margin: 0; color: #7b8aa0; font-size: 13px; line-height: 1.8; }
+.experience-section__head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 18px; }
+.experience-section__head h2 { font-size: 16px; font-weight: 600; margin: 0; color: #314563; }
+.experience-section__head p { margin: 6px 0 0; color: #73839a; font-size: 12px; line-height: 1.75; }
+.experience-section__head > span { white-space: nowrap; color: #8490a3; font-size: 11px; }
+.guide-grid { display: flex; flex-direction: column; gap: 12px; }
+.guide-card { display: grid; grid-template-columns: 48px minmax(0,1fr) 20px; column-gap: 18px; padding: 22px; border: 1px solid #e2e9f2; border-radius: 12px; background: #fff; text-align: left; font: inherit; text-decoration: none; transition: border-color .16s, box-shadow .16s; }
+.guide-card:hover:not(.guide-card--pending) { border-color: #9eb9e0; box-shadow: 0 5px 18px rgb(47 77 119 / 6%); }
+.guide-card--pending { color: #8490a3; }
+.guide-card__icon { display: grid; place-items: center; grid-row: 1/4; align-self: center; width: 48px; height: 48px; border-radius: 11px; color: var(--course-topic-blue); background: #edf3fd; }
+.guide-card__icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.guide-card__title { grid-column: 2; color: #314563; font-size: 16px; font-weight: 650; line-height: 1.5; }
+.guide-card__desc { grid-column: 2; margin: 8px 0; color: #73839a; font-size: 12px; line-height: 1.75; }
+.guide-card__topics { grid-column: 2; color: #91a0b4; font-size: 10px; line-height: 1.7; }
+.guide-card__action { grid-column: 3; grid-row: 1/4; align-self: center; color: #7e9dc8; font-size: 0; }
+.guide-card__action > span { font-size: 20px; }
+.guide-card--pending .guide-card__action { grid-column: 2; grid-row: auto; font-size: 10px; margin-top: 6px; }
 .guide-card__additional { display: grid; gap: 8px; padding: 12px 4px 0; }
-.guide-card__additional a { color: var(--iwiki-primary); font-size: 13px; }
+.guide-card__additional a { color: var(--course-topic-blue); font-size: 12px; }
+.experience-note { display: flex; flex-direction: column; gap: 6px; margin-top: 24px; padding: 18px 22px; border: 1px solid var(--course-topic-line); border-radius: 12px; background: var(--course-topic-wash); font-size: 12px; line-height: 1.8; }
+.experience-note strong { color: #314563; font-weight: 600; }
+.experience-note span, .experience-view__hint { color: #8490a3; font-size: 12px; line-height: 1.8; }
 .experience-view__error { color: #a24825; font-size: 13px; line-height: 1.6; }
-.experience-view__error button { color: var(--iwiki-primary); border: 0; background: transparent; text-decoration: underline; cursor: pointer; font: inherit; }
-.guide-card__icon { display: grid; width: 3.75rem; height: 3.75rem; margin-bottom: 1.25rem; place-items: center; border-radius: 50%; color: var(--guide-color); background: #fff; }
-.guide-card__icon svg { width: 2.15rem; height: 2.15rem; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
-.guide-card__title { color: var(--iwiki-fg); font-size: 1.55rem; font-weight: 700; letter-spacing: -.02em; }
-.guide-card__desc { margin-top: .75rem; color: var(--iwiki-fg-secondary); font-size: .96rem; line-height: 1.7; }
-.guide-card__topics { margin-top: .35rem; color: var(--iwiki-muted-fg); font-size: .88rem; line-height: 1.6; }
-.guide-card__action { display: flex; width: 100%; justify-content: space-between; margin-top: auto; padding-top: 1.25rem; color: var(--guide-color); font-size: .95rem; font-weight: 600; }
-.experience-note { display: flex; width: min(100%, 52rem); flex-direction: column; gap: .3rem; margin-top: 1.35rem; padding: 1rem 1.35rem; border: 1px solid var(--iwiki-border-subtle); border-radius: .8rem; background: var(--iwiki-muted); color: var(--iwiki-fg); font-size: .9rem; }
-.experience-note span { color: var(--iwiki-muted-fg); }
-.featured-tools { display: flex; flex-direction: column; gap: .85rem; margin-bottom: 1rem; }
-.featured-search { display: flex; align-items: center; gap: .55rem; padding: .65rem .8rem; border: 1px solid var(--iwiki-border); border-radius: .6rem; color: var(--iwiki-muted-fg); }
-.featured-search:focus-within { border-color: var(--iwiki-primary); box-shadow: 0 0 0 2px var(--iwiki-primary-shadow); }
-.featured-search input { width: 100%; border: 0; outline: 0; background: transparent; color: var(--iwiki-fg); font: inherit; font-size: .85rem; }
-.featured-filters { display: flex; flex-wrap: wrap; gap: .4rem; }
-.featured-filters button { padding: .35rem .75rem; border: 0; border-radius: 999px; background: var(--iwiki-muted); color: var(--iwiki-muted-fg); font: inherit; font-size: .75rem; cursor: pointer; }
-.featured-filters button.active { background: color-mix(in srgb, var(--iwiki-primary) 12%, transparent); color: var(--iwiki-primary); font-weight: 600; }
-.featured-list { display: flex; flex-direction: column; gap: .55rem; }
-.featured-list button { display: flex; align-items: center; justify-content: space-between; padding: .95rem 1rem; border: 1px solid var(--iwiki-border-subtle); border-radius: .65rem; background: var(--iwiki-card); color: var(--iwiki-primary); text-align: left; font: inherit; cursor: pointer; }
-.featured-list button:hover { border-color: var(--iwiki-primary); }
-.featured-list button > span:first-child { display: flex; min-width: 0; flex-direction: column; gap: .3rem; }
-.featured-list strong { overflow: hidden; color: var(--iwiki-fg); font-size: .88rem; text-overflow: ellipsis; white-space: nowrap; }
-.featured-list small { color: var(--iwiki-muted-fg); font-size: .72rem; }
-.featured-list__target { display: inline-flex; align-items: center; gap: .35rem; flex-shrink: 0; font-size: .75rem; }
-.featured-empty { display: flex; min-height: 12rem; flex-direction: column; align-items: center; justify-content: center; gap: .4rem; border: 1px dashed var(--iwiki-border); border-radius: .75rem; color: var(--iwiki-fg); text-align: center; }
-.featured-empty span { max-width: 28rem; color: var(--iwiki-muted-fg); font-size: .8rem; line-height: 1.6; }
-@media (max-width: 700px) {
-  .experience-view__inner { padding: 1.5rem 1rem 2.5rem; }
-  .guide-grid { grid-template-columns: 1fr; }
-  .guide-card { min-height: 18rem; padding: 1.4rem; }
-}
+.experience-view__error button { color: var(--course-topic-blue); border: 0; background: transparent; text-decoration: underline; cursor: pointer; font: inherit; }
+.featured-tools { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; }
+.featured-search { display: flex; align-items: center; gap: 10px; width: min(410px,100%); box-sizing: border-box; padding: 11px 14px; border: 1px solid #e0e7f1; border-radius: 9px; background: #fff; color: #8a9bb3; }
+.featured-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--course-topic-ink); font: inherit; font-size: 12px; }
+.featured-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.featured-filters button { padding: 6px 12px; border: 0; border-radius: 6px; background: var(--course-topic-wash); color: #8490a3; font: inherit; font-size: 12px; cursor: pointer; }
+.featured-filters button.active { background: #edf3fd; color: var(--course-topic-blue); }
+.featured-list { display: flex; flex-direction: column; gap: 12px; }
+.featured-list button { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 22px; border: 1px solid #e2e9f2; border-radius: 12px; background: #fff; text-align: left; font: inherit; cursor: pointer; }
+.featured-list button:hover { border-color: #9eb9e0; }
+.featured-list button > span:first-child { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
+.featured-list strong { color: #314563; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+.featured-list small { color: #91a0b4; font-size: 10px; }
+.featured-list__target { display: inline-flex; gap: 8px; flex-shrink: 0; color: #7e9dc8; font-size: 11px; }
+.featured-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 48px 20px; border: 1px solid var(--course-topic-line); border-radius: 12px; background: var(--course-topic-wash); color: #314563; text-align: center; font-size: 14px; }
+.featured-empty span { max-width: 28rem; color: #8490a3; font-size: 12px; line-height: 1.8; }
+.experience-view :focus-visible { outline: 2px solid var(--course-topic-blue); outline-offset: 3px; }
+@media(max-width:680px) { .experience-view__inner { padding: 26px 18px 40px; } .experience-hero .iwiki-page-title { font-size: 27px; } .guide-card { padding: 16px 13px; gap: 0 12px; grid-template-columns: 38px minmax(0,1fr); } .guide-card__icon { width: 38px; height: 38px; } .guide-card__icon svg { width: 20px; height: 20px; } .guide-card__title,.featured-list strong { font-size: 14px; } .guide-card__action { display: none; } .guide-card--pending .guide-card__action { display: block; } .featured-list button { padding: 16px 13px; } .featured-list__target { font-size: 0; } .featured-list__target span { font-size: 18px; } }
+@media(prefers-reduced-motion:reduce) { .guide-card { transition: none; } }
 </style>
