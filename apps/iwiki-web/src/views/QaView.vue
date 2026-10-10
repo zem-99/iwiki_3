@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue';
+import { qaSearchText } from '@/utils/qa-search';
+import { useRoute } from 'vue-router';
 import { api } from '@/services/api';
 import type { QaQuestion } from '@/types/qa';
+const route = useRoute();
 const questions = ref<QaQuestion[]>([]);
-const loading = ref(false), error = ref(''), search = ref('');
+const loading = ref(false), error = ref(''), search = ref(typeof route.query.q === 'string' ? qaSearchText(route.query.q) : '');
 const filter = ref<'all'|'open'|'answered'>('all');
 const expanded = ref(''), draft = ref(''), sending = ref(false);
 const visible=questions, total=ref(0), offset=ref(0), pageSize=20;
@@ -14,6 +17,7 @@ async function load() {
     const result=await api.getQaQuestions({q:search.value,status:filter.value,limit:pageSize,offset:offset.value});
     if(current!==version)return;
     questions.value=result.questions;total.value=result.total??result.questions.length;
+    if (typeof route.query.question === 'string' && result.questions.some(q => q.id === route.query.question)) expanded.value = route.query.question;
   } catch(e) { if(current===version)error.value=e instanceof Error?e.message:'加载失败，请重试'; }
   finally { if(current===version)loading.value=false; }
 }

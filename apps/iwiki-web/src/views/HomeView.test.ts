@@ -20,7 +20,7 @@ const { compileScript, parse } = await import('@vue/compiler-sfc');
 
 const bundle = await build({
   stdin: {
-    contents: "export { default } from './HomeView.vue'; export { useWikiStore } from '@/stores/wiki'; export { default as productRouter } from '@/router';",
+    contents: "export { default } from './HomeView.vue'; export { useWikiStore } from '@/stores/wiki'; export { default as productRouter } from '@/router'; export { api } from '@/services/api'; export { organizationApi } from '@/services/organization-work/api';",
     resolveDir: resolve('apps/iwiki-web/src/views'),
   },
   bundle: true,
@@ -59,6 +59,8 @@ const portalModule = await import('data:text/javascript;base64,' + Buffer.from(b
 const HomeView = portalModule.default;
 const useWikiStore = portalModule.useWikiStore;
 const productRouter = portalModule.productRouter;
+const api = portalModule.api;
+const organizationApi = portalModule.organizationApi;
 
 const routes = [
   { path: '/home', name: 'home', component: { render: () => null } },
@@ -77,7 +79,7 @@ const routes = [
   { path: '/growth/career', name: 'career', component: { render: () => null } },
 ];
 
-async function mountHome() {
+async function mountHome(questionContent = '如何复习数据结构？', organizationAllowed = true) {
   const router = createRouter({ history: createMemoryHistory(), routes });
   await router.push('/home');
   const pinia = createPinia();
@@ -91,6 +93,11 @@ async function mountHome() {
     id: 'doc-1', spaceId: 'personal', parentId: null, title: '编译原理总结', content: '', updatedAt: '2026-10-09',
     editor: '林同学', editorId: 'user-1', visibility: 'private', allowedUserIds: [], viewCount: 3,
   }];
+  api.getCourseContext = async () => ({ library: { id: 'library-1', rootSpaceId: 'course-root', gradeSpaceIds: { '大一': 'grade-1', '大二': 'grade-2', '大三': 'grade-3' }, enabled: true } });
+  api.listSpaceDocuments = async () => ({ documents: [{ id: 'public-1', spaceId: 'course-root', title: '数据结构资料', updatedAt: '2026-10-09', published: true }] });
+  api.getQaQuestions = async () => ({ questions: [{ id: 'q-1', content: questionContent, href: '/space/course-root/page/public-1', createdAt: '2026-10-09', authorName: '同学', replyCount: 0, replies: [] }] });
+  organizationApi.access = async () => ({ allowed: organizationAllowed, canManage: false });
+  organizationApi.items = async () => [{ id: 'org-1', section: 'plans', title: '迎新活动策划', updatedAt: '2026-10-08' }];
   let loadCount = 0;
   (wiki as any).loadMyDocuments = async () => {
     loadCount += 1;
@@ -117,7 +124,7 @@ async function mountHome() {
   };
 }
 
-test('portal home leads with the military banner and renders the new campus hero', async () => {
+test('portal home retains military and restores the latest motion hero', async () => {
   const page = await mountHome();
   try {
     assert.match(page.host.textContent!, /软件改变世界/);
@@ -128,8 +135,8 @@ test('portal home leads with the military banner and renders the new campus hero
     assert.equal(banner.getAttribute('href'), '/military');
     assert.ok(directory, 'knowledge directory must be present');
     assert.ok((banner.compareDocumentPosition(directory) & Node.DOCUMENT_POSITION_FOLLOWING), 'banner must precede the knowledge directory');
-    const hero = page.host.querySelector('[data-hero-scene]');
-    assert.match(hero?.getAttribute('style') ?? '', /hero-campus-scene\.webp/);
+    assert.ok(page.host.querySelector('[data-hero-orbit]'), 'latest metal orbit is present');
+    assert.equal(page.host.querySelector('[data-hero-scene]'), null, 'older campus overlay is removed');
   } finally {
     page.stop();
   }
@@ -192,4 +199,92 @@ test('academy is an alias for the production home route', async () => {
   const academy = productRouter.options.routes.find((route: RouteRecordRaw) => route.path === '/academy');
   assert.ok(academy?.redirect, 'academy route must redirect');
   assert.deepEqual(academy.redirect({ path: '/academy' } as any), { path: '/home' });
+});
+
+
+test('knowledge panels expand on hover, show real content, and collapse with Escape', async () => {
+  const page = await mountHome();
+  try {
+    const course = page.host.querySelector('[data-section-entry].portal-space--courses')!;
+    course.dispatchEvent(new dom.Event('pointerenter'));
+    await new Promise(resolve => setTimeout(resolve, 150));
+    await nextTick();
+    assert.equal(course.querySelector('button')?.getAttribute('aria-expanded'), 'true');
+    assert.ok(course.classList.contains('is-expanded'));
+    assert.match(course.textContent!, /数据结构资料/);
+    const board = page.host.querySelector('.portal-spaces')!;
+    board.dispatchEvent(new dom.KeyboardEvent('keydown', {key:'Escape',bubbles:true}));
+    await nextTick();
+    assert.equal(course.querySelector('button')?.getAttribute('aria-expanded'), 'false');
+  } finally { page.stop(); }
+});
+
+test('four directories retain fourteen secondary entries and link to distinct real destinations', async () => {
+  const page = await mountHome();
+  try {
+    assert.equal(page.host.querySelectorAll('.portal-space__tags li').length, 14);
+    const byLabel = (label: string) => [...page.host.querySelectorAll('.portal-space__tags a')].find(a => a.textContent === label)?.getAttribute('href');
+    assert.equal(byLabel('研究方向'), '/research#/directions');
+    assert.equal(byLabel('导师'), '/research#/teachers');
+    assert.equal(byLabel('组会橱窗'), '/research#/meetings');
+    assert.equal(byLabel('大一'), '/space/grade-1');
+    assert.equal(byLabel('大二'), '/space/grade-2');
+    assert.equal(byLabel('大三'), '/space/grade-3');
+    assert.equal(byLabel('活动策划'), '/student-work?section=plans');
+    assert.match(page.host.querySelector('.portal-secondary')?.textContent ?? '', /最近维护/);
+    assert.match(page.host.querySelector('.portal-secondary')?.textContent ?? '', /如何复习数据结构/);
+  } finally { page.stop(); }
+});
+
+test('touch only expands on explicit tap and switching cards keeps a single expanded panel', async () => {
+  const page = await mountHome();
+  try {
+    const cards = [...page.host.querySelectorAll('[data-section-entry]')];
+    const touch = new dom.Event('pointerenter');
+    Object.defineProperty(touch, 'pointerType', { value: 'touch' });
+    cards[0]!.dispatchEvent(touch);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    await nextTick();
+    assert.equal(page.host.querySelectorAll('.is-expanded').length, 0);
+    (cards[0]!.querySelector('button') as any).click(); await nextTick();
+    assert.equal(cards[0]!.querySelector('button')?.getAttribute('aria-expanded'), 'true');
+    (cards[1]!.querySelector('button') as any).click(); await nextTick();
+    assert.equal(page.host.querySelectorAll('.is-expanded').length, 1);
+    assert.equal(cards[0]!.querySelector('button')?.getAttribute('aria-expanded'), 'false');
+    (cards[1]!.querySelector('button') as any).click(); await nextTick();
+    assert.equal(page.host.querySelectorAll('.is-expanded').length, 0);
+  } finally { page.stop(); }
+});
+
+
+test('long homepage questions respect the QA search limit while keeping the question identity', async () => {
+  const page = await mountHome('问'.repeat(700));
+  try {
+    const link = page.host.querySelector('[aria-labelledby="portal-qa-title"] .portal-updates a');
+    assert.ok(link);
+    const target = new URL(link.getAttribute('href')!, 'https://iwiki.example');
+    assert.equal(target.searchParams.get('question'), 'q-1');
+    assert.equal(target.searchParams.get('q')?.length, 500);
+  } finally { page.stop(); }
+});
+
+
+test('an uncertified user sees the organization access state without a retry error', async () => {
+  const page = await mountHome('如何复习数据结构？', false);
+  try {
+    assert.match(page.host.querySelector('.portal-space--student-work')?.textContent ?? '', /认证/);
+    assert.equal(page.host.querySelector('.portal-load-error'), null);
+    assert.match(page.host.querySelector('.portal-space--courses')?.textContent ?? '', /数据结构资料/);
+  } finally { page.stop(); }
+});
+
+
+test('QA search truncation does not split an emoji in a homepage link', async () => {
+  const page = await mountHome('a'.repeat(499) + '😀' + 'b'.repeat(200));
+  try {
+    const link = page.host.querySelector('[aria-labelledby="portal-qa-title"] .portal-updates a');
+    assert.ok(link);
+    const target = new URL(link.getAttribute('href')!, 'https://iwiki.example');
+    assert.equal(target.searchParams.get('q'), 'a'.repeat(499));
+  } finally { page.stop(); }
 });

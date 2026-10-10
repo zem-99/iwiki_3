@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
 import { HOME_SECTIONS, resolveHomeDestination, type HomeSection } from '@/constants/home-sections';
 import { useStartNewDocument } from '@/composables/wiki/useStartNewDocument';
-import heroCampusScene from '@/assets/portal/hero-campus-scene.webp';
+import { emptyPortalFeed, loadPortalFeeds, portalEntries, type PortalFeed, type PortalRow } from '@/services/home-portal';
+import type { HomeSectionKey } from '@/constants/home-sections';
+import { qaSearchText } from '@/utils/qa-search';
+import type { QaQuestion } from '@/types/qa';
 
 const router = useRouter();
 const wiki = useWikiStore();
@@ -32,36 +35,70 @@ const sectionEntries = computed(() => HOME_SECTIONS.map(section => ({
   secondaryEntries: secondaryEntriesFor(section.key),
 })));
 
-function secondaryEntriesFor(key: HomeSection['key']) {
-  if (key === 'research') {
-    return [
-      { label: '教师与方向', to: '/research' },
-      { label: '项目成果', to: '/research' },
-    ];
-  }
-  if (key === 'growth') {
-    return [
-      { label: '升学经验', to: '/growth/postgraduate' },
-      { label: '职业发展', to: '/growth/career' },
-    ];
-  }
-  if (key === 'student-work') {
-    return [
-      { label: '活动策划', to: '/student-work?section=plans' },
-      { label: '工作方法', to: '/student-work?section=methods' },
-    ];
-  }
-  const courseDestination = sectionDestinations.value.courses;
-  if (!courseDestination) return [];
-  return [
-    { label: '课程资料', to: courseDestination },
-    { label: '资料广场', to: `${courseDestination}?panel=plaza` },
-  ];
+const courseGrades = ref<Partial<Record<string, string>>>({});
+const feeds = ref<Record<HomeSectionKey, PortalFeed>>({ research: emptyPortalFeed(), courses: emptyPortalFeed(), growth: emptyPortalFeed(), 'student-work': emptyPortalFeed() });
+const questions = ref<QaQuestion[]>([]);
+const questionError = ref('');
+const maintenance = ref<PortalRow[]>([]);
+const loadingContent = ref(true);
+const contentError = computed(() => questionError.value || Object.values(feeds.value).find(feed => feed.error)?.error || '');
+let alive = true;
+let enterTimer: ReturnType<typeof setTimeout> | undefined;
+let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+const expandRight = ref(false);
+const serials = ['RESEARCH / PROJECTS', 'COURSES / RESOURCES', 'GROWTH / STORIES', 'CAMPUS / ORGANIZATIONS'];
+function secondaryEntriesFor(key: HomeSectionKey) { return portalEntries(key, courseGrades.value); }
+function cancelEnter() { clearTimeout(enterTimer); }
+function cancelLeave() { clearTimeout(leaveTimer); }
+function clearTimers() { clearTimeout(enterTimer); clearTimeout(leaveTimer); }
+function slotStyle(index: number) {
+  const expandedIndex = HOME_SECTIONS.findIndex(s => s.key === expandedSection.value);
+  const slot = expandedIndex < 0
+    ? { left: (index % 2) * 50.75, top: Math.floor(index / 2) * 50.75, width: 49.25, height: 49.25 }
+    : index === expandedIndex
+      ? { left: expandRight.value ? 42 : 0, top: 0, width: 58, height: 100 }
+      : { left: expandRight.value ? 0 : 59.5, top: [0, 1, 2, 3].filter(i => i !== expandedIndex).indexOf(index) * 34, width: 40.5, height: 32 };
+  return Object.fromEntries(Object.entries(slot).map(([key, value]) => ['--slot-' + key, value + '%']));
 }
-
-function toggleSection(key: HomeSection['key']) {
-  expandedSection.value = expandedSection.value === key ? null : key;
+function expand(key: HomeSectionKey) {
+  if (expandedSection.value === key) return;
+  const index = HOME_SECTIONS.findIndex(s => s.key === key);
+  // Use the card's current side so the selected card stays beneath the pointer.
+  expandRight.value = parseFloat(slotStyle(index)['--slot-left']!) > 25;
+  expandedSection.value = key;
 }
+function hoverSection(key: HomeSectionKey, event: PointerEvent) {
+  if (event.pointerType === 'touch') return;
+  clearTimers(); enterTimer = setTimeout(() => expand(key), 120);
+}
+function leaveBoard(event: PointerEvent) {
+  if (event.pointerType === 'touch') return;
+  clearTimers(); leaveTimer = setTimeout(() => { expandedSection.value = null; }, 180);
+}
+function toggleSection(key: HomeSectionKey) {
+  clearTimers();
+  if (expandedSection.value === key) expandedSection.value = null;
+  else expand(key);
+}
+function focusSection(key: HomeSectionKey, event: FocusEvent) {
+  if ((event.target as Element).closest('.portal-space__expand')) return;
+  clearTimers(); expand(key);
+}
+function blurBoard(event: FocusEvent) {
+  if (!(event.currentTarget as Element).contains(event.relatedTarget as Node | null)) {
+    clearTimers(); expandedSection.value = null;
+  }
+}
+function collapseBoard() { clearTimers(); expandedSection.value = null; }
+async function loadContent() {
+  loadingContent.value = true;
+  const result = await loadPortalFeeds(wiki.getRootSharedSpaces());
+  if (!alive) return;
+  feeds.value = result.feeds; courseGrades.value = result.courseGrades;
+  questions.value = result.questions; questionError.value = result.questionError; maintenance.value = result.maintenance;
+  loadingContent.value = false;
+}
+onBeforeUnmount(() => { alive = false; clearTimers(); });
 
 function submitSearch() {
   const query = searchQuery.value.trim();
@@ -77,6 +114,7 @@ async function createPersonalDocument() {
 }
 
 onMounted(async () => {
+  void loadContent();
   try {
     const pages = await wiki.loadMyDocuments();
     personalDocuments.value = pages.slice(0, 3);
@@ -90,9 +128,10 @@ onMounted(async () => {
   <div class="portal" data-portal-home>
     <section class="portal-hero" aria-labelledby="portal-hero-title">
       <span class="portal-hero__grid" aria-hidden="true"></span>
-      <span class="portal-hero__scene" data-hero-scene :style="{ backgroundImage: `url(${heroCampusScene})` }" aria-hidden="true"></span>
+      <span class="portal-glow portal-glow-a" aria-hidden="true"></span><span class="portal-glow portal-glow-b" aria-hidden="true"></span>
+      <div class="portal-orbit" data-hero-orbit aria-hidden="true"><span class="portal-orbit-ring"></span><span class="portal-orbit-arc"></span></div>
       <div class="portal-hero__content">
-        <p class="portal-hero__eyebrow"><span aria-hidden="true"></span>iWiki / 学院知识</p>
+        <div class="portal-hero__eyebrow"><span class="portal-hero-rule" aria-hidden="true"></span>iWiki / 学院知识</div>
         <h1 id="portal-hero-title">软件改变世界，<span>工程铸就未来</span></h1>
         <p class="portal-hero__lead">连接课程资源、科研项目、成长经验与学生工作，让有价值的知识持续留下。</p>
         <form class="portal-search" data-home-search role="search" @submit.prevent="submitSearch">
@@ -113,10 +152,10 @@ onMounted(async () => {
         </form>
         <nav class="portal-quick" aria-label="快速查找">
           <span>快速查找</span>
-          <RouterLink to="/search?q=课程">课程资料</RouterLink>
-          <RouterLink to="/search?q=导师">导师</RouterLink>
-          <RouterLink to="/search?q=科研方向">科研方向</RouterLink>
-          <RouterLink to="/search?q=保研经验">保研经验</RouterLink>
+          <RouterLink  :to="sectionDestinations.courses || '/search?q=课程'">课程资料</RouterLink>
+          <RouterLink to="/research#/teachers">导师</RouterLink>
+          <RouterLink to="/research#/directions">科研方向</RouterLink>
+          <RouterLink to="/growth/postgraduate">保研经验</RouterLink>
         </nav>
       </div>
     </section>
@@ -140,16 +179,19 @@ onMounted(async () => {
           <h2 id="portal-directory-title">探索知识空间</h2>
           <RouterLink class="portal-text-link" :to="{ name: 'search' }">查看全部知识 →</RouterLink>
         </header>
-        <div class="portal-spaces">
+        <div class="portal-spaces" :class="{ 'has-expanded': expandedSection !== null }"
+          @pointerenter="cancelLeave" @pointerleave="leaveBoard" @focusout="blurBoard" @keydown.esc="collapseBoard">
           <article
-            v-for="section in sectionEntries"
+            v-for="(section, index) in sectionEntries"
             :key="section.key"
             class="portal-space"
             :class="[`portal-space--${section.key}`, { 'is-expanded': expandedSection === section.key }]"
             data-section-entry
+            :style="slotStyle(index)"
+            @pointerenter="hoverSection(section.key, $event)" @pointerleave="cancelEnter" @focusin="focusSection(section.key, $event)"
           >
-            <span class="portal-space__serial" aria-hidden="true">{{ section.title.slice(0, 1) }}</span>
-            <p class="portal-space__caption"><span aria-hidden="true"></span>{{ section.description }}</p>
+            <span class="portal-space__serial" aria-hidden="true">0{{ index + 1 }}</span>
+            <p class="portal-space__caption"><span aria-hidden="true"></span>{{ serials[index] }}</p>
             <header>
               <span class="portal-space__icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
@@ -168,26 +210,28 @@ onMounted(async () => {
                 :aria-controls="`portal-space-panel-${section.key}`"
                 @click="toggleSection(section.key)"
               >
-                <span aria-hidden="true">＋</span><span class="portal-sr-only">展开{{ section.title }}</span>
+                <span aria-hidden="true">{{ expandedSection === section.key ? '⤡' : '⤢' }}</span><span class="portal-sr-only">{{ expandedSection === section.key ? '收起' : '展开' }}{{ section.title }}</span>
               </button>
             </header>
             <ul class="portal-space__tags" :aria-label="`${section.title}二级入口`">
               <li v-for="entry in section.secondaryEntries" :key="entry.label">
-                <RouterLink :to="entry.to">{{ entry.label }}</RouterLink>
+                <RouterLink v-if="entry.to" :to="entry.to">{{ entry.label }}</RouterLink>
+                <span v-else class="portal-space__pending" aria-disabled="true">{{ entry.label }}<small>待接入</small></span>
               </li>
               <li v-if="!section.secondaryEntries.length">
                 <span class="portal-space__pending">空间入口待配置</span>
               </li>
             </ul>
-            <div :id="`portal-space-panel-${section.key}`" class="portal-space__panel">
-              <RouterLink
-                v-if="section.destination"
-                data-section-link
-                class="portal-space__enter"
-                :to="section.destination"
-              >进入板块 →</RouterLink>
-              <span v-else class="portal-space__enter is-disabled">入口确认后开放</span>
-            </div>
+            <ul :id="`portal-space-panel-${section.key}`" class="portal-space__content">
+              <li v-for="row in feeds[section.key].rows" :key="row.id">
+                <RouterLink class="portal-content-link" :to="row.to"><span class="portal-row-kind">{{ row.kind }}</span><span class="portal-row-title">{{ row.title }}</span><time v-if="row.date">{{ row.date.slice(5, 10) }}</time></RouterLink>
+              </li>
+              <li v-if="!feeds[section.key].rows.length" class="portal-space__empty" role="status">{{ loadingContent ? '正在加载内容…' : feeds[section.key].error || feeds[section.key].notice || '还没有可展示的内容' }}</li>
+            </ul>
+            <footer class="portal-space__footer"><span><b>0{{ index + 1 }}</b> / 04</span><small>悬停展开</small>
+              <RouterLink v-if="section.destination" data-section-link :to="section.destination">进入板块 →</RouterLink>
+              <span v-else class="is-disabled">入口确认后开放</span>
+            </footer>
           </article>
         </div>
       </section>
@@ -244,26 +288,17 @@ onMounted(async () => {
       </aside>
     </div>
 
+    <p v-if="contentError" class="portal-load-error" role="status">{{ contentError }} <button type="button" :disabled="loadingContent" @click="loadContent">重新加载</button></p>
     <div class="portal-secondary">
-      <section aria-labelledby="portal-qa-title">
-        <header class="portal-section-head">
-          <h2 id="portal-qa-title">知识问答</h2>
-          <RouterLink class="portal-text-link" to="/qa">进入问答广场 →</RouterLink>
-        </header>
-        <div class="portal-qa-card">
-          <p>从阅读中的疑问开始，把课堂、项目和经验里的答案留下来。</p>
-          <RouterLink to="/qa">提问或回答</RouterLink>
-        </div>
+      <section aria-labelledby="portal-maintenance-title">
+        <header class="portal-section-head"><h2 id="portal-maintenance-title">最近维护</h2></header>
+        <ul v-if="maintenance.length" class="portal-updates"><li v-for="row in maintenance" :key="row.id"><RouterLink :to="row.to"><span>{{ row.title }}</span><small>{{ row.kind }}</small><time>{{ row.date.slice(0, 10) }}</time></RouterLink></li></ul>
+        <p v-else class="portal-empty">{{ loadingContent ? '正在加载维护记录…' : '暂无维护记录' }}</p>
       </section>
-      <section aria-labelledby="portal-space-title">
-        <header class="portal-section-head">
-          <h2 id="portal-spaces-title">全部知识库</h2>
-          <RouterLink class="portal-text-link" to="/spaces">管理空间 →</RouterLink>
-        </header>
-        <div class="portal-qa-card">
-          <p>浏览公开知识库、检查共享进度，或进入自己的个人空间继续创作。</p>
-          <RouterLink to="/spaces">查看空间</RouterLink>
-        </div>
+      <section aria-labelledby="portal-qa-title">
+        <header class="portal-section-head"><h2 id="portal-qa-title">知识问答</h2><RouterLink class="portal-text-link" to="/qa">进入问答广场 →</RouterLink></header>
+        <ul v-if="questions.length" class="portal-updates"><li v-for="question in questions" :key="question.id"><RouterLink :to="{ path: '/qa', query: { q: qaSearchText(question.content), question: question.id } }"><span>{{ question.content }}</span><small>{{ question.replyCount ? '已有回答' : '等待回答' }}</small><time>{{ question.createdAt.slice(5, 10) }}</time></RouterLink></li></ul>
+        <p v-else class="portal-empty">{{ loadingContent ? '正在加载问题…' : questionError || '暂无问题，阅读文档时可以发起提问。' }}</p>
       </section>
     </div>
   </div>
@@ -313,19 +348,6 @@ onMounted(async () => {
   background-size: 58px 58px;
   mask-image: radial-gradient(ellipse 80% 125% at 50% 0%, #000 8%, transparent 83%);
   -webkit-mask-image: radial-gradient(ellipse 80% 125% at 50% 0%, #000 8%, transparent 83%);
-}
-.portal-hero__scene {
-  position: absolute;
-  inset: 0 0 0 auto;
-  z-index: 0;
-  width: 47%;
-  background-position: right center;
-  background-size: cover;
-  background-repeat: no-repeat;
-  opacity: .82;
-  mask-image: linear-gradient(to right, transparent, #000 42%);
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 42%);
-  pointer-events: none;
 }
 .portal-hero__content {
   position: relative;
@@ -660,24 +682,6 @@ onMounted(async () => {
   background: #f3f5f7;
   color: #929dab;
 }
-.portal-space__panel {
-  display: grid;
-  min-height: 38px;
-  align-items: center;
-  margin: 0 13px;
-}
-.portal-space__enter {
-  color: #7c8ca4;
-  font-size: 11px;
-  text-decoration: none;
-}
-.portal-space__enter:hover {
-  color: var(--iwiki-primary);
-}
-.portal-space__enter.is-disabled {
-  color: #a1adbe;
-}
-
 .portal-personal {
   padding: 20px;
   border: 1px solid #e8edf4;
@@ -865,7 +869,6 @@ onMounted(async () => {
   .portal { padding: 15px 15px 35px; }
   .portal-hero { padding: 23px 18px; }
   .portal-hero__content { max-width: 100%; }
-  .portal-hero__scene { width: 65%; opacity: .28; }
   .portal-hero h1 { max-width: 350px; }
   .portal-search { height: 49px; padding-left: 12px; gap: 8px; }
   .portal-search input { font-size: 13px; }
@@ -894,4 +897,104 @@ onMounted(async () => {
     transform: none;
   }
 }
+/* Adapted from the supplied HomeView: grid light, metal orbit, editorial content. */
+.portal-hero{min-height:248px;padding:27px 32px 25px;background:#f7f9fc;border:1px solid #edf0f5;border-radius:6px;isolation:isolate}
+.portal-hero:after{content:none}.portal-hero__content{max-width:calc(100% - 208px);z-index:2}.portal-hero__lead{max-width:100%;margin:8px 0 17px;font-size:12px}.portal-hero h1{font-size:clamp(26px,2.3vw,35px);letter-spacing:-.045em;white-space:normal;transform:skew(-2deg);transform-origin:left center}.portal-search{max-width:720px;height:50px;box-shadow:0 4px 18px #233b5a07}.portal-quick{margin-top:13px}
+.portal-hero__grid{position:absolute;inset:0;z-index:0;background-image:linear-gradient(#1f23290c 1px,transparent 1px),linear-gradient(90deg,#1f23290c 1px,transparent 1px);background-size:56px 56px;mask-image:radial-gradient(ellipse 80% 125% at 50% 0%,#000 8%,transparent 83%);-webkit-mask-image:radial-gradient(ellipse 80% 125% at 50% 0%,#000 8%,transparent 83%);pointer-events:none}
+.portal-hero__grid:after{content:"";position:absolute;top:-60%;left:0;width:28%;height:220%;background:linear-gradient(90deg,transparent,#3370ff1e,transparent);animation:home-grid-sweep 9s linear infinite}
+.portal-glow{position:absolute;z-index:0;pointer-events:none;border-radius:50%}.portal-glow-a{width:500px;height:500px;top:-280px;right:-100px;background:radial-gradient(closest-side,#3370ff23,transparent 72%);animation:portal-glow-a 18s ease-in-out infinite alternate}.portal-glow-b{width:420px;height:420px;top:40px;left:-190px;background:radial-gradient(closest-side,#3370ff18,transparent 72%);animation:portal-glow-b 24s ease-in-out infinite alternate}
+.portal-orbit{position:absolute;right:26px;top:50%;width:178px;height:178px;z-index:1;pointer-events:none;filter:drop-shadow(0 10px 18px #141a2618);animation:portal-orbit-float 7s ease-in-out infinite}
+.portal-orbit-ring{position:absolute;inset:19px;border-radius:50%;background:conic-gradient(from 200deg,#fff 0deg,#ccd2da 46deg,#f7f8fa 106deg,#a9b2bd 176deg,#fff 236deg,#d6dae0 300deg,#fff 360deg);mask:radial-gradient(closest-side,#0000 71%,#000 73.5%);-webkit-mask:radial-gradient(closest-side,#0000 71%,#000 73.5%);animation:home-ring-spin 9s linear infinite}
+.portal-orbit-arc{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,#3370ff00 0deg,#3370ff8c 70deg,#3370ffd9 110deg,#3370ff00 165deg,#3370ff00 360deg);mask:radial-gradient(closest-side,#0000 93.5%,#000 95.5%);-webkit-mask:radial-gradient(closest-side,#0000 93.5%,#000 95.5%);animation:home-arc-spin 6s linear infinite}
+.portal-hero__eyebrow{display:flex;align-items:center;gap:10px;font-size:10px;color:#8591a3;letter-spacing:.055em;margin-bottom:9px}.portal-hero-rule{position:relative;width:28px;height:1px;background:#b9c3d0;overflow:hidden}.portal-hero-rule:after{content:"";position:absolute;inset:0;background:#3370ff;animation:home-rule-pass 3.8s ease-in-out infinite}
+@keyframes home-grid-sweep{0%{transform:rotate(16deg) translateX(-120%)}62%,100%{transform:rotate(16deg) translateX(520%)}}
+@keyframes portal-glow-a{to{transform:translate3d(-180px,100px,0) scale(1.2)}}@keyframes portal-glow-b{to{transform:translate3d(200px,-90px,0)}}
+@keyframes portal-orbit-float{0%,100%{transform:translateY(-50%)}50%{transform:translateY(calc(-50% - 16px))}}
+@keyframes home-ring-spin{to{transform:rotate(360deg)}}@keyframes home-arc-spin{to{transform:rotate(-360deg)}}@keyframes home-rule-pass{0%,15%{transform:translateX(-110%)}65%,100%{transform:translateX(110%)}}
+
+/* Four editorial panels: shared paper surface, individual topic signatures. */
+.portal-spaces{position:relative;gap:13px}
+.portal-spaces .portal-space:nth-child(2){--slot-left:50.75%}.portal-spaces .portal-space:nth-child(3){--slot-top:50.75%}.portal-spaces .portal-space:nth-child(4){--slot-left:50.75%;--slot-top:50.75%}
+.portal-spaces .portal-space{--accent:57,118,237;display:flex;flex-direction:column;position:relative;min-width:0;padding:0;margin:0;border:1px solid #e0e7f0;border-top:2px solid rgba(var(--accent),.7);border-radius:3px;overflow:hidden;background:#fff;isolation:isolate;box-shadow:0 1px 4px #20375404}
+.portal-spaces .portal-space--courses{--accent:34,154,139}.portal-spaces .portal-space--growth{--accent:189,132,44}.portal-spaces .portal-space--student-work{--accent:128,105,189}
+.portal-spaces .portal-space:before,.portal-spaces .portal-space:after{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1}
+.portal-spaces .portal-space:before{background:linear-gradient(140deg,#fff 42%,rgba(var(--accent),.07));transition:opacity .4s;opacity:.6}
+.portal-spaces .portal-space:after{left:54%;bottom:25%;opacity:.18;background-size:18px 18px;background-image:radial-gradient(rgba(var(--accent),.55) .8px,transparent 1px);mask-image:linear-gradient(135deg,transparent,#000);-webkit-mask-image:linear-gradient(135deg,transparent,#000);transition:opacity .5s,transform .7s}
+.portal-spaces .portal-space--courses:after{background-image:repeating-linear-gradient(0deg,transparent 0 17px,rgba(var(--accent),.4) 17px 18px);transform:rotate(-18deg) scale(1.4)}
+.portal-spaces .portal-space--growth:after{background-size:auto;background-image:repeating-linear-gradient(155deg,transparent 0 23px,rgba(var(--accent),.4) 23px 24px)}
+.portal-spaces .portal-space--student-work:after{background-image:linear-gradient(rgba(var(--accent),.35) 1px,transparent 1px),linear-gradient(90deg,rgba(var(--accent),.35) 1px,transparent 1px);background-size:24px 24px}
+.portal-spaces .portal-space.is-expanded{border-color:rgba(var(--accent),.45);box-shadow:0 8px 24px #2439570b}
+.portal-spaces .portal-space.is-expanded:before{opacity:1}.portal-spaces .portal-space.is-expanded:after{opacity:.35;transform:translate(-12px,8px)}
+.portal-space__serial{position:absolute;right:46px;top:0;color:rgba(var(--accent),.08);font-family:Georgia,serif;font-size:73px;line-height:1;letter-spacing:-.08em;pointer-events:none;transition:transform .6s}
+.portal-space.is-expanded .portal-space__serial{transform:translate(-7px,5px) scale(1.2)}
+.portal-space__caption{display:flex;align-items:center;gap:7px;margin:11px 14px 2px;font-size:8px;letter-spacing:.11em;color:rgba(var(--accent),.8);white-space:nowrap;position:relative}
+.portal-space__caption>span{height:2px;width:20px;background:rgba(var(--accent),.75);transform-origin:left;transition:transform .55s}
+.portal-space.is-expanded .portal-space__caption>span{transform:scaleX(1.4);margin-right:8px}
+.portal-spaces .portal-space>header{padding:3px 13px 3px;gap:8px;min-height:33px;flex-shrink:0;position:relative}.portal-spaces .portal-space header:before{content:none}
+.portal-spaces .portal-space__icon{margin:0;color:rgb(var(--accent))}.portal-spaces .portal-space__icon svg{width:17px;height:17px}
+.portal-spaces .portal-space h3{font-size:15px;line-height:1.5;padding:0;font-weight:600;white-space:nowrap;letter-spacing:-.025em}
+.portal-space__expand{display:grid;place-items:center;width:23px;height:23px;padding:0;border:0;border-radius:2px;background:rgba(var(--accent),.055);color:rgba(var(--accent),.7);font-size:17px!important;margin-left:auto;flex-shrink:0}
+.portal-space__expand:hover,.portal-space__expand[aria-expanded=true]{background:rgba(var(--accent),.12);color:rgb(var(--accent))}
+.portal-spaces .portal-space__tags{display:flex;align-items:center;flex-wrap:wrap;gap:4px;list-style:none;padding:5px 12px 7px;margin:0;border-bottom:1px solid #e9edf3;flex-shrink:0;min-height:32px}
+.portal-space__tags li{display:block;margin:0;padding:0;min-width:0}
+.portal-spaces .portal-space__tags li a,.portal-spaces .portal-space__tags .portal-space__pending{display:inline-flex;align-items:center;justify-content:flex-start;gap:3px;min-height:20px;font-size:10px;line-height:1.6;color:#637187;background:rgba(var(--accent),.055);border:1px solid transparent;border-radius:3px;padding:1px 6px;white-space:nowrap}
+.portal-spaces .portal-space__tags li a:hover{color:rgb(var(--accent));border-color:rgba(var(--accent),.22);background:rgba(var(--accent),.11)}
+.portal-spaces .portal-space__tags .portal-space__pending{color:#929dab;background:#f3f5f7}.portal-space__tags .portal-space__pending small{font-size:8px;color:#a6afbd}
+.portal .portal-space-feature{display:none;margin:9px 15px 4px;padding-left:10px;border-left:2px solid rgba(var(--accent),.45);font-size:11px;line-height:1.7;color:#78859a}
+.portal .portal-space.is-expanded .portal-space-feature{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;flex-shrink:0}
+.portal-spaces .portal-space__content{list-style:none;margin:0;padding:4px 9px;flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:space-evenly;gap:0}
+.portal-spaces .portal-space__content>li{min-width:0;flex-shrink:0}.portal-spaces .portal-space__content>li:nth-child(n+3){display:none}
+.portal-spaces .portal-space.is-expanded .portal-space__content>li{display:block}
+.portal-spaces .portal-content-link{display:flex;align-items:center;gap:7px;padding:6px 4px;min-height:29px;font-size:12px;color:#354764;border-radius:2px;transition:background .2s,color .2s}
+.portal-spaces .portal-content-link:hover{color:rgb(var(--accent));background:rgba(var(--accent),.075)}
+.portal-spaces .portal-content-link .portal-row-kind{font-size:8px;color:rgba(var(--accent),.75);margin-right:0;flex-shrink:0;min-width:22px;text-align:center}
+.portal-spaces .portal-content-link .portal-row-title{font-size:inherit;color:inherit;margin-right:0;flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.portal-content-link time{font-size:10px;color:#99a5b8;white-space:nowrap;font-variant-numeric:tabular-nums;flex-shrink:0}
+.portal-spaces .portal-space__footer{display:flex;align-items:center;gap:8px;border-top:1px solid #e8edf5;margin:0 13px;padding:7px 0;flex-shrink:0;font-size:9px;color:#99a4b5}
+.portal-space__footer>span{letter-spacing:.04em}.portal-space__footer b{color:rgb(var(--accent));font-weight:500}.portal-space__footer small{font-size:9px}.portal-space__footer a{margin-left:auto;color:#7c8ca4;font-size:9px}.portal-space__footer a:hover{color:rgb(var(--accent))}
+.portal-space__empty{font-size:12px;color:#a1adbe;padding:12px 8px}
+@media(min-width:901px){
+ .portal-spaces{height:432px;display:block}
+ .portal-spaces .portal-space{position:absolute;left:var(--slot-left,0);top:var(--slot-top,0);width:var(--slot-width,49.25%);height:var(--slot-height,49.25%);transition:left .52s cubic-bezier(.22,1,.36,1),top .52s cubic-bezier(.22,1,.36,1),width .52s cubic-bezier(.22,1,.36,1),height .52s cubic-bezier(.22,1,.36,1),border-color .3s,box-shadow .4s}
+ .portal-spaces.has-expanded .portal-space:not(.is-expanded) .portal-space__caption{display:none}
+ .portal-spaces.has-expanded .portal-space:not(.is-expanded)>header{padding-top:6px;padding-bottom:0;min-height:31px}
+ .portal-spaces.has-expanded .portal-space:not(.is-expanded) .portal-space__tags{padding-top:3px;padding-bottom:4px;min-height:27px}
+ .portal-spaces.has-expanded .portal-space:not(.is-expanded) .portal-space__content>li:nth-child(n+2){display:none}
+ .portal-spaces.has-expanded .portal-space:not(.is-expanded) .portal-space__content{padding-top:0;padding-bottom:0}
+ .portal-spaces.has-expanded .portal-space:not(.is-expanded) .portal-space__footer{padding-top:4px;padding-bottom:4px}
+ .portal-spaces.has-expanded .portal-space:not(.is-expanded) .portal-space__footer small{display:none}
+ .portal-spaces .portal-space.is-expanded .portal-content-link{font-size:12px;min-height:28px;padding-top:5px;padding-bottom:5px}
+}
+@media(min-width:1550px){.portal-spaces{height:450px}.portal-spaces .portal-space h3{font-size:17px}.portal-hero__content{max-width:calc(100% - 224px)}}
+@media(max-height:800px) and (min-width:901px){.portal-hero{min-height:222px;padding-top:21px;padding-bottom:20px}.portal-hero__eyebrow{margin-bottom:6px}.portal-hero__lead{margin-bottom:13px}.portal-orbit{width:155px;height:155px}.portal-search{height:47px}}
+@media(max-width:1150px){.portal-hero__content{max-width:calc(100% - 170px)}.portal-orbit{width:150px;height:150px;right:17px}.portal-hero{padding-left:26px;padding-right:26px}.portal-hero h1{font-size:27px}.portal-spaces .portal-space h3{font-size:14px}}
+@media(max-width:900px){.portal-spaces{display:grid;grid-template-columns:1fr 1fr;gap:11px}.portal-spaces .portal-space{min-height:207px}.portal-spaces .portal-space.is-expanded{grid-column:1/-1;min-height:380px}.portal-hero h1{font-size:25px}.portal-hero__lead{font-size:11px}.portal-orbit{width:132px;height:132px}.portal-hero__content{max-width:calc(100% - 150px)}}
+@media(max-width:700px){.portal-hero{padding:23px 18px}.portal-hero__content{max-width:100%}.portal-hero h1{max-width:calc(100% - 85px);font-size:25px}.portal-hero__lead{max-width:calc(100% - 70px)}.portal-orbit{width:90px;height:90px;top:57px;right:13px;opacity:.8}.portal-orbit-ring{inset:10px}.portal-search{margin-top:14px;height:48px;background:#fff}.portal-hero__eyebrow{font-size:9px}.portal-spaces .portal-space>header{gap:6px;padding-left:10px;padding-right:10px}.portal-spaces .portal-space h3{font-size:13px;white-space:normal}.portal-spaces .portal-space__icon{display:none}.portal-content-link time{display:none}.portal-spaces .portal-content-link{font-size:11px}.portal-space__caption{margin-left:10px;letter-spacing:.04em;font-size:7px}.portal-space__footer small{display:none}.portal-space__serial{right:20px;font-size:60px}.portal-spaces .portal-space__tags{padding-left:9px;padding-right:9px}}
+@media(max-width:380px){.portal-spaces{grid-template-columns:1fr}.portal-spaces .portal-space.is-expanded{grid-column:auto}.portal-hero h1{font-size:22px}.portal-orbit{width:72px;height:72px}}
+@media(prefers-reduced-motion:reduce){.portal-hero__grid:after,.portal-glow,.portal-orbit,.portal-orbit-ring,.portal-orbit-arc,.portal-hero-rule:after{animation:none}.portal-orbit{transform:translateY(-50%)}.portal-hero__grid:after{opacity:0}.portal-spaces .portal-space,.portal-spaces .portal-space:before,.portal-spaces .portal-space:after,.portal-space__serial,.portal-space__caption>span{transition:none}}
+
+
+.portal *, .portal *::before, .portal *::after { box-sizing: border-box; }
+.portal-main > * { min-width: 0; }
+.portal-hero__eyebrow { position:relative; }
+.portal-hero__eyebrow span { position:relative; width:28px; height:1px; clip-path:none; }
+.portal-space__content a, .portal-space__footer a { text-decoration:none; }
+.portal-space__tags li { margin:0; padding:0; }
+.portal-space__pending small { font-size:8px; margin-left:3px; }
+.portal-space__footer .is-disabled { margin-left:auto; }
+.portal-updates { padding:0; margin:0; list-style:none; }
+.portal-updates a { display:flex; align-items:center; gap:12px; min-height:42px; padding:8px 0; border-bottom:1px solid #edf1f6; color:#354764; font-size:12px; text-decoration:none; }
+.portal-updates a:hover { color:var(--iwiki-primary); }
+.portal-updates a>span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.portal-updates small, .portal-updates time { flex:none; font-size:10px; color:#99a5b8; }
+.portal-empty { color:#8a97aa; padding:14px 0; font-size:12px; line-height:1.8; }
+.portal-load-error { margin-top:18px; font-size:12px; color:#8a6e3c; }
+.portal-load-error button { border:0; background:none; color:var(--iwiki-primary); cursor:pointer; }
+@media(min-width:901px){ .portal-hero{min-height:222px} .portal-main{gap:26px;margin-top:23px} .portal-section-head h2{font-size:19px} .military-banner{min-height:76px;padding:14px 24px;margin-top:18px;gap:16px} .military-banner__mark{width:42px;height:42px}.military-banner__mark svg{width:26px;height:26px}.military-banner__copy strong{font-size:22px}.military-banner__copy small{font-size:11px} }
+@media(max-width:1150px) and (min-width:901px){.portal-main{grid-template-columns:minmax(0,1fr) 250px;gap:20px}.portal-spaces .portal-space h3{font-size:13px}.portal-spaces.has-expanded .portal-space:not(.is-expanded) h3{font-size:12px;white-space:normal}.portal-personal{padding:16px}.portal-personal h2{font-size:17px}.portal-personal .portal-text-link{font-size:10px}}
+@media(max-width:900px){.portal-spaces .portal-space{width:auto;height:auto;left:auto;top:auto}.portal-spaces .portal-space.is-expanded .portal-space__content{overflow:visible}.portal-spaces .portal-space{min-height:216px}}
+@media(max-width:700px){.portal-updates small{display:none}.portal-hero h1{max-width:calc(100% - 75px)}.portal-hero__lead{max-width:calc(100% - 65px)}.portal-section-head h2{font-size:19px}.portal-secondary{margin-top:22px}}
+
+.portal .portal-hero__lead { margin:8px 0 17px; }
+.portal .portal-space__caption { margin:11px 14px 2px; }
 </style>
