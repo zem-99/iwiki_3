@@ -6,7 +6,7 @@ const { openRules } = useProductRules();
 <template>
   <button type="button" class="product-rules-banner" data-product-rules-banner aria-haspopup="dialog" @click="openRules">
     <svg class="product-rules-banner__icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 8 9 8 9s8-4.5 8-9V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>
-    <strong>学院开发产品守则</strong>
+    <strong>集市与iWiki氛围守则</strong>
     <span class="product-rules-banner__description">让交流更友善，让分享更有价值</span>
     <span class="product-rules-banner__link">阅读全文 <span aria-hidden="true">↗</span></span>
   </button>

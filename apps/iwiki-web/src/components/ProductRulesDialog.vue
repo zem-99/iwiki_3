@@ -53,7 +53,7 @@ function jumpTo(id: string) {
     <div v-if="open" class="product-rules-overlay" data-product-rules-overlay @click.self="closeRules" @keydown="onKeydown">
       <section ref="panel" class="product-rules-dialog" role="dialog" aria-modal="true" aria-labelledby="product-rules-title" tabindex="-1">
         <header class="product-rules-dialog__header">
-          <span><span class="product-rules-dialog__dot" aria-hidden="true" />学院开发产品守则</span>
+          <span><span class="product-rules-dialog__dot" aria-hidden="true" />集市与iWiki氛围守则</span>
           <button ref="closeButton" type="button" class="product-rules-dialog__close" aria-label="关闭守则" @click="closeRules">关闭 <span aria-hidden="true">×</span></button>
         </header>
         <div ref="content" class="product-rules-dialog__scroll">
