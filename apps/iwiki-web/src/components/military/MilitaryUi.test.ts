@@ -292,3 +292,27 @@ test('bookshelves keep every document, accessible cover previews, and owner acti
     assert.equal(document.querySelector('#military-preview-title')!.textContent,'军理学习补充资料');assert.ok(button(document.querySelector('.military-preview')!,'下载原文件'));
   }finally{stop();}
 });
+
+test('fixed practice feedback sends an authenticated module suggestion',async()=>{
+  dom.localStorage.clear();
+  const originalFetch=globalThis.fetch;const originalStorage=globalThis.localStorage;const calls:{url:string;options:RequestInit}[]=[];
+  globalThis.localStorage={getItem:()=>'alice',setItem:()=>{},removeItem:()=>{},clear:()=>{},key:()=>null,length:0} as any;
+  globalThis.fetch=async(url:any,options:any)=>{calls.push({url:String(url),options});return new Response(JSON.stringify({id:'feedback-1'}),{status:201});};
+  const{host,stop}=await mount(ui.Practice,{accountId:'alice',selection:{section:'practice',group:'ch1',scope:'all',kind:''}});
+  try{
+    (host.querySelector('[data-military-feedback]') as HTMLButtonElement).click();await flush();
+    const message=document.querySelector('[aria-label="反馈内容"]') as HTMLTextAreaElement;
+    message.value='希望刷题支持按知识点筛选';message.dispatchEvent(new Event('input',{bubbles:true}));await flush();
+    (document.querySelector('[data-military-feedback-form]') as HTMLFormElement).dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await flush();
+    assert.equal(calls.length,1);assert.ok(calls[0]!.url.endsWith('/feedback'));
+    assert.equal(new Headers(calls[0]!.options.headers).get('Authorization'),'Bearer alice');
+    assert.deepEqual(JSON.parse(String(calls[0]!.options.body)),{
+      module:'military_practice',
+      message:'希望刷题支持按知识点筛选',
+      context:{group:'ch1',scope:'all',questionId:'ch1-single-1'},
+    });
+    assert.match(document.body.textContent!,/感谢反馈/);
+  }finally{
+    stop();globalThis.fetch=originalFetch;globalThis.localStorage=originalStorage;
+  }
+});
