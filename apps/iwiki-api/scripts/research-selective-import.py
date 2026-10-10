@@ -331,6 +331,14 @@ def run_import(*,database,upload,package,space_id,owner_id,actor_id,team_id,spac
         finally: source.close()
 
 
+def remove_owned_report(path, fd, identity):
+    try: os.close(fd)
+    except OSError: pass  # fdopen may already have closed the descriptor.
+    try: current=path.lstat()
+    except FileNotFoundError: return
+    if (current.st_dev,current.st_ino)==identity: path.unlink()
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode',choices=('dry-run','apply','verify'))
@@ -343,17 +351,37 @@ def main():
     parser.add_argument('--backup',type=Path)
     parser.add_argument('--report',type=Path,help='New private JSON report path outside source package/upload/database')
     args=vars(parser.parse_args());report_path=args.pop('report')
+    args['database']=args['database'].resolve()
+    if args['backup'] is not None: args['backup']=args['backup'].resolve()
+    report_fd=None;report_identity=None
     if report_path is not None:
         report_path=report_path.resolve()
-        if report_path.exists() or report_path==args['database'].resolve() or report_path==args.get('backup'):
+        if report_path==args['database'] or report_path==args['backup']:
             parser.error('--report must be a new independent file')
-        report_path.parent.mkdir(parents=True,exist_ok=True)
+        try:
+            report_path.parent.mkdir(parents=True,exist_ok=True)
+            # Reserve this exact output before any database or asset mutation; retain the fd.
+            report_fd=os.open(report_path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+            owned=os.fstat(report_fd);report_identity=(owned.st_dev,owned.st_ino)
+        except FileExistsError:
+            parser.error('--report must be a new independent file')
+        except OSError as e:
+            parser.exit(1,f'import aborted before mutation: cannot reserve report: {e}\n')
     try: report=run_import(**args)
-    except (RuntimeError,OSError,sqlite3.Error,ValueError) as e: parser.exit(1,f'import aborted: {e}\n')
+    except BaseException as e:
+        if report_fd is not None:
+            remove_owned_report(report_path,report_fd,report_identity)
+        if isinstance(e,(RuntimeError,OSError,sqlite3.Error,ValueError)):
+            parser.exit(1,f'import aborted: {e}\n')
+        raise
     output=json.dumps(report,ensure_ascii=False,indent=2)+'\n'
-    if report_path is not None:
-        fd=os.open(report_path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-        with os.fdopen(fd,'w') as f: f.write(output)
+    if report_fd is not None:
+        try:
+            with os.fdopen(report_fd,'w',encoding='utf-8') as f: f.write(output)
+        except OSError as e:
+            remove_owned_report(report_path,report_fd,report_identity)
+            print(output,end='')
+            parser.exit(1,f'import committed; report write failed: {e}. Run verify against the target; full JSON report was printed to stdout.\n')
     print(output,end='')
 
 
