@@ -26,17 +26,6 @@ export function createOrganizationWorkRouter(options: {
             service.requireAccess(actor(req));
     } return fn(req, res); }).catch(next); };
     router.get('/access', run((req, res) => res.json(service.access(actor(req)))));
-    router.use((req, _res, next) => { try {
-        const id = actor(req);
-        if (/^\/members(?:\/|$)/.test(req.path))
-            service.requireAdmin(id);
-        else
-            service.requireAccess(id);
-        next();
-    }
-    catch (e) {
-        next(e);
-    } });
     router.post('/uploads', express.raw({ type: () => true, limit: MAX_UPLOAD }), run(async (req, res) => { let name: string; try {
         name = decodeURIComponent(req.header('X-Filename') ?? '');
     }

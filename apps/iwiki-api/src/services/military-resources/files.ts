@@ -250,7 +250,15 @@ export class MilitaryFiles {
         if (!result.ok || !safePdfPreview(result.pdf)) previewUnavailable();
         bytes = result.pdf;
         const temporary = join(this.root, `${row.id}.${randomUUID()}.tmp`);
-        try { await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 }); await rename(temporary, join(this.root, cache)); } finally { await unlink(temporary).catch(() => {}); }
+        try {
+          await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 });
+          await rename(temporary, join(this.root, cache));
+        } catch (e) {
+          // 并发请求可能已先发布等价缓存；输掉 rename 竞争不应让可用的预览失败。
+          const cached = await this.secureRead(cache).catch(() => undefined);
+          if (!safePdfPreview(cached)) throw e;
+          bytes = cached;
+        } finally { await unlink(temporary).catch(() => {}); }
       }
       mime = 'application/pdf'; name = name.replace(/\.[^.]+$/, '.pdf');
     } else if (preview && mime !== 'application/pdf' && !mime.startsWith('image/')) previewUnavailable();

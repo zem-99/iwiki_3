@@ -173,7 +173,11 @@ export class OrganizationFiles {
                     }
                     catch (e) {
                         await unlink(join(this.root, temporary)).catch(() => {});
-                        throw e;
+                        // 并发请求可能已先发布等价缓存；输掉 rename 竞争不应让可用的预览失败。
+                        const cached = await this.secureRead(cache).catch(() => undefined);
+                        if (!cached || !signature(cached, '%PDF-'))
+                            throw e;
+                        bytes = cached;
                     }
                 }
                 type = 'application/pdf';

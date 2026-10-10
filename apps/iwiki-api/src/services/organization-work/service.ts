@@ -143,16 +143,23 @@ export class OrganizationService {
                     fail(400, '每个活动最多三张代表照片');
             }
             const itemId = id ?? randomUUID(), now = new Date().toISOString(), { activityType, hostId, departmentId } = classification;
+            const bind = this.db.prepare('UPDATE organization_files SET bound_item_id=? WHERE id=?');
+            const insert = this.db.prepare('INSERT INTO organization_item_files(item_id,file_id,role,position) VALUES (?,?,?,?)');
+            const kept = new Set<string>([...files.map(f => String(f.id)), ...(packageFile ? [String(packageFile.id)] : [])]);
             if (current) {
                 const changed = this.db.prepare('UPDATE organization_items SET title=?,body=?,activity_type=?,host_id=?,department_id=?,method_type_id=?,activity_id=?,activity_date=?,updated_at=?,version=version+1 WHERE id=? AND version=? AND deleted_at IS NULL').run(title, body, activityType, hostId, departmentId, methodTypeId, activityId, activityDate, now, itemId, current.version);
                 if (!changed.changes)
                     fail(409, '资料已被修改，请刷新后重试');
+                const previousIds = (this.db.prepare('SELECT file_id FROM organization_item_files WHERE item_id=?').all(itemId) as Row[]).map(r => String(r.file_id));
                 this.db.prepare('DELETE FROM organization_item_files WHERE item_id=?').run(itemId);
+                // 换绑后释放不再引用的文件，让上传者可以复用；只解绑仍指向本条目的行。
+                const unbind = this.db.prepare('UPDATE organization_files SET bound_item_id=NULL WHERE id=? AND bound_item_id=?');
+                for (const fileId of previousIds)
+                    if (!kept.has(fileId))
+                        unbind.run(fileId, itemId);
             }
             else
                 this.db.prepare('INSERT INTO organization_items(id,section,title,body,activity_type,host_id,department_id,method_type_id,activity_id,activity_date,author_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').run(itemId, section, title, body, activityType, hostId, departmentId, methodTypeId, activityId, activityDate, actor, now, now);
-            const bind = this.db.prepare('UPDATE organization_files SET bound_item_id=? WHERE id=?');
-            const insert = this.db.prepare('INSERT INTO organization_item_files(item_id,file_id,role,position) VALUES (?,?,?,?)');
             files.forEach((f, index) => { bind.run(itemId, f.id); insert.run(itemId, f.id, 'primary', index); });
             if (packageFile) {
                 bind.run(itemId, packageFile.id);

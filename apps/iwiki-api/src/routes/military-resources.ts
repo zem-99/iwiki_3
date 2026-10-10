@@ -16,7 +16,6 @@ export function createMilitaryResourcesRouter(options: {
   const actor = (req: express.Request) => { const id = req.user?.id; if (!id) fail(401, '未登录'); service.requireActor(id); return id; };
   const run = (fn: (req: express.Request, res: express.Response) => unknown): RequestHandler => (req, res, next) => { Promise.resolve().then(() => { actor(req); return fn(req, res); }).catch(next); };
   router.use(options.authMiddleware);
-  router.use((req, _res, next) => { try { actor(req); next(); } catch (e) { next(e); } });
   router.post('/uploads', express.raw({ type: () => true, limit: MAX_UPLOAD }), run(async (req, res) => {
     let name: string; try { name = decodeURIComponent(req.header('X-Filename') ?? ''); } catch { fail(400, '文件名编码无效'); }
     res.status(201).json(await files.upload(actor(req), name, req.body));

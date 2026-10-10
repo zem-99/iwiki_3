@@ -47,6 +47,8 @@ watch(search, value => {
   searchTimer = setTimeout(() => updateQuery({ q: qaSearchText(value) || undefined }), 250);
 });
 watch(() => route.fullPath, () => {
+  // 离开 /qa 去其他页面时 fullPath 也会变；此时不重置状态、不再发起请求。
+  if (route.path !== '/qa') return;
   clearTimeout(searchTimer); search.value = qaSearchText(param('q')); expanded.value = ''; draft.value = ''; questions.value = [];
   void load();
 });
