@@ -1259,7 +1259,10 @@ function embedBlockTop(anchorJson: string): number | null {
   const block = host?.querySelector<HTMLElement>(
     `[data-embed-block="${CSS.escape(parsed.blockId)}"]`
   );
-  return block ? block.getBoundingClientRect().top : null;
+  if (!block) return null;
+  // 页级评论锚定 viewer 的「当前可见区」而非块顶：块内是整个 PDF（连续滚动），
+  // 用户往往停在后面的页，块顶远在视口上方——锚到块顶会把评论卡/输入卡甩出侧栏顶部被裁掉。
+  return Math.max(block.getBoundingClientRect().top, 0);
 }
 
 /* ---- 资源登记页的原文件预览：按页评论 + ?page=N 深链（RAG/AI 引用跳入） ---- */

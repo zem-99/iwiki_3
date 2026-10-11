@@ -240,6 +240,10 @@ function measureHeights() {
     if (id) heights[id] = el.offsetHeight;
   });
   cardHeights.value = heights;
+  // 输入卡实测高度回填：默认 96 是低估（含类型选择/引用/多行输入约 260px），
+  // 不回填会让下方卡按错误高度避让，与输入卡叠在一起。
+  const measuredPending = heights['__pending'];
+  if (measuredPending) pendingHeight.value = measuredPending;
 }
 
 /**
@@ -261,7 +265,9 @@ function layout() {
   }
   const pendingTop = props.pendingTop;
   if (pendingTop != null) {
-    const contentTop = pendingTop - listTop + list.scrollTop;
+    // 输入卡是用户正在操作的卡，绝不允许被裁：锚点换算出负坐标（页级锚点在
+    // 侧栏上方）时钉在列表内容顶部，而不是滑出容器顶被侧栏头部遮住。
+    const contentTop = Math.max(pendingTop - listTop + list.scrollTop, 0);
     entries.push({ id: '__pending', top: contentTop, height: pendingHeight.value });
   }
   entries.sort((a, b) => a.top - b.top);
@@ -432,16 +438,20 @@ watch(
   }
 );
 
-/** 输入卡打开后聚焦输入框 */
 const pendingBoxRef = ref<HTMLElement | null>(null);
 const pendingText = ref('');
 const pendingType = ref<'comment' | 'question'>('comment');
+/** 输入卡打开后聚焦输入框；落在列表滚动范围外（锚点解析失败回退顶部等）时滚到它 */
 watch(
   () => props.pendingTop,
   (top, prev) => {
     if (top != null && prev == null) {
       pendingText.value = '';
-      void nextTick(() => pendingBoxRef.value?.querySelector('textarea')?.focus());
+      void nextTick(() => {
+        const box = pendingBoxRef.value;
+        if (box) scrollCardIntoView(box, 'center');
+        pendingBoxRef.value?.querySelector('textarea')?.focus();
+      });
     }
   }
 );
