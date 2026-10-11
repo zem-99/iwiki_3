@@ -45,6 +45,14 @@ test('new users have separate first-entry state; onboarding delays the notice wi
   state.maybeAutoOpen('new-user', false); assert.equal(state.open.value, true); state.closeRules();
   state.maybeAutoOpen(''); assert.equal(state.open.value, false);
 });
+test('abandoning the dialog without closing (reload / tab close) still counts as delivered once', async () => {
+  const state = mod.useProductRules(); state.maybeAutoOpen('abandon-user');
+  assert.equal(state.open.value, true, 'first entry opens');
+  assert.equal(localStorage.getItem(mod.productRulesStorageKey('abandon-user')), '1', 'delivery is recorded the moment it opens');
+  // No closeRules() here: the user simply leaves (module reloaded, storage intact).
+  const reloaded = await fresh(); const next = reloaded.useProductRules();
+  next.maybeAutoOpen('abandon-user'); assert.equal(next.open.value, false, 'never auto-opens a second time');
+});
 test('disabled localStorage never prevents reading or closing; session dismissal still prevents repeated popups', () => {
   const saved = globalThis.localStorage;
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem() { throw Error('disabled'); }, setItem() { throw Error('disabled'); } } });
