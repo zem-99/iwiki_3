@@ -1255,12 +1255,43 @@ function onEmbedPageComment(payload: { blockId: string; blockName: string; page:
 function embedBlockTop(anchorJson: string): number | null {
   const parsed = parseEmbedPageAnchor(anchorJson);
   if (!parsed) return null;
-  const host = docBodyRef.value ?? editorHostRef.value;
+  const host = docBodyRef.value ?? editorHostRef.value ?? document.querySelector('.doc-article');
   const block = host?.querySelector<HTMLElement>(
     `[data-embed-block="${CSS.escape(parsed.blockId)}"]`
   );
   return block ? block.getBoundingClientRect().top : null;
 }
+
+/* ---- 资源登记页的原文件预览：按页评论 + ?page=N 深链（RAG/AI 引用跳入） ---- */
+const originalPreviewRef = ref<{ go: (page: number) => void } | null>(null);
+const originalPreviewBlockId = computed(() =>
+  registeredResource.value ? `resource-preview-${registeredResource.value.id}` : undefined,
+);
+const resourcePreviewInitialPage = computed(() => {
+  const page = Number(route.query.page);
+  return Number.isInteger(page) && page > 0 ? page : undefined;
+});
+/** 与万能文档嵌入块同一 pendingAnchor 流：整页作为一个锚点（一页=一张图） */
+function onResourcePreviewCommentPage(page: number) {
+  if (!commentsVisible.value || !registeredResource.value) return;
+  const blockId = originalPreviewBlockId.value;
+  if (!blockId) return;
+  pendingAnchor.value = {
+    draft: {
+      text: `《${registeredResource.value.title}》第 ${page} 页`,
+      anchorJson: buildEmbedPageAnchorJson(blockId, 'pdf', page),
+      startOffset: -1,
+      endOffset: -1,
+    },
+  };
+  ensureCommentsPanelOpen();
+  scheduleSpy();
+}
+/** 会话内再次跳转（RAG 引用二次点击）：直接让预览翻页 */
+watch(() => route.query.page, (value) => {
+  const page = Number(value);
+  if (page > 0) originalPreviewRef.value?.go(page);
+});
 
 /** 点击大纲跳转后的高亮锁定：跳到的章节立即高亮，用户主动滚动后才恢复中线判定 */
 let outlinePinnedKey = '';
@@ -2150,7 +2181,7 @@ function formatReadTime(readAt: string): string {
 
         <p v-if="courseContext?.library && courseNotice" class="course-host-notice" role="status">{{ courseNotice }}</p>
         <p v-if="courseContext?.kind === 'resource' && courseState.downloadNotice.value" class="course-host-notice" role="status">{{ courseState.downloadNotice.value }}</p>
-        <CourseOriginalPreview v-if="registeredResource && !courseContextLoading && !courseContextError && !isEditorHost" :key="registeredResource.id + ':' + registeredResource.version" :resource="registeredResource" :client="api" :enabled="Boolean(courseState.library.value?.enabled && courseState.library.value.attachmentMode === 'verified')" @download="downloadCourseResources([$event])" />
+        <CourseOriginalPreview v-if="registeredResource && !courseContextLoading && !courseContextError && !isEditorHost" ref="originalPreviewRef" :key="registeredResource.id + ':' + registeredResource.version" :resource="registeredResource" :client="api" :enabled="Boolean(courseState.library.value?.enabled && courseState.library.value.attachmentMode === 'verified')" :embed-block-id="originalPreviewBlockId" :comments-enabled="commentsVisible" :initial-page="resourcePreviewInitialPage" @download="downloadCourseResources([$event])" @comment-page="onResourcePreviewCommentPage" />
         <!-- 共享在线文档（collab）：有权限时正文即编辑器；普通文档走独立编辑页 -->
         <div
           v-if="isEditorHost"

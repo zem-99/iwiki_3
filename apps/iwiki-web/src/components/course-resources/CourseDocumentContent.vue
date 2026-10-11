@@ -27,10 +27,29 @@ watch(() => [props.course.id, props.course.introduction], () => { expanded.value
 const sort = ref<CourseResourceSort>('default');
 const expandedKinds = ref<ResourceKind[]>([]);
 function toggleKind(kind: ResourceKind) { expandedKinds.value = expandedKinds.value.includes(kind) ? expandedKinds.value.filter(value => value !== kind) : [...expandedKinds.value, kind]; }
-const kindResources = computed(() => courseKindResources(props.resources));
+/** 总览分组的手动排序：默认按名称（仅影响展示顺序，不改服务端默认） */
+const overviewSort = ref<'name' | 'sequence' | 'recent'>('name');
+const kindResources = computed(() => {
+  const base = courseKindResources(props.resources);
+  const map = new Map<ResourceKind, Resource[]>();
+  for (const [kind, list] of base) {
+    const ordered = list.slice();
+    if (overviewSort.value === 'name') ordered.sort((a, b) => a.title.localeCompare(b.title, 'zh'));
+    else if (overviewSort.value === 'recent') ordered.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    else ordered.sort((a, b) => (a.sequence ?? Number.MAX_SAFE_INTEGER) - (b.sequence ?? Number.MAX_SAFE_INTEGER));
+    map.set(kind, ordered);
+  }
+  return map;
+});
 const groups = computed(() => props.focusedKind
   ? courseSemesterGroups(props.resources, props.focusedKind, sort.value)
-  : courseOverviewGroups(props.resources).map(group => expandedKinds.value.includes(group.kind) ? {...group, resources: kindResources.value.get(group.kind) ?? []} : group));
+  : courseOverviewGroups(props.resources).map(group => {
+    const sorted = kindResources.value.get(group.kind) ?? group.resources;
+    // 折叠态只展示排序后的前 4 项（保持既有紧凑预览），展开态全量
+    return expandedKinds.value.includes(group.kind)
+      ? { ...group, resources: sorted }
+      : { ...group, resources: sorted.slice(0, 4) };
+  }));
 const filterKey = computed(() => JSON.stringify([props.course.id, props.focusedKind, props.filters]));
 watch(filterKey, () => { expandedKinds.value = []; });
 watch(() => props.focusedKind, () => { sort.value = 'default'; expanded.value = false; void measureIntroduction(); });
@@ -107,6 +126,7 @@ function fileLabel(resource: Resource) { return resource.originalName.split('.')
           <label>教师<select aria-label="教师" :value="filters.teacherId" @change="changeFilter('teacherId',$event)"><option value="">全部教师</option><option v-for="teacher in teachers" :key="teacher.id" :value="teacher.id">{{ teacher.name }}</option></select></label>
           <label>教学年份<select aria-label="教学年份" :value="filters.year ?? ''" @change="changeFilter('year',$event)"><option value="">全部年份</option><option v-for="year in years" :key="year" :value="year">{{ year }}年</option></select></label>
           <label>学期<select aria-label="学期" :value="filters.semester" @change="changeFilter('semester',$event)"><option value="">全部学期</option><option v-for="semester in ['秋','春','其他']" :key="semester" :value="semester">{{ semester }}</option></select></label>
+          <label v-if="!focusedKind">排序<select v-model="overviewSort" aria-label="资料排序"><option value="name">按名称</option><option value="sequence">按顺序号</option><option value="recent">按最新上传</option></select></label>
           <label v-if="focusedKind">排序方式<select v-model="sort" aria-label="排序方式"><option value="default">{{ focusedKind === '课件' ? '按章节顺序' : '按教学年份 / 学期' }}</option><option value="uploaded">按上传时间（学期内）</option></select></label>
         </div>
         <p v-if="indexSync === 'pending'" class="course-document__notice" role="status">课程索引正在同步，以下已登记资料仍可浏览。</p><p v-if="pending" class="course-document__notice" role="status">正在加载课程资料…</p><p v-if="notice" class="course-document__notice" role="status">{{ notice }}</p>
