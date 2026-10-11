@@ -1,4 +1,5 @@
 import type { NavIcon } from './nav-icons';
+import { isGrowthExperienceSpace } from './growth-experience';
 
 export const HOME_PATH = '/home';
 export type HomeSectionKey = 'research' | 'courses' | 'growth' | 'student-work';
@@ -63,4 +64,37 @@ export function resolveHomeDestination(key: HomeSectionKey, visibleSpaces: reado
     (space.isRoot ?? !space.parentId) && section.spaceNames.includes(space.name)
   );
   return matches.length === 1 ? `/space/${encodeURIComponent(matches[0].id)}` : null;
+}
+
+/** 军理学习：模块级入口（无对应知识库空间），与四大板块同级展示在侧栏「知识板块」区 */
+export const MILITARY_MODULE = {
+  key: 'military' as const,
+  title: '军理学习',
+  description: '刷题练习、资料广场与知识空间',
+  route: '/military',
+  icon: {
+    paths: ['M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6l7-3z'],
+  } as NavIcon,
+};
+
+interface ModuleSpaceProbe {
+  id: string;
+  name: string;
+  isPersonal?: boolean;
+  isRoot?: boolean;
+  parentId?: string | null;
+}
+
+/**
+ * 该空间是否属于某个知识板块（而非用户自建的普通知识库）。
+ * 用于知识库界面把「板块」与「普通功能」分区展示：板块空间从普通列表中排除。
+ * 与 isGrowthExperienceSpace 保持兼容（后者优先认部署配置的空间 ID）。
+ */
+export function isModuleSpace(space: ModuleSpaceProbe): boolean {
+  if (space.isPersonal) return false;
+  if (isGrowthExperienceSpace(space as { id: string; name: string })) return true;
+  const isRoot = space.isRoot ?? !space.parentId;
+  if (!isRoot) return false;
+  const name = space.name.trim();
+  return HOME_SECTIONS.some((section) => section.spaceNames.includes(name));
 }

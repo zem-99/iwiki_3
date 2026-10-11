@@ -68,7 +68,7 @@ test('home attachment warning remains readable in the compact hero status area b
   assert.ok(status > 0 && status < body);
   assert.match(html.slice(status, body), /role="status"[^>]*>附件平台授权尚未验证，暂不可下载原文件。/);
   assert.doesNotMatch(html.slice(body), /附件平台授权尚未验证/);
-  assert.equal((html.match(/class="course-library__grade-name"/g) ?? []).length, 3);
+  assert.equal((html.match(/class="topic-directory__title"/g) ?? []).length, 3);
   assert.doesNotMatch(html, />大四<|>其他</);
 });
 

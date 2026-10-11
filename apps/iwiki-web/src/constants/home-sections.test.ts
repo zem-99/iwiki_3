@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { resolveHomeDestination } from './home-sections';
+import { isModuleSpace, resolveHomeDestination } from './home-sections';
 
 test('course entry uses the visible public root and never a private, personal or child space', () => {
   assert.equal(resolveHomeDestination('courses', [
@@ -36,4 +36,13 @@ test('space IDs are encoded as a single route segment', () => {
 test('delivered research and growth pages open even without a configured wiki space', () => {
   assert.equal(resolveHomeDestination('research', []), '/research');
   assert.equal(resolveHomeDestination('growth', []), '/growth');
+});
+
+test('module spaces are recognized only on public roots with known module names', () => {
+  assert.equal(isModuleSpace({ id: 'a', name: '课程资料库', isRoot: true }), true);
+  assert.equal(isModuleSpace({ id: 'b', name: '学生成长经验库', isRoot: true }), true);
+  assert.equal(isModuleSpace({ id: 'c', name: '课程资料库', parentId: 'root' }), false);
+  assert.equal(isModuleSpace({ id: 'd', name: '课程资料库副本', isRoot: true }), false);
+  assert.equal(isModuleSpace({ id: 'e', name: '课程资料库', isRoot: true, isPersonal: true }), false);
+  assert.equal(isModuleSpace({ id: 'f', name: '代码仓库 Wiki', isRoot: true }), false);
 });

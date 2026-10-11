@@ -31,7 +31,7 @@ async function download(file:OrganizationFile){try{await downloadOrganizationFil
 const format=(file:OrganizationFile)=>file.name.split('.').pop()?.toUpperCase()||file.type;const date=(value:string)=>value.slice(0,10);
 </script>
 <template>
- <section class="organization-work" :aria-busy="loading"><p class="organization-eyebrow">CAMPUS &amp; ORGANIZATIONS</p>
+ <section class="organization-work" :aria-busy="loading">
   <p v-if="!flow.ready.value&&loading" role="status">加载中…</p>
   <div v-else-if="!allowed" class="organization-empty"><h1>组织工作传承库</h1><p>请联系平台管理员完成成员认证后浏览和维护资料。</p><RouterLink v-if="canManage" :to="{name:'admin'}">管理成员认证</RouterLink></div>
   <template v-else>

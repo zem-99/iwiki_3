@@ -32,7 +32,8 @@ import { findPageByTitleToken, titleTokenFromHref } from '@/utils/wiki-link';
 import { useFavoriteStore } from '@/stores/wiki/useFavoriteStore';
 import { useWikiUiStore } from '@/stores/wiki-ui';
 import CommentSidebar from '@/components/CommentSidebar.vue';
-import DocOutlinePanel, { type OutlineItem } from '@/components/DocOutlinePanel.vue';
+import { type OutlineItem } from '@/components/DocOutlinePanel.vue';
+import { publishMobileOutline } from '@/composables/wiki/mobile-outline';
 import AnnotationToolbar from '@/components/AnnotationToolbar.vue';
 import { useAnnotationSelection } from '@/composables/wiki/useAnnotationSelection';
 import { removeQuoteFromSource } from '@/utils/annotation-dom';
@@ -925,7 +926,6 @@ let tocRaf = 0;
 /* ---------- 三栏工作台：左大纲 / 中正文 / 右评论 ---------- */
 const editorSurfaceRef = ref<InstanceType<typeof PageEditorSurface> | null>(null);
 const editorHostRef = ref<HTMLElement | null>(null);
-const outlineColRef = ref<HTMLElement | null>(null);
 const commentsColRef = ref<HTMLElement | null>(null);
 
 /** 共享在线文档的查看页 = 编辑态（Tiptap 协同编辑器） */
@@ -1040,19 +1040,9 @@ function scheduleToc() {
   });
 }
 
-/** 折叠大纲/评论栏：状态记在本浏览器，默认展开 */
-const tocCollapsed = ref(readTocCollapsed());
-function readTocCollapsed(): boolean {
-  try { return localStorage.getItem('iwiki-toc-collapsed') === '1'; } catch { return false; }
-}
-function toggleToc() {
-  coursePanels.outline.value = !coursePanels.outline.value;
-  if (isRegisteredCourse.value) return;
-  try { localStorage.setItem('iwiki-toc-collapsed', tocCollapsed.value ? '1' : '0'); } catch { /* ignore */ }
-}
-
+/** 折叠评论栏：状态记在本浏览器，默认展开 */
 const commentsCollapsed = ref(readCommentsCollapsed());
-const coursePanels = useCourseReadingPanels(isRegisteredCourse, tocCollapsed, commentsCollapsed);
+const coursePanels = useCourseReadingPanels(isRegisteredCourse, commentsCollapsed);
 function readCommentsCollapsed(): boolean {
   try { return localStorage.getItem('iwiki-comments-collapsed') === '1'; } catch { return false; }
 }
@@ -1068,7 +1058,9 @@ let narrowMq: MediaQueryList | null = null;
 
 function onNarrowChange(event: MediaQueryListEvent) {
   narrowViewport.value = event.matches;
-  if (!event.matches) mobileCommentsOpen.value = false;
+  if (!event.matches) {
+    mobileCommentsOpen.value = false;
+  }
 }
 
 function onReduceMotionChange(event: MediaQueryListEvent) {
@@ -1083,7 +1075,6 @@ const commentsFabVisible = computed(
  * 窄屏（≤900px）两栏退化为「大纲横条 + 评论覆盖式抽屉」，收起状态没有意义，
  * 因此在窄屏下一律按展开处理，避免桌面端遗留的收起状态把内容藏掉。
  */
-const outlineCollapsed = computed(() => coursePanels.outline.value && !narrowViewport.value);
 const commentsCollapsedEffective = computed(() => coursePanels.comments.value && !narrowViewport.value);
 
 function setCommentsCollapsed(next: boolean) {
@@ -1102,8 +1093,6 @@ function onCommentsFab() {
 
 /** 三栏栅格：按左右栏是否在场（以及是否收起）切换列模板 */
 const workbenchClass = computed(() => ({
-  'doc-page__workbench--outline': canView.value && Boolean(space.value) && hasToc.value,
-  'doc-page__workbench--outline-collapsed': outlineCollapsed.value,
   'doc-page__workbench--comments': canView.value && Boolean(space.value) && commentsVisible.value,
   'doc-page__workbench--comments-collapsed': commentsCollapsedEffective.value,
 }));
@@ -1353,7 +1342,7 @@ function updateSpy() {
 function onDocScrollCapture(event: Event) {
   const target = event.target;
   if (target instanceof Element) {
-    if (outlineColRef.value?.contains(target) || commentsColRef.value?.contains(target)) return;
+    if (commentsColRef.value?.contains(target)) return;
   }
   scheduleSpy();
 }
@@ -1563,6 +1552,19 @@ const offPageContentSync = onPageContentChange((changedId) => {
   void wiki.loadPageContent(p.id, { force: true });
   void refreshAnnotations();
 });
+
+/**
+ * 大纲并入目录侧栏（目录/大纲双 Tab，桌面与移动一致）：
+ * 把当前文档的大纲发布给 WikiTreeSidebar；无标题结构的文档侧栏不出现大纲 Tab。
+ */
+const mobileOutlinePublish = computed(() =>
+  hasToc.value && tocItems.value.length
+    ? { items: tocItems.value, activeKey: activeTocKey.value, jump: (item: OutlineItem) => gotoHeading(item.key) }
+    : null,
+);
+watch(mobileOutlinePublish, value => publishMobileOutline(value));
+onMounted(() => publishMobileOutline(mobileOutlinePublish.value));
+onUnmounted(() => publishMobileOutline(null));
 
 onMounted(() => {
   scheduleToc();
@@ -1934,43 +1936,7 @@ function formatReadTime(readAt: string): string {
   <div v-else-if="page" class="doc-page">
     <!-- 位置面包屑由全局顶栏（WikiHeader）承载，正文区不再单独放一行 -->
     <div class="doc-page__workbench" :class="workbenchClass">
-      <!-- 左栏：大纲（富文档/Markdown，阅读态与协同编辑态一致）。
-           收起时列宽收窄成一条，只留竖向把手，点击向右拉出 -->
-      <aside
-        v-if="canView && space && hasToc"
-        ref="outlineColRef"
-        class="doc-page__col doc-page__col--outline"
-        :class="{ 'doc-page__col--collapsed': outlineCollapsed }"
-      >
-        <button
-          type="button"
-          class="doc-page__drawer-handle"
-          :class="{ 'doc-page__drawer-handle--hidden': !outlineCollapsed }"
-          :aria-hidden="!outlineCollapsed"
-          :tabindex="outlineCollapsed ? 0 : -1"
-          title="展开大纲"
-          aria-label="展开大纲"
-          @click="toggleToc"
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M9 18l6-6-6-6" />
-          </svg>
-          <span class="doc-page__drawer-handle-label">大纲</span>
-        </button>
-        <div
-          class="doc-page__col-body"
-          :class="{ 'doc-page__col-body--hidden': outlineCollapsed }"
-          :aria-hidden="outlineCollapsed"
-        >
-          <DocOutlinePanel
-            :items="tocItems"
-            :active-key="activeTocKey"
-            @jump="gotoHeading($event.key)"
-            @collapse="toggleToc"
-          />
-        </div>
-      </aside>
-
+      <!-- 大纲已并入左侧目录侧栏（目录/大纲双 Tab，见 WikiTreeSidebar），不再单独成列 -->
       <!-- 中栏：正文（阅读渲染 / 协同编辑器） -->
       <div class="doc-page__main" :class="{ 'doc-page__main--wide': page.pageType === 'slides', 'doc-page__main--course': isRegisteredCourse }">
         <PermissionGate v-if="!canView" :page="page" />
@@ -2026,6 +1992,22 @@ function formatReadTime(readAt: string): string {
             </div>
           </div>
           </header>
+        <!-- 同一条操作工具栏：左侧课程板块动作（贡献/维护），右侧全站文档动作（成员/分享/权限/收藏/检索/导出） -->
+        <div class="doc-article__actions-row">
+        <div v-if="courseContext?.library && courseState.currentCourse.value" class="course-host-actions">
+          <button type="button" class="course-host-actions__btn course-host-actions__btn--primary" @click="openCourseContribution">贡献资料</button>
+          <template v-if="isRegisteredCourse && (courseState.selectedCount.value > 0 || downloadLoading)"><button type="button" class="course-host-actions__btn" :disabled="!courseState.selectedCount.value || downloadLoading" @click="downloadCourseResources([...courseState.selection.value.selectedIds])">{{ downloadLoading ? '正在生成完整文件…' : `下载所选（${courseState.selectedCount.value}）` }}</button><button v-if="downloadLoading" type="button" class="course-host-actions__btn" @click="downloadController.cancel">取消下载</button></template>
+          <details class="course-host-menu">
+            <summary class="course-host-actions__btn">维护</summary>
+            <div class="course-host-menu__list">
+              <button v-if="canMaintainCurrent" type="button" @click="openMaintenance()">{{ registeredResource ? '维护资料信息' : '维护课程信息' }}</button>
+              <button v-if="canMaintainCurrent" type="button" @click="freshMaintenanceSession">刷新后新建编辑会话</button>
+              <button v-if="registeredResource" type="button" @click="beginReport(registeredResource)">举报资料</button>
+              <button v-if="registeredResource && wiki.isPlatformAdmin" type="button" @click="removeRegisteredResource">移除登记</button>
+            </div>
+          </details>
+          <span v-if="isRegisteredCourse" class="course-host-actions__hint">每批最多 20 项，原文件及 ZIP 各不超过 100 MiB</span>
+        </div>
         <div v-if="page" class="doc-article__fav" :class="{ 'doc-article__fav--toolbar': slidesEditorMode }">
             <!-- 编辑入口已收敛到全局顶栏（搜索右侧），正文操作行不再重复；
                  无编辑权限时保留「申请编辑」 -->
@@ -2153,6 +2135,7 @@ function formatReadTime(readAt: string): string {
               :pdf-exporter="pdfExporter"
             />
           </div>
+        </div>
 
         <div v-if="someoneEditingBanner && !canEdit" class="doc-article__editing-banner" role="status">
           <span class="doc-article__editing-dot" />
@@ -2165,13 +2148,6 @@ function formatReadTime(readAt: string): string {
           <span v-for="n in 24" :key="n" class="doc-article__watermark-line">{{ watermarkText }}</span>
         </div>
 
-        <div v-if="courseContext?.library && courseState.currentCourse.value" class="course-host-actions">
-          <button type="button" @click="openCourseContribution">贡献资料</button>
-          <button v-if="canMaintainCurrent" type="button" @click="openMaintenance()">{{ registeredResource ? '维护资料信息' : '维护课程信息' }}</button>
-          <button v-if="canMaintainCurrent" type="button" @click="freshMaintenanceSession">刷新后新建编辑会话</button>
-          <template v-if="isRegisteredCourse"><button type="button" :disabled="!courseState.selectedCount.value || downloadLoading" @click="downloadCourseResources([...courseState.selection.value.selectedIds])">{{ downloadLoading ? '正在生成完整文件…' : `下载所选（${courseState.selectedCount.value}）` }}</button><button v-if="downloadLoading" type="button" @click="downloadController.cancel">取消下载</button><span>每批最多 20 项，原文件及 ZIP 各不超过 100 MiB</span></template>
-          <template v-if="registeredResource"><button type="button" :disabled="downloadLoading || courseState.library.value?.attachmentMode !== 'verified'" @click="downloadCourseResources([registeredResource.id])">下载原文件</button><button type="button" @click="beginReport(registeredResource)">举报资料</button><button v-if="wiki.isPlatformAdmin" type="button" @click="removeRegisteredResource">移除登记</button><span>使用原生文档阅读；未提供兼容预览的格式可下载原文件。</span></template>
-        </div>
         <p v-if="courseContext?.library && courseNotice" class="course-host-notice" role="status">{{ courseNotice }}</p>
         <p v-if="courseContext?.kind === 'resource' && courseState.downloadNotice.value" class="course-host-notice" role="status">{{ courseState.downloadNotice.value }}</p>
         <CourseOriginalPreview v-if="registeredResource && !courseContextLoading && !courseContextError && !isEditorHost" :key="registeredResource.id + ':' + registeredResource.version" :resource="registeredResource" :client="api" :enabled="Boolean(courseState.library.value?.enabled && courseState.library.value.attachmentMode === 'verified')" @download="downloadCourseResources([$event])" />
@@ -2209,7 +2185,7 @@ function formatReadTime(readAt: string): string {
           >
           <p v-if="courseContextLoading" class="doc-article__loading" role="status">正在确认文档内容…</p>
           <p v-else-if="courseContextError" class="doc-article__loading" role="alert">文档内容加载失败，请刷新重试。</p>
-          <CourseDocumentContent v-else-if="isRegisteredCourse && displayCourse" :course="displayCourse" :focused-kind="courseResourceRoute.focusedKind.value" :root-space-id="courseContext?.library?.rootSpaceId" @focus-kind-changed="courseResourceRoute.setFocusedKind" @view-changed="scheduleToc" :teachers="courseState.teachers.value" :resources="courseState.resources.value" :space-id="courseSpaceId" :teacher-space-ids="teacherSpaceIds" :selected-ids="courseState.selection.value.selectedIds" :downloadable-ids="courseState.downloadableIds.value" :year-options="courseState.yearOptions.value" :filters="courseState.filters.value" :notice="courseState.selection.value.notice || courseState.downloadNotice.value || courseState.error.value || undefined" :index-sync="courseState.indexSync.value ?? undefined" :pending="!courseState.currentCourse.value && !courseState.error.value" @filters-changed="courseState.setFilters" @toggle-resource="courseState.toggleResource" @clear-selection="courseState.clearSelection" @download="downloadCourseResources" @report="beginReport" @open-document="openCourseResource" />
+          <CourseDocumentContent v-else-if="isRegisteredCourse && displayCourse" :course="displayCourse" :focused-kind="courseResourceRoute.focusedKind.value" :root-space-id="courseContext?.library?.rootSpaceId" @focus-kind-changed="courseResourceRoute.setFocusedKind" @view-changed="scheduleToc" :teachers="courseState.teachers.value" :resources="courseState.resources.value" :space-id="courseSpaceId" :teacher-space-ids="teacherSpaceIds" :selected-ids="courseState.selection.value.selectedIds" :downloadable-ids="courseState.downloadableIds.value" :year-options="courseState.yearOptions.value" :filters="courseState.filters.value" :notice="courseState.selection.value.notice || courseState.downloadNotice.value || courseState.error.value || undefined" :index-sync="courseState.indexSync.value ?? undefined" :pending="!courseState.currentCourse.value && !courseState.error.value" @filters-changed="courseState.setFilters" @toggle-resource="courseState.toggleResource" @clear-selection="courseState.clearSelection" @download="downloadCourseResources" @report="beginReport" @open-document="openCourseResource" @contribute="openCourseContribution" />
           <p v-else-if="isRegisteredCourse" class="doc-article__loading" :role="!courseContext?.library || courseState.error.value ? 'alert' : 'status'">{{ !courseContext?.library ? '课程资源库不可用，课程索引保持只读。' : courseState.error.value || '正在加载课程资料…' }}</p>
           <p v-else-if="resolving && !page.content" class="doc-article__loading">正在加载文档…</p>
           <CanvasViewer v-else-if="page.pageType === 'canvas'" :config="page.pageConfig" />
@@ -2409,6 +2385,7 @@ function formatReadTime(readAt: string): string {
       评论
     </button>
 
+
     <!-- 选中文本伴写（仅阅读页，§6）：选区浮动工具条 + 流式结果小窗（组件内部 Teleport 到 body） -->
     <SelectionCompanion v-if="canView && !canEdit" :title="page.title" :page-id="page.id" />
 
@@ -2588,12 +2565,34 @@ function formatReadTime(readAt: string): string {
 .doc-page__main.doc-page__main--course { padding: 1rem 1.5rem 3rem; }
 .doc-article.doc-article--course, .doc-article--course .doc-article__body { max-width: 100%; }
 .doc-article--course .doc-article__header { margin-bottom: .75rem; padding-bottom: .5rem; }
-.doc-article--course .doc-article__fav { margin: 0 0 .75rem; }
-.doc-article--course .course-host-actions { margin: .75rem 0; }
-.course-host-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:16px 0; color:#7183a7; font-size:13px; }
-.course-host-actions button { padding:8px 13px; border:1px solid #b7d9ff; border-radius:6px; background:#fff; color:#087bff; font:inherit; cursor:pointer; }
-.course-host-actions button:disabled { opacity:.5; cursor:default; }
-.course-host-actions button:focus-visible { outline:3px solid #087bff; outline-offset:3px; }
+.doc-article--course .doc-article__fav { margin: 0; }
+/* 同一条操作工具栏：课程动作居左、全站文档动作居右，一条线不再上下锯齿 */
+.doc-article__actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin: 0 0 10.5px;
+}
+.doc-article__actions-row .doc-article__fav,
+.doc-article__actions-row .course-host-actions { margin: 0; }
+.course-host-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.course-host-actions__btn { padding:0.3rem 0.7rem; border:1px solid var(--iwiki-border-subtle); border-radius:999px; background:var(--iwiki-card); color:var(--iwiki-muted-fg); font:inherit; font-size:0.75rem; cursor:pointer; transition:background var(--iwiki-duration) var(--iwiki-ease), color var(--iwiki-duration) var(--iwiki-ease), border-color var(--iwiki-duration) var(--iwiki-ease); }
+.course-host-actions__btn:hover:not(:disabled) { background:var(--iwiki-muted-hover); color:var(--iwiki-fg); }
+.course-host-actions__btn--primary { background:var(--iwiki-primary-soft); border-color:transparent; color:var(--iwiki-primary); }
+.course-host-actions__btn--primary:hover:not(:disabled) { background:var(--iwiki-primary-soft-hover, #e1eaff); color:var(--iwiki-primary); }
+.course-host-actions__btn:disabled { opacity:.5; cursor:default; }
+.course-host-actions__btn:focus-visible { outline:2px solid var(--iwiki-primary); outline-offset:2px; }
+.course-host-actions__hint { color:var(--iwiki-muted-fg); font-size:12px; }
+.course-host-menu { position:relative; }
+.course-host-menu > summary { list-style:none; user-select:none; }
+.course-host-menu > summary::-webkit-details-marker { display:none; }
+.course-host-menu > summary::after { content:'⌄'; margin-left:5px; color:var(--iwiki-muted-fg); }
+.course-host-menu[open] > summary { background:var(--iwiki-muted); color:var(--iwiki-fg); }
+.course-host-menu__list { position:absolute; top:calc(100% + 4px); left:0; z-index:30; min-width:11rem; padding:0.375rem; background:var(--iwiki-card); border:1px solid var(--iwiki-border-subtle); border-radius:var(--iwiki-radius); box-shadow:0 8px 24px rgba(15,23,42,.12); }
+.course-host-menu__list button { display:block; width:100%; padding:0.4375rem 0.625rem; border:0; background:transparent; border-radius:var(--iwiki-radius-sm); color:var(--iwiki-fg); text-align:left; font:inherit; font-size:13px; cursor:pointer; }
+.course-host-menu__list button:hover { background:var(--iwiki-muted); }
 .course-host-notice { color:#526f9b; padding:12px; background:#eff7fd; overflow-wrap:anywhere; }
 .doc-page {
   position: relative;
@@ -2613,12 +2612,10 @@ function formatReadTime(readAt: string): string {
   --outline-col-w: 12rem;
   --comments-col-w: 21rem;
 }
-.doc-page__workbench--outline { grid-template-columns: var(--outline-col-w) minmax(0, 1fr); }
 .doc-page__workbench--comments { grid-template-columns: minmax(0, 1fr) var(--comments-col-w); }
 .doc-page__workbench--outline.doc-page__workbench--comments {
   grid-template-columns: var(--outline-col-w) minmax(0, 1fr) var(--comments-col-w);
 }
-.doc-page__workbench--outline-collapsed { --outline-col-w: 2.75rem; }
 .doc-page__workbench--comments-collapsed { --comments-col-w: 2.75rem; }
 .doc-page__col {
   position: sticky;
@@ -2627,10 +2624,6 @@ function formatReadTime(readAt: string): string {
   height: calc(100dvh - var(--iwiki-header-h, 3.25rem) - var(--doc-topbar-h));
   align-self: start;
   min-height: 0;
-}
-.doc-page__col--outline {
-  background: var(--iwiki-card);
-  border-right: 1px solid var(--iwiki-border-subtle);
 }
 .doc-page__col--comments {
   background: var(--iwiki-card);
@@ -2655,6 +2648,8 @@ function formatReadTime(readAt: string): string {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  /* 列内滚到底不把手势甩给页面正文（滚动链），避免「滚着滚着整页突然动」 */
+  overscroll-behavior: contain;
   opacity: 1;
   visibility: visible;
   transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease), visibility 0s;
@@ -2667,27 +2662,6 @@ function formatReadTime(readAt: string): string {
     visibility 0s linear var(--iwiki-duration, 0.16s);
 }
 /* 抽屉把手：竖向「大纲 / 评论 N」，点击把栏拉回来（仿文档目录栏的展开把手） */
-.doc-page__drawer-handle {
-  /* 绝对定位：隐藏时（visibility:hidden）不占布局，否则展开态列顶会留出把手高度 */
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.85rem 0 0;
-  border: 0;
-  background: transparent;
-  color: var(--iwiki-fg-secondary);
-  font: inherit;
-  cursor: pointer;
-  opacity: 1;
-  visibility: visible;
-  transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease), visibility 0s;
-}
 .doc-page__drawer-handle--hidden {
   opacity: 0;
   visibility: hidden;
@@ -2695,17 +2669,12 @@ function formatReadTime(readAt: string): string {
   transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease),
     visibility 0s linear var(--iwiki-duration, 0.16s);
 }
-.doc-page__drawer-handle:hover { color: var(--iwiki-primary); }
-.doc-page__drawer-handle-label {
-  writing-mode: vertical-rl;
-  font-size: 0.72rem;
-  letter-spacing: 0.14em;
-}
 
 .doc-page__comments-fab {
   position: fixed;
   right: 1rem;
-  bottom: 1.5rem;
+  /* 避让右下角的「AI 助手」悬浮入口，两者同屏时不再叠放 */
+  bottom: 5.5rem;
   z-index: 70;
   display: inline-flex;
   align-items: center;
@@ -3359,40 +3328,10 @@ function formatReadTime(readAt: string): string {
   .doc-page__main { padding: 1.5rem 1.125rem 5rem; }
   .doc-article__title { font-size: 1.5rem; }
   .doc-article { min-width: 0; }
-  /* 窄屏退化为单列：大纲变顶部横条，评论改覆盖式抽屉 */
+  /* 窄屏退化为单列：评论改覆盖式抽屉（大纲已并入侧栏「大纲」Tab） */
   .doc-page__workbench,
-  .doc-page__workbench--outline,
-  .doc-page__workbench--comments,
-  .doc-page__workbench--outline.doc-page__workbench--comments { display: block; }
-  .doc-page__col--outline {
-    position: static;
-    height: auto;
-    max-height: 40vh;
-    border-right: 0;
-    border-bottom: 1px solid var(--iwiki-border-subtle);
-    /*
-     * 高度必须真的卡住：列和面板此前都是 height:auto + overflow:visible，
-     * max-height 只约束了盒子，条目照样往下长、直接画在标题和正文上
-     * （手机上看到的就是「大纲压在文章上」）。这里让盒子裁掉溢出，
-     * 由列表自己滚——和桌面上左栏的行为一致。
-     */
-    overflow: hidden;
-  }
-  .doc-page__col--outline .doc-page__col-body {
-    height: auto;
-    min-height: 0;
-    overflow: hidden;
-  }
-  .doc-page__col--outline :deep(.doc-outline) {
-    height: auto;
-    max-height: 40vh;
-  }
-  .doc-page__col--outline :deep(.doc-outline__list) {
-    /* 40vh 减去「大纲 N」标题行的高度，列表内部滚动 */
-    max-height: calc(40vh - 2.75rem);
-    overscroll-behavior: contain;
-  }
-  .doc-page__col--comments {
+  .doc-page__workbench--comments { display: block; }
+    .doc-page__col--comments {
     position: fixed;
     top: var(--iwiki-header-h, 3.25rem);
     right: 0;
@@ -3412,22 +3351,7 @@ function formatReadTime(readAt: string): string {
      整篇文档跟着位移（表格/代码块已在各自容器内横滚）。
      之前这里是 overflow-x: auto，是"滑动不了/滑错方向"的直接原因。 */
   .doc-article__body-wrap { display: block; }
-  .doc-article__toc { position: static; margin: 0 0 1rem; border-left: 0; border-bottom: 1px solid var(--iwiki-border-subtle); }
   /*
-   * 小屏大纲改成「chip 横条」：原先这条写的是 `.doc-article__toc a`，
-   * 但大纲项其实是 button（doc-article__toc-item），这条规则从来没有命中过——
-   * 于是小屏上大纲是一整列竖向按钮（width:100%），把正文顶出第一屏。
-   * 顺带把 toc-list 从纵向改成可换行的横向排列。
-   */
-  .doc-article__toc-list { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-  .doc-article__toc-item {
-    width: auto;
-    padding: 0.25rem 0.55rem;
-    border: 1px solid var(--iwiki-border-subtle);
-    border-radius: 999px;
-  }
-  .doc-article__toc-item--l2,
-  .doc-article__toc-item--l3 { padding-left: 0.55rem; }
   .doc-article__body { overflow-x: visible; }
   /* 六个操作按钮（分享/可见性/收藏/置顶/网格/导出）放不下时换行，
      而不是把整页拖出横向滚动条 */

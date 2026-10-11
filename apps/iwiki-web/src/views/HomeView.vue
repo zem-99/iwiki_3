@@ -81,9 +81,13 @@ function toggleSection(key: HomeSectionKey) {
   if (expandedSection.value === key) expandedSection.value = null;
   else expand(key);
 }
+/** 触屏没有悬停预览，「点一下先展开放大、再点才进入」的两段式在手机上只有干扰 */
+const coarsePointer = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse)').matches);
+
 function activateSection(section: typeof sectionEntries.value[number], event: MouseEvent) {
   if ((event.target as Element).closest('a, button, input, select, textarea, [aria-disabled]')) return;
   if (window.getSelection()?.isCollapsed === false) return;
+  if (coarsePointer) { if (section.destination) void router.push(section.destination); return; }
   if (expandedSection.value !== section.key) { clearTimers(); expand(section.key); return; }
   if (section.destination) void router.push(section.destination);
 }
@@ -644,6 +648,10 @@ onMounted(async () => {
 }
 .portal-space h3 a:hover {
   color: var(--iwiki-primary);
+}
+/* 触屏设备没有悬停态：⤢ 展开按钮是桌面悬停交互的附属，直接隐藏 */
+@media (hover: none) and (pointer: coarse) {
+  .portal-space__expand { display: none; }
 }
 .portal-space__expand {
   display: grid;

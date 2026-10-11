@@ -9,6 +9,8 @@ import { useLongPress, type LongPressPoint } from '@/composables/useLongPress';
 import { onCatalogChange } from '@/services/websocket-client';
 import WikiTreeBranch, { type BranchNode } from '@/components/WikiTreeBranch.vue';
 import WikiTreeContextMenu from '@/components/WikiTreeContextMenu.vue';
+import DocOutlinePanel, { type OutlineItem } from '@/components/DocOutlinePanel.vue';
+import { useMobileOutline } from '@/composables/wiki/mobile-outline';
 import SpaceQuotaDialog from '@/components/SpaceQuotaDialog.vue';
 import { useWikiTreeContextMenu } from '@/composables/wiki/useWikiTreeContextMenu';
 import type { PageCreateAction } from '@/composables/wiki/usePageTypeChoice';
@@ -17,6 +19,12 @@ import {
   EXPERIENCE_GUIDE_CONFIG_KEY,
   isGrowthExperienceSpace,
 } from '@/constants/growth-experience';
+import {
+  HOME_SECTIONS,
+  MILITARY_MODULE,
+  isModuleSpace,
+  resolveHomeDestination,
+} from '@/constants/home-sections';
 
 const route = useRoute();
 const router = useRouter();
@@ -172,14 +180,76 @@ const headSub = computed(() => {
   return scopedRoot.value?.description || '';
 });
 
-/** 首页知识库列表：根空间（不含个人私密空间——它在「我的文档」里） */
+/** 首页知识库列表：根空间（不含个人私密空间——它在「我的文档」里；板块空间归「知识板块」区） */
 const knowledgeBases = computed(() =>
   wiki
     .getRootSharedSpaces()
-    .filter(s => !isGrowthExperienceSpace(s))
+    .filter((s) => !isModuleSpace(s))
     .slice()
     .sort((a, b) => a.name.localeCompare(b.name, 'zh'))
 );
+
+/**
+ * 知识板块区（侧栏首页态顶部）：四大知识分区 + 军理学习。
+ * 与下方「共享空间 / 我的知识库」（用户自建）从视觉与结构上区分开。
+ */
+interface ModuleEntry {
+  key: string;
+  title: string;
+  icon: (typeof HOME_SECTIONS)[number]['icon'];
+  route: string;
+  /** 命中该板块的空间 id（课程板块深入某空间时仍高亮入口） */
+  spaceId: string | null;
+}
+
+const moduleEntries = computed<ModuleEntry[]>(() => {
+  const spaces = wiki.getRootSharedSpaces();
+  const courseRoute = resolveHomeDestination('courses', spaces);
+  const courseId = courseRoute?.startsWith('/space/')
+    ? decodeURIComponent(courseRoute.slice('/space/'.length))
+    : null;
+  const entries: ModuleEntry[] = HOME_SECTIONS.map((section) => ({
+    key: section.key,
+    title: section.title,
+    icon: section.icon,
+    route: resolveHomeDestination(section.key, spaces) ?? '',
+    spaceId: section.key === 'courses' ? courseId : null,
+  }));
+  entries.push({
+    key: MILITARY_MODULE.key,
+    title: MILITARY_MODULE.title,
+    icon: MILITARY_MODULE.icon,
+    route: MILITARY_MODULE.route,
+    spaceId: null,
+  });
+  return entries.filter((entry) => entry.route);
+});
+
+function isActiveModule(entry: ModuleEntry): boolean {
+  if (entry.spaceId) {
+    const rootId = activeSpaceId.value ? resolveRootSpaceId(activeSpaceId.value) : null;
+    if (rootId && rootId === entry.spaceId) return true;
+  }
+  if (entry.key === 'growth') {
+    return ['growth', 'growth-experience', 'postgraduate', 'career'].includes(String(route.name));
+  }
+  const routeNames: Record<string, string[]> = {
+    research: ['research'],
+    'student-work': ['student-work'],
+    military: ['military'],
+    courses: [],
+  };
+  return (routeNames[entry.key] ?? []).includes(String(route.name));
+}
+
+function openModule(entry: ModuleEntry) {
+  ui.closeSidebarMobile();
+  if (entry.spaceId) {
+    router.push({ name: 'space', params: { spaceId: entry.spaceId } });
+    return;
+  }
+  router.push(entry.route);
+}
 
 /** 我创建/拥有的个人知识库（多根空间：普通用户也能建私有根空间） */
 const myKnowledgeBases = computed(() =>
@@ -639,6 +709,18 @@ const kbLongPress = useLongPress<string>((_point, spaceId) => {
   openSheet({ kind: 'space', spaceId, label: wiki.getSpace(spaceId)?.name });
 });
 
+/**
+ * 大纲并入目录侧栏：阅读页发布当前文档大纲（mobile-outline 桥），
+ * 侧栏以「目录 / 大纲」双 Tab 承载 —— 桌面与移动同一形态，大纲不再单独成列。
+ */
+const mobileOutline = useMobileOutline();
+const outlineTabActive = ref(false);
+watch(() => ui.sidebarMobileOpen, (open) => { if (!open) outlineTabActive.value = false; });
+function onOutlineJump(item: OutlineItem) {
+  mobileOutline.value?.jump?.(item);
+  ui.closeSidebarMobile();
+}
+
 /** 侧栏头部「+」：首页=新建知识库；wiki 内=在根空间新建 */
 const showHeadAdd = computed(() => {
   if (isHome.value) return wiki.isPlatformAdmin || !myKnowledgeBases.value.length;
@@ -752,10 +834,51 @@ async function onHeadAdd(e: MouseEvent) {
         </button>
       </header>
 
-      <nav class="wiki-tree__nav" aria-label="文档目录" @contextmenu="onRootContextMenu">
+      <!-- 目录 / 大纲 双 Tab：有大纲发布时出现（桌面与移动一致） -->
+      <div v-if="mobileOutline" class="wiki-tree__scope-tabs" role="tablist" aria-label="目录切换">
+        <button type="button" class="wiki-tree__scope-tab" :class="{ 'wiki-tree__scope-tab--active': !outlineTabActive }" @click="outlineTabActive = false">目录</button>
+        <button type="button" class="wiki-tree__scope-tab" :class="{ 'wiki-tree__scope-tab--active': outlineTabActive }" @click="outlineTabActive = true">
+          大纲<span class="wiki-tree__scope-count">{{ mobileOutline.items.length }}</span>
+        </button>
+      </div>
+      <div v-if="mobileOutline && outlineTabActive" class="wiki-tree__outline-panel">
+        <DocOutlinePanel
+          :items="mobileOutline.items"
+          :active-key="mobileOutline.activeKey"
+          @jump="onOutlineJump"
+          @collapse="outlineTabActive = false"
+        />
+      </div>
+      <nav v-show="!(mobileOutline && outlineTabActive)" class="wiki-tree__nav" aria-label="文档目录" @contextmenu="onRootContextMenu">
         <!-- 首页：知识库列表（不展示任何文件内容/目录树） -->
         <ul v-if="isHome" class="kb-list">
-          <li v-for="s in knowledgeBases" :key="s.id">
+          <!-- 知识板块：官方知识分区（科研/课程/成长/学生工作/军理），与下方自建知识库分区展示 -->
+          <li class="kb-section">知识板块</li>
+          <li v-for="entry in moduleEntries" :key="entry.key">
+            <button
+              type="button"
+              class="kb-item kb-module"
+              :class="{ 'kb-item--active': isActiveModule(entry) }"
+              :title="entry.title"
+              @click="openModule(entry)"
+            >
+              <span class="kb-item__icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path v-for="(d, i) in entry.icon.paths" :key="`mp${i}`" :d="d" />
+                  <circle v-for="(c, i) in entry.icon.circles ?? []" :key="`mc${i}`" :cx="c.cx" :cy="c.cy" :r="c.r" />
+                </svg>
+              </span>
+              <span class="kb-item__label">{{ entry.title }}</span>
+              <span class="kb-item__chevron" aria-hidden="true">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M9 18l6-6-6-6" />
+                </svg>
+              </span>
+            </button>
+          </li>
+          <template v-if="knowledgeBases.length">
+            <li class="kb-section">共享空间</li>
+            <li v-for="s in knowledgeBases" :key="s.id">
             <button
               type="button"
               class="kb-item"
@@ -782,6 +905,7 @@ async function onHeadAdd(e: MouseEvent) {
               </span>
             </button>
           </li>
+          </template>
           <template v-if="myKnowledgeBases.length">
             <li class="kb-section">我的知识库</li>
             <li v-for="s in myKnowledgeBases" :key="s.id">
@@ -1033,6 +1157,11 @@ async function onHeadAdd(e: MouseEvent) {
 }
 .wiki-tree__head-btn:hover { background: var(--iwiki-muted); color: var(--iwiki-fg); }
 
+.wiki-tree__scope-tabs { display: flex; gap: 4px; margin: 0.375rem 0.5rem 0.5rem; }
+.wiki-tree__scope-tab { flex: 1; min-height: 1.9rem; border: 1px solid var(--iwiki-border-subtle); border-radius: var(--iwiki-radius-sm); background: transparent; color: var(--iwiki-muted-fg); font: inherit; font-size: 0.8125rem; cursor: pointer; transition: background var(--iwiki-duration) var(--iwiki-ease), color var(--iwiki-duration) var(--iwiki-ease); }
+.wiki-tree__scope-tab--active { background: var(--iwiki-primary-soft); border-color: transparent; color: var(--iwiki-primary); font-weight: 500; }
+.wiki-tree__scope-count { margin-left: 0.3rem; font-size: 0.6875rem; opacity: 0.75; }
+.wiki-tree__outline-panel { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0.25rem 0.5rem 1rem; }
 .wiki-tree__nav {
   flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
   overscroll-behavior: contain; padding: 0.25rem 0.5rem 1.5rem;

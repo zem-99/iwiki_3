@@ -20,6 +20,8 @@ defineProps<{
 </template>
 
 <style scoped>
+/* 全站唯一页面页头：字阶与知识库首页标题一致（display 斜体 1.375rem/700）。
+   token 消费 iwiki 体系（--sl-* 仅作兜底），页面不得再自建标题/描述样式。 */
 .sl-page-header {
   display: flex;
   align-items: flex-start;
@@ -28,15 +30,21 @@ defineProps<{
   margin-bottom: 20px;
 }
 .sl-page-header__title {
-  font-size: 20px;
-  font-weight: 600;
-  margin: 8px 0 0;
-  line-height: 1.3;
+  font-family: var(--iwiki-font-display, var(--sl-font-sans));
+  font-size: 1.375rem;
+  font-weight: 700;
+  font-style: italic;
+  font-synthesis: style;
+  letter-spacing: -0.025em;
+  color: var(--iwiki-fg, var(--sl-text-primary));
+  margin: 0;
+  line-height: 1.4;
 }
 .sl-page-header__desc {
-  font-size: 14px;
-  color: var(--sl-text-secondary);
-  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  color: var(--iwiki-muted-fg, var(--sl-text-secondary));
+  margin: 6px 0 0;
+  line-height: 1.7;
 }
 .sl-page-header__actions {
   display: flex;

@@ -45,7 +45,11 @@ test('course filters fit the content column and keep readable mobile controls', 
 });
 
 test('private preview inherits a readable local body size without changing shared viewer styles', () => {
+  const css = styles('CourseOriginalPreview').toString();
+  // 预览是内容本体，不是带大标题的「区块」：没有 h2，只有安静的标签行 + 内联状态
   assert.equal(declarations('CourseOriginalPreview', '.course-original-preview')['font-size'], '15px');
-  assert.equal(declarations('CourseOriginalPreview', '.course-original-preview h2')['font-size'], '22px');
+  assert.equal(declarations('CourseOriginalPreview', '.course-original-preview h2')['font-size'], undefined);
+  assert.match(css, /\.course-original-preview__label\b/);
+  assert.match(css, /\.course-original-preview__state\b/);
   styles('CourseOriginalPreview').walkRules(rule => assert.ok(rule.selector.startsWith('.course-original-preview')));
 });

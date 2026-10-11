@@ -106,7 +106,7 @@ onBeforeUnmount(() => window.removeEventListener('message', receiveTopicMessage)
   <section class="knowledge-topic" :aria-label="title">
     <iframe
       ref="frame" class="knowledge-topic__frame" :key="topic" :src="frameUrl" :title="title"
-      sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox"
+      sandbox="allow-same-origin allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox"
       referrerpolicy="no-referrer"
     />
     <dialog ref="shareDialog" class="knowledge-share" aria-labelledby="knowledge-share-title">

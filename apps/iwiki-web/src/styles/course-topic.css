@@ -1,10 +1,12 @@
-/* Shared visual language of the delivered research and postgraduate topics. */
+/* Shared visual language of the delivered research and postgraduate topics.
+ * 变量整体别名到 iwiki 主体 token：各板块（课程/军理/组织/科研静态应用）的
+ * CSS 只消费这一组 --course-topic-*，配色/字体改动在主体 iwiki-theme.css 完成。 */
 :root {
-  --course-topic-blue: #3567d5;
-  --course-topic-ink: #25334b;
-  --course-topic-muted: #8490a3;
-  --course-topic-line: #e8edf3;
-  --course-topic-wash: #f7f9fc;
-  --course-topic-soft: #eaf1ff;
-  --course-topic-font: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --course-topic-blue: var(--iwiki-primary, #3370ff);
+  --course-topic-ink: var(--iwiki-fg, #1f2329);
+  --course-topic-muted: var(--iwiki-muted-fg, #8f959e);
+  --course-topic-line: var(--iwiki-border-subtle, #eff0f1);
+  --course-topic-wash: var(--iwiki-bg, #f5f6f7);
+  --course-topic-soft: var(--iwiki-primary-soft, #eef3ff);
+  --course-topic-font: var(--iwiki-font, Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
 }

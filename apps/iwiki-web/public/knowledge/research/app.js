@@ -85,7 +85,7 @@
   function section(id,number,title,body,aside='') { return `<section class="doc-section" id="${id}" data-section><div class="section-heading"><span class="number">${number}</span><h2>${title}</h2>${aside?`<span class="section-aside">${aside}</span>`:''}</div>${body}</section>`; }
   function docTop() { return `<div class="document-topline"><span class="doc-type">${icon('file')}万能文档 VT <span>· ${typeLabels[current.kind]}</span></span><div class="doc-actions"><button data-action="favorite" aria-pressed="${favorites.includes(currentKey())}">${icon('star')}收藏</button><button data-action="share">${icon('link')}分享</button><button data-action="edit">${icon('edit')}编辑</button></div></div>`; }
   function meta(reading) { return `<div class="doc-meta"><span class="editor-dot">编</span><span>公开资料整理</span><span class="separator">·</span><span>${D.updated}</span><span class="separator">·</span><span>${reading}</span></div>`; }
-  function hero(d) { return `<header class="hero"><div class="eyebrow"><span class="type-badge ${d.color||''}">${typeLabels[current.kind]}</span><span>${esc(d.english||'SCHOOL OF SOFTWARE ENGINEERING')}</span></div><h1>${esc(d.name)}</h1><p class="hero-subtitle">${esc(d.subtitle||d.definition||'')}</p>${meta('约 6 分钟阅读')}</header>`; }
+  function hero(d) { return `<header class="hero"><div class="eyebrow"><span class="type-badge ${d.color||''}">${typeLabels[current.kind]}</span></div><h1>${esc(d.name)}</h1><p class="hero-subtitle">${esc(d.subtitle||d.definition||'')}</p>${meta('约 6 分钟阅读')}</header>`; }
   function footer(ids) { return `<footer class="doc-footer"><details><summary>${icon('link')}资料来源 ${icon('chevron')}</summary><ol class="source-list">${[...new Set(ids)].filter(id=>D.sources[id]).map(id=>`<li>${source(id)}</li>`).join('')}</ol><p>中文解读依据标注的公开资料整理，引用原文可进一步核对。</p></details><p class="footer-note">资料会持续变化。发现过时或不准确的内容，可以划线评论或提问。</p></footer>`; }
   const categories={classic:'经典基础',recent:'近期进展',local:'学院成果'};
   function guideBody(id) {
@@ -216,7 +216,7 @@
   }
   function courseDocument(id) {
     const c=D.courses[id];
-    return docTop()+`<header class="hero"><div class="eyebrow"><span class="type-badge">课程知识页</span><span>LEARNING RESOURCE</span></div><h1>${esc(c.name)}</h1><p class="hero-subtitle">${esc(c.definition)}</p>${meta('课程与研究方向关联')}</header>`
+    return docTop()+`<header class="hero"><div class="eyebrow"><span class="type-badge">课程知识页</span></div><h1>${esc(c.name)}</h1><p class="hero-subtitle">${esc(c.definition)}</p>${meta('课程与研究方向关联')}</header>`
       +section('overview','01','这门课与研究的联系',para(`${id}-description`,esc(c.description))+`<div class="question-links">${external(c.url,id==='algorithms'?'查看开放课程':'查看课程出处')}</div>`)
       +section('people','02','任课教师',`<div class="teacher-grid">${c.teachers.map(t=>teacherCard(t,c.directions[0])).join('')}</div>`)
       +section('related','03','用到这些知识的方向',`<div class="direction-chips">${c.directions.map(d=>`<a class="direction-chip" href="${href('direction',d)}" data-entity="direction:${d}">${icon('link')}${D.directions[d].name}</a>`).join('')}</div>`)
@@ -344,14 +344,14 @@
   }
   function directoryDocument() {
     const teachers=current.kind==='teachers';
-    return `<header class="directory-header"><span class="directory-eyebrow">RESEARCH & PROJECTS</span><h1>${teachers?'导师资料':'研究方向'}</h1><p>${teachers?'从公开资料了解导师，继续阅读研究方向与代表成果。':'从一个方向开始，了解研究问题、代表工作与入门路径。'}</p></header><div class="directory-toolbar"><label class="directory-search">${icon('search')}<input id="research-directory-search" type="search" aria-label="搜索${teachers?'导师':'研究方向'}" placeholder="${teachers?'搜索导师姓名、职称':'搜索方向、关键词或导师'}"></label><span id="research-directory-count" role="status"></span></div><div id="research-directory-results" class="research-directory"></div><p id="research-directory-status" role="status"></p>`;
+    return `<header class="directory-header"><h1>${teachers?'导师资料':'研究方向'}</h1><p>${teachers?'从公开资料了解导师，继续阅读研究方向与代表成果。':'从一个方向开始，了解研究问题、代表工作与入门路径。'}</p></header><div class="directory-toolbar"><label class="directory-search">${icon('search')}<input id="research-directory-search" type="search" aria-label="搜索${teachers?'导师':'研究方向'}" placeholder="${teachers?'搜索导师姓名、职称':'搜索方向、关键词或导师'}"></label><span id="research-directory-count" role="status"></span></div><div id="research-directory-results" class="research-directory"></div><p id="research-directory-status" role="status"></p>`;
   }
   function reservedDocument(id) {
     const section=portalSections.find(section=>section.id===id);
-    return `<header class="directory-header"><span class="directory-eyebrow">RESEARCH & PROJECTS</span><h1>${section.title}</h1></header><section class="research-reserved"><span class="reserved-symbol">${icon(section.icon)}</span><h2>内容正在准备</h2><p>这里将汇集${section.title}的内容。</p><div id="research-module-status" role="status">正在读取栏目…</div><a class="text-button" href="#/directions">浏览研究方向 ${icon('arrow')}</a></section>`;
+    return `<header class="directory-header"><h1>${section.title}</h1></header><section class="research-reserved"><span class="reserved-symbol">${icon(section.icon)}</span><h2>内容正在准备</h2><p>这里将汇集${section.title}的内容。</p><div id="research-module-status" role="status">正在读取栏目…</div><a class="text-button" href="#/directions">浏览研究方向 ${icon('arrow')}</a></section>`;
   }
   function meetingDocument() {
-    return `<header class="directory-header"><span class="directory-eyebrow">RESEARCH & PROJECTS</span><h1>组会橱窗</h1><p>查看已公布的课题组组会安排和线上入会方式。</p></header><div id="research-meetings" class="research-directory"></div><div id="research-module-status" role="status">正在读取栏目…</div>`;
+    return `<header class="directory-header"><h1>组会橱窗</h1><p>查看已公布的课题组组会安排和线上入会方式。</p></header><div id="research-meetings" class="research-directory"></div><div id="research-module-status" role="status">正在读取栏目…</div>`;
   }
   function meetingRow(item) {
     const safeJoinUrl=/^https?:\/\//i.test(item.joinUrl||'') ? item.joinUrl : '';
@@ -379,7 +379,7 @@
   }
   function workspaceDocument(kind) {
     const heading=portalSections.find(section=>section.id===kind).title;
-    return `<header class="directory-header"><span class="directory-eyebrow">RESEARCH & PROJECTS</span><h1>${esc(heading)}</h1><p>${esc(sectionDescriptions[kind]||'')}</p></header><div class="workspace-toolbar">${workspaceControls(kind)}</div><div id="workspace-content" class="research-directory"></div><div id="research-module-status" role="status">正在读取栏目…</div>`;
+    return `<header class="directory-header"><h1>${esc(heading)}</h1><p>${esc(sectionDescriptions[kind]||'')}</p></header><div class="workspace-toolbar">${workspaceControls(kind)}</div><div id="workspace-content" class="research-directory"></div><div id="research-module-status" role="status">正在读取栏目…</div>`;
   }
   function workspaceControls(kind) {
     const controls=[];

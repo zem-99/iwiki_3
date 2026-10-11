@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { useWikiStore } from '@/stores/wiki';
+import { useWikiStore, type WikiPage } from '@/stores/wiki';
 import { useWikiUiStore } from '@/stores/wiki-ui';
 import { useSpacesHome } from '@/composables/wiki/useSpacesHome';
+import { api } from '@/services/api';
 import { useCreateSpace } from '@/composables/wiki/useCreateSpace';
 import { useStartNewDocument } from '@/composables/wiki/useStartNewDocument';
 import WikiTreeContextMenu from '@/components/WikiTreeContextMenu.vue';
@@ -11,7 +12,7 @@ import type { TreeContextMenuItem } from '@/composables/wiki/tree-context-types'
 import { useFavoriteStore } from '@/stores/wiki/useFavoriteStore';
 import { useRecentReadStore } from '@/stores/wiki/useRecentReadStore';
 
-type TabKey = 'recent' | 'owned' | 'shared';
+type TabKey = 'recent' | 'latest' | 'owned' | 'shared';
 
 const ui = useWikiUiStore();
 const router = useRouter();
@@ -24,9 +25,21 @@ const recentReadStore = useRecentReadStore();
 const tab = ref<TabKey>('recent');
 const RECENT_PAGE_SIZE = 8;
 const recentPage = ref(1);
+/** 最近上新：全库近期文档（检索接口按更新时间返回，独立于 store 的目录缓存） */
+const latestPages = ref<WikiPage[]>([]);
+const latestLoaded = ref(false);
+watch(tab, async (value) => {
+  if (value !== 'latest' || latestLoaded.value) return;
+  latestLoaded.value = true;
+  try {
+    const data = await api.searchPages('');
+    latestPages.value = data.pages.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  } catch { latestPages.value = []; }
+});
 
 const tabs: { key: TabKey; label: string }[] = [
   { key: 'recent', label: '最近访问' },
+  { key: 'latest', label: '最近上新' },
   { key: 'owned', label: '归我所有' },
   { key: 'shared', label: '与我共享' },
 ];
@@ -69,6 +82,18 @@ function locationOf(spaceId: string) {
 }
 
 const rows = computed<DocRow[]>(() => {
+  if (tab.value === 'latest') {
+    return latestPages.value.map((p) => ({
+      key: p.id,
+      pageId: p.id,
+      spaceId: p.spaceId,
+      title: p.title,
+      location: locationOf(p.spaceId),
+      editor: p.editor ?? '—',
+      updatedAt: p.updatedAt,
+      viewCount: p.viewCount ?? 0,
+    }));
+  }
   if (tab.value === 'recent') {
     return recentRead.value
       .filter((r) => r.page && r.space)
@@ -98,12 +123,12 @@ const rows = computed<DocRow[]>(() => {
 });
 
 const pagedRows = computed(() =>
-  tab.value === 'recent'
+  tab.value === 'recent' || tab.value === 'latest'
     ? rows.value.slice((recentPage.value - 1) * RECENT_PAGE_SIZE, recentPage.value * RECENT_PAGE_SIZE)
     : rows.value
 );
 
-const showPager = computed(() => tab.value === 'recent' && rows.value.length > RECENT_PAGE_SIZE);
+const showPager = computed(() => (tab.value === 'recent' || tab.value === 'latest') && rows.value.length > RECENT_PAGE_SIZE);
 
 function switchTab(key: TabKey) {
   tab.value = key;
