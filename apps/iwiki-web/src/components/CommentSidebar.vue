@@ -441,27 +441,22 @@ watch(
 const pendingBoxRef = ref<HTMLElement | null>(null);
 const pendingText = ref('');
 const pendingType = ref<'comment' | 'question'>('comment');
-/** 输入卡打开后聚焦输入框；落在列表滚动范围外（锚点解析失败回退顶部等）时滚到它 */
+/**
+ * 输入卡唤起（新开）或换锚点（连续按页评论）：新开清空草稿；
+ * 滚动到卡片保证可见（页级锚点坐标可能在列表滚动范围外），然后聚焦输入框。
+ */
 watch(
-  () => props.pendingTop,
-  (top, prev) => {
-    if (top != null && prev == null) {
-      pendingText.value = '';
-      void nextTick(() => {
-        const box = pendingBoxRef.value;
-        if (box) scrollCardIntoView(box, 'center');
-        pendingBoxRef.value?.querySelector('textarea')?.focus();
-      });
-    }
+  () => [props.pendingTop, props.pendingQuote] as const,
+  ([top], prev) => {
+    if (top == null) return;
+    if (prev[0] == null) pendingText.value = '';
+    void nextTick(() => {
+      const box = pendingBoxRef.value;
+      if (box) scrollCardIntoView(box, 'center');
+      pendingBoxRef.value?.querySelector('textarea')?.focus();
+    });
   }
 );
-
-/** 输入卡出现即聚焦：页级评论唤起后用户可直接输入（对齐飞书按页评论） */
-watch(() => props.pendingQuote, async (value) => {
-  if (!value) return;
-  await nextTick();
-  pendingBoxRef.value?.querySelector('textarea')?.focus();
-});
 
 /** 输入卡快捷键：Enter 发表（提及弹层打开时交给弹层）、Esc 取消 */
 function onPendingKeydown(event: KeyboardEvent) {
