@@ -18,7 +18,7 @@ import {
   setAllowedUsers,
   withCreatorAllowed,
 } from './permission.js';
-import { indexPageAsync } from './rag-index.js';
+import { emitRagEvent } from './rag-outbox.js';
 import { assertSpaceQuota } from './space-quota.js';
 
 export interface CreatePageInput {
@@ -149,7 +149,7 @@ export function createPageRecord(input: CreatePageInput): Page {
 }
 
 export function finalizeCreatedPage(page: Page): void {
-  if (page.content.trim()) indexPageAsync(page.id, page.title, page.content);
+  if (page.content.trim()) emitRagEvent('page', page.id);
   broadcastCatalogChange(page.spaceId, page.parentId ?? null);
 }
 

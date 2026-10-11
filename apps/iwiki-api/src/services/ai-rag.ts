@@ -13,6 +13,7 @@ import {
   cosineSimilarity,
   getPageMapForIds,
   loadChunksForPages,
+  loadFileChunksForPages,
   searchChunksKnn,
 } from './rag-index.js';
 import { getEmbeddingModel, isRagVectorConfigured } from './rag-settings.js';
@@ -143,6 +144,10 @@ type ScorableChunk = {
   title: string;
   heading: string;
   text: string;
+  sourceType?: 'body' | 'file';
+  fileSha?: string | null;
+  pageNo?: number | null;
+  pageCount?: number | null;
 };
 
 /** BM25 风格的关键词打分（字符级长度归一，中文按 bigram 命中） */
@@ -203,6 +208,16 @@ export type RagCitation = {
   score?: number;
   /** 该引用在 prompt 中的来源编号（与回答中 [n] 对应） */
   sourceIndex?: number;
+  /** 内容源类型：body = 文档正文；file = 附件 OCR 派生（可深链到页） */
+  sourceType?: 'body' | 'file';
+  /** file 时：原文件名（展示用） */
+  fileName?: string;
+  /** file 时：内容指纹（附件平台寻址键） */
+  fileSha?: string;
+  /** file 时：命中页码（1 起；前端拼 ?page=N 深链） */
+  pageNo?: number;
+  /** file 时：总页数（展示「第 n/N 页」） */
+  pageCount?: number;
 };
 
 export type RagRetrieveResult = {
@@ -329,6 +344,11 @@ function buildResultFromChunks(
     heading: string;
     text: string;
     score: number;
+    sourceType: 'body' | 'file';
+    fileSha: string | null;
+    fileName: string;
+    pageNo: number | null;
+    pageCount: number | null;
   };
   const groups: Group[] = [];
 
@@ -336,7 +356,13 @@ function buildResultFromChunks(
     list.sort((a, b) => a.chunkIndex - b.chunkIndex);
     let current: (Group & { lastIndex: number }) | null = null;
     for (const c of list) {
-      if (current && c.chunkIndex - current.lastIndex <= 1) {
+      // 同文档相邻块合并；文件 chunk 连续编号，同规则天然覆盖「同文件相邻页」
+      const adjacent =
+        current !== null &&
+        c.chunkIndex - current.lastIndex <= 1 &&
+        (c.sourceType ?? 'body') === current.sourceType &&
+        (c.fileSha ?? null) === current.fileSha;
+      if (adjacent && current) {
         current.text = `${current.text}\n\n${c.text}`;
         current.score = Math.max(current.score, c.score);
         current.lastIndex = c.chunkIndex;
@@ -349,6 +375,11 @@ function buildResultFromChunks(
           text: c.text,
           score: c.score,
           lastIndex: c.chunkIndex,
+          sourceType: c.sourceType ?? 'body',
+          fileSha: c.fileSha ?? null,
+          fileName: c.title,
+          pageNo: c.pageNo ?? null,
+          pageCount: c.pageCount ?? null,
         };
       }
     }
@@ -378,10 +409,20 @@ function buildResultFromChunks(
         heading: group.heading || undefined,
         score: Math.round(group.score * 1000) / 1000,
         sourceIndex,
+        sourceType: group.sourceType,
+        fileSha: group.fileSha ?? undefined,
+        fileName: group.sourceType === 'file' ? group.fileName : undefined,
+        pageNo: group.pageNo ?? undefined,
+        pageCount: group.pageCount ?? undefined,
       });
     }
 
-    const label = buildContextPrefix(page.title, group.heading);
+    const label =
+      group.sourceType === 'file' && group.pageNo
+        ? group.pageCount && group.pageCount > 1
+          ? `${group.fileName} · 第 ${group.pageNo}/${group.pageCount} 页`
+          : group.fileName
+        : buildContextPrefix(page.title, group.heading);
     contextBlocks.push(
       `【来源 ${sourceIndex}】${label}\n${clipText(group.text, CONTEXT_BLOCK_MAX)}`
     );
@@ -421,6 +462,20 @@ function retrieveWithKeywords(
     }
     raw.forEach((c, i) => {
       chunks.push({ pageId: page.id, chunkIndex: i, title: page.title, heading: c.heading, text: c.text });
+    });
+  }
+  // 文件 OCR chunk（关键词路径不做 embedding 过滤，未配向量的附件内容同样可检索）
+  for (const fc of loadFileChunksForPages(candidates.map((p) => p.id))) {
+    chunks.push({
+      pageId: fc.pageId,
+      chunkIndex: fc.chunkIndex,
+      title: fc.title,
+      heading: fc.heading,
+      text: fc.text,
+      sourceType: fc.sourceType,
+      fileSha: fc.fileSha,
+      pageNo: fc.pageNo,
+      pageCount: fc.pageCount,
     });
   }
 
@@ -511,10 +566,16 @@ async function retrieveWithVectors(
     .slice(0, RERANK_CANDIDATES)
     .map(([i]) => chunks[i]!);
 
-  // 4) rerank（输入携带「标题 > 章节」上下文）
-  const rerankInput = fused.map((chunk) =>
-    clipText(`${buildContextPrefix(chunk.title, chunk.heading)}\n${chunk.text}`, 2000)
-  );
+  // 4) rerank（输入携带「标题 > 章节 / 文件名 · 页码」上下文）
+  const rerankInput = fused.map((chunk) => {
+    const prefix =
+      chunk.sourceType === 'file' && chunk.pageNo
+        ? chunk.pageCount && chunk.pageCount > 1
+          ? `${chunk.title} · 第 ${chunk.pageNo}/${chunk.pageCount} 页`
+          : chunk.title
+        : buildContextPrefix(chunk.title, chunk.heading);
+    return clipText(`${prefix}\n${chunk.text}`, 2000);
+  });
   const reranked = await rerankDocuments(query, rerankInput, RERANK_TOP_N);
 
   let picked: PickedChunk[];

@@ -38,7 +38,7 @@ import {
 } from '../services/assignment-reminder.js';
 import { ensureSpaceQuota } from '../services/space-quota.js';
 import { normalizeMarkdownContent } from '../services/markdown-normalize.js';
-import { indexPageAsync } from '../services/rag-index.js';
+import { emitRagEvent } from '../services/rag-outbox.js';
 import { setPublished } from '../services/page-state.js';
 import { broadcastCatalogChange } from '../websocket-server-new.js';
 import { sanitizeUserName } from '../services/permission.js';
@@ -742,7 +742,7 @@ router.post('/collections/:collectionId/submit', authMiddleware, (req, res) => {
      VALUES (?, ?, ?, ?, ?, ?)`
   ).run(nanoid(), row.id, pageId, userId, now, now);
 
-  indexPageAsync(pageId, title, content);
+  emitRagEvent('page', pageId);
   broadcastCatalogChange(targetSpaceId, null);
 
   res.json({

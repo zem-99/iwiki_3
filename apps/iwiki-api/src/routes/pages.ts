@@ -39,7 +39,8 @@ import { deleteOwnPage, publishPageToSpace } from '../services/page-publish.js';
 import { getAssignmentEditLock } from './assignments.js';
 import { broadcastCatalogChange, broadcastPageContentChange, broadcastPageMetaChange } from '../websocket-server-new.js';
 import { syncRoomAfterExternalWrite } from '../collab/room-bridge.js';
-import { indexPageAsync, getRagIndexQueueStatus } from '../services/rag-index.js';
+import { getRagIndexQueueStatus } from '../services/rag-index.js';
+import { emitRagEvent, getRagOutboxStatus } from '../services/rag-outbox.js';
 import { setPublished } from '../services/page-state.js';
 import { ensureSpaceQuota } from '../services/space-quota.js';
 import { getLatestRevNo, listRevisionSummaries, loadRevisionConfig, loadRevisionText } from '../services/collab/revision-loader.js';
@@ -78,7 +79,7 @@ router.post('/:pageId/restore', authMiddleware, (req, res) => {
     for (const id of result.restoredIds) {
       const row = db.prepare('SELECT title, content, space_id FROM pages WHERE id = ?').get(id) as { title: string; content: string; space_id: string };
       restoredSpaceIds.add(row.space_id);
-      indexPageAsync(id, row.title, row.content);
+      emitRagEvent('page', id);
     }
     for (const spaceId of restoredSpaceIds) broadcastCatalogChange(spaceId, null);
     res.json(result);
@@ -729,7 +730,7 @@ router.post('/:pageId/rollback', authMiddleware, async (req, res) => {
       const updated = mapPage(db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]);
       return { newRevNo, page: updated };
     }).immediate());
-    indexPageAsync(result.page.id, result.page.title, result.page.content);
+    emitRagEvent('page', result.page.id);
     broadcastCatalogChange(result.page.spaceId, result.page.parentId ?? null);
     // 正文被换成历史版本：打开该文档的阅读页/编辑页重拉正文（meta 广播不含正文）
     broadcastPageContentChange(result.page.id, result.newRevNo, 'rollback');
@@ -1166,7 +1167,7 @@ router.post('/', authMiddleware, (req, res) => {
     db.prepare('SELECT * FROM pages WHERE id = ?').get(id) as Parameters<typeof mapPage>[0]
   );
   if (normalizedContent.trim()) {
-    indexPageAsync(page.id, page.title, page.content);
+    emitRagEvent('page', page.id);
   }
   // 通知其他在线客户端刷新该空间的文档列表/目录树
   broadcastCatalogChange(page.spaceId, page.parentId ?? null);
@@ -1375,8 +1376,8 @@ router.post('/:pageId/reindex', authMiddleware, (req, res) => {
     res.status(403).json({ error: '无权编辑该文档' });
     return;
   }
-  indexPageAsync(page.id, page.title, page.content);
-  res.json({ queued: true, queue: getRagIndexQueueStatus() });
+  emitRagEvent('page', page.id);
+  res.json({ queued: true, queue: getRagIndexQueueStatus(), outbox: getRagOutboxStatus() });
 });
 
 /**
@@ -1638,7 +1639,7 @@ router.put('/:pageId', authMiddleware, async (req, res) => {
   const updated = mapPage(
     db.prepare('SELECT * FROM pages WHERE id = ?').get(page.id) as Parameters<typeof mapPage>[0]
   );
-  indexPageAsync(updated.id, updated.title, updated.content);
+  emitRagEvent('page', updated.id);
   // 正式保存可能改名/改可见性/改所有人可编辑 → 其他端目录实时刷新
   broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
   res.json({ page: updated });

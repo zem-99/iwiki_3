@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { nanoid } from 'nanoid';
 import { db, ensureAgentNotesPrivate } from '../db/init.js';
 import { runHostSpaceAccessMutation, invalidateAffectedCourseIndexes } from '../services/course-resources/managed-page-policy.js';
+import { importOcrBatchResults } from '../services/rag-file-store.js';
+import { emitRagEvent, getRagOutboxStatus } from '../services/rag-outbox.js';
 import { resetAllPagePermissions } from '../services/permission-reset.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { requirePlatformAdmin } from '../middleware/platform-admin.js';
@@ -352,6 +354,47 @@ router.post('/rag/fix-agent-notes', (req, res) => {
   } catch (e) {
     res.status((e as {status?:number}).status??500).json({ error: e instanceof Error ? e.message : '收敛失败' });
   }
+});
+
+/**
+ * R0 批量导入 OCR 跑批产物（服务器端目录，结构见 importOcrBatchResults）。
+ * 管理员触发；幂等（已 done 的文件跳过）；chunk 生成后台进行。
+ */
+router.post('/rag/ocr-import', async (req, res) => {
+  try {
+    const dir = String(req.body?.dir || '').trim();
+    if (!dir || !/^[\w./-]+$/.test(dir)) {
+      res.status(400).json({ error: '请提供合法的产物目录路径（服务器端绝对路径）' });
+      return;
+    }
+    const result = await importOcrBatchResults(dir);
+    res.json(result);
+  } catch (e) {
+    res.status((e as {status?:number}).status??500).json({ error: e instanceof Error ? e.message : '导入失败' });
+  }
+});
+
+/** 文件 OCR 状态总览 + 手动重试失败文件（每日校准之外的管理员入口） */
+router.get('/rag/files', (_req, res) => {
+  const rows = db
+    .prepare(
+      `SELECT file_sha, display_name, mime, origin, ocr_state, ocr_error, attempts, page_count, updated_at
+       FROM rag_files ORDER BY updated_at DESC LIMIT 200`
+    )
+    .all();
+  const byState = db
+    .prepare('SELECT ocr_state, COUNT(*) as c FROM rag_files GROUP BY ocr_state')
+    .all();
+  res.json({ files: rows, byState, outbox: getRagOutboxStatus() });
+});
+
+router.post('/rag/files/retry', (req, res) => {
+  const sha = String(req.body?.fileSha || '').trim();
+  const reset = db
+    .prepare(`UPDATE rag_files SET ocr_state='pending', ocr_error=NULL, updated_at=? WHERE file_sha=? AND ocr_state IN ('failed','done')`)
+    .run(new Date().toISOString(), sha);
+  if (reset.changes) emitRagEvent('file', sha);
+  res.json({ queued: Boolean(reset.changes) });
 });
 
 router.get('/rag/reindex-status', (_req, res) => {

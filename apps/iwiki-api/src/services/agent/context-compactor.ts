@@ -3,7 +3,7 @@ import { nanoid } from 'nanoid';
 import { db } from '../../db/init.js';
 import { imageUrlsOfContent, textOfContent, type ChatMessage } from '../openai-chat.js';
 import { getModelContextWindow } from '../platform-settings.js';
-import { indexPageAsync } from '../rag-index.js';
+import { emitRagEvent } from '../rag-outbox.js';
 import { personalSpaceId } from '../personal-space.js';
 import { addPageEditor } from '../permission.js';
 
@@ -109,7 +109,7 @@ export function ensureAgentDigestPage(userId: string): { pageId: string } | null
   ).run(pageId, spaceId, AGENT_DIGEST_TITLE, intro, userId, now.slice(0, 10));
   db.prepare('INSERT INTO page_allowed_users (page_id, user_id) VALUES (?, ?)').run(pageId, userId);
   addPageEditor(pageId, userId);
-  indexPageAsync(pageId, AGENT_DIGEST_TITLE, intro);
+  emitRagEvent('page', pageId);
   return { pageId };
 }
 
@@ -125,7 +125,7 @@ export function appendAgentDigest(userId: string, body: string): { pageId: strin
   if (!row) return null;
   const next = `${row.content.trimEnd()}\n\n---\n\n## 已压缩的对话上下文 · ${now.slice(0, 16).replace('T', ' ')}\n\n> 来源：Agent 会话上下文接近窗口上限时的自动压缩。以下为被压缩对话的摘要，完整原文可在知识库检索中召回相关片段。\n\n${body}\n`;
   db.prepare('UPDATE pages SET content = ?, updated_at = ? WHERE id = ?').run(next, now.slice(0, 10), created.pageId);
-  indexPageAsync(created.pageId, AGENT_DIGEST_TITLE, next);
+  emitRagEvent('page', created.pageId);
   return { pageId: created.pageId };
 }
 

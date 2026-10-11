@@ -1,6 +1,18 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { resolve } from 'path';
+import { execSync } from 'node:child_process';
+
+/** 构建版本标识：烙进产物，任何环境打开 console/查 window.__IWK_BUILD__ 即知版本 */
+function buildStamp(): { commit: string; time: string } {
+  let commit = 'unknown';
+  try {
+    commit = execSync('git rev-parse --short HEAD', { cwd: resolve(__dirname, '../..') }).toString().trim();
+  } catch {
+    /* 非 git 环境构建（如产物机拷贝）保留 unknown，但正常发版必经 git */
+  }
+  return { commit, time: new Date().toISOString() };
+}
 
 /** 双入口（/iwiki 与子域）下 index.html 须动态 <base>，否则深链 ./assets 会 404/回退 HTML */
 function dynamicBasePlugin(subdomainHosts: string[], pathMount: string): Plugin {
@@ -28,6 +40,10 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: env.VITE_BASE_PATH || '/',
+    define: {
+      // 版本标识烙进产物：window.__IWK_BUILD__ / 控制台，杜绝「线上跑的是哪版」靠猜
+      __IWK_BUILD__: JSON.stringify(buildStamp()),
+    },
     plugins: [vue(), dynamicBasePlugin(subdomainHosts, '/iwiki')],
     resolve: {
       alias: {

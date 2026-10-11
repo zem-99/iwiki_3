@@ -7,7 +7,7 @@ import { assertSpaceQuota, getSpaceQuotaInfo } from '../space-quota.js';
 import { normalizeMarkdownContent } from '../markdown-normalize.js';
 import { appendRevision, ensureInitialRevision } from '../collab/revision-writer.js';
 import { enqueueWrite } from '../collab/write-queue.js';
-import { indexPageAsync } from '../rag-index.js';
+import { emitRagEvent } from '../rag-outbox.js';
 import { getCourse, listResourceRows } from './repository.js';
 import { readLibraryConfig, isApprovedLibrarySpace, isManagedPageAvailable, isSharedAudiencePage, invalidateAffectedCourseIndexes } from './managed-page-policy.js';
 import type { Actor, CourseHostScope, Grade, Course, CourseHost, LibraryConfig, RegistrationWriter, Resource, Teacher } from './contracts.js';
@@ -157,7 +157,7 @@ function relocateCourseDocumentsSync(actor: Actor, courseId: string, targetGrade
 function notifyPage(pageId: string): void {
   const row=db.prepare('SELECT * FROM pages WHERE id=?').get(pageId) as PageRow|undefined;
   if (!row || row.deleted_at) return;
-  indexPageAsync(row.id,row.title,row.content);
+  emitRagEvent('page', row.id);
   broadcastCatalogChange(row.space_id,row.parent_id);
   broadcastPageMetaChange(row.id);
 }

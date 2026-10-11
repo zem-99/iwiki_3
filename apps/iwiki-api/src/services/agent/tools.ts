@@ -17,7 +17,7 @@ import { getLatestRevNo } from '../collab/revision-loader.js';
 import { setPublished } from '../page-state.js';
 import { setAllowedUsers } from '../permission.js';
 import { assertSpaceQuota } from '../space-quota.js';
-import { indexPageAsync } from '../rag-index.js';
+import { emitRagEvent } from '../rag-outbox.js';
 import { broadcastCatalogChange } from '../../websocket-server-new.js';
 import { normalizeMarkdownContent } from '../markdown-normalize.js';
 import { normalizePageConfig, pageTypeLabel } from '../page-types.js';
@@ -1129,7 +1129,7 @@ async function writeNote(
   ).run(id, target.id, opts.title.trim().slice(0, 200), content, userId, today);
   setAllowedUsers('page', id, [userId]);
   setPublished(id, true);
-  indexPageAsync(id, opts.title.trim().slice(0, 200), content);
+  emitRagEvent('page', id);
   broadcastCatalogChange(target.id, null);
 
   return {
@@ -1169,7 +1169,7 @@ async function appendToDoc(
     return err(`追加遇到并发冲突（他人正在编辑）：${result.msg}；可稍后重试`);
   }
 
-  indexPageAsync(page.id, page.title, draftContent);
+  emitRagEvent('page', page.id);
   return {
     ok: true,
     data: { doc_id: page.id, title: page.title, new_rev_no: result.newRevNo, appended_chars: content.trim().length },
@@ -1216,7 +1216,7 @@ async function editDoc(
   }
 
   const nextTitle = title?.trim() || page.title;
-  indexPageAsync(page.id, nextTitle, draftContent);
+  emitRagEvent('page', page.id);
   return {
     ok: true,
     data: {
@@ -1293,7 +1293,7 @@ async function editPageConfig(
   }
 
   const nextTitle = title?.trim() || page.title;
-  indexPageAsync(page.id, nextTitle, page.content);
+  emitRagEvent('page', page.id);
   return {
     ok: true,
     data: {

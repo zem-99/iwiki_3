@@ -341,6 +341,7 @@ export function initSchema() {
   ensurePageTypeColumns();
   ensurePageDraftTeamsColumn();
   ensurePageRagChunksTable();
+  ensureRagFileTables();
   ensureWikiCollabTables();
   ensureAccessRequestColumns();
   ensureEmailActionTokensTable();
@@ -949,6 +950,69 @@ function ensurePageRagChunksTable() {
   if (!names.has('chunk_version')) {
     db.exec(`ALTER TABLE page_rag_chunks ADD COLUMN chunk_version INTEGER NOT NULL DEFAULT 1`);
   }
+  // 多内容源（2026-10 设计）：body = 文档正文；file = 附件 OCR 派生（file_sha + 页号锚点）
+  if (!names.has('source_type')) {
+    db.exec(`ALTER TABLE page_rag_chunks ADD COLUMN source_type TEXT NOT NULL DEFAULT 'body'`);
+  }
+  if (!names.has('file_sha')) {
+    db.exec(`ALTER TABLE page_rag_chunks ADD COLUMN file_sha TEXT`);
+  }
+  if (!names.has('page_no')) {
+    db.exec(`ALTER TABLE page_rag_chunks ADD COLUMN page_no INTEGER`);
+  }
+  if (!names.has('page_count')) {
+    db.exec(`ALTER TABLE page_rag_chunks ADD COLUMN page_count INTEGER`);
+  }
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_page_rag_chunks_file ON page_rag_chunks(file_sha)`);
+}
+
+/**
+ * 多内容知识库底层（2026-10-12 设计方案）：
+ * - rag_files        文件实体登记（sha256 内容寻址，OCR 状态机）
+ * - file_page_texts  OCR 逐页产物（(sha, page) 两段主键，chunk 生成与页级引用的唯一依据）
+ * - rag_outbox       RAG 事件表（写路径与索引解耦；desired_v 同实体单调递增，旧事件自然作废）
+ */
+function ensureRagFileTables() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS rag_files (
+      file_sha    TEXT PRIMARY KEY,
+      mime        TEXT NOT NULL DEFAULT '',
+      ext         TEXT NOT NULL DEFAULT '',
+      origin      TEXT NOT NULL DEFAULT 'course',
+      store_key   TEXT NOT NULL DEFAULT '',
+      source_page TEXT,
+      display_name TEXT NOT NULL DEFAULT '',
+      size_bytes  INTEGER NOT NULL DEFAULT 0,
+      page_count  INTEGER,
+      ocr_state   TEXT NOT NULL DEFAULT 'pending',
+      ocr_error   TEXT,
+      ocr_task    TEXT,
+      attempts    INTEGER NOT NULL DEFAULT 0,
+      updated_at  TEXT NOT NULL,
+      created_at  TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS file_page_texts (
+      file_sha   TEXT NOT NULL,
+      page_no    INTEGER NOT NULL,
+      page_count INTEGER NOT NULL,
+      text_md    TEXT NOT NULL,
+      text_hash  TEXT NOT NULL,
+      ocr_meta   TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (file_sha, page_no)
+    );
+    CREATE TABLE IF NOT EXISTS rag_outbox (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity     TEXT NOT NULL,
+      entity_id  TEXT NOT NULL,
+      op         TEXT NOT NULL,
+      desired_v  INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      done_at    TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_rag_outbox_pending ON rag_outbox(done_at, id);
+    CREATE INDEX IF NOT EXISTS idx_rag_outbox_entity ON rag_outbox(entity, entity_id, desired_v);
+  `);
 }
 
 function ensurePageEditorsTable() {

@@ -47,7 +47,8 @@ import commentsRoutes from './routes/comments.js';
 import glossaryRoutes from './routes/glossary.js';
 import { oauthConfig } from './config/oauth.js';
 import { runCollabMaintenance } from './services/collab/maintenance.js';
-import { countStaleChunks, pruneOrphanRagVectors, syncPageIndexes } from './services/rag-index.js';
+import { countStaleChunks, pruneOrphanRagVectors, syncPageIndexes, syncFileIndexes } from './services/rag-index.js';
+import { startRagOutbox } from './services/rag-outbox.js';
 import { isRagVectorConfigured } from './services/rag-settings.js';
 import { migrateLegacySecrets } from './services/secret-migration.js';
 import { ensureCodeWikiSpace } from './services/code-wiki-space.js';
@@ -92,6 +93,8 @@ backfillCollectionSpaces();
 migrateLegacySecrets();
 startCodeWikiWorker();
 startResearchDocumentSyncWorker();
+// RAG 事件引擎：崩溃恢复（running 悬置文件回 pending）+ 20s 巡检兜底（设计 D5）
+startRagOutbox();
 /*
  * 后台清理历史遗留的孤儿向量（删页面时漏清的 RAG 行）。
  * 延迟到服务起来之后再跑，别拖慢启动；失败也只是少清点垃圾，不影响功能。
@@ -272,6 +275,17 @@ const server = app.listen(PORT, () => {
         }
       } catch (e) {
         console.warn('[rag] 索引同步失败：', e instanceof Error ? e.message : e);
+      }
+      // 文件维度校准（设计 D5-L3）：课程文件发现 + done 无 chunk 补索引 + 失败文件重试
+      try {
+        const fr = await syncFileIndexes();
+        if (fr.discovered || fr.reindexed || fr.requeued) {
+          console.log(
+            `[rag] 文件索引校准：新发现 ${fr.discovered} / 补索引 ${fr.reindexed} 块 / 重排队 ${fr.requeued} 个失败文件`
+          );
+        }
+      } catch (e) {
+        console.warn('[rag] 文件索引校准失败：', e instanceof Error ? e.message : e);
       }
     };
     setTimeout(() => { void runRagSync(); }, 10 * 60 * 1000);

@@ -16,6 +16,10 @@ export type RagChunkRow = {
   updated_at: string;
   heading: string;
   chunk_version: number;
+  source_type?: string;
+  file_sha?: string | null;
+  page_no?: number | null;
+  page_count?: number | null;
 };
 
 export type StoredRagChunk = {
@@ -27,6 +31,10 @@ export type StoredRagChunk = {
   heading: string;
   chunkVersion: number;
   embedding: number[];
+  sourceType: 'body' | 'file';
+  fileSha?: string | null;
+  pageNo?: number | null;
+  pageCount?: number | null;
 };
 
 const EMBED_BATCH = 16;
@@ -85,6 +93,99 @@ export function deletePageRagChunks(pageId: string) {
     ).run(pageId);
   }
   db.prepare('DELETE FROM page_rag_chunks WHERE page_id = ?').run(pageId);
+}
+
+/** 删除某文件（sha）的全部派生 chunk —— 文件重跑 OCR / 实体清理时调用 */
+export function deleteFileRagChunks(fileSha: string) {
+  if (isVec0Available() && hasVec0Table()) {
+    db.prepare(
+      'DELETE FROM rag_chunks_vec0 WHERE rowid IN (SELECT rowid FROM page_rag_chunks WHERE file_sha = ? AND source_type = \'file\')'
+    ).run(fileSha);
+  }
+  db.prepare(`DELETE FROM page_rag_chunks WHERE file_sha = ? AND source_type = 'file'`).run(fileSha);
+}
+
+/**
+ * 文件页级文本 → chunk（设计 D3/D4）。
+ * 宿主页 = rag_files.source_page（课程登记页 / asset 文件页）；chunk 挂宿主页 page_id，
+ * 权限自动沿用 pages ACL。embedding 未配置时向量列写空（关键词检索仍可用，
+ * loadChunksForPages 的向量过滤只影响 vector 模式）。
+ */
+export async function indexFilePage(fileSha: string): Promise<number> {
+  const file = db
+    .prepare('SELECT * FROM rag_files WHERE file_sha = ?')
+    .get(fileSha) as { source_page: string | null; display_name: string; file_sha: string; page_count: number | null } | undefined;
+  if (!file?.source_page) return 0;
+  const host = db
+    .prepare('SELECT id, title, deleted_at FROM pages WHERE id = ?')
+    .get(file.source_page) as { id: string; title: string; deleted_at: string | null } | undefined;
+  if (!host || host.deleted_at) return 0;
+
+  const pages = db
+    .prepare('SELECT * FROM file_page_texts WHERE file_sha = ? ORDER BY page_no')
+    .all(fileSha) as Array<{
+    page_no: number;
+    page_count: number;
+    text_md: string;
+    ocr_meta: string;
+  }>;
+  if (!pages.length) return 0;
+
+  deleteFileRagChunks(fileSha);
+
+  const { buildFilePageChunks } = await import('./rag-chunk.js');
+  type FileChunk = ReturnType<typeof buildFilePageChunks>[number];
+  const chunks: Array<FileChunk> = [];
+  for (const p of pages) {
+    chunks.push(
+      ...buildFilePageChunks(file.display_name || fileSha.slice(0, 8), p.page_no, p.page_count, p.text_md)
+    );
+  }
+
+  const now = new Date().toISOString();
+  const insert = db.prepare(
+    `INSERT INTO page_rag_chunks (id, page_id, chunk_index, title, text, embedding, updated_at, heading, chunk_version, source_type, file_sha, page_no, page_count)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'file', ?, ?, ?)`
+  );
+  let indexed = 0;
+  const vecConfigured = isRagVectorConfigured();
+
+  for (let start = 0; start < chunks.length; start += EMBED_BATCH) {
+    const batch = chunks.slice(start, start + EMBED_BATCH);
+    const vectors = vecConfigured
+      ? await createEmbeddings(batch.map((c) => c.embedText))
+      : batch.map(() => [] as number[]);
+    const firstVec = vectors.find((v) => v.length > 0);
+    if (firstVec && isVec0Available()) ensureRagVec0(firstVec.length);
+    const insertVec =
+      isVec0Available() && hasVec0Table()
+        ? db.prepare('INSERT INTO rag_chunks_vec0(rowid, embedding) VALUES (?, ?)')
+        : null;
+
+    for (let i = 0; i < batch.length; i++) {
+      const c = batch[i]!;
+      const info = insert.run(
+        nanoid(),
+        host.id,
+        start + i,
+        file.display_name || host.title,
+        c.text,
+        JSON.stringify(vectors[i] ?? []),
+        now,
+        c.heading,
+        RAG_CHUNK_VERSION,
+        fileSha,
+        c.pageNo,
+        pages[0]!.page_count
+      );
+      const vec = vectors[i] ?? [];
+      if (insertVec && vec.length > 0) {
+        insertVec.run(BigInt(info.lastInsertRowid), toF32(vec));
+      }
+      indexed += 1;
+    }
+  }
+  return indexed;
 }
 
 /**
@@ -323,6 +424,52 @@ export function countStaleChunks(): number {
   return row.c;
 }
 
+/**
+ * 文件维度每日校准（与 syncPageIndexes 同级兜底）：
+ * 1. 课程文件发现（course_resources → rag_files，幂等）
+ * 2. done 但无 chunk 的文件补索引（进程重启/索引失败抓漏）
+ * 3. failed 且未超上限的文件重置回 pending 重试
+ */
+export async function syncFileIndexes(): Promise<{
+  discovered: number;
+  reindexed: number;
+  requeued: number;
+}> {
+  const { discoverCourseFiles, getRagFile, resetForRetry } = await import('./rag-file-store.js');
+  const discovered = discoverCourseFiles();
+
+  const doneFiles = db
+    .prepare(`SELECT file_sha FROM rag_files WHERE ocr_state = 'done'`)
+    .all() as Array<{ file_sha: string }>;
+  let reindexed = 0;
+  for (const { file_sha } of doneFiles) {
+    const has = db
+      .prepare(`SELECT 1 FROM page_rag_chunks WHERE file_sha = ? AND source_type = 'file' LIMIT 1`)
+      .get(file_sha);
+    if (!has) reindexed += await indexFilePage(file_sha);
+  }
+
+  const failed = db
+    .prepare(`SELECT file_sha, attempts FROM rag_files WHERE ocr_state = 'failed' AND attempts < 12`)
+    .all() as Array<{ file_sha: string; attempts: number }>;
+  for (const f of failed) {
+    if (getRagFile(f.file_sha)) resetForRetry(f.file_sha);
+  }
+  return { discovered, reindexed, requeued: failed.length };
+}
+
+/** 全量重建文件 chunk（管理员「重建索引」与 reindexAllPages 配套） */
+export async function reindexAllFileChunks(): Promise<{ files: number; chunks: number }> {
+  const rows = db
+    .prepare(`SELECT file_sha FROM rag_files WHERE ocr_state = 'done'`)
+    .all() as Array<{ file_sha: string }>;
+  let chunks = 0;
+  for (const { file_sha } of rows) {
+    chunks += await indexFilePage(file_sha);
+  }
+  return { files: rows.length, chunks };
+}
+
 export function loadChunksForPages(pageIds: string[]): StoredRagChunk[] {
   if (!pageIds.length) return [];
 
@@ -350,9 +497,46 @@ export function loadChunksForPages(pageIds: string[]): StoredRagChunk[] {
       text: row.text,
       heading: row.heading ?? '',
       chunkVersion: row.chunk_version ?? 1,
+      sourceType: (row.source_type === 'file' ? 'file' : 'body') as 'body' | 'file',
+      fileSha: row.file_sha ?? null,
+      pageNo: row.page_no ?? null,
+      pageCount: row.page_count ?? null,
       embedding: parseEmbedding(row.embedding),
     }))
     .filter((row) => row.embedding.length > 0 && allowed.has(row.pageId));
+}
+
+/**
+ * 关键词路径的文件 chunk 加载：不做 embedding 过滤（OCR 产物未配向量时也要可检索），
+ * 直接按候选页取 file 类 chunk。
+ */
+export function loadFileChunksForPages(pageIds: string[]): StoredRagChunk[] {
+  if (!pageIds.length) return [];
+  const rows = chunkIds(pageIds).flatMap((ids) => {
+    const placeholders = ids.map(() => '?').join(',');
+    return db
+      .prepare(
+        `SELECT c.* FROM page_rag_chunks c
+      JOIN pages p ON p.id = c.page_id AND p.deleted_at IS NULL
+      WHERE c.source_type = 'file' AND c.page_id IN (${placeholders})`
+      )
+      .all(...ids) as RagChunkRow[];
+  });
+  const allowed = new Set(pageIds);
+  return rows.map((row) => ({
+    id: row.id,
+    pageId: row.page_id,
+    chunkIndex: row.chunk_index,
+    title: row.title,
+    text: row.text,
+    heading: row.heading ?? '',
+    chunkVersion: row.chunk_version ?? 1,
+    sourceType: 'file' as const,
+    fileSha: row.file_sha ?? null,
+    pageNo: row.page_no ?? null,
+    pageCount: row.page_count ?? null,
+    embedding: parseEmbedding(row.embedding),
+  })).filter((row) => allowed.has(row.pageId));
 }
 
 /** 用 sqlite-vec 做 KNN 召回，返回按距离升序的 chunk id（限定在 pageIds 范围内）。

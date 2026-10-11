@@ -1,6 +1,6 @@
 import type { Page } from '../types.js';
 
-export const PAGE_TYPES = ['doc', 'md', 'diagram', 'table', 'slides', 'canvas', 'resume', 'universal'] as const;
+export const PAGE_TYPES = ['doc', 'md', 'diagram', 'table', 'slides', 'canvas', 'resume', 'universal', 'asset'] as const;
 export type PageType = (typeof PAGE_TYPES)[number];
 
 export type PageConfig = Record<string, unknown>;
@@ -51,6 +51,7 @@ export function pageTypeLabel(type: PageType): string {
     canvas: '图文画布',
     resume: '简历',
     universal: '万能文档',
+    asset: '文件页',
   }[type] ?? '文档';
 }
 

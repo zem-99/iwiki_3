@@ -3,6 +3,14 @@ export interface RagCitation {
   spaceId: string;
   title: string;
   excerpt: string;
+  /** 内容源：body = 文档正文；file = 附件 OCR 派生（可定位到页） */
+  sourceType?: 'body' | 'file';
+  /** file 时：原文件名 */
+  fileName?: string;
+  /** file 时：命中页码（1 起），跳转拼 ?page=N */
+  pageNo?: number;
+  /** file 时：总页数 */
+  pageCount?: number;
 }
 
 import type { AgentNoteRef, AgentStep, AgentWebHit } from './ai-agent-client';

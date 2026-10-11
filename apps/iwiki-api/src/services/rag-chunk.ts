@@ -268,3 +268,35 @@ export function buildPageChunks(title: string, content: string): PageChunk[] {
     };
   });
 }
+
+export type FilePageChunk = PageChunk & {
+  /** 该 chunk 覆盖的起始页码（1 起；一页可产出多个 chunk） */
+  pageNo: number;
+};
+
+/**
+ * 文件单页 OCR 文本 → chunk 列表。
+ * 一页内仍走结构感知分块（公式/表格/标题保留），embedding 前缀带「文件名 · 第 n/N 页」
+ * 页锚点 —— 引用定位（fileId, page）依赖 chunk 携带 page_no，不能只在展示层拼。
+ */
+export function buildFilePageChunks(
+  fileName: string,
+  pageNo: number,
+  pageCount: number,
+  pageText: string
+): FilePageChunk[] {
+  const pageLabel =
+    pageCount > 1 ? `${fileName} · 第 ${pageNo}/${pageCount} 页` : fileName;
+  const raw = chunkMarkdownStructured(pageText);
+  if (!raw.length) {
+    const t = pageText.trim();
+    if (!t) return [];
+    return [{ text: t, heading: '', embedText: `【${pageLabel}】\n${t}`, pageNo }];
+  }
+  return raw.map((chunk) => ({
+    text: chunk.text,
+    heading: chunk.heading,
+    embedText: `【${pageLabel}】\n${chunk.text}`,
+    pageNo,
+  }));
+}

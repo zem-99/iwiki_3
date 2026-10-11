@@ -1427,8 +1427,13 @@ function onComposerKeydown(e: KeyboardEvent) {
   }
 }
 
-function openCitation(spaceId: string, pageId: string) {
-  router.push({ name: 'page', params: { spaceId, pageId } });
+function openCitation(spaceId: string, pageId: string, pageNo?: number) {
+  router.push({
+    name: 'page',
+    params: { spaceId, pageId },
+    // 附件命中带页码：查看器（P1 深链）按 ?page=N 定位；未实现深链的视图忽略即可
+    ...(pageNo && pageNo > 1 ? { query: { page: String(pageNo) } } : {}),
+  });
 }
 
 /** 触发按钮/图钉：一律「打开」（不 toggle，防重复事件把刚打开的面板又关上） */
@@ -2198,9 +2203,9 @@ defineExpose({ open: openFloatPanel });
                     :key="c.pageId"
                     type="button"
                     class="ai-msg__cite"
-                    @click="openCitation(c.spaceId, c.pageId)"
+                    @click="openCitation(c.spaceId, c.pageId, c.pageNo)"
                   >
-                    <span class="ai-msg__cite-title">{{ c.title }}</span>
+                    <span class="ai-msg__cite-title">{{ c.title }}<em v-if="c.sourceType === 'file' && c.pageNo" class="ai-msg__cite-page">{{ c.pageCount && c.pageCount > 1 ? `第 ${c.pageNo}/${c.pageCount} 页` : '文件内容' }}</em></span>
                     <span class="ai-msg__cite-excerpt">{{ c.excerpt }}</span>
                   </button>
                 </div>
@@ -3842,6 +3847,17 @@ defineExpose({ open: openFloatPanel });
   font-weight: 600;
   color: var(--iwiki-primary);
   margin-bottom: 0.125rem;
+}
+.ai-msg__cite-page {
+  font-style: normal;
+  font-weight: 500;
+  font-size: 0.6875rem;
+  color: var(--iwiki-muted-fg);
+  background: var(--iwiki-muted-bg, rgba(51, 112, 255, 0.08));
+  border-radius: 4px;
+  padding: 0 4px;
+  margin-left: 6px;
+  vertical-align: 1px;
 }
 .ai-msg__cite-excerpt {
   display: -webkit-box;

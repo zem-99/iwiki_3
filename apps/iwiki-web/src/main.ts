@@ -27,6 +27,14 @@ bootGuardOAuthCallback();
 initFontPref();
 installVersionRecovery(router);
 
+// 版本标识暴露：console 首屏可见，排查环境错位时一翻便知（对应部署台 release 命名里的 commit）
+try {
+  (window as unknown as Record<string, unknown>).__IWK_BUILD__ = __IWK_BUILD__;
+  console.info(`[iwiki] build ${__IWK_BUILD__.commit} @ ${__IWK_BUILD__.time}`);
+} catch {
+  /* define 缺失（异常构建环境）时静默 */
+}
+
 const app = createApp(App);
 app.use(createPinia());
 app.use(router);

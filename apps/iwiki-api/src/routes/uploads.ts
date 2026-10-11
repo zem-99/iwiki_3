@@ -1,9 +1,13 @@
 import { Router, raw, text } from 'express';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { authMiddleware } from '../middleware/auth.js';
+import { db } from '../db/init.js';
 import { handleFileUpload, handleImageUpload } from '../services/upload-handler.js';
 import { convertOfficeToPdf, isPptConvertAvailable } from '../services/ppt-convert.js';
+import { OCRABLE_MIME, createAssetPage, upsertRagFile } from '../services/rag-file-store.js';
+import { emitRagEvent } from '../services/rag-outbox.js';
 
 const MAX_BYTES = 50 * 1024 * 1024; // 50MB
 const MAX_HTML_BYTES = 5 * 1024 * 1024; // 单页 HTML 片段上限 5MB
@@ -46,13 +50,52 @@ router.post(
     const mimeType = req.headers['content-type'] as string;
 
     const result = await handleFileUpload(buf, rawName, mimeType);
-    
+
     if (!result.success) {
       res.status(400).json({ error: result.error });
       return;
     }
 
-    res.status(201).json(result.data);
+    // 文档类附件 → 文件实体 + asset 文件页 + OCR 入队（R3，设计 D2）。
+    // 带 X-Space-Id 才建文件页（上传方知道挂哪个空间）；不带则仅登记实体，
+    // 由后续课程登记/手动绑定认领同 sha 文件。
+    let assetPageId: string | undefined;
+    try {
+      const mime = (mimeType || '').split(';')[0]!.trim();
+      if (OCRABLE_MIME.has(mime) && result.data?.filename) {
+        const fileSha = createHash('sha256').update(buf).digest('hex');
+        const spaceId = String(req.headers['x-space-id'] || '').trim() || null;
+        const store = upsertRagFile({
+          fileSha,
+          mime,
+          ext: (result.data.filename.split('.').pop() || '').toLowerCase(),
+          origin: 'upload',
+          storeKey: result.data.filename,
+          sourcePage: null,
+          displayName: rawName,
+          sizeBytes: buf.length,
+        });
+        if (spaceId && req.user) {
+          const page = createAssetPage({
+            userId: req.user.id,
+            spaceId,
+            fileSha,
+            fileName: rawName,
+            mime,
+            sizeBytes: buf.length,
+          });
+          assetPageId = page.pageId;
+          db.prepare('UPDATE rag_files SET source_page = ? WHERE file_sha = ?').run(page.pageId, fileSha);
+          emitRagEvent('page', page.pageId); // 文件页登记信息本体入索引
+        }
+        if (store.ocr_state === 'pending') emitRagEvent('file', fileSha);
+      }
+    } catch (e) {
+      // 登记失败不影响上传主流程；每日校准的文件发现兜底
+      console.warn('[uploads] 附件 RAG 登记失败:', e instanceof Error ? e.message : e);
+    }
+
+    res.status(201).json({ ...result.data, assetPageId });
   }
 );
 

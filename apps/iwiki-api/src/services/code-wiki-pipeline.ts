@@ -2,7 +2,7 @@ import { existsSync, rmSync, mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { nanoid } from 'nanoid';
 import { db } from '../db/init.js';
-import { indexPageAsync } from './rag-index.js';
+import { emitRagEvent } from './rag-outbox.js';
 import { deletePageRecursive } from './page-delete.js';
 import { recordPageEditors } from './permission.js';
 import {
@@ -715,7 +715,7 @@ function insertPage(opts: {
      VALUES (?, ?, ?, ?, ?, 'public', ?, 0, ?)`
   ).run(id, opts.spaceId, opts.parentId, opts.title, opts.content, opts.editorId, now);
   recordPageEditors(id, opts.editorId, opts.editorId, []);
-  indexPageAsync(id, opts.title, opts.content);
+  emitRagEvent('page', id);
   return id;
 }
 
@@ -1636,7 +1636,7 @@ export async function runCodeWikiPipeline(
     );
     indexMd = ensureRepoLinkMarkdown(indexMd, row.repo_url);
     db.prepare('UPDATE pages SET content = ?, updated_at = ? WHERE id = ?').run(indexMd, now, rootId);
-    indexPageAsync(rootId, plan!.rootTitle, indexMd);
+    emitRagEvent('page', rootId);
 
     detail = setStep(detail, 'publish', 'done', '已发布');
     persistProgress(id, detail, {

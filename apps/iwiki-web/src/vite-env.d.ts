@@ -1,5 +1,8 @@
 /// <reference types="vite/client" />
 
+/** 构建版本标识（vite.config.ts define 注入；排查「线上是哪版」直接看 window.__IWK_BUILD__） */
+declare const __IWK_BUILD__: { commit: string; time: string };
+
 interface ImportMetaEnv {
   readonly VITE_API_BASE?: string;
   readonly VITE_BASE_PATH?: string;

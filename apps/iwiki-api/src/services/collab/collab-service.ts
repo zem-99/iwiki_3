@@ -12,7 +12,7 @@ import {
   setAllowedUsers,
   withCreatorAllowed,
 } from '../permission.js';
-import { indexPageAsync } from '../rag-index.js';
+import { emitRagEvent } from '../rag-outbox.js';
 import type { SpaceAccessRole, Visibility } from '../../types.js';
 import { deleteConflictDraft, getConflictDraft, saveConflictDraft } from './conflict-draft.js';
 import { acquireEditLock, refreshEditLock, type LockInfo } from './edit-lock.js';
@@ -289,7 +289,7 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
         typeof mapPage
       >[0]
     );
-    indexPageAsync(updated.id, updated.title, updated.content);
+    emitRagEvent('page', updated.id);
 
     // 标题/可见性随保存可能变化 → 目录实时刷新；pageConfig 变化 → 打开端实时应用（字体等）
     if (
@@ -389,7 +389,7 @@ export function resolveConflictSave(
       const updated = mapPage(
         db.prepare('SELECT * FROM pages WHERE id = ?').get(pageId) as Parameters<typeof mapPage>[0]
       );
-      indexPageAsync(updated.id, updated.title, updated.content);
+      emitRagEvent('page', updated.id);
       // 冲突处理可能改标题/可见性 → 目录实时刷新
       if (meta?.title !== undefined || meta?.visibility !== undefined || meta?.allowedUserIds) {
         if (updated.title !== page.title || updated.visibility !== page.visibility) {
