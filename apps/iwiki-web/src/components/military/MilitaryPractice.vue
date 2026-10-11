@@ -5,9 +5,12 @@ import { militaryBank, MILITARY_PRACTICE_CATEGORIES, militaryCategoryForGroup, m
 import { isGradeable } from '@/utils/military/grading';
 import { useMilitaryPractice } from '@/composables/military/useMilitaryPractice';
 import { militaryRouteQuery, type MilitaryQuery } from '@/composables/military/military-route';
+import MilitaryPracticeFlow from './MilitaryPracticeFlow.vue';
 import type { MilitaryProgress } from '@/types/military';
 const props=defineProps<{accountId:string;selection:MilitaryQuery}>();
-const {progress,questions,current,index,choices,revealed,result,submittedChoices,lastCorrected,warning,stats,favorites,isFavorite,favoriteWarning,toggleFavorite,setType,setOrder,jump,reveal,redo,submit}=useMilitaryPractice(()=>props.accountId,()=>props.selection);
+const practice=useMilitaryPractice(()=>props.accountId,()=>props.selection);
+const {progress,questions,current,index,choices,revealed,result,submittedChoices,lastCorrected,warning,stats,favorites,isFavorite,favoriteWarning,toggleFavorite,setType,setOrder,jump,reveal,redo,submit}=practice;
+const flow=computed(()=>props.selection.mode==='flow');
 const group=computed(()=>militaryBank.groups.find(g=>g.id===props.selection.group));
 const router=useRouter();
 const category=computed(()=>MILITARY_PRACTICE_CATEGORIES.find(c=>c.id===militaryCategoryForGroup(props.selection.group)));
@@ -44,15 +47,17 @@ function optionFeedback(value:string){
       <label v-if="selection.scope!=='favorites'" class="military-group">{{ category?.id==='paper'?'试卷':category?.id==='bank'?'题库专题':'章节' }}<select aria-label="章节或试卷" :value="selection.group" @change="groupChanged"><option v-for="bankGroup in categoryGroups" :key="bankGroup.id" :value="bankGroup.id">{{ bankGroup.title }} · {{ bankGroup.count }}题</option></select></label>
       <label>题目类型<select aria-label="题目类型" :value="progress.type" @change="typeChanged"><option value="all">全部题型</option><option value="single">仅单选</option><option value="multi">仅多选</option><option value="judge">仅判断</option></select></label>
       <label>练习顺序<select aria-label="练习顺序" :value="progress.order" @change="orderChanged"><option value="sequence">顺序练习</option><option value="random">随机练习</option></select></label>
+      <nav class="military-mode" aria-label="练习模式"><span class="military-mode__label">练习模式</span><div class="military-mode__options"><RouterLink :to="{path:'/military',query:militaryRouteQuery({...selection,mode:'card'})}" :aria-current="!flow?'page':undefined">单题</RouterLink><RouterLink :to="{path:'/military',query:militaryRouteQuery({...selection,mode:'flow'})}" :aria-current="flow?'page':undefined">瀑布</RouterLink></div></nav>
     </div>
-    <p class="military-progress" role="status">已做 {{ stats.done }} / {{ stats.total }} · 正确率 {{ stats.done?Math.round(stats.correct/stats.done*100):0 }}% · 错题 {{ stats.wrong }}</p>
-    <p v-if="stats.done===0" class="military-muted">还没有完成过可判分题目。</p>
+    <p v-if="!flow" class="military-progress" role="status">已做 {{ stats.done }} / {{ stats.total }} · 正确率 {{ stats.done?Math.round(stats.correct/stats.done*100):0 }}% · 错题 {{ stats.wrong }}</p>
+    <p v-if="!flow&&stats.done===0" class="military-muted">还没有完成过可判分题目。</p>
     <p v-if="favoriteWarning" class="military-warning" role="status">{{ favoriteWarning }}</p>
     <p v-if="warning==='unavailable'" class="military-warning" role="status">浏览器存储不可用，仍可练习；本次记录无法在刷新后保留。</p>
     <p v-else-if="warning==='invalid'" class="military-warning" role="status">部分旧记录无效，已忽略无法核对的内容。</p>
-    <section v-if="lastCorrected" class="military-answer military-answer--correct" aria-label="上一道错题的答案与解析" aria-live="polite"><strong>上一道错题已答对，已从当前错题列表移除。</strong><p>第 {{ lastCorrected.number }} 题 · 正确答案：{{ lastCorrected.answer?.join('、') }}</p><p class="military-explanation">{{ lastCorrected.explanation || '原题未提供解析' }}</p></section>
     <div v-if="!current" class="military-empty">{{ selection.scope==='favorites'?(favorites.length?'当前题型下没有收藏题目，请切换题目类型。':'还没有收藏题目。在练习时点击“收藏本题”，即可在这里集中复习。'):selection.scope==='wrong'?'当前筛选下没有错题。可切换章节 / 试卷继续练习。':'当前筛选没有题目，请切换题目类型。' }}</div>
+    <MilitaryPracticeFlow v-else-if="flow" :practice="practice" :selection="selection"/>
     <div v-else class="military-practice__body">
+      <section v-if="lastCorrected" class="military-answer military-answer--correct" aria-label="上一道错题的答案与解析" aria-live="polite"><strong>上一道错题已答对，已从当前错题列表移除。</strong><p>第 {{ lastCorrected.number }} 题 · 正确答案：{{ lastCorrected.answer?.join('、') }}</p><p class="military-explanation">{{ lastCorrected.explanation || '原题未提供解析' }}</p></section>
       <div class="military-question-meta"><span>{{ militaryBank.groups.find(g=>g.id===current.groupId)?.title }} · {{ questionType(current.type) }}</span><button type="button" class="military-favorite-button" :aria-pressed="isFavorite" @click="toggleFavorite">{{ isFavorite?'★ 已收藏 · 取消收藏':'☆ 收藏本题' }}</button></div>
       <form class="military-question" @submit.prevent="submit">
         <fieldset :disabled="revealed||!isGradeable(current)">
@@ -78,13 +83,11 @@ function optionFeedback(value:string){
 </template>
 
 <style scoped>
-.military-practice__links{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-bottom:24px;font-size:12px}.military-practice__links a{color:var(--course-topic-muted);text-decoration:none}.military-practice__links a:hover{color:var(--course-topic-blue)}.military-question-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:24px 0 0;font-size:11px;color:var(--course-topic-muted)}.military-favorite-button{flex:none;min-height:38px}.military-favorite-button[aria-pressed=true]{background:#fff7df;color:#8a671a;border-color:#e8d8a0}
+.military-practice__links{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-bottom:24px;font-size:12px}.military-practice__links a{color:var(--course-topic-muted);text-decoration:none}.military-practice__links a:hover{color:var(--course-topic-blue)}
 .military-scope{display:flex;gap:8px;margin-bottom:20px}.military-scope a{padding:8px 15px;border-radius:6px;color:var(--course-topic-muted);font-size:13px;text-decoration:none}.military-scope a[aria-current=page]{color:var(--course-topic-blue);background:var(--course-topic-soft);font-weight:600}.military-scope a:hover{background:var(--course-topic-wash)}.military-group{flex:1;min-width:220px}.military-group select{width:100%}@media(max-width:600px){.military-group{flex-basis:100%;min-width:0}}
-
-.military-question{margin-top:26px}.military-question fieldset{padding:0;border:0;min-width:0}.military-question legend{width:100%;padding:0;margin-bottom:18px}.military-question__type{display:block;font-size:12px;color:var(--course-topic-blue);margin-bottom:12px}.military-question__stem{display:block;font-size:18px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:600}
-.military-option{display:flex;align-items:flex-start;gap:12px;margin:10px 0;padding:14px 16px;border:1px solid var(--course-topic-line);border-radius:6px;cursor:pointer;line-height:1.8;font-size:14px;overflow-wrap:anywhere}.military-option input{margin:5px 0 0;flex:none;accent-color:var(--course-topic-blue)}.military-option--selected{background:var(--course-topic-soft);border-color:#b7caee}.military-option span{white-space:pre-wrap}.military-option strong{margin-right:6px}.military-question fieldset:disabled .military-option{cursor:default}
-.military-option__text{flex:1;min-width:0}.military-option .military-option__feedback{align-self:center;flex:none;font-size:12px;font-weight:600;white-space:nowrap}.military-option--correct{background:#edf8f1;border-color:#93c9a5;color:#226541}.military-option--incorrect{background:#fff0f0;border-color:#e8aaaa;color:#982e2e}.military-option--correct input{accent-color:#226541}.military-option--incorrect input{accent-color:#982e2e}
-.military-progress{font-size:13px;color:var(--course-topic-ink);padding-top:10px}.military-answer{margin:22px 0;padding:20px;border-left:3px solid var(--course-topic-blue);background:var(--course-topic-wash);font-size:14px;line-height:1.8}.military-answer--correct{background:#edf8f1;border-color:#3d9159;color:#226541}.military-answer--incorrect{background:#fff0f0;border-color:#c45252;color:#982e2e}.military-explanation{white-space:pre-wrap;overflow-wrap:anywhere}.military-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:26px 0;font-size:13px;color:var(--course-topic-muted)}
+.military-mode{margin-left:auto;display:flex;flex-direction:column;gap:7px;font-size:12px;color:#718198}.military-mode__options{display:inline-flex;border:1px solid #d8e0ed;border-radius:6px;overflow:hidden;background:#fff}.military-mode__options a{padding:7px 16px;font-size:12.5px;color:var(--course-topic-muted);text-decoration:none;border-right:1px solid #d8e0ed}.military-mode__options a:last-child{border-right:0}.military-mode__options a[aria-current=page]{background:var(--course-topic-blue);color:#fff;font-weight:600}.military-mode__options a:not([aria-current=page]):hover{background:var(--course-topic-wash)}
+.military-question{margin-top:26px}
+.military-progress{font-size:13px;color:var(--course-topic-ink);padding-top:10px}
+.military-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:26px 0;font-size:13px;color:var(--course-topic-muted)}
 .military-card{border-top:1px solid var(--course-topic-line);padding:20px 0}.military-card summary{font-size:14px;cursor:pointer}.military-card__grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(43px,1fr));gap:7px;margin-top:18px}.military-card__grid button{position:relative;padding:8px 3px;min-height:36px}.military-card__grid button[aria-current=step]{background:var(--course-topic-soft);border-color:var(--course-topic-blue);color:var(--course-topic-blue)}.military-card__grid small{position:absolute;right:3px;top:1px;font-size:9px}
-@media(max-width:600px){.military-question__stem{font-size:16px}.military-option{padding:12px;font-size:13px}}
 </style>

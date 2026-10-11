@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { effectScope, ref, nextTick } from 'vue';
 import { militaryBank } from '../../utils/military/bank';
-import { normalizeMilitaryQuery } from './military-route';
+import { normalizeMilitaryQuery, militaryRouteQuery } from './military-route';
 import { useMilitaryPractice } from './useMilitaryPractice';
 import { useMilitaryResources } from './useMilitaryResources';
 import type { MilitaryClient, MilitaryResource } from '../../types/military';
@@ -27,6 +27,52 @@ const client = (overrides:Partial<MilitaryClient> = {}):MilitaryClient => ({ lis
 test('query normalization rejects unknown groups/kinds and produces a valid routable selection',()=>{
   assert.deepEqual(normalizeMilitaryQuery({section:['resources','practice'],group:'missing',scope:'bogus',kind:'evil'}),{section:'overview',group:militaryBank.groups[0].id,scope:'all',kind:''});
   assert.deepEqual(normalizeMilitaryQuery({section:'resources',kind:'真题',group:militaryBank.groups[1].id,scope:'wrong'}),{section:'resources',kind:'真题',group:militaryBank.groups[1].id,scope:'wrong'});
+});
+
+test('flow mode is optional, practice-only, and round-trips through route queries',()=>{
+  assert.equal(normalizeMilitaryQuery({section:'practice',group:'ch1',mode:'flow'}).mode,'flow');
+  assert.equal(normalizeMilitaryQuery({section:'practice',group:'ch1',mode:'card'}).mode,undefined);
+  assert.equal(normalizeMilitaryQuery({section:'practice',scope:'favorites',mode:'flow'}).mode,'flow');
+  assert.equal(normalizeMilitaryQuery({section:'resources',kind:'课件',mode:'flow'}).mode,undefined);
+  assert.equal(normalizeMilitaryQuery({mode:'flow'}).mode,undefined);
+  assert.deepEqual(militaryRouteQuery(normalizeMilitaryQuery({section:'practice',group:'ch1',mode:'flow'})),{section:'practice',category:'chapter',group:'ch1',scope:'all',mode:'flow'});
+  assert.deepEqual(militaryRouteQuery(normalizeMilitaryQuery({section:'practice',group:'ch1'})),{section:'practice',category:'chapter',group:'ch1',scope:'all'});
+  assert.deepEqual(militaryRouteQuery(normalizeMilitaryQuery({section:'practice',scope:'favorites',mode:'flow'})),{section:'practice',scope:'favorites',mode:'flow'});
+});
+
+test('flow submissions grade per question in place and redo reopens a card without losing the record',async()=>{
+  const scope=effectScope(),query=ref(normalizeMilitaryQuery({group:'ch1',mode:'flow'}));
+  const p=scope.run(()=>useMilitaryPractice(()=>'flow-card',()=>query.value,{storage:memory()}))!;
+  try{
+    const ids=p.questions.value.map(q=>q.id);
+    const [first,second]=p.questions.value;
+    p.setFlowChoices(first.id,[first.answer![0]==='A'?'B':'A']);
+    p.submitAt(first,p.flowChoices.value[first.id]!);
+    assert.equal(p.progress.value.attempts[first.id]?.correct,false);
+    assert.deepEqual(p.questions.value.map(q=>q.id),ids,'flow must not reshape the list');
+    p.revealAt(second.id);
+    assert.equal(p.flowRevealed.value[second.id],true);
+    p.redoAt(first.id);
+    assert.equal(p.flowRedoing.value[first.id],true);
+    p.setFlowChoices(first.id,[...first.answer!]);
+    p.submitAt(first,[...first.answer!]);
+    assert.equal(p.progress.value.attempts[first.id]?.correct,true);
+    assert.equal(p.flowRedoing.value[first.id],undefined);
+  }finally{scope.stop();}
+});
+
+test('flow keeps corrected wrong items inline instead of removing them from the list',async()=>{
+  const scope=effectScope(),query=ref(normalizeMilitaryQuery({group:'ch1'}));
+  const p=scope.run(()=>useMilitaryPractice(()=>'flow-wrong',()=>query.value,{storage:memory()}))!;
+  try{
+    const first=p.current.value!;
+    p.choices.value=[first.answer![0]==='A'?'B':'A'];p.submit();
+    query.value={...query.value,scope:'wrong'};await flush();
+    assert.equal(p.questions.value.length,1);assert.equal(p.current.value?.id,first.id);
+    p.submitAt(first,[...first.answer!]);
+    assert.equal(p.questions.value.length,1,'corrected wrong item stays visible in flow');
+    assert.equal(p.progress.value.attempts[first.id]?.correct,true);
+  }finally{scope.stop();}
 });
 
 test('reveal never counts, multi answers require the exact set, and filters clear transient choices',async()=>{

@@ -262,6 +262,80 @@ test('uploaded judgments show true/false radio controls, grade immediately, and 
   }finally{stop();}
 });
 
+test('flow mode lays out the whole list, grades inline, and keeps multi submissions explicit',async()=>{
+  dom.localStorage.clear();const{host,stop}=await mount(ui.Practice,{accountId:'flow-ui',selection:{section:'practice',group:'ch1',scope:'all',kind:'',mode:'flow'}});
+  try{
+    const expected=militaryBank.questions.filter(q=>q.groupId==='ch1').length;
+    const cards=host.querySelectorAll('.military-flow__card');
+    assert.equal(cards.length,expected);
+    assert.equal(host.querySelector('.military-pager'),null,'single-card pager must not render in flow');
+    assert.match(host.textContent!,/已做 0/);
+    assert.ok(button(host,'继续未做 · 第 1 题'));
+    // Single choice grades on click and locks just that card.
+    const first=cards[0]!;
+    (first.querySelector('input[type=radio]') as HTMLInputElement).click();await flush();
+    assert.equal((first.querySelector('fieldset') as HTMLFieldSetElement).disabled,true);
+    assert.match(first.querySelector('.military-answer')!.textContent!,/正确答案/);
+    assert.match(first.textContent!,/你的选项/);
+    assert.match(host.textContent!,/已做 1/);
+    assert.ok(button(first,'下一题 ↓'));
+    // Multi questions wait for explicit submission, then lock.
+    const type=host.querySelector('[aria-label="题目类型"]') as HTMLSelectElement;type.value='multi';type.dispatchEvent(new Event('change',{bubbles:true}));await flush();
+    const multi=host.querySelector('.military-flow__card')!;
+    assert.ok(button(multi,'提交答案').disabled);
+    (multi.querySelector('input[type=checkbox]') as HTMLInputElement).click();await flush();
+    assert.equal(button(multi,'提交答案').disabled,false);
+    button(multi,'提交答案').click();await flush();
+    assert.equal((multi.querySelector('fieldset') as HTMLFieldSetElement).disabled,true);
+    assert.match(multi.querySelector('.military-answer')!.textContent!,/你的选项/);
+    // Redo reopens the card without dropping the graded record elsewhere.
+    button(multi,'重做本题').click();await flush();
+    assert.equal((multi.querySelector('fieldset') as HTMLFieldSetElement).disabled,false);
+    assert.equal(multi.querySelector('.military-answer'),null);
+  }finally{stop();}
+});
+
+test('flow mode shares progress with single mode and the toggle routes without losing scope',async()=>{
+  dom.localStorage.clear();
+  const single=await mount(ui.Practice,{accountId:'flow-share',selection:{section:'practice',group:'ch1',scope:'all',kind:''}});
+  try{
+    (single.host.querySelector('input[type=radio]') as HTMLInputElement).click();await flush();
+    assert.match(single.host.textContent!,/已做 1/);
+    const flowLink=Array.from(single.host.querySelectorAll('.military-mode a')).find(a=>a.textContent?.trim()==='瀑布') as HTMLAnchorElement;
+    flowLink.click();await flush();
+    assert.equal(single.router.currentRoute.value.query.mode,'flow');
+    assert.equal(single.router.currentRoute.value.query.group,'ch1');
+    assert.equal(single.router.currentRoute.value.query.scope,'all');
+  }finally{single.stop();}
+  const flow=await mount(ui.Practice,{accountId:'flow-share',selection:{section:'practice',group:'ch1',scope:'all',kind:'',mode:'flow'}});
+  try{
+    const first=flow.host.querySelector('.military-flow__card')!;
+    assert.equal((first.querySelector('fieldset') as HTMLFieldSetElement).disabled,true,'single-mode attempt must render as completed in flow');
+    assert.match(first.querySelector('.military-answer')!.textContent!,/你的选项/);
+    assert.match(flow.host.textContent!,/已做 1/);
+    const cardLink=Array.from(flow.host.querySelectorAll('.military-mode a')).find(a=>a.textContent?.trim()==='单题') as HTMLAnchorElement;
+    cardLink.click();await flush();
+    assert.equal(flow.router.currentRoute.value.query.mode,undefined);
+    assert.equal(flow.router.currentRoute.value.query.group,'ch1');
+  }finally{flow.stop();}
+});
+
+test('flow mode marks removed favorites inline instead of dropping the card',async()=>{
+  dom.localStorage.clear();
+  const single=await mount(ui.Practice,{accountId:'flow-fav',selection:{section:'practice',group:'ch1',scope:'all',kind:''}});
+  try{
+    (single.host.querySelector('.military-favorite-button') as HTMLButtonElement).click();await flush();
+  }finally{single.stop();}
+  const flow=await mount(ui.Practice,{accountId:'flow-fav',selection:{section:'practice',group:'__favorites__',scope:'favorites',kind:'',mode:'flow'}});
+  try{
+    const card=flow.host.querySelector('.military-flow__card')!;
+    assert.ok(card);
+    button(card,'★ 已收藏 · 取消收藏').click();await flush();
+    assert.ok(flow.host.querySelector('.military-flow__card'),'un-favorited card must stay in place');
+    assert.match(flow.host.querySelector('.military-flow__removed')!.textContent!,/已移出收藏夹/);
+  }finally{flow.stop();}
+});
+
 
 test('bookshelves keep every document, accessible cover previews, and owner actions scoped to the right file',async()=>{
   const files=[
