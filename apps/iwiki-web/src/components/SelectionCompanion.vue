@@ -296,4 +296,6 @@ function onRun(task: CompanionTask) {
     opacity: 0;
   }
 }
+
+@media(max-width:640px){.selc-toolbar{max-width:calc(100vw - 16px);flex-wrap:wrap;box-sizing:border-box}.selc-toolbar__btn{min-height:44px}.selc-popup{max-width:calc(100vw - 16px);max-height:70dvh;overflow:auto;box-sizing:border-box}.selc-popup__head{flex-wrap:wrap}}
 </style>

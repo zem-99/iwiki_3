@@ -471,4 +471,8 @@ function onEmbedComment(payload: { blockId: string; blockName: string; kind: str
   color: #b45309;
   font-weight: 600;
 }
+
+@media(max-width:900px){.page-editor{min-width:0;width:100%;max-width:100%}.page-editor__head{padding:16px 16px 8px}.page-editor__title{font-size:24px;line-height:1.4;min-width:0;max-width:100%}.page-editor__body{min-width:0;max-width:100%;overflow-x:auto}}
+@media(max-width:640px){.page-editor__title{font-size:22px}.page-editor__status{flex-wrap:wrap;padding-inline:12px}}
+
 </style>

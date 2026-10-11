@@ -18,7 +18,8 @@ test('research starts with a searchable directory whose rows open the existing d
   const w=fixture();
   try {
     await tick();
-    assert.equal(w.document.querySelector('h1')?.textContent,'研究方向');
+    assert.equal(w.document.querySelector('h1')?.textContent,'导师资料');
+    w.location.hash='#/directions';await tick();
     const directions=(w as any).RESEARCH_DATA.directions;
     const rows=[...w.document.querySelectorAll('.research-directory-row')];
     assert.equal(rows.length,Object.keys(directions).length);

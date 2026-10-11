@@ -14,6 +14,8 @@ import SlCard from './components/SlCard.vue';
 import SlEmpty from './components/SlEmpty.vue';
 import SlAlert from './components/SlAlert.vue';
 import SlModal from './components/SlModal.vue';
+import SlActionSheet from './components/SlActionSheet.vue';
+import { longPress } from './directives/long-press';
 import SlAvatar from './components/SlAvatar.vue';
 import SlCopyField from './components/SlCopyField.vue';
 import SlTree from './components/SlTree.vue';
@@ -26,7 +28,6 @@ import SlDocViewer from './components/SlDocViewer.vue';
 import SlImageViewer from './components/SlImageViewer.vue';
 import SlSpinner from './components/SlSpinner.vue';
 import SlPagination from './components/SlPagination.vue';
-import SlActionSheet from './components/SlActionSheet.vue';
 
 import './styles/tokens.css';
 
@@ -45,6 +46,7 @@ export {
   SlEmpty,
   SlAlert,
   SlModal,
+  SlActionSheet,
   SlAvatar,
   SlCopyField,
   SlTree,
@@ -57,7 +59,6 @@ export {
   SlImageViewer,
   SlSpinner,
   SlPagination,
-  SlActionSheet,
 };
 
 export { normalizeMarkdownContent } from './markdown/normalize';
@@ -94,6 +95,7 @@ const components = {
   SlEmpty,
   SlAlert,
   SlModal,
+  SlActionSheet,
   SlAvatar,
   SlCopyField,
   SlTree,
@@ -106,11 +108,11 @@ const components = {
   SlImageViewer,
   SlSpinner,
   SlPagination,
-  SlActionSheet,
 };
 
 export default {
   install(app: App) {
+    app.directive('long-press', longPress);
     for (const [name, component] of Object.entries(components)) {
       app.component(name, component);
     }
@@ -124,3 +126,5 @@ export type { DiagramEmbedConfig, DiagramNodeItem, DiagramEdgeItem } from './emb
 // 文件直链前缀注入（生产环境后端挂在 /iwiki-api 下）
 export { setFileBasePath, getFileBasePath } from './embed/embed-types';
 
+export { longPress } from './directives/long-press';
+export { useMediaQuery, useIsTouch } from './composables/useMediaQuery';

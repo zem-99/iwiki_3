@@ -45,6 +45,7 @@ const props = withDefaults(
   defineProps<{
     /** inline＝页面内嵌；float＝右下角浮窗；page＝整页模式（会话列表在页面上，面板只负责对话区） */
     placement?: 'inline' | 'float' | 'page';
+    hideTrigger?: boolean;
     size?: 'default' | 'hero';
     context?: AiContext;
     pageId?: string;
@@ -212,9 +213,9 @@ const floatExpanded = computed({
 
 const showPanel = computed(() => (isFloat.value ? floatExpanded.value : true));
 // 触发按钮常驻（图钉态也保留）：图钉只是右缘的偏好入口，不能让主入口消失
-const showFloatTrigger = computed(() => isFloat.value && !floatExpanded.value);
+const showFloatTrigger = computed(() => isFloat.value && !floatExpanded.value && !props.hideTrigger);
 /** 右缘 24px 图钉形态（偏好 aiPinned 时附加显示） */
-const showPin = computed(() => isFloat.value && !floatExpanded.value && ui.aiPinned);
+const showPin = computed(() => isFloat.value && !floatExpanded.value && ui.aiPinned && !props.hideTrigger);
 
 const mountLabel = computed(() => {
   const m = currentMount.value;
@@ -1668,6 +1669,7 @@ onUnmounted(() => {
   }
   cancelAnimationFrame(scrollRaf);
 });
+defineExpose({ open: openFloatPanel });
 </script>
 
 <template>
@@ -4255,4 +4257,6 @@ onUnmounted(() => {
   .ai-msg__stage { animation: none; }
   .ai-panel *, .ai-float-trigger { transition: none; }
 }
+
+@media(hover:none) and (pointer:coarse){.ai-panel__attachment-x{opacity:1;width:44px;height:44px}.ai-panel__resize{display:none}}
 </style>

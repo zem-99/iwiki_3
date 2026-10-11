@@ -42,8 +42,8 @@ const steps: Step[] = [
   {
     id: 'ai-float',
     target: '[data-onboarding-target="ai-float"]',
-    title: 'AI 助手',
-    body: 'AI 助手可以帮你总结文档、回答问题、写笔记。',
+    title: '问问wiki酱',
+    body: '点击顶部导航栏的 AI 入口，可以帮你总结文档、回答问题、写笔记。',
   },
   {
     id: 'avatar',

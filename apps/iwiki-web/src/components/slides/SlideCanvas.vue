@@ -485,6 +485,7 @@ defineExpose({
         </svg>
       </div>
 
+      <button v-if="interactive && el.id === selectedId && editingId !== el.id && el.type === 'text'" type="button" class="sl-canvas__touch-edit" @pointerdown.stop @click.stop="startEdit(el)">编辑文字</button>
       <template v-if="interactive && el.id === selectedId && editingId !== el.id">
         <span
           v-for="handle in HANDLES"
@@ -545,4 +546,7 @@ defineExpose({
   outline: 1px dashed var(--iwiki-primary, #2563eb);
   outline-offset: 1px;
 }
+
+.sl-canvas__touch-edit{display:none}
+@media(hover:none) and (pointer:coarse){.sl-canvas__touch-edit{display:block;position:absolute;left:0;top:0;z-index:3;min-height:36px;padding:4px 10px;background:#2563eb;color:white;border:0;border-radius:6px;font-size:12px}.sl-canvas__handle{min-width:18px;min-height:18px;touch-action:none}}
 </style>

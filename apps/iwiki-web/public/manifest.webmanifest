@@ -1,0 +1,13 @@
+{
+  "name": "iWiki 学院知识库",
+  "short_name": "iWiki",
+  "lang": "zh-CN",
+  "start_url": "./home",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "./iwiki-logo.png", "sizes": "720x720", "type": "image/png", "purpose": "any" }
+  ]
+}

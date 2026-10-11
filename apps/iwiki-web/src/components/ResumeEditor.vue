@@ -493,4 +493,10 @@ const ITEM_TYPES: { value: ResumeItemType; label: string }[] = [
   padding: 1px 2px; border: 1px solid #dfe4ec; border-radius: 3px;
   background: #fff; color: inherit; font: inherit; font-size: .7rem;
 }
+
+@media(hover:none) and (pointer:coarse){.resume-edit__photo-tools,.resume-edit__tools,.resume-edit__tools--entry,.resume-edit__add-row{opacity:1;visibility:visible}.resume-edit button{min-height:44px;min-width:44px}}
+
+@media(hover:none) and (pointer:coarse){.resume-edit__contacts{opacity:1;max-height:none}.resume-edit__tools--entry{position:static;display:flex;flex-wrap:wrap;margin-bottom:8px;width:max-content;max-width:100%;box-shadow:none}.resume-edit__contacts li{flex-wrap:wrap}}
+@media(max-width:640px){.resume-edit__entry p{flex-wrap:wrap}.resume-edit__entry p .resume-edit__input--right{flex:1 1 100%;width:auto;text-align:left}.resume-edit__contacts{max-width:100%}.resume-edit__section-head{flex-wrap:wrap}.resume-edit__tools{gap:4px}}
+
 </style>

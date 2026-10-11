@@ -1,0 +1,17 @@
+/* Layout uses 640/900; interaction uses pointer capability. Keep BREAKPOINTS in sync. */
+@media (hover:none) and (pointer:coarse) {
+  button, a, summary { -webkit-tap-highlight-color: transparent; }
+  .sl-btn, .sl-modal__close { min-height:44px; }
+  .sl-modal__close { min-width:44px; }
+  input:not([type=checkbox]):not([type=radio]):not([type=color]), textarea, select { font-size:max(16px,1em); }
+  .touch-action-button { display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px; }
+}
+.touch-action-button { display:none;border:0;background:transparent;color:var(--iwiki-muted-fg);font:inherit;font-size:22px;flex:none; }
+@media (hover:none) and (pointer:coarse) {
+  .touch-action-button { display:inline-flex; }
+}
+@media (max-width:900px) {
+  .sl-modal__footer { flex-wrap:wrap; }
+  .sl-modal__title { min-width:0;overflow-wrap:anywhere; }
+  .doc-move select { width:100%; }
+}

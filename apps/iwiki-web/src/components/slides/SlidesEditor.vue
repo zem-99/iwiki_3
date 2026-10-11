@@ -8,6 +8,8 @@
  * 数据：状态层是 Yjs（见 useSlidesDoc）——普通文档用本地 Y.Doc、
  * 协同文档换成协同房间的 Y.Doc，编辑动作同一套代码，因此多人协作天然可用。
  */
+import { SlActionSheet, useIsTouch } from '@sse/ui';
+const isTouch = useIsTouch();
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type * as Y from 'yjs';
 import type { SlideAlign, SlideElement, SlidesConfig, SlideSize, SlideTransitionType } from '@/types/slides';
@@ -118,7 +120,7 @@ function onThumbDragEnd() {
 
 function openThumbMenu(index: number, event: MouseEvent) {
   event.preventDefault();
-  thumbMenu.value = { index, x: event.clientX, y: event.clientY };
+  thumbMenu.value = { index, x: Math.max(8, Math.min(event.clientX, window.innerWidth - 220)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 260)) };
 }
 function closeThumbMenu() {
   thumbMenu.value = null;
@@ -664,6 +666,12 @@ onBeforeUnmount(() => {
   }
 });
 watch([size, () => slides.value.length], () => void nextTick(fitCanvas));
+function menuMove(direction: -1 | 1) {
+  const item = thumbMenu.value; closeThumbMenu();
+  if (!item || item.index + direction < 0 || item.index + direction >= slides.value.length) return;
+  docs.moveSlide(item.index, direction < 0 ? item.index - 1 : item.index + 2);
+  current.value = item.index + direction; selectedId.value = null;
+}
 </script>
 
 <template>
@@ -944,7 +952,8 @@ watch([size, () => slides.value.length], () => void nextTick(fitCanvas));
             @dragover="onThumbDragOver(i, $event)"
             @drop.prevent="onThumbDrop(i)"
             @dragend="onThumbDragEnd"
-            @contextmenu="openThumbMenu(i, $event)"
+            v-long-press
+      @contextmenu="openThumbMenu(i, $event)"
           >
             <span class="sl-thumbs__no">{{ i + 1 }}</span>
             <button type="button" class="sl-thumbs__preview" :title="`第 ${i + 1} 页`" @click="current = i; selectedId = null">
@@ -957,6 +966,7 @@ watch([size, () => slides.value.length], () => void nextTick(fitCanvas));
               title="删除这一页"
               @click.stop="removeSlidePage(i)"
             >✕</button>
+            <button type="button" class="sl-thumbs__touch-more touch-action-button" data-long-press-ignore :aria-label="`第 ${i + 1} 页操作`" @click.stop="openThumbMenu(i, $event)">⋯</button>
           </div>
           </template>
           <!-- 末尾插入缝 -->
@@ -1019,7 +1029,16 @@ watch([size, () => slides.value.length], () => void nextTick(fitCanvas));
 
     <input ref="imageInput" type="file" accept="image/*" multiple class="sl-file" @change="onImagesPicked" />
 
-    <Teleport to="body">
+    <SlActionSheet v-if="isTouch && thumbMenu" :model-value="true" :title="`第 ${thumbMenu.index + 1} 页`" @update:model-value="!$event && closeThumbMenu()">
+      <div class="sl-touch-menu" @click.stop>
+        <button type="button" :disabled="thumbMenu.index === 0" @click="menuMove(-1)">上移一页</button>
+        <button type="button" :disabled="thumbMenu.index === slides.length - 1" @click="menuMove(1)">下移一页</button>
+        <button type="button" @click="menuDuplicate">复制本页</button>
+        <button type="button" @click="menuInsert">在上方插入</button>
+        <button type="button" :disabled="slides.length <= 1" @click="menuDelete">删除本页</button>
+      </div>
+    </SlActionSheet>
+    <Teleport v-else to="body">
       <div
         v-if="thumbMenu"
         class="sl-menu"
@@ -1400,4 +1419,11 @@ watch([size, () => slides.value.length], () => void nextTick(fitCanvas));
   .sl-thumbs { width: 116px; }
   .sl-layouts__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+@media(hover:none) and (pointer:coarse){.sl-thumbs__del{opacity:1;min-width:32px;min-height:32px}.sl-tools button,.sl-tools select{min-height:44px}.sl-thumbs__menu button{min-height:44px}}
+
+ .sl-touch-menu{display:flex;flex-direction:column}.sl-touch-menu button{min-height:44px;text-align:left;background:none;border:0;font:inherit;padding:10px 12px}.sl-touch-menu button:disabled{opacity:.4}
+@media(hover:none) and (pointer:coarse){.sl-thumbs__touch-more{position:absolute;right:0;bottom:0;background:#fff;border-radius:6px}.sl-thumbs__del{display:none}}
+@media(max-width:900px){.sl-tools__tabs{overflow-x:auto;flex-wrap:nowrap}.sl-tools__panel{flex-wrap:nowrap;overflow-x:auto;max-height:96px}.sl-tools__panel>.sl-group{flex:none}.sl-tools__title{display:none}.sl-thumbs{max-height:190px}.sl-stage{min-width:0}.sl-menu{max-width:calc(100vw - 16px);max-height:70dvh;overflow:auto}}
+
 </style>

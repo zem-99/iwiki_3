@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
+import { SlActionSheet } from '@sse/ui';
+import { useIsTouch } from '@/composables/useBreakpoint';
+const isTouch = useIsTouch();
 import type { TreeContextMenuItem } from '@/composables/wiki/tree-context-types';
 
 const props = defineProps<{
@@ -30,7 +33,7 @@ function clampToViewport() {
   if (top + rect.height > window.innerHeight - VIEWPORT_PAD) {
     top = Math.max(VIEWPORT_PAD, props.y - rect.height);
   }
-  pos.value = { left, top };
+  pos.value = { left: Math.max(VIEWPORT_PAD, left), top: Math.max(VIEWPORT_PAD, top) };
 }
 
 function onSelect(id: string) {
@@ -40,23 +43,24 @@ function onSelect(id: string) {
 
 function onDocPointerDown(e: Event) {
   const target = e.target as HTMLElement;
-  if (target.closest('.tree-ctx')) return;
+  if (target.closest('.tree-ctx, .sl-sheet')) return;
   emit('close');
 }
 
 function onScroll() {
+  if (isTouch.value) return;
   emit('close');
 }
 
 onMounted(() => {
   clampToViewport();
-  window.addEventListener('mousedown', onDocPointerDown, true);
+  window.addEventListener('pointerdown', onDocPointerDown, true);
   window.addEventListener('scroll', onScroll, true);
   window.addEventListener('keydown', onEscape);
 });
 
 onUnmounted(() => {
-  window.removeEventListener('mousedown', onDocPointerDown, true);
+  window.removeEventListener('pointerdown', onDocPointerDown, true);
   window.removeEventListener('scroll', onScroll, true);
   window.removeEventListener('keydown', onEscape);
 });
@@ -67,7 +71,13 @@ function onEscape(e: KeyboardEvent) {
 </script>
 
 <template>
-  <Teleport to="body">
+  <SlActionSheet v-if="isTouch" :model-value="true" title="文档与目录操作" @update:model-value="!$event && emit('close')">
+    <template v-for="item in items" :key="item.id">
+      <div v-if="item.dividerBefore" class="tree-ctx__divider" role="separator" />
+      <button type="button" class="tree-ctx__item" :class="{ 'tree-ctx__item--danger': item.danger }" :disabled="item.disabled" @click="onSelect(item.id)">{{ item.label }}</button>
+    </template>
+  </SlActionSheet>
+  <Teleport v-else to="body">
     <div
       ref="menuEl"
       class="tree-ctx"
@@ -132,4 +142,7 @@ function onEscape(e: KeyboardEvent) {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+.tree-ctx{max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto}
+@media(hover:none) and (pointer:coarse){.tree-ctx__item{min-height:44px;font-size:15px}}
 </style>

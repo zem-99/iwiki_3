@@ -406,16 +406,9 @@ const showResults = computed(
   color: var(--iwiki-muted-fg);
 }
 
-/* ---- 移动端：筛选换行堆叠、日期控件占满、卡片单列 ---- */
-@media (max-width: 640px) {
-  .search-page__title { font-size: 1.375rem; margin-bottom: 1rem; }
-  .course-search-resources { padding: 16px 14px; }
-  .search-filters { align-items: stretch; flex-direction: column; }
-  .search-filters__select,
-  .search-filters__date { width: 100%; min-height: 2.4rem; }
-  .search-filters__time { flex-wrap: wrap; }
-  .search-filters__date { flex: 1 1 45%; min-width: 0; }
-  .docs-search__input { font-size: 1rem; } /* ≥16px 防 iOS 聚焦自动放大 */
-  .docs-grid { grid-template-columns: 1fr; gap: 0.75rem; }
-}
+@media(max-width:900px){.search-page{padding:20px 16px 32px}.search-filters{flex-wrap:wrap;gap:10px}.search-filters__time{flex-wrap:wrap;width:100%}.search-filters__date{min-width:0;max-width:100%}.docs-search__input{min-width:0}.course-search-resources{padding:20px 16px}}
+@media(max-width:640px){.search-page__title{font-size:24px;margin-bottom:16px}.docs-search{gap:8px}.docs-grid{grid-template-columns:minmax(0,1fr)}.search-filters{display:grid;grid-template-columns:minmax(0,1fr);width:100%}.search-filters__select{width:100%;max-width:100%;min-height:44px}.search-filters__time{display:grid;grid-template-columns:minmax(0,1fr)}.search-filters__tilde{display:none}.search-filters__date{width:100%;box-sizing:border-box;min-height:44px}.search-recent__chip{min-height:36px}.search-mode button{min-height:44px}.course-search-resources button{white-space:normal;overflow-wrap:anywhere}}
+
+/* ≥16px 防 iOS 聚焦自动放大 */
+@media (max-width: 640px) { .docs-search__input { font-size: 1rem; } }
 </style>

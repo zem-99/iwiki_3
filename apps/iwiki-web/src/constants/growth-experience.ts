@@ -5,8 +5,10 @@ export interface ExperienceGuideDefinition {
   title: string;
   description: string;
   topics: string[];
-  /** 单色线性图标（24 viewBox path），用于专题目录行 */
-  icon: { paths: readonly string[] };
+  tone: 'blue' | 'green' | 'orange' | 'violet';
+  icon: 'study' | 'document' | 'career' | 'growth';
+  /** 暂时隐藏前台入口（收录与已发布内容不受影响） */
+  hidden?: boolean;
 }
 
 export const EXPERIENCE_GUIDES: readonly ExperienceGuideDefinition[] = [
@@ -15,28 +17,34 @@ export const EXPERIENCE_GUIDES: readonly ExperienceGuideDefinition[] = [
     title: '学习经验',
     description: '学习方法、项目协作与复习安排',
     topics: ['学习方法', '课程复习', '项目协作'],
-    icon: { paths: ['m3 8 9-5 9 5-9 5-9-5Zm4 3.2V16c2.8 2.2 7.2 2.2 10 0v-4.8M21 9v6'] },
+    tone: 'blue',
+    icon: 'study',
+    hidden: true,
   },
   {
     key: 'postgraduate',
     title: '保研分享',
     description: '从前期准备到申请材料与去向确认',
     topics: ['前期准备', '申请材料', '面试与选择'],
-    icon: { paths: ['M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z', 'M9 8h6M9 12h6M9 16h4'] },
+    tone: 'green',
+    icon: 'document',
   },
   {
     key: 'career',
     title: '就业启示',
     description: '实习、简历、面试与职业选择',
     topics: ['实习', '简历', '求职与面试'],
-    icon: { paths: ['M3 7h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z', 'M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M2 12h20M10 12v2h4v-2'] },
+    tone: 'orange',
+    icon: 'career',
   },
   {
     key: 'campus',
     title: '校园成长',
     description: '校园生活、办事经验与个人成长',
     topics: ['校园生活', '办事指南', '大学规划'],
-    icon: { paths: ['M12 21v-9M12 16c-5 0-8-3-8-8 5 0 8 3 8 8Zm0-4c0-5 3-8 8-8 0 5-3 8-8 8Z'] },
+    tone: 'violet',
+    icon: 'growth',
+    hidden: true,
   },
 ] as const;
 

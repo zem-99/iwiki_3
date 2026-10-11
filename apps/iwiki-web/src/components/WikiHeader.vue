@@ -12,6 +12,7 @@ import { useUserAvatar } from '@/composables/useUserAvatar';
 import CourseBrand from '@/components/course-resources/CourseBrand.vue';
 
 const props = defineProps<{ showSidebarToggle?: boolean; courseRootSpaceId?: string; businessShell?: boolean; organizationShell?: boolean; militaryShell?: boolean; topicTitle?: string; topicNavigation?: { id: string; label: string } }>();
+const emit = defineEmits<{ askAi: [] }>();
 
 const route = useRoute();
 const router = useRouter();
@@ -236,6 +237,7 @@ function logout() {
 <template>
   <header class="wiki-header" :class="{ 'wiki-header--course': businessShell }">
     <div class="wiki-header__inner">
+      <div class="wiki-header__location">
       <button
         v-if="props.showSidebarToggle"
         type="button"
@@ -344,8 +346,8 @@ function logout() {
       <h1 v-else class="wiki-header__plain-title">{{ topicTitle || plainTitle }}</h1>
       </template>
 
-      <div class="wiki-header__actions">
-        <!-- 顶部搜索入口（飞书式，点击打开全屏搜索面板） -->
+      </div>
+        <!-- 居中搜索入口，继续打开现有搜索面板 -->
         <button
           type="button"
           class="wiki-header__search"
@@ -359,6 +361,21 @@ function logout() {
           </svg>
           <span class="wiki-header__search-text">{{ ui.searchQuery || '搜索文档' }}</span>
           <kbd class="wiki-header__kbd">/</kbd>
+        </button>
+
+      <div class="wiki-header__actions">
+        <button
+          type="button"
+          class="wiki-header__ai"
+          :class="{ 'wiki-header__ai--open': ui.aiExpanded }"
+          aria-label="问问wiki酱，打开 AI 助手"
+          :aria-expanded="ui.aiExpanded"
+          data-onboarding-target="ai-float"
+          title="问问wiki酱（⌘/Ctrl+J）"
+          @click="emit('askAi')"
+        >
+          <span class="wiki-header__ai-icon" aria-hidden="true">AI</span>
+          <span class="wiki-header__ai-label">问问wiki酱</span>
         </button>
 
         <button
@@ -444,6 +461,7 @@ function logout() {
 
 <style scoped>
 .wiki-header {
+  container-type: inline-size;
   position: sticky;
   top: 0;
   z-index: 40;
@@ -451,12 +469,16 @@ function logout() {
   border-bottom: 1px solid var(--iwiki-border-subtle);
 }
 .wiki-header__inner {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 480px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(160px, min(480px, calc(100cqw - 680px))) minmax(0, 1fr);
   align-items: center;
   height: var(--iwiki-header-h);
   gap: 0.75rem;
   padding: 0 1rem;
 }
+.wiki-header__location { display: flex; align-items: center; gap: 0.75rem; min-width: 0; overflow: hidden; }
+.wiki-header__plain-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .wiki-header__plain-title {
   margin: 0;
@@ -580,17 +602,24 @@ function logout() {
   align-items: center;
   gap: 0.25rem;
   margin-left: auto;
+  flex-shrink: 0;
 }
+.wiki-header__ai { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent; color: var(--iwiki-primary); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.wiki-header__ai:hover, .wiki-header__ai--open { background: var(--iwiki-primary-soft); }
+.wiki-header__ai-icon { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border: 1px solid #c8d9ff; border-radius: 50%; background: #edf3ff; font-size: 11px; font-weight: 750; letter-spacing: .02em; }
+.wiki-header__ai-label { font-weight: 600; }
+.wiki-header__ai:focus-visible, .wiki-header__search:focus-visible { outline: 2px solid var(--iwiki-primary); outline-offset: 2px; }
 
 /* 顶部搜索 */
 .wiki-header__search {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  width: 12rem;
-  height: 1.875rem;
-  padding: 0 0.5rem;
-  margin-right: 0.25rem;
+  width: 100%;
+  min-width: 0;
+  height: 2.25rem;
+  box-sizing: border-box;
+  padding: 0 0.875rem;
   background: var(--iwiki-muted);
   border: 1px solid transparent;
   border-radius: var(--iwiki-radius);
@@ -756,13 +785,23 @@ function logout() {
 .wiki-header--course { border-bottom-color: var(--course-topic-line); font-family: var(--course-topic-font); color: var(--course-topic-ink); background: #fffffff7; backdrop-filter: blur(14px); }
 .wiki-header--course .wiki-header__inner { height: 62px; padding: 0 25px; gap: 20px; }
 .wiki-header__course-crumbs { display: flex; align-items: center; gap: 13px; min-width: 0; color: #96a0ae; font-size: 12px; white-space: nowrap; }.wiki-header__course-crumbs strong { font-weight: 500; color: #5f6e85; overflow: hidden; text-overflow: ellipsis; }.wiki-header__course-root { color: inherit; text-decoration: none; }.wiki-header__course-root:hover { color: var(--course-topic-blue); }.wiki-header__course-sep { color: #c9d0da; }
-.wiki-header--course .wiki-header__actions { gap: 17px; }
-.wiki-header--course .wiki-header__search { display: flex; width: auto; height: 34px; padding: 7px 9px; gap: 8px; border-radius: 5px; background: none; color: #94a0b1; font-size: 12px; }
+.wiki-header--course .wiki-header__actions { gap: 8px; }
+.wiki-header--course .wiki-header__search { display: flex; width: 100%; height: 36px; padding: 0 14px; gap: 8px; border-radius: 8px; background: var(--iwiki-muted); color: #94a0b1; font-size: 12px; }
 .wiki-header--course .wiki-header__search svg { width: 15px; height: 15px; }
 .wiki-header--course .wiki-header__search-text { display: inline; }.wiki-header--course .wiki-header__kbd { display: inline; border-color: #e6eaf0; color: #a5afbc; }
 .wiki-header--course :deep(.bell-icon) { width: 34px; height: 34px; padding: 7px; color: #8692a4; }.wiki-header--course :deep(.bell-icon svg) { width: 18px; height: 18px; }
 .wiki-header--course .wiki-header__user { width: 29px; height: 29px; border-radius: 50%; }.wiki-header--course .wiki-header__user :deep(.sl-avatar) { width: 29px; height: 29px; font-size: 11px; }
 
+@container (max-width: 850px) {
+  .wiki-header__inner { display: flex; }
+  .wiki-header__location { flex: 1; }
+  .wiki-header__search, .wiki-header--course .wiki-header__search { width: 160px; flex: none; }
+}
+@media (max-width: 1200px) {
+  .wiki-header__inner { display: flex; }
+  .wiki-header__location { flex: 1; }
+  .wiki-header__search, .wiki-header--course .wiki-header__search { width: clamp(160px, 26vw, 280px); flex: none; }
+}
 @media (max-width: 900px) {
   .wiki-header__sidebar-btn { display: flex; }
   .wiki-header__crumbs { display: none; }
@@ -781,13 +820,20 @@ function logout() {
   .wiki-header__course-context,.wiki-header__course-root { display: none; }
   .wiki-header__course-crumbs { flex: 1; font-size: 11px; gap: 0; }.wiki-header__course-crumbs>.wiki-header__course-sep { display: none; }
   .wiki-header--course .wiki-header__actions { gap: 8px; flex: none; }
-  .wiki-header--course .wiki-header__search { display: none; }
+  .wiki-header__search, .wiki-header--course .wiki-header__search { display: flex; justify-content: center; width: 38px; height: 44px; padding: 0; background: transparent; }
+  .wiki-header__search-text, .wiki-header__kbd, .wiki-header--course .wiki-header__search-text, .wiki-header--course .wiki-header__kbd { display: none; }
+  .wiki-header__location { gap: 6px; }
+  .wiki-header__ai { gap: 5px; padding: 0 4px; font-size: 12px; }
+  .wiki-header__ai-icon { width: 28px; height: 28px; }
   .wiki-header--course .wiki-header__icon-btn { color: #8692a4; }
 
 }
 @media (max-width: 768px) {
-  .wiki-header__search { display: none; }
   .wiki-header__kbd { display: none; }
+}
+@media (max-width: 360px) {
+  .wiki-header__ai-label { display: none; }
+  .wiki-header--course .wiki-header__inner { gap: 6px; padding: 0 10px; }
 }
 @media (max-width: 640px) {
   .wiki-header__inner { gap: 0.5rem; padding: 0 0.625rem; }

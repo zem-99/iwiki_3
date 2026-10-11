@@ -10,6 +10,9 @@
  * ========================================================================== */
 
 :root {
+  /* 布局断点说明；media query 使用对应字面量，保持与 BREAKPOINTS 一致。 */
+  --bp-phone: 640px;
+  --bp-narrow: 900px;
   /* 圆角 */
   --iwiki-radius-sm: 4px;
   --iwiki-radius: 6px;

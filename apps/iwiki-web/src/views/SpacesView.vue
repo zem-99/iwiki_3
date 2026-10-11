@@ -308,7 +308,8 @@ const greetingHint = computed(() => {
             :key="row.key"
             class="home__row"
             @click="openRow(row)"
-            @contextmenu="onRowContextMenu($event, row)"
+            v-long-press
+      @contextmenu="onRowContextMenu($event, row)"
           >
             <span class="home__cell home__cell--title">
               <span class="home__doc-icon" aria-hidden="true">
@@ -565,4 +566,6 @@ const greetingHint = computed(() => {
   .home__head-actions { width: 100%; }
   .home__head-actions > * { flex: 1; }
 }
+
+@media(hover:none) and (pointer:coarse){.home__row-del{opacity:1;pointer-events:auto;width:44px;height:44px;flex:none}}
 </style>

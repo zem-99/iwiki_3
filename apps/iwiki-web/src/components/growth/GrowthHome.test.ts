@@ -16,9 +16,6 @@ const bundle = await build({
   alias: { '@': resolve('apps/iwiki-web/src') }, define: { 'import.meta.env': '{}' },
   plugins: [{ name: 'actual-vue-components', setup(builder) {
     builder.onResolve({ filter: /^(vue|vue-router)$/ }, args => ({ path: import.meta.resolve(args.path), external: true }));
-    // @sse/ui 源码含 CSS 导入与依赖编译期的 .vue，单测里用渲染为空的桩替代（被测逻辑不经过它）
-    builder.onResolve({ filter: /^@sse\/ui$/ }, () => ({ path: 'sse-ui-stub', namespace: 'sse-ui-stub' }));
-    builder.onLoad({ filter: /.*/, namespace: 'sse-ui-stub' }, () => ({ contents: 'export const SlPageHeader = { props: ["title", "description"], render: () => null };', loader: 'js' }));
     builder.onLoad({ filter: /\.vue$/ }, args => {
       const { descriptor } = parse(readFileSync(args.path, 'utf8'), { filename: args.path });
       return { contents: compileScript(descriptor, { id: args.path, inlineTemplate: true }).content, loader: 'ts', resolveDir: dirname(args.path) };
@@ -57,29 +54,24 @@ test('growth sidebar selects the deep-linked section, preserves root scope and e
   } finally { await w.happyDOM.abort(); }
 });
 
-test('original postgraduate and career documents stay available without a configured growth space', async () => {
+test('only visible postgraduate and career guides render, hidden guides keep their documents out of the entry grid', async () => {
   const w = await render('/growth', [], { loading: true });
   try {
-    const rows = [...w.document.querySelectorAll('.topic-directory__card')];
-    assert.equal(rows.length, 4);
-    assert.equal(rows[1].getAttribute('href'), '/growth/postgraduate');
-    assert.equal(rows[2].getAttribute('href'), '/growth/career');
-    assert.equal(rows[0].getAttribute('aria-disabled'), 'true');
-    assert.equal(rows[3].getAttribute('aria-disabled'), 'true');
-    assert.ok(rows[0].textContent.includes('共建中'));
-    assert.ok(rows[3].textContent.includes('共建中'));
+    const cards = [...w.document.querySelectorAll('.guide-card')];
+    assert.equal(cards.length, 2);
+    assert.equal(cards[0].getAttribute('href'), '/growth/postgraduate');
+    assert.equal(cards[1].getAttribute('href'), '/growth/career');
   } finally { await w.happyDOM.abort(); }
 });
 
-test('native study and campus guides use their document space and stay one row per topic', async () => {
+test('hidden study and campus guides stay hidden while additional postgraduate guides remain reachable', async () => {
   const w = await render('/growth', [page('study-doc', 'study', { spaceId: 'child-space' }), page('campus-doc', 'campus'), page('old-postgraduate', 'postgraduate')]);
   try {
-    const rows = [...w.document.querySelectorAll('.topic-directory__card')];
-    assert.equal(rows.length, 4);
-    assert.equal(rows[0].getAttribute('href'), '/space/child-space/page/study-doc');
-    assert.equal(rows[3].getAttribute('href'), '/space/growth-root/page/campus-doc');
-    assert.equal(rows[1].getAttribute('href'), '/growth/postgraduate');
-    assert.equal(w.document.querySelectorAll('.guide-card').length, 0);
+    const cards = [...w.document.querySelectorAll('.guide-card')];
+    assert.deepEqual(cards.map(card => card.getAttribute('href')), ['/growth/postgraduate', '/growth/career']);
+    assert.equal(w.document.body.textContent.includes('学习经验'), false);
+    assert.equal(w.document.body.textContent.includes('校园成长'), false);
+    assert.equal(w.document.querySelector('.guide-card__additional a')?.getAttribute('href'), '/space/growth-root/page/old-postgraduate');
   } finally { await w.happyDOM.abort(); }
 });
 
@@ -101,7 +93,7 @@ test('load failures remain visible and retryable without misreporting an empty a
   try {
     assert.equal(featured.document.querySelector('.featured-empty'), null);
     assert.ok(featured.document.querySelector('[role="alert"] button'));
-    assert.equal(guides.document.querySelectorAll('.topic-directory__card[href]').length, 2);
+    assert.equal(guides.document.querySelectorAll('.guide-card[href]').length, 2);
   } finally { await featured.happyDOM.abort(); await guides.happyDOM.abort(); }
 });
 
