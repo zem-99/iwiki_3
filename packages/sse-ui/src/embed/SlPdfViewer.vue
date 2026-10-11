@@ -134,6 +134,7 @@ async function renderFlowPage(pageNo: number) {
 function setupFlowPages() {
   const pdf = doc.value;
   const host = flowRef.value;
+  console.error('[DBG-flow] entry', { hasPdf: Boolean(pdf), hasHost: Boolean(host), numPages: numPages.value, continuous: props.continuous });
   if (!pdf || !host) return;
   const width = Math.max(240, host.clientWidth - 44);
   const base = pdf.getPage(1).then(page1 => page1.getViewport({ scale: 1 }));
@@ -149,6 +150,11 @@ function setupFlowPages() {
     }));
     void nextTick(() => {
       flowObserver?.disconnect();
+      // 与 viewObserver 同款环境守卫：无 IntersectionObserver 的宿主（测试桩/老内核）退化为直接渲染
+      if (typeof IntersectionObserver === 'undefined') {
+        for (const page of flowPages.value) void renderFlowPage(page.no);
+        return;
+      }
       flowObserver = new IntersectionObserver(entries => {
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
@@ -195,6 +201,7 @@ function stopPrivateWorker() {
 }
 
 async function load() {
+  console.error('[DBG-load] entry', { continuous: props.continuous, url: String(props.url).slice(-24) });
   loading.value = true;
   failed.value = '';
   // 渲染前先校验地址：地址缺失/非法直接给友好提示，别让 pdfjs 把

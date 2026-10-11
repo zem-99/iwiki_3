@@ -48,7 +48,7 @@ defineExpose({ go });
     <p v-else-if="preview.loading.value" class="course-original-preview__state" role="status">正在授权加载原文件… <button type="button" class="course-original-preview__link" @click="preview.cancel">取消</button></p>
     <p v-else-if="preview.error.value" class="course-original-preview__state" role="alert">{{ preview.error.value }} <button type="button" class="course-original-preview__link" @click="preview.reload">重新加载</button><span aria-hidden="true"> · </span><button type="button" class="course-original-preview__link" @click="emit('download',resource.id)">下载原文件</button></p>
     <template v-else-if="preview.kind.value === 'pdf' && preview.url.value">
-      <SlPdfViewer ref="viewerRef" :key="preview.url.value" :url="preview.url.value" :name="preview.downloadName.value" :worker-src="workerUrl" readonly
+      <SlPdfViewer ref="viewerRef" continuous :key="preview.url.value" :url="preview.url.value" :name="preview.downloadName.value" :worker-src="workerUrl" readonly
         :on-comment-page="commentsEnabled && embedBlockId ? onCommentPage : undefined"
         @page-change="page => currentPage = page" />
     </template>
