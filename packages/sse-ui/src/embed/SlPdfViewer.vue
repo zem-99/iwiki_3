@@ -34,8 +34,10 @@ const props = withDefaults(
     workerSrc?: string;
     /** 只读（查看页）下依然允许翻页/放映，只是不显示「移除」类操作 */
     readonly?: boolean;
-    /** 传入即显示「评论当页」按钮（宿主的页级评论入口），不传不渲染 */
-    onCommentPage?: () => void;
+    /** 连续平铺模式：全部页面纵向瀑布排列（资源页阅读形态），滚动翻页 */
+    continuous?: boolean;
+    /** 传入即显示「评论当页」按钮（宿主的页级评论入口），不传不渲染；连续模式下回调带页码 */
+    onCommentPage?: (page?: number) => void;
   }>(),
   { name: '', readonly: false }
 );
@@ -86,6 +88,105 @@ let lastWidth = -1;
 let rendering = false;
 /** 每页渲染任务，切页时取消避免并发绘制同一个 canvas */
 let renderTask: { cancel: () => void } | null = null;
+
+/* ---------- 连续平铺模式（continuous）：全页瀑布 + 视口附近懒渲染 ---------- */
+interface FlowPage { no: number; width: number; height: number; rendered: boolean }
+const flowPages = ref<FlowPage[]>([]);
+const flowRef = ref<HTMLElement | null>(null);
+const flowCanvases = new Map<number, HTMLCanvasElement>();
+let flowObserver: IntersectionObserver | null = null;
+let flowPageObserver: IntersectionObserver | null = null;
+let flowTasks = new Map<number, { cancel: () => void }>();
+let flowWidth = 0;
+/** 当前页（滚动位置判定），驱动宿主的页级评论 */
+const flowCurrent = ref(1);
+
+async function renderFlowPage(pageNo: number) {
+  const pdf = doc.value;
+  const entry = flowPages.value.find(p => p.no === pageNo);
+  const canvas = flowCanvases.get(pageNo);
+  if (!pdf || !entry || !canvas || entry.rendered) return;
+  const target = await pdf.getPage(pageNo);
+  const host = flowRef.value;
+  const availableW = Math.max(240, (host?.clientWidth ?? 720) - 44);
+  const base = target.getViewport({ scale: 1 });
+  const scale = Math.min(2.2, Math.max(0.4, availableW / base.width));
+  const viewport = target.getViewport({ scale });
+  const ratio = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.floor(viewport.width * ratio);
+  canvas.height = Math.floor(viewport.height * ratio);
+  canvas.style.width = `${Math.floor(viewport.width)}px`;
+  canvas.style.height = `${Math.floor(viewport.height)}px`;
+  const task = target.render({
+    canvas,
+    viewport,
+    transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
+  } as Parameters<typeof target.render>[0]);
+  flowTasks.set(pageNo, task);
+  try {
+    await task.promise;
+    entry.rendered = true;
+  } catch {
+    flowTasks.delete(pageNo);
+  }
+}
+
+function setupFlowPages() {
+  const pdf = doc.value;
+  const host = flowRef.value;
+  if (!pdf || !host) return;
+  const width = Math.max(240, host.clientWidth - 44);
+  const base = pdf.getPage(1).then(page1 => page1.getViewport({ scale: 1 }));
+  base.then(viewport => {
+    if (!doc.value) return;
+    const ratio = viewport.height / viewport.width;
+    flowWidth = width;
+    flowPages.value = Array.from({ length: numPages.value }, (_, i) => ({
+      no: i + 1,
+      width,
+      height: Math.floor(width * ratio),
+      rendered: false,
+    }));
+    void nextTick(() => {
+      flowObserver?.disconnect();
+      flowObserver = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const no = Number((entry.target as HTMLElement).dataset.page);
+          void renderFlowPage(no);
+        }
+      }, { rootMargin: '600px 0px' });
+      for (const el of Array.from(host.querySelectorAll<HTMLElement>('[data-page]'))) flowObserver.observe(el);
+      window.setTimeout(() => { if (props.continuous) onFlowScroll(); }, 150);
+    });
+  });
+}
+
+function trackFlowCurrent() {
+  const host = flowRef.value;
+  if (!host) return;
+  const center = window.innerHeight / 2;
+  let current = flowCurrent.value;
+  let best = Infinity;
+  for (const el of Array.from(host.querySelectorAll<HTMLElement>('[data-page]'))) {
+    const rect = el.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > window.innerHeight) continue;
+    const dist = Math.abs(rect.top + rect.height / 2 - center);
+    if (dist < best) { best = dist; current = Number(el.dataset.page); }
+  }
+  if (current !== flowCurrent.value) {
+    flowCurrent.value = current;
+    page.value = current;
+    emit('page-change', current);
+  }
+}
+
+function onFlowScroll() {
+  if (!props.continuous) return;
+  if (scrollThrottle) return;
+  scrollThrottle = window.setTimeout(() => { scrollThrottle = 0; trackFlowCurrent(); }, 120);
+}
+let scrollThrottle = 0;
 let privateWorker: pdfjsLib.PDFWorker | null = null;
 let privateWorkerPort: Worker | null = null;
 function stopPrivateWorker() {
@@ -117,7 +218,13 @@ async function load() {
     doc.value = loaded;
     numPages.value = loaded.numPages;
     page.value = 1;
-    await render();
+    if (props.continuous) {
+      flowCurrent.value = 1;
+      flowTasks = new Map();
+      setupFlowPages();
+    } else {
+      await render();
+    }
     // 懒加载期间收到过的跳页请求：现在页数已知，补跳到位
     if (pendingGo !== null) {
       const target = pendingGo;
@@ -194,6 +301,14 @@ async function render() {
 
 function go(target: number) {
   const next = Math.min(Math.max(1, target), maxPage.value);
+  if (props.continuous) {
+    const el = flowRef.value?.querySelector(`[data-page="${next}"]`);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else pendingGo = next;
+    page.value = next;
+    emit('page-change', next);
+    return;
+  }
   if (next === page.value) return;
   page.value = next;
   renderTick.value += 1;
@@ -211,6 +326,7 @@ function next() {
 let wheelAcc = 0;
 let wheelLock = 0;
 function onWheel(event: WheelEvent) {
+  if (props.continuous) return;
   if (Math.abs(event.deltaY) < 1.5 && Math.abs(event.deltaX) < 1.5) return;
   event.preventDefault();
   event.stopPropagation();
@@ -276,6 +392,11 @@ function measureWide() {
   // 表现为「文档里一有 PDF 块页面就卡死」。
   if (width === lastWidth) return;
   lastWidth = width;
+  if (props.continuous) {
+    if (width === flowWidth || !doc.value) return;
+    setupFlowPages();
+    return;
+  }
   const next = width >= 900;
   if (next === wide.value) return;
   wide.value = next;
@@ -283,6 +404,7 @@ function measureWide() {
 }
 
 onMounted(() => {
+  window.addEventListener('scroll', onFlowScroll, { passive: true });
   observer = new ResizeObserver(measureWide);
   if (wrapRef.value) observer.observe(wrapRef.value);
   window.addEventListener('keydown', onPresentKey);
@@ -316,9 +438,14 @@ onBeforeUnmount(() => {
   observer = null;
   viewObserver?.disconnect();
   viewObserver = null;
+  window.removeEventListener('scroll', onFlowScroll);
   window.removeEventListener('keydown', onPresentKey);
   document.removeEventListener('fullscreenchange', onFullscreenChange);
   renderTask?.cancel();
+  flowObserver?.disconnect(); flowObserver = null;
+  flowPageObserver?.disconnect(); flowPageObserver = null;
+  for (const task of flowTasks.values()) task.cancel();
+  flowTasks = new Map();
   void loadingTask.value?.destroy();
   stopPrivateWorker();
 });
@@ -329,7 +456,7 @@ watch(() => props.url, load);
   <div
     ref="wrapRef"
     class="sl-pdf"
-    :class="{ 'sl-pdf--wide': wide }"
+    :class="{ 'sl-pdf--wide': wide, 'sl-pdf--flow': continuous }"
     @wheel="onWheel"
     @mouseenter="hovering = true"
     @mouseleave="hovering = false"
@@ -339,6 +466,28 @@ watch(() => props.url, load);
       {{ started ? 'PDF 加载中…' : '滚动到这里即加载 PDF' }}
     </p>
 
+    <div v-if="continuous" ref="flowRef" class="sl-pdf__flow" @scroll="onFlowScroll">
+      <div
+        v-for="p in flowPages"
+        :key="p.no"
+        class="sl-pdf__flow-page"
+        :data-page="p.no"
+        :style="{ height: p.height + 'px' }"
+      >
+        <canvas :ref="el => { if (el) flowCanvases.set(p.no, el as HTMLCanvasElement); }" class="sl-pdf__canvas" v-show="p.rendered" />
+        <span v-if="!p.rendered" class="sl-pdf__flow-loading">第 {{ p.no }} 页</span>
+        <button
+          v-if="props.onCommentPage"
+          type="button"
+          class="sl-pdf__flow-comment"
+          :title="`评论第 ${p.no} 页`"
+          @click.stop="props.onCommentPage(p.no)"
+        >💬 评论本页</button>
+        <span class="sl-pdf__flow-no">{{ p.no }} / {{ maxPage }}</span>
+      </div>
+    </div>
+
+    <template v-else>
     <div class="sl-pdf__pages">
       <canvas ref="canvasARef" class="sl-pdf__canvas" />
       <canvas v-if="showSecond" ref="canvasBRef" class="sl-pdf__canvas" />
@@ -351,6 +500,16 @@ watch(() => props.url, load);
       <span class="sl-pdf__hint">悬停滚轮翻页</span>
       <button v-if="props.onCommentPage" type="button" class="sl-pdf__btn" title="评论当前显示的这一页" @click="props.onCommentPage()">
         💬 评论当页
+      </button>
+      <button type="button" class="sl-pdf__btn" title="全屏放映" @click="present">▶ 放映</button>
+      <a class="sl-pdf__btn sl-pdf__btn--link" :href="url" :download="name || ''" title="下载源文件">下载</a>
+    </div>
+    </template>
+
+    <div v-if="continuous && started && !failed" class="sl-pdf__bar" @wheel.stop>
+      <span class="sl-pdf__count">当前第 {{ flowCurrent }} / {{ maxPage }} 页</span>
+      <button v-if="props.onCommentPage" type="button" class="sl-pdf__btn" :title="`评论第 ${flowCurrent} 页`" @click="props.onCommentPage(flowCurrent)">
+        💬 评论本页
       </button>
       <button type="button" class="sl-pdf__btn" title="全屏放映" @click="present">▶ 放映</button>
       <a class="sl-pdf__btn sl-pdf__btn--link" :href="url" :download="name || ''" title="下载源文件">下载</a>
@@ -386,6 +545,18 @@ watch(() => props.url, load);
   background: #f3f5f9;
   padding: 0.5rem 0.5rem 2.2rem;
   overflow: hidden;
+}
+/* 连续平铺模式：全页瀑布自然滚动，工具栏吸附在视口底部 */
+.sl-pdf--flow {
+  overflow: visible;
+  padding: 0.5rem 0.5rem 0.75rem;
+}
+.sl-pdf--flow .sl-pdf__bar {
+  position: sticky;
+  bottom: 0.5rem;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgb(15 23 42 / 12%);
 }
 .sl-pdf__pages { display: flex; justify-content: center; gap: 0.5rem; }
 .sl-pdf__canvas { display: block; box-shadow: 0 2px 12px rgb(15 23 42 / 14%); background: #fff; }
@@ -466,4 +637,59 @@ watch(() => props.url, load);
   cursor: pointer;
 }
 .sl-pdf-present__bar button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* 连续平铺模式 */
+.sl-pdf__flow { display: flex; flex-direction: column; gap: 0.75rem; }
+.sl-pdf__flow-page {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  background: #fff;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 6px;
+  box-shadow: 0 2px 10px rgb(15 23 42 / 8%);
+}
+.sl-pdf__flow-page canvas { display: block; }
+.sl-pdf__flow-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--iwiki-muted-fg, #6b7280);
+  font-size: 0.78rem;
+}
+.sl-pdf__flow-no {
+  position: absolute;
+  left: 0.6rem;
+  bottom: 0.6rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: rgb(15 23 42 / 55%);
+  color: #fff;
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+.sl-pdf__flow-comment {
+  position: absolute;
+  right: 0.6rem;
+  top: 0.6rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 999px;
+  background: var(--iwiki-card, #fff);
+  color: var(--iwiki-primary, #2563eb);
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--iwiki-duration, 0.16s) ease;
+}
+.sl-pdf__flow-page:hover .sl-pdf__flow-comment { opacity: 1; }
+@media (hover: none) {
+  .sl-pdf__flow-comment { opacity: 1; }
+}
 </style>
