@@ -35,7 +35,7 @@ watch(() => preview.url.value, () => {
   void nextTick(() => viewerRef.value?.go(target));
 });
 watch(() => props.initialPage, (page) => { if (page) go(page); }, { immediate: true });
-function onCommentPage() { emit('commentPage', currentPage.value); }
+function onCommentPage() { console.error('[DBG-cmt] viewer click, page', currentPage.value); emit('commentPage', currentPage.value); }
 defineExpose({ go });
 </script>
 <template>

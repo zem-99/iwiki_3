@@ -1273,7 +1273,9 @@ const resourcePreviewInitialPage = computed(() => {
 });
 /** 与万能文档嵌入块同一 pendingAnchor 流：整页作为一个锚点（一页=一张图） */
 function onResourcePreviewCommentPage(page: number) {
+  console.error('[DBG-cmt] pageview handler', { page, commentsVisible: commentsVisible.value, hasResource: Boolean(registeredResource.value) });
   if (!commentsVisible.value || !registeredResource.value) return;
+  console.error('[DBG-cmt] guards passed, setting pendingAnchor');
   const blockId = originalPreviewBlockId.value;
   if (!blockId) return;
   pendingAnchor.value = {
@@ -1361,9 +1363,10 @@ function updateSpy() {
   } else if (pending.range) {
     pendingTop.value = pending.range.getBoundingClientRect().top;
   } else if (pending.draft.anchorJson) {
+    // 锚定位置解析不出（如资源页预览块尚未布局）时固定在面板顶部：输入卡必须可见
     pendingTop.value =
       blockApi?.getAnchorRect?.(pending.draft.anchorJson, pending.draft.text)?.top ??
-      embedBlockTop(pending.draft.anchorJson);
+      embedBlockTop(pending.draft.anchorJson) ?? 0;
   } else {
     pendingTop.value = null;
   }

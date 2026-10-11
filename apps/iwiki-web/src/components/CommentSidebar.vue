@@ -446,6 +446,13 @@ watch(
   }
 );
 
+/** 输入卡出现即聚焦：页级评论唤起后用户可直接输入（对齐飞书按页评论） */
+watch(() => props.pendingQuote, async (value) => {
+  if (!value) return;
+  await nextTick();
+  pendingBoxRef.value?.querySelector('textarea')?.focus();
+});
+
 /** 输入卡快捷键：Enter 发表（提及弹层打开时交给弹层）、Esc 取消 */
 function onPendingKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
