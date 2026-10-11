@@ -1273,9 +1273,7 @@ const resourcePreviewInitialPage = computed(() => {
 });
 /** 与万能文档嵌入块同一 pendingAnchor 流：整页作为一个锚点（一页=一张图） */
 function onResourcePreviewCommentPage(page: number) {
-  console.error('[DBG-cmt] pageview handler', { page, commentsVisible: commentsVisible.value, hasResource: Boolean(registeredResource.value) });
   if (!commentsVisible.value || !registeredResource.value) return;
-  console.error('[DBG-cmt] guards passed, setting pendingAnchor');
   const blockId = originalPreviewBlockId.value;
   if (!blockId) return;
   pendingAnchor.value = {
