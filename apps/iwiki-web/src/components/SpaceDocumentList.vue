@@ -18,7 +18,6 @@ import { peekCourseLibrary } from '@/composables/course-resources/course-library
 import CoursePlazaContent from '@/components/course-resources/CoursePlazaContent.vue';
 import CourseLibraryContent from '@/components/course-resources/CourseLibraryContent.vue';
 import CourseContributionModal from '@/components/course-resources/CourseContributionModal.vue';
-import CourseNoticeModal from '@/components/course-resources/CourseNoticeModal.vue';
 
 const props = defineProps<{ spaceId: string; courseContext?: CourseContext | null }>();
 const router = useRouter();
@@ -40,17 +39,6 @@ const activeGrade = computed(() => {
 watch([activeGrade, () => courseState.library.value?.id], ([grade, id]) => {
   if (id && grade !== courseState.query.value.grade) void courseState.setGrade(grade);
 });
-/** 模块公告（军理资料阶段性说明）：每次打开网站后首次进入课程教学资源库弹一次，「知道了」后本次会话不再弹 */
-const COURSE_NOTICE_SEEN_KEY = 'iwiki-course-notice-seen';
-const courseNoticeOpen = ref(false);
-watch(registeredLibrary, library => {
-  if (library && sessionStorage.getItem(COURSE_NOTICE_SEEN_KEY) !== '1') courseNoticeOpen.value = true;
-}, { immediate: true });
-function onCourseNoticeUpdate(open: boolean) {
-  if (open) return;
-  courseNoticeOpen.value = false;
-  try { sessionStorage.setItem(COURSE_NOTICE_SEEN_KEY, '1'); } catch { /* 隐私模式下忽略，仅影响弹窗记忆 */ }
-}
 const contributionOpen = ref(false), contributionCourses = ref<Course[]>([]), contributionTeachers = ref<Teacher[]>([]);
 const contributionNotice = ref('');
 const contributionLoading = ref(false);
@@ -223,7 +211,6 @@ function formatTime(iso: string) {
     <CourseContributionModal v-model:open="contributionOpen" :client="api" :library="registeredLibrary" :courses="contributionCourses" :teachers="contributionTeachers"
       :options-loading="contributionLoading"
       @registered="registered" @course-created="courseCreated" @teacher-created="teacherCreated" @open-resource="openContributionResource" />
-    <CourseNoticeModal :open="courseNoticeOpen" @update:open="onCourseNoticeUpdate" />
   </template>
   <div v-else class="doc-list">
     <div class="doc-list__toolbar">
