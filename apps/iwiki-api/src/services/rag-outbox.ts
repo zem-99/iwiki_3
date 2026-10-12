@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import { db } from '../db/init.js';
 import { getUploadDir } from './upload-store.js';
 import { reindexPageLinks } from './links/link-index.js';
+import { projectPage } from './projection/tree-projector.js';
 import {
   courseUploadsDir,
   getRagFile,
@@ -41,9 +42,10 @@ export function emitRagEvent(entity: Entity, entityId: string, op: 'upsert' | 'd
     return;
   }
   /*
-   * 链接索引（FM 规范 §6）与 RAG 信号同源：页面内容变更 → 重索引出链。
-   * 与 RAG 不同（纯同步毫秒级、无网络任务），不走 outbox 通道，就地 setImmediate
-   * 执行——跳出写队列临界区，失败由 60s 巡检兜底，不影响主流程。
+   * 派生索引与 RAG 信号同源（FM 规范 §6/§8）：页面内容变更 →
+   * ① 链接索引重索引（毫秒级，无网络任务）
+   * ② 文件树投影（单页序列化 + 写盘，毫秒级；幂等短路零 IO）
+   * 均就地 setImmediate 跳出写队列临界区，失败由各自周期巡检兜底，不影响主流程。
    */
   if (entity === 'page') {
     const pid = entityId;
@@ -52,6 +54,11 @@ export function emitRagEvent(entity: Entity, entityId: string, op: 'upsert' | 'd
         reindexPageLinks(pid);
       } catch (e) {
         console.warn('[link-index] 重索引失败（巡检兜底）:', e instanceof Error ? e.message : e);
+      }
+      try {
+        projectPage(pid);
+      } catch (e) {
+        console.warn('[projection] 投影失败（对账兜底）:', e instanceof Error ? e.message : e);
       }
     });
   }

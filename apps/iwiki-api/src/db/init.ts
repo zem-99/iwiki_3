@@ -352,6 +352,7 @@ export function initSchema() {
   ensureTeamJoinTables();
   ensureGlossaryTermsTable();
   ensureLinkTables();
+  ensureProjectionManifestTable();
   initCourseSchema(db);
   initResearchMeetingSchema(db);
   initOrganizationSchema(db);
@@ -409,6 +410,26 @@ function ensureLinkTables() {
       INSERT OR IGNORE INTO page_title_aliases (page_id, alias, created_at)
       VALUES (NEW.id, OLD.title, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
     END;
+  `);
+}
+
+/**
+ * 投影清单（FM 规范 §8 / M3）：文件树投影的状态账本。
+ * rev_key = latest_rev_no + 内容 hash 前缀——变更检测的最小充分量。
+ * 一致性顺序铁律：先写文件、后记清单（崩溃窗口=文件新/清单旧，对账自愈）。
+ */
+function ensureProjectionManifestTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS projection_manifest (
+      page_id TEXT PRIMARY KEY,
+      space_id TEXT NOT NULL,
+      rel_path TEXT NOT NULL,
+      rev_key TEXT NOT NULL,
+      content_sha TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_projection_space ON projection_manifest(space_id);
+    CREATE INDEX IF NOT EXISTS idx_projection_relpath ON projection_manifest(rel_path);
   `);
 }
 

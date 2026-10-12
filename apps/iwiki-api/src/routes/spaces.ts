@@ -26,6 +26,7 @@ import {
   withCreatorAllowed,
 } from '../services/permission.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
+import { buildSpaceExport } from '../services/projection/export.js';
 import {
   collectSpaceSubtreeIds,
   countVisiblePagesByRoot,
@@ -392,6 +393,21 @@ router.delete('/:spaceId/quota', authMiddleware, (req, res) => {
  * 整棵目录：一次性返回空间 + 全部可见后代子空间 + 全部可见文档（仅元数据，无正文）。
  * 每个子空间/文档带 kind 标记（'space' | 'page'），供前端区分渲染。
  */
+/**
+ * 空间导出（FM 规范 §8 / 总体计划 M3）：zip 下载，现场序列化 + 按查看者权限过滤，
+ * 产物可直接作为 Obsidian 文件夹打开（含 assets）。文件树投影不直接暴露。
+ */
+router.get('/:spaceId/export', authMiddleware, (req, res) => {
+  const result = buildSpaceExport(req.params.spaceId, req.user!.id);
+  if (!result.ok) {
+    res.status(result.error === '空间不存在' ? 404 : 403).json({ error: result.error });
+    return;
+  }
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`);
+  res.send(result.buffer);
+});
+
 router.get('/:spaceId/tree', authMiddleware, (req, res) => {
   const spaceRow = getSpaceRow(req.params.spaceId);
   if (!spaceRow) {
