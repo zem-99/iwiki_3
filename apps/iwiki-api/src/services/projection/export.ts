@@ -32,7 +32,6 @@ type ExportPageRow = Omit<FmPageRow, 'visibility'> & {
   collab_mode: string | null;
   allow_all_edit: number | null;
 };
-
 /** 可见后代子空间（含根）：BFS 携带目录路径；不可见子空间整体剪枝 */
 function visibleSubtree(spaceId: string, viewerId: string): { id: string; name: string; dir: string }[] {
   const spaces = (db.prepare('SELECT * FROM spaces').all() as Parameters<typeof mapSpace>[0][])
@@ -105,7 +104,7 @@ export function buildSpaceExport(spaceId: string, viewerId: string): SpaceExport
       .prepare(
         `SELECT id, space_id, parent_id, title, content, page_type, page_config, visibility,
                 updated_at, latest_rev_no, deleted_at, published, editor_id, view_count, editor_mode,
-                collab_mode, allow_all_edit
+                collab_mode, allow_all_edit, fm_extra
          FROM pages WHERE space_id = ? AND deleted_at IS NULL AND published = 1`
       )
       .all(node.id) as (ExportPageRow & { content: string | null })[];

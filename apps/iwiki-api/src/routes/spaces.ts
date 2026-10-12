@@ -6,6 +6,7 @@ import { authMiddleware } from '../middleware/auth.js';
 import { broadcastCatalogChange } from '../websocket-server-new.js';
 import { getDefaultTeamId } from '../services/default-team.js';
 import {
+  canCreateInSpace,
   canCreateSubSpace,
   canDeleteSpace,
   canManageSpace,
@@ -27,6 +28,8 @@ import {
 } from '../services/permission.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
 import { buildSpaceExport } from '../services/projection/export.js';
+import { ingestZip } from '../services/projection/ingest.js';
+import { raw } from 'express';
 import {
   collectSpaceSubtreeIds,
   countVisiblePagesByRoot,
@@ -407,6 +410,39 @@ router.get('/:spaceId/export', authMiddleware, (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`);
   res.send(result.buffer);
 });
+
+/**
+ * 空间导入（FM 规范 §7 / M4）：上传 Obsidian 兼容 zip → 解析 → 新建/更新/冲突报告。
+ * 新建走 createPage、更新走三路合并（版本链可回滚），四道闸全过；安全闸见 ingest.ts。
+ */
+router.post(
+  '/:spaceId/import',
+  authMiddleware,
+  raw({ type: 'application/zip', limit: 60 * 1024 * 1024 }),
+  async (req, res) => {
+    const spaceRow = getSpaceRow(req.params.spaceId);
+    if (!spaceRow) {
+      res.status(404).json({ error: '空间不存在' });
+      return;
+    }
+    const space = mapSpace(spaceRow);
+    const userId = req.user!.id;
+    if (!canCreateInSpace(space, userId, req.user!.role)) {
+      res.status(403).json({ error: '无权在该空间创建文档' });
+      return;
+    }
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      res.status(400).json({ error: '请上传 zip 文件（Content-Type: application/zip）' });
+      return;
+    }
+    const result = await ingestZip(req.body, space.id, userId, req.user!.role);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ report: result.report });
+  }
+);
 
 router.get('/:spaceId/tree', authMiddleware, (req, res) => {
   const spaceRow = getSpaceRow(req.params.spaceId);

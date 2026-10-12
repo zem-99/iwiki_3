@@ -431,6 +431,11 @@ function ensureProjectionManifestTable() {
     CREATE INDEX IF NOT EXISTS idx_projection_space ON projection_manifest(space_id);
     CREATE INDEX IF NOT EXISTS idx_projection_relpath ON projection_manifest(rel_path);
   `);
+  // 摄取透传字段（FM 规范原则 7）：未知 frontmatter 字段原文往返，导出时写回
+  const cols = db.prepare('PRAGMA table_info(pages)').all() as { name: string }[];
+  if (!cols.some((c) => c.name === 'fm_extra')) {
+    db.exec(`ALTER TABLE pages ADD COLUMN fm_extra TEXT`);
+  }
 }
 
 /**

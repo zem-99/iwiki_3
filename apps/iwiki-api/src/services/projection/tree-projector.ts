@@ -29,7 +29,7 @@ function loadPage(pageId: string): PageRow | undefined {
   return db
     .prepare(
       `SELECT id, space_id, parent_id, title, content, page_type, page_config, visibility,
-              updated_at, latest_rev_no, deleted_at
+              updated_at, latest_rev_no, deleted_at, fm_extra
        FROM pages WHERE id = ?`
     )
     .get(pageId) as PageRow | undefined;
