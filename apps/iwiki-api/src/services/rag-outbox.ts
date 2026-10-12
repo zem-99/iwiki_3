@@ -9,11 +9,12 @@
  *   pending → running（逐页提交 OCR，断点续传：已有同 sha 页文本直接跳过）→ done → indexFilePage
  *   submit_failed/503 → 指数退避回 pending；attempts 达上限 → failed（每日校准可重置重试）
  */
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { db } from '../db/init.js';
 import { getUploadDir } from './upload-store.js';
 import {
+  courseUploadsDir,
   getRagFile,
   listRagFilesByState,
   getPageTexts,
@@ -143,13 +144,6 @@ async function pumpFileLane(): Promise<void> {
     fileLaneRunning = false;
     fileLaneBusy = false;
   }
-}
-
-function courseUploadsDir(): string {
-  return (
-    process.env.IWIKI_COURSE_UPLOAD_DIR?.trim() ||
-    join(dirname(db.name === ':memory:' ? process.cwd() : db.name), 'course-uploads')
-  );
 }
 
 function resolveFileBytes(file: RagFileRow): Buffer | null {

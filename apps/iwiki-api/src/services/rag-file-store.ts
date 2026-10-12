@@ -8,6 +8,8 @@
  *   上传附件 = asset 文件页（rag_files.source_page）。chunk 挂宿主页 page_id，
  *   因此权限自动沿用 pages 全套 ACL，不需要任何新权限代码。
  */
+import { createHash } from 'node:crypto';
+import { dirname, join } from 'node:path';
 import { db } from '../db/init.js';
 import { nanoid } from 'nanoid';
 
@@ -170,7 +172,6 @@ export function getPageTexts(fileSha: string): FilePageTextRow[] {
     .all(fileSha) as FilePageTextRow[];
 }
 
-import { createHash } from 'node:crypto';
 function hashText(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 16);
 }
@@ -225,7 +226,16 @@ export function discoverCourseFiles(): number {
   return created;
 }
 
-/** cr-<sha256>.<ext> → sha256；非该命名约定返回 null */
+/** 课程附件目录（容器内 /app/data/course-uploads；rag-outbox 文件通道共用） */
+export function courseUploadsDir(): string {
+  return (
+    process.env.IWIKI_COURSE_UPLOAD_DIR?.trim() ||
+    join(dirname(db.name === ':memory:' ? process.cwd() : db.name), 'course-uploads')
+  );
+}
+
+/** cr-<hex>.<ext> → hex。课程附件文件名是 randomBytes(16)（attachment-platform 命名），
+ *  即 file_sha 对 course 实体是「稳定唯一键」而非内容哈希；非该命名约定返回 null。 */
 export function shaFromCourseFilename(filename: string): string | null {
   const m = filename.match(/^cr-([0-9a-f]{16,64})\.[a-z0-9]+$/i);
   return m ? m[1]!.toLowerCase() : null;
@@ -274,9 +284,20 @@ export async function importOcrBatchResults(
         .get(meta.file.filename) as
         | { original_name: string; mime: string; size_bytes: number; page_id: string | null; sha256: string }
         | undefined;
-      if (courseRow && courseRow.sha256.toLowerCase() !== sha) {
-        filesSkipped += 1; // 登记表 sha 与文件名不一致：数据异常，保守跳过
-        continue;
+      if (courseRow) {
+        // 完整性校验：cr- 文件名是 randomBytes(16) 随机串（attachment-platform 命名），不是内容哈希，
+        // 不能与 course_uploads.sha256 直接比对。跑批产物来自 driver 读该路径的文件——
+        // 对盘上文件实算 sha256 与登记值核对，字节一致才认这批产物。
+        const filePath = join(courseUploadsDir(), meta.file.filename);
+        if (!existsSync(filePath)) {
+          filesSkipped += 1; // 登记文件不在盘上：数据异常，保守跳过
+          continue;
+        }
+        const realSha = createHash('sha256').update(readFileSync(filePath)).digest('hex');
+        if (realSha !== courseRow.sha256.toLowerCase()) {
+          filesSkipped += 1; // 盘上文件与登记 sha256 不一致：数据异常，保守跳过
+          continue;
+        }
       }
 
       const dir = join(resultsDir, entry.name);

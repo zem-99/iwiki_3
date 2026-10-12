@@ -5,6 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -217,6 +218,70 @@ test('importOcrBatchResults：目录导入 → 实体/页文本/chunk 三层落�
   assert.equal(state.ocr_state, 'done');
   // 无宿主页（course_resources 里没有该文件）→ chunk 生成跳过但不报错
   assert.equal(result.indexedInBackground, 1);
+});
+
+test('importOcrBatchResults：course 登记存在 → 对盘上文件实算 sha256 校验（cr- 名是随机串非内容哈希）', async () => {
+  // 夹具：library → course → 两笔上传登记（盘上内容与登记 sha256 一致 / 不一致）
+  db.prepare(
+    `INSERT INTO course_libraries (id, root_space_id, grade_space_ids, enabled, attachment_mode, maintainer_ids)
+     VALUES ('lib-guard', ?, '{}', 1, 'verified', '[]')`
+  ).run(SPACE);
+  db.prepare(
+    `INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count, updated_at, published, page_type, collab_mode)
+     VALUES ('page-guard-index', ?, NULL, '守卫课程索引页', '', 'public', ?, 0, '2026-10-12', 1, 'doc', 'normal')`
+  ).run(SPACE, OWNER);
+  db.prepare(
+    `INSERT INTO course_courses (id, library_id, index_page_id, name, normalized_name, grade)
+     VALUES ('course-guard', 'lib-guard', 'page-guard-index', '守卫课程', '守卫课程', '其他')`
+  ).run();
+
+  const mkReg = (hex: string, sha256: string) => {
+    db.prepare(
+      `INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count, updated_at, published, page_type, collab_mode)
+       VALUES (?, ?, NULL, ?, '登记', 'public', ?, 0, '2026-10-12', 1, 'doc', 'normal')`
+    ).run(`page-guard-host-${hex}`, SPACE, `课件登记页 ${hex}`, OWNER);
+    db.prepare(
+      `INSERT INTO course_uploads (filename, course_id, uploader_id, original_name, mime, size_bytes, sha256, created_at)
+       VALUES (?, 'course-guard', ?, ?, 'application/pdf', 16, ?, '2026-10-12')`
+    ).run(`cr-${hex}.pdf`, OWNER, `${hex}.pdf`, sha256);
+    db.prepare(
+      `INSERT INTO course_resources (id, course_id, page_id, year, semester, kind, title, original_name, mime, size_bytes, download_name, filename, duplicate_key, contributor_id, created_at)
+       VALUES (?, 'course-guard', ?, 2026, '秋', '其他', ?, ?, 'application/pdf', 16, ?, ?, ?, ?, '2026-10-12')`
+    ).run(`cr-res-${hex}`, `page-guard-host-${hex}`, `课件 ${hex}`, `${hex}.pdf`, `${hex}.pdf`, `cr-${hex}.pdf`, `dk-${hex}`, OWNER);
+  };
+
+  const okHex = 'd'.repeat(32);
+  const badHex = 'e'.repeat(32);
+  const bytesOk = Buffer.from('guard-ok-content');
+  const bytesBad = Buffer.from('guard-bad-content');
+  mkReg(okHex, createHash('sha256').update(bytesOk).digest('hex')); // 盘上内容哈希 == 登记 sha256 → 导入
+  mkReg(badHex, 'f'.repeat(64)); // 登记值与盘上内容不符 → 跳过
+  const cuDir = join(process.env.IWIKI_DATA_DIR!, 'course-uploads');
+  mkdirSync(cuDir, { recursive: true });
+  writeFileSync(join(cuDir, `cr-${okHex}.pdf`), bytesOk);
+  writeFileSync(join(cuDir, `cr-${badHex}.pdf`), bytesBad);
+
+  const mkProducts = (hex: string) => {
+    const dir = join(process.env.IWIKI_DATA_DIR!, 'fake-results-guard', `课程__${hex}.pdf`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'meta.json'),
+      JSON.stringify({
+        file: { filename: `cr-${hex}.pdf`, original_name: `${hex}.pdf`, mime: 'application/pdf', size: 16 },
+        pages: [{ page: 1, status: 'ok' }],
+      })
+    );
+    writeFileSync(join(dir, 'page-0001.json'), JSON.stringify({ markdown: `守卫用页文本 ${hex}`, warnings: [] }));
+  };
+  mkProducts(okHex);
+  mkProducts(badHex);
+
+  const result = await importOcrBatchResults(join(process.env.IWIKI_DATA_DIR!, 'fake-results-guard'));
+  assert.equal(result.files, 1);
+  assert.equal(result.filesSkipped, 1);
+  const state = db.prepare('SELECT ocr_state FROM rag_files WHERE file_sha=?').get(okHex) as { ocr_state: string };
+  assert.equal(state.ocr_state, 'done');
+  assert.equal(db.prepare('SELECT 1 FROM rag_files WHERE file_sha=?').get(badHex), undefined, 'sha 不符的文件不应登记');
 });
 
 test('shaFromCourseFilename：命名约定解析', () => {
