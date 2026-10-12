@@ -825,6 +825,12 @@ function ensureApiTokensTable() {
     );
     CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id);
   `);
+  // MCP 权限分级（总体计划 M5 / 安全模型 L0-L3）：read=只读 / read-write=个人+有权限写 /
+  // full=写。既有 token 迁移为 read（最小权限原则；需要写的用户在管理页显式升级）。
+  const cols = db.prepare('PRAGMA table_info(api_tokens)').all() as { name: string }[];
+  if (!cols.some((c) => c.name === 'scope')) {
+    db.exec(`ALTER TABLE api_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'read'`);
+  }
 }
 
 /** 公共词库：全局术语表。doc_id 指向关联文档（文档删除时置空，词条本身保留）。 */

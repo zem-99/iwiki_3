@@ -194,6 +194,8 @@ app.use('/api/mcp', mcpHttpRouter());
 app.use('/api/admin', adminRoutes);
 app.use('/api/wiki/page', wikiCollabRoutes);
 app.use('/api/tokens', tokensRoutes);
+
+
 app.use('/api/code-wiki', codeWikiRoutes);
 app.use('/api/uploads', uploadsRoutes);
 app.use('/api/course-resources', createCourseResourcesRouter({ query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, uploadHandler: courseAttachments?.uploadHandler ?? ((_req, _res, next) => { void unavailableAttachment().catch(next); }), fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler }));

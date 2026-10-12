@@ -5,6 +5,7 @@ import { runHostSpaceAccessMutation, invalidateAffectedCourseIndexes } from '../
 import { importOcrBatchResults } from '../services/rag-file-store.js';
 import { emitRagEvent, getRagOutboxStatus } from '../services/rag-outbox.js';
 import { resetAllPagePermissions } from '../services/permission-reset.js';
+import { planAgentWritesRollback, rollbackAgentWrites } from '../services/projection/agent-rollback.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { requirePlatformAdmin } from '../middleware/platform-admin.js';
 import type { BuiltinAiProviderId } from '../services/ai-models.js';
@@ -334,6 +335,29 @@ router.get('/rag/reindex/:jobId', (req, res) => {
     return;
   }
   res.json(ragReindexProgressPayload(job));
+});
+
+/**
+ * 一键回滚 agent/用户写操作（M5 治理四件套）：audit_logs 定位窗口内写过的页面，
+ * 前滚回窗口前版本（历史完整）。dryRun=true 只出计划不动数据。
+ */
+router.post('/agent-rollback', (req, res) => {
+  const { userId, hours = 24, dryRun = false } = req.body as { userId?: string; hours?: number; dryRun?: boolean };
+  if (!userId?.trim()) {
+    res.status(400).json({ error: '缺少 userId（回滚目标用户）' });
+    return;
+  }
+  const h = Math.min(168, Math.max(1, Math.floor(hours)));
+  try {
+    if (dryRun) {
+      res.json({ dryRun: true, hours: h, plan: planAgentWritesRollback(userId.trim(), h) });
+      return;
+    }
+    const result = rollbackAgentWrites(userId.trim(), h, req.user!.id);
+    res.json({ dryRun: false, hours: h, plan: result.plan, applied: result.applied });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '回滚失败' });
+  }
 });
 
 /** 【全站权限强制重置】按空间类型归位全部文档可见性，清空页面白名单/组授权（破坏性，需确认） */

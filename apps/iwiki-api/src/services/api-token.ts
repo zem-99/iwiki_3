@@ -25,8 +25,20 @@ export function isApiToken(value: string): boolean {
   return value.startsWith(API_TOKEN_PREFIX);
 }
 
+/** token 权限范围（MCP 安全模型 L0-L3）：read 只读 / read-write 含写 / full 全量 */
+export type ApiTokenScope = 'read' | 'read-write' | 'full';
+const SCOPES: ApiTokenScope[] = ['read', 'read-write', 'full'];
+
+export function normalizeScope(v: unknown): ApiTokenScope {
+  return SCOPES.includes(v as ApiTokenScope) ? (v as ApiTokenScope) : 'read';
+}
+
 /** 创建 token，返回明文（仅此一次）；超出上限抛错 */
-export function createApiToken(userId: string, name: string): { id: string; token: string; createdAt: string } {
+export function createApiToken(
+  userId: string,
+  name: string,
+  scope: ApiTokenScope = 'read'
+): { id: string; token: string; createdAt: string } {
   const active = db
     .prepare('SELECT COUNT(*) as c FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL')
     .get(userId) as { c: number };
@@ -37,22 +49,23 @@ export function createApiToken(userId: string, name: string): { id: string; toke
   const id = `tok-${nanoid(8)}`;
   const createdAt = new Date().toISOString();
   db.prepare(
-    `INSERT INTO api_tokens (id, user_id, name, token_hash, created_at) VALUES (?, ?, ?, ?, ?)`
-  ).run(id, userId, name, hashToken(token), createdAt);
+    `INSERT INTO api_tokens (id, user_id, name, token_hash, created_at, scope) VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(id, userId, name, hashToken(token), createdAt, scope);
   return { id, token, createdAt };
 }
 
 export function listApiTokens(userId: string) {
   const rows = db
     .prepare(
-      `SELECT id, name, created_at, last_used_at FROM api_tokens
+      `SELECT id, name, scope, created_at, last_used_at FROM api_tokens
        WHERE user_id = ? AND revoked_at IS NULL
        ORDER BY created_at DESC`
     )
-    .all(userId) as Pick<ApiTokenRow, 'id' | 'name' | 'created_at' | 'last_used_at'>[];
+    .all(userId) as { id: string; name: string; scope: string; created_at: string; last_used_at: string | null }[];
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
+    scope: normalizeScope(r.scope),
     createdAt: r.created_at,
     lastUsedAt: r.last_used_at,
   }));
@@ -68,13 +81,15 @@ export function revokeApiToken(userId: string, tokenId: string): boolean {
   return result.changes > 0;
 }
 
-/** 校验明文 token，命中返回所属 user_id 并节流更新 last_used_at */
-export function verifyApiToken(token: string): string | null {
+/** 校验明文 token，命中返回所属 user_id 与 scope，并节流更新 last_used_at */
+export function verifyApiToken(token: string): { userId: string; scope: ApiTokenScope } | null {
   const row = db
     .prepare(
-      `SELECT id, user_id, last_used_at FROM api_tokens WHERE token_hash = ? AND revoked_at IS NULL`
+      `SELECT id, user_id, scope, last_used_at FROM api_tokens WHERE token_hash = ? AND revoked_at IS NULL`
     )
-    .get(hashToken(token)) as Pick<ApiTokenRow, 'id' | 'user_id' | 'last_used_at'> | undefined;
+    .get(hashToken(token)) as
+    | { id: string; user_id: string; scope: string; last_used_at: string | null }
+    | undefined;
   if (!row) return null;
   const now = Date.now();
   if (!row.last_used_at || now - new Date(row.last_used_at).getTime() > LAST_USED_THROTTLE_MS) {
@@ -83,5 +98,5 @@ export function verifyApiToken(token: string): string | null {
       row.id
     );
   }
-  return row.user_id;
+  return { userId: row.user_id, scope: normalizeScope(row.scope) };
 }

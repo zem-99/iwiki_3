@@ -1,19 +1,19 @@
 import { Router } from 'express';
 import { authMiddleware } from '../middleware/auth.js';
-import { createApiToken, listApiTokens, revokeApiToken } from '../services/api-token.js';
+import { createApiToken, listApiTokens, revokeApiToken, normalizeScope } from '../services/api-token.js';
 
 const router = Router();
 
-/** POST /api/tokens — 创建 API Token，明文只返回这一次 */
+/** POST /api/tokens — 创建 API Token，明文只返回这一次；scope=read|read-write|full（缺省 read） */
 router.post('/', authMiddleware, (req, res) => {
-  const { name } = req.body as { name?: string };
+  const { name, scope } = req.body as { name?: string; scope?: string };
   if (!name?.trim()) {
     res.status(400).json({ error: '缺少 Token 名称' });
     return;
   }
   try {
-    const { id, token, createdAt } = createApiToken(req.user!.id, name.trim());
-    res.status(201).json({ token: { id, name: name.trim(), createdAt, token } });
+    const { id, token, createdAt } = createApiToken(req.user!.id, name.trim(), normalizeScope(scope));
+    res.status(201).json({ token: { id, name: name.trim(), scope: normalizeScope(scope), createdAt, token } });
   } catch (e) {
     res.status(400).json({ error: e instanceof Error ? e.message : '创建失败' });
   }
