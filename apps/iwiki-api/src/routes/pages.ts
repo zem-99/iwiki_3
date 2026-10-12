@@ -55,6 +55,7 @@ import {
 } from '../services/markdown-normalize.js';
 
 import { listTrashedPages, restorePageRecursive } from '../services/page-delete.js';
+import { getOutgoingLinks, getBacklinks, reindexPageLinks } from '../services/links/link-index.js';
 
 import { assertManagedPageMutation, runHostPageAccessMutation, assertManagedIndexHistoryReadable } from '../services/course-resources/managed-page-policy.js';
 
@@ -945,6 +946,60 @@ router.get('/:pageId', authMiddleware, (req, res) => {
   res.json({ page, space });
 });
 
+/**
+ * 出链（FM 规范 v1 §6）：当前文档的全部 [[…]] 及其解析结果。
+ * 渲染层用它把 wikilink 预解析为标准链接（sse-ui 不感知文档目录）；
+ * 断链也返回（target=null），前端渲染为纯文本。
+ */
+router.get('/:pageId/links', authMiddleware, (req, res) => {
+  const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(req.params.pageId) as
+    | Parameters<typeof mapPage>[0]
+    | undefined;
+  if (!row) {
+    res.status(404).json({ error: '页面不存在' });
+    return;
+  }
+  const page = mapPage(row);
+  const spaceRow = getSpaceRow(page.spaceId);
+  if (!spaceRow) {
+    res.status(404).json({ error: '空间不存在' });
+    return;
+  }
+  const space = mapSpace(spaceRow);
+  const granted = getGrantedPageIds(req.user!.id);
+  if (!canViewPage(page, space, req.user!.id, granted, req.user!.role)) {
+    res.status(403).json({ error: '无权查看' });
+    return;
+  }
+  res.json({ links: getOutgoingLinks(page.id) });
+});
+
+/**
+ * 反向链接：谁链接到本文档。源文档按查看者权限过滤（能看目标页 ≠ 能看全部来源页）。
+ */
+router.get('/:pageId/backlinks', authMiddleware, (req, res) => {
+  const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(req.params.pageId) as
+    | Parameters<typeof mapPage>[0]
+    | undefined;
+  if (!row) {
+    res.status(404).json({ error: '页面不存在' });
+    return;
+  }
+  const page = mapPage(row);
+  const spaceRow = getSpaceRow(page.spaceId);
+  if (!spaceRow) {
+    res.status(404).json({ error: '空间不存在' });
+    return;
+  }
+  const space = mapSpace(spaceRow);
+  const granted = getGrantedPageIds(req.user!.id);
+  if (!canViewPage(page, space, req.user!.id, granted, req.user!.role)) {
+    res.status(403).json({ error: '无权查看' });
+    return;
+  }
+  res.json({ backlinks: getBacklinks(page.id, req.user!.id) });
+});
+
 /** 获取文章读者列表（仅 owner / admin 可见） */
 router.get('/:pageId/readers', authMiddleware, (req, res) => {
   const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(req.params.pageId) as
@@ -1356,6 +1411,8 @@ router.put('/:pageId/visibility', authMiddleware, (req, res) => {
  * 手动重建当前文档的 RAG 向量索引（阅读页「更新检索」按钮）。
  * 写路径的异步索引是尽力而为：队列打满 / 进程重启 / 上游限流都可能漏掉，
  * 这里让用户主动把当前文档重新排队索引，不必等每日校准任务。
+ * 2026-10-12 起顺带重建链接索引（wikilink 出链，FM 规范 §6）—— 同一按钮语义：
+ * 「把这篇文档的派生数据全部刷新」。
  */
 router.post('/:pageId/reindex', authMiddleware, (req, res) => {
   const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(req.params.pageId) as
@@ -1376,8 +1433,9 @@ router.post('/:pageId/reindex', authMiddleware, (req, res) => {
     res.status(403).json({ error: '无权编辑该文档' });
     return;
   }
+  const linksIndexed = reindexPageLinks(page.id);
   emitRagEvent('page', page.id);
-  res.json({ queued: true, queue: getRagIndexQueueStatus(), outbox: getRagOutboxStatus() });
+  res.json({ queued: true, linksIndexed, queue: getRagIndexQueueStatus(), outbox: getRagOutboxStatus() });
 });
 
 /**

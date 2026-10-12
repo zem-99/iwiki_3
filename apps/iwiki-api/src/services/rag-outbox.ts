@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { db } from '../db/init.js';
 import { getUploadDir } from './upload-store.js';
+import { reindexPageLinks } from './links/link-index.js';
 import {
   courseUploadsDir,
   getRagFile,
@@ -38,6 +39,21 @@ export function emitRagEvent(entity: Entity, entityId: string, op: 'upsert' | 'd
     // outbox 写失败绝不影响业务事务后的主流程；每日校准兜底
     console.warn('[rag-outbox] 事件写入失败（由校准兜底）:', e instanceof Error ? e.message : e);
     return;
+  }
+  /*
+   * 链接索引（FM 规范 §6）与 RAG 信号同源：页面内容变更 → 重索引出链。
+   * 与 RAG 不同（纯同步毫秒级、无网络任务），不走 outbox 通道，就地 setImmediate
+   * 执行——跳出写队列临界区，失败由 60s 巡检兜底，不影响主流程。
+   */
+  if (entity === 'page') {
+    const pid = entityId;
+    setImmediate(() => {
+      try {
+        reindexPageLinks(pid);
+      } catch (e) {
+        console.warn('[link-index] 重索引失败（巡检兜底）:', e instanceof Error ? e.message : e);
+      }
+    });
   }
   kickRagOutbox();
 }

@@ -49,6 +49,7 @@ import { oauthConfig } from './config/oauth.js';
 import { runCollabMaintenance } from './services/collab/maintenance.js';
 import { countStaleChunks, pruneOrphanRagVectors, syncPageIndexes, syncFileIndexes } from './services/rag-index.js';
 import { startRagOutbox } from './services/rag-outbox.js';
+import { startLinkIndex } from './services/links/link-index.js';
 import { isRagVectorConfigured } from './services/rag-settings.js';
 import { migrateLegacySecrets } from './services/secret-migration.js';
 import { ensureCodeWikiSpace } from './services/code-wiki-space.js';
@@ -95,6 +96,8 @@ startCodeWikiWorker();
 startResearchDocumentSyncWorker();
 // RAG 事件引擎：崩溃恢复（running 悬置文件回 pending）+ 20s 巡检兜底（设计 D5）
 startRagOutbox();
+// 链接索引（FM 规范 §6）：空库首建后台重建 + 60s 断链巡检（总体计划 M1）
+startLinkIndex();
 /*
  * 后台清理历史遗留的孤儿向量（删页面时漏清的 RAG 行）。
  * 延迟到服务起来之后再跑，别拖慢启动；失败也只是少清点垃圾，不影响功能。

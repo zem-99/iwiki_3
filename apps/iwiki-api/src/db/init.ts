@@ -351,11 +351,65 @@ export function initSchema() {
   ensureCodeWikiProUsageTable();
   ensureTeamJoinTables();
   ensureGlossaryTermsTable();
+  ensureLinkTables();
   initCourseSchema(db);
   initResearchMeetingSchema(db);
   initOrganizationSchema(db);
   initMilitarySchema(db);
   ensureResearchSpaceSchema(db);
+}
+
+/**
+ * 链接索引（FM 规范 v1 §6）—— wikilink 的写入时预解析存储。
+ *
+ * 设计对照 MediaWiki pagelinks：断链是一等行（target_page_id 为 NULL，不丢弃），
+ * 但解析改为写入时预解析到 id（MediaWiki 是查询期按标题 JOIN）——id 寻址使
+ * 目标文档改名对已解析链接零影响，反链查询退化为纯索引扫描。
+ * raw_text 不含 #锚点与 |别名（二者单列），断链回填按 raw_text 精确匹配。
+ *
+ * 表达式唯一索引用 IFNULL 归一 NULL：SQLite 唯一索引视 NULL 互不相等，
+ * 直接建在可空列上无法起到「同页同链接去重」作用。
+ */
+function ensureLinkTables() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS page_links (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_page_id TEXT NOT NULL,
+      target_page_id TEXT NULL,
+      raw_text TEXT NOT NULL,
+      display_text TEXT,
+      heading TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_page_links_unique
+      ON page_links(source_page_id, raw_text, IFNULL(heading, ''), IFNULL(display_text, ''));
+    CREATE INDEX IF NOT EXISTS idx_page_links_target
+      ON page_links(target_page_id, source_page_id);
+    CREATE INDEX IF NOT EXISTS idx_page_links_broken
+      ON page_links(target_page_id, raw_text);
+
+    CREATE TABLE IF NOT EXISTS page_title_aliases (
+      page_id TEXT NOT NULL,
+      alias TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(page_id, alias)
+    );
+    CREATE INDEX IF NOT EXISTS idx_page_title_alias ON page_title_aliases(alias);
+
+    /*
+     * 标题别名触发器（FM 规范 §3.5）：任何写路径改标题（协同保存 / PATCH meta /
+     * 课件宿主页同步 / 未来同步引擎）都自动记录旧标题。用触发器而非散落挂钩，
+     * 因为标题变更点有 8+ 处且会继续增加；触发器是唯一能全覆盖且不被绕过的位置。
+     * wiki_revision 不存标题，历史改名无法回填——别名自部署起开始记录。
+     */
+    CREATE TRIGGER IF NOT EXISTS trg_pages_title_alias
+    AFTER UPDATE OF title ON pages
+    WHEN NEW.title != OLD.title AND NEW.deleted_at IS NULL
+    BEGIN
+      INSERT OR IGNORE INTO page_title_aliases (page_id, alias, created_at)
+      VALUES (NEW.id, OLD.title, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+    END;
+  `);
 }
 
 /**

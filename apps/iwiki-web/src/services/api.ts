@@ -443,6 +443,29 @@ export const api = {
     }>(`/pages/${encodeURIComponent(pageId)}/path`);
   },
 
+  /** 出链（FM 规范 §6）：wikilink 渲染预解析的数据源 */
+  getPageLinks(pageId: string) {
+    return request<{ links: import('./wikilink-render').PageLinkItem[] }>(
+      `/pages/${encodeURIComponent(pageId)}/links`
+    );
+  },
+
+  /** 反向链接（按查看者权限过滤） */
+  getPageBacklinks(pageId: string) {
+    return request<{
+      backlinks: {
+        pageId: string;
+        title: string;
+        spaceId: string;
+        spaceName: string;
+        rawText: string;
+        displayText: string | null;
+        heading: string | null;
+        updatedAt: string;
+      }[];
+    }>(`/pages/${encodeURIComponent(pageId)}/backlinks`);
+  },
+
   getPageHistory(pageId: string, limit = 50) {
     return request<{
       currentRevNo: number;

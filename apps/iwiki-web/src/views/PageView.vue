@@ -19,6 +19,7 @@ import UserMultiSelect from '@/components/UserMultiSelect.vue';
 import TeamAccessSelect from '@/components/TeamAccessSelect.vue';
 import { useGlossary } from '@/composables/wiki/useGlossary';
 import { api } from '@/services/api';
+import { applyWikilinks, type PageLinkItem } from '@/services/wikilink-render';
 import { formatPageEditorsSummary, normalizePersonName } from '@/utils/page-editors';
 import { normalizeAppRoute } from '@/config/app-base';
 import { appPath } from '@/utils/app-path';
@@ -1550,8 +1551,40 @@ const displayContent = computed(() => {
   if (kids.length && isUnwrittenContent(p.content, p.title)) {
     return buildChildIndexMarkdown(p.title, p.spaceId, kids);
   }
-  return stripRedundantLeadingH1(p.content, p.title);
+  // wikilink 预解析（FM 规范 §3.4）：[[…]] → 标准链接（复用 sl-md-wiki-link 内链渲染与 SPA 路由）。
+  // 索引未含的链接保留原文（内容刚改、索引未收敛），下轮渲染自然恢复。
+  return applyWikilinks(stripRedundantLeadingH1(p.content, p.title), pageLinkItems.value);
 });
+
+/* ---------- wikilink 预解析与反向链接（FM 规范 §3.4 / §6，总体计划 M1） ---------- */
+
+const pageLinkItems = ref<PageLinkItem[]>([]);
+const pageBacklinks = ref<
+  { pageId: string; title: string; spaceId: string; spaceName: string; updatedAt: string }[]
+>([]);
+
+// 文档切换即拉取出链 + 反链；竞态守卫（旧响应晚到不得覆盖新文档）；失败静默（索引稍后收敛）
+watch(
+  () => page.value?.id,
+  (id) => {
+    pageLinkItems.value = [];
+    pageBacklinks.value = [];
+    if (!id) return;
+    void api
+      .getPageLinks(id)
+      .then((r) => {
+        if (page.value?.id === id) pageLinkItems.value = r.links;
+      })
+      .catch(() => {});
+    void api
+      .getPageBacklinks(id)
+      .then((r) => {
+        if (page.value?.id === id) pageBacklinks.value = r.backlinks;
+      })
+      .catch(() => {});
+  },
+  { immediate: true }
+);
 
 watch(
   () => page.value?.id,
@@ -2335,6 +2368,34 @@ function formatReadTime(readAt: string): string {
           >
                 {{ loadingChildren ? '加载中…' : '加载更多' }}
           </button>
+        </section>
+
+        <!-- 反向链接（FM 规范 §6）：谁链接到本文档，按查看者权限过滤；
+             Obsidian 默认的文末位置，无反链时不渲染（保持安静） -->
+        <section v-if="!isRegisteredCourse && pageBacklinks.length" class="doc-backlinks">
+          <header class="doc-children__head">
+            <h2 class="doc-children__title">链接到此文档</h2>
+            <span class="doc-children__count">{{ pageBacklinks.length }} 篇</span>
+          </header>
+          <ul class="doc-children__list">
+            <li v-for="b in pageBacklinks" :key="b.pageId">
+              <button
+                type="button"
+                class="doc-children__item"
+                :title="b.title"
+                @click="openChild({ spaceId: b.spaceId, id: b.pageId })"
+              >
+                <span class="doc-children__icon" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                  </svg>
+                </span>
+                <span class="doc-children__label">{{ b.title }}</span>
+                <span class="doc-children__time">{{ b.spaceName }}</span>
+              </button>
+            </li>
+          </ul>
         </section>
 
       </article>
@@ -3211,6 +3272,13 @@ function formatReadTime(readAt: string): string {
   border-color: var(--iwiki-border);
 }
 .doc-children__more:disabled { opacity: 0.6; cursor: default; }
+
+/* 反向链接区：复用子文档区的条目样式，仅区隔容器间距 */
+.doc-backlinks {
+  margin-top: 2rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--iwiki-border-subtle);
+}
 
 .doc-history__heading {
   margin: 0.85rem 0 0.5rem;

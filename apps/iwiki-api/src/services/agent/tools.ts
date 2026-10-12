@@ -22,6 +22,7 @@ import { broadcastCatalogChange } from '../../websocket-server-new.js';
 import { normalizeMarkdownContent } from '../markdown-normalize.js';
 import { normalizePageConfig, pageTypeLabel } from '../page-types.js';
 import { rememberUserMemory, recallUserMemories, normalizeKind, MEMORY_MAX_CHARS } from './user-memory.js';
+import { resolveWikilinkTarget } from '../links/wikilink.js';
 import { webSearch, isWebSearchConfigured, isFreeSearchFallbackAllowed, type WebSearchHit } from '../web-search.js';
 import { fetchUrlText, FetchUrlError, FETCH_URL_MAX_CHARS } from '../url-fetch.js';
 import {
@@ -476,44 +477,28 @@ function parseOutline(content: string): { level: number; text: string; path: str
   return out;
 }
 
-/** doc_path 解析：在可见文档集合内按「空间/父标题/标题」匹配 */
+/** doc_path 解析：FM 规范 §3.3 唯一实现（services/links/wikilink.ts）在「用户可见集合」上的应用 */
 function resolveDocPath(
   path: string,
   pages: Page[],
   spacesMap: Map<string, Space>
 ): Page | undefined {
-  const parts = path.split('/').map((s) => s.trim()).filter(Boolean);
-  if (!parts.length) return undefined;
-
-  // 最后一段是标题；第一段若是空间名则消费掉
-  let candidates = pages;
-  if (parts.length >= 2) {
-    const spaceName = parts[0]!.toLowerCase();
-    const spaceHit = [...spacesMap.values()].filter((s) => s.name.toLowerCase() === spaceName);
-    if (spaceHit.length) {
-      const ids = new Set(spaceHit.map((s) => s.id));
-      candidates = candidates.filter((p) => ids.has(p.spaceId));
-      parts.shift();
-    }
-  }
-  const title = parts.pop()!.toLowerCase();
-  const byTitle = candidates.filter((p) => p.title.toLowerCase() === title);
-  if (!byTitle.length) return undefined;
-  if (byTitle.length === 1 || !parts.length) return byTitle[0];
-
-  // 多个同名标题：用中间段（父标题链）逐级收窄
-  let rest = [...parts];
-  let group = byTitle;
-  while (rest.length && group.length > 1) {
-    const parentTitle = rest.pop()!.toLowerCase();
-    const parentIds = new Set(
-      group.filter((p) => (pages.find((x) => x.id === p.parentId)?.title.toLowerCase() === parentTitle)).map((p) => p.parentId)
-    );
-    const narrowed = group.filter((p) => parentIds.has(p.parentId));
-    if (!narrowed.length) break;
-    group = narrowed;
-  }
-  return group[0];
+  const spaceNames = new Map<string, string>();
+  for (const [id, s] of spacesMap) spaceNames.set(id, s.name);
+  const resolved = resolveWikilinkTarget({
+    raw: path,
+    sourceSpaceId: null, // doc_path 总是含空间名前缀或全库唯一寻址，源空间缺省
+    candidates: pages.map((p) => ({
+      id: p.id,
+      spaceId: p.spaceId,
+      parentId: p.parentId,
+      title: p.title,
+      updatedAt: p.updatedAt,
+    })),
+    spaceNames,
+  });
+  if (!resolved) return undefined;
+  return pages.find((p) => p.id === resolved.pageId);
 }
 
 function pageRef(p: Page) {
