@@ -1265,6 +1265,11 @@ function embedBlockTop(anchorJson: string): number | null {
   // 用户往往停在后面的页，块顶远在视口上方——锚到块顶会把评论卡/输入卡甩出侧栏顶部被裁掉。
   return Math.max(block.getBoundingClientRect().top, 0);
 }
+/** 会话内再次跳转（RAG 引用二次点击）：直接让预览翻页 */
+watch(() => route.query.page, (value) => {
+  const page = Number(value);
+  if (page > 0) originalPreviewRef.value?.go(page);
+});
 
 /* ---- 资源登记页的原文件预览：按页评论 + ?page=N 深链（RAG/AI 引用跳入） ---- */
 const originalPreviewRef = ref<{ go: (page: number) => void } | null>(null);

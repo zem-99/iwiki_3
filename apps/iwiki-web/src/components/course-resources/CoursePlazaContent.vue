@@ -65,4 +65,7 @@ function date(value: string) { const d = new Date(value); return Number.isNaN(d.
 .plaza__list { border-radius: 6px; }
 .plaza__search { border-radius: 6px; border-color: var(--iwiki-border, #dee0e3); }
 @media(max-width:680px) { .plaza { padding: 26px 18px 40px; } }
+
+/* 移动端适配（master 线） */
+@media(max-width:650px) { .plaza { padding: 24px 23px 65px; }.plaza__heading { align-items: flex-start; }.plaza h1 { font-size: 27px; }.plaza__intro { font-size: 12px; max-width: 190px; line-height: 1.7; }.plaza__upload { padding: 10px 12px; font-size: 11px; flex: none; }.plaza__filters { flex-wrap: wrap; gap: 8px; }.plaza__search { flex-basis: 100%; }.plaza select { flex: 1; }.plaza__list-heading { padding: 18px; }.plaza__columns { display: none; }.plaza__row { grid-template-columns: minmax(0,1fr) auto; gap: 12px; padding: 18px; }.plaza__main { grid-column: 1/-1; }.plaza__semester { margin-left: 56px; }.plaza__size { text-align: right; }.plaza__row time { display: none; }.plaza__pager { justify-content: center; padding: 18px 10px; gap: 10px; }.plaza__footnote { line-height: 1.8; } }
 </style>

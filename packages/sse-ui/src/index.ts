@@ -79,6 +79,7 @@ export type { GlossaryHighlightTerm } from './markdown/glossary-highlight';
 export type { TreeNode } from './components/SlTree.vue';
 export type { BreadcrumbItem } from './components/SlBreadcrumb.vue';
 export type { SidebarItem } from './components/SlSidebar.vue';
+export type { ActionSheetItem } from './components/SlActionSheet.vue';
 
 const components = {
   SlAppShell,
@@ -126,5 +127,6 @@ export type { DiagramEmbedConfig, DiagramNodeItem, DiagramEdgeItem } from './emb
 // 文件直链前缀注入（生产环境后端挂在 /iwiki-api 下）
 export { setFileBasePath, getFileBasePath } from './embed/embed-types';
 
+// 触屏长按指令与媒体查询（release 线移动端适配）
 export { longPress } from './directives/long-press';
 export { useMediaQuery, useIsTouch } from './composables/useMediaQuery';

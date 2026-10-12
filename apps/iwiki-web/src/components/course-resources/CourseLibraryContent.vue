@@ -38,8 +38,6 @@ const gradeItems = computed<TopicDirectoryItem[]>(() =>
     };
   })
 );
-/** 军理学习卡片：仅在「大一课程」非搜索态置顶展示，点击进入军理学习模块 */
-const showMilitaryCard = computed(() => props.activeGrade === '大一' && !props.query.trim());
 /** 悬停 / 聚焦即预热目标空间的课程上下文，点击后无需等待“正在确认空间内容” */
 function warmGradeIntent(grade: Grade) {
   const spaceId = props.gradeSpaceIds?.[grade];
@@ -52,6 +50,7 @@ function warmGradeIntent(grade: Grade) {
     <div class="course-library__hero">
       <div v-if="activeGrade" class="course-library__breadcrumb"><button type="button" @click="emit('selectGrade', null)">课程资源</button><span>/</span><span>{{ activeGrade }}</span></div>
       <h1>{{ activeGrade ? `${activeGrade}课程` : '课程资料' }}</h1>
+      <p class="course-library__subtitle">{{ activeGrade ? `探索${activeGrade}课程资源，获取课件、真题与更多学习资料` : '按年级浏览课程，查找课件、真题与复习资料。' }}</p>
       <div class="course-library__actions">
         <form class="course-library__search" role="search" @submit.prevent="emit('search', searchText.trim())">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -71,7 +70,8 @@ function warmGradeIntent(grade: Grade) {
       <TopicDirectory v-if="!activeGrade && !query.trim()" :items="gradeItems" aria-label="年级入口" />
       <template v-else>
         <h2 v-if="query.trim()" class="course-library__results-heading">相关课程</h2>
-        <RouterLink v-if="showMilitaryCard" class="course-library__military" to="/military">
+        <!-- 军理学习卡片：仅「大一课程」非搜索态置顶展示，形态与年级入口（TopicDirectory 卡）一致 -->
+        <RouterLink v-if="activeGrade === '大一' && !query.trim()" class="course-library__military" to="/military">
           <span class="course-library__military-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 20 6v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z" /><path d="m12 7 1.3 2.8 3.1.4-2.2 2.1.5 3-2.7-1.4-2.7 1.4.5-3-2.2-2.1 3.1-.4L12 7Z" /></svg></span>
           <span class="course-library__military-name">军理学习</span>
           <span class="course-library__military-arrow" aria-hidden="true">→</span>
@@ -79,7 +79,7 @@ function warmGradeIntent(grade: Grade) {
         <div v-if="visibleCourses.length" class="course-library__courses" aria-label="课程列表">
           <CourseCard v-for="course in visibleCourses" :key="course.id" :course="course" :space-id="gradeSpaceIds?.[course.grade]" :warm="warmCourse ? () => warmCourse!(course) : undefined" @open="emit('openCourse', $event)" />
         </div>
-        <p v-if="!visibleCourses.length && !loading && !error" class="course-library__notice">暂无可显示的课程。</p>
+        <p v-else-if="!loading && !error" class="course-library__notice">暂无可显示的课程。</p>
       </template>
       <p v-if="isHome" class="course-library__footer">更多共享资料与上传入口，请前往左侧资料广场。</p>
     </div>
@@ -108,8 +108,9 @@ function warmGradeIntent(grade: Grade) {
 .course-library__courses { grid-template-columns: minmax(0,1fr); }
 @media(max-width:680px) { .course-library__hero { padding: 26px 18px 0; } .course-library__body { padding: 12px 18px 40px; } }
 
-/* 军理学习卡片：形态与年级入口（TopicDirectory 卡）一致，置顶于「大一课程」列表 */
-.course-library__military { display: flex; align-items: center; gap: 18px; box-sizing: border-box; min-width: 0; margin-bottom: 12px; padding: 22px; border: 1px solid #e2e9f2; border-radius: 12px; background: #fff; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
+
+/* 军理学习卡片：形态与年级入口（TopicDirectory 卡）一致 */
+.course-library__military { display: flex; align-items: center; gap: 18px; box-sizing: border-box; min-width: 0; margin-bottom: 12px; padding: 22px; border: 1px solid #e2e9f2; border-radius: 12px; background: #fff; color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
 .course-library__military:hover { border-color: #9eb9e0; box-shadow: 0 5px 18px rgb(47 77 119 / 6%); }
 .course-library__military-symbol { display: grid; place-items: center; flex: 0 0 48px; height: 48px; border-radius: 11px; color: var(--course-topic-blue); background: #edf3fd; }
 .course-library__military-symbol svg { width: 24px; height: 24px; }

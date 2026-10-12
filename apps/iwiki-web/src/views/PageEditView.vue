@@ -2,8 +2,6 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router';
 import { usePageEditor } from '@/composables/wiki/usePageEditor';
-import { useBreakpoint } from '@/composables/useBreakpoint';
-const { isNarrow } = useBreakpoint();
 import PageEditorSurface from '@/components/PageEditorSurface.vue';
 import PageTypeBadge from '@/components/PageTypeBadge.vue';
 import DocMembersPanel from '@/components/DocMembersPanel.vue';
@@ -327,18 +325,22 @@ onBeforeRouteLeave(async (_to, _from, next) => {
         </span>
       </div>
       <div class="doc-edit__actions">
-        <PageTypeBadge v-if="pageType !== 'doc' && !isNarrow" :type="pageType" />
-        <SlButton v-if="!isPersonalDoc && !isNarrow" variant="secondary" size="sm" @click="openPermModal">
+        <PageTypeBadge v-if="pageType !== 'doc'" :type="pageType" />
+        <SlButton v-if="!isPersonalDoc" variant="secondary" size="sm" class="doc-edit__desktop-action" @click="openPermModal">
           权限 · {{ wiki.visibilityLabel(visibility) }}
         </SlButton>
-        <SlButton v-if="!isPersonalDoc && !isNarrow" variant="secondary" size="sm" @click="membersPanelOpen = true">成员</SlButton>
+        <SlButton v-if="!isPersonalDoc" variant="secondary" size="sm" class="doc-edit__desktop-action" @click="membersPanelOpen = true">成员</SlButton>
         <SlButton variant="secondary" size="sm" :loading="savingDraft" @click="saveDraft">暂存</SlButton>
         <SlButton size="sm" :disabled="!ready" @click="onPublish">发布</SlButton>
         <details class="doc-edit__more">
           <summary>⋯ 更多</summary>
-          <div class="doc-edit__more-menu" @click="($event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open')">
-            <button v-if="!isPersonalDoc && isNarrow" type="button" @click="openPermModal">权限 · {{ wiki.visibilityLabel(visibility) }}</button>
-            <button v-if="!isPersonalDoc && isNarrow" type="button" @click="membersPanelOpen = true">成员</button>
+          <div class="doc-edit__more-menu">
+            <button v-if="!isPersonalDoc" type="button" class="doc-edit__more-mobile-only" @click="openPermModal">
+              权限 · {{ wiki.visibilityLabel(visibility) }}
+            </button>
+            <button v-if="!isPersonalDoc && !isDraftNew" type="button" class="doc-edit__more-mobile-only" @click="membersPanelOpen = true">
+              成员
+            </button>
             <button v-if="pageType === 'resume'" type="button" :disabled="resumePdfBusy" @click="exportResume">
               {{ resumePdfBusy ? '正在生成 PDF…' : '导出 A4 PDF' }}
             </button>
@@ -596,5 +598,18 @@ onBeforeRouteLeave(async (_to, _from, next) => {
  .doc-edit__more-menu button{min-height:44px;font-size:14px}.doc-edit__paper{padding:0 0 20px}
 }
 @media(max-width:380px){.doc-edit__tag{max-width:62px}.doc-edit__top{padding-inline:6px}.doc-edit__actions{gap:4px}}
+/* ---- 移动端顶栏收纳：主操作只留 暂存+发布+⋯，权限/成员收进 ⋯ 菜单 ---- */
+.doc-edit__more-mobile-only { display: none; }
+/* 权限/成员按钮：≤900px 从顶栏隐藏（SlButton 的 class 落在根 button 元素上） */
+.doc-edit__desktop-action { display: inline-flex; }
+@media (max-width: 900px) {
+  .doc-edit__desktop-action { display: none; }
+  .doc-edit__top { padding: 8px 10px; }
+  .doc-edit__space { display: none; }
+}
+@media (max-width: 640px) {
+  .doc-edit__more-mobile-only { display: block; }
+  .doc-edit__top-left { gap: 8px; }
+}
 
 </style>

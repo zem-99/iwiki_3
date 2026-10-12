@@ -6,6 +6,7 @@ import {
   draggedNode,
   treeDropTargetId,
 } from '@/composables/wiki/tree-drag';
+import { useLongPress, type LongPressPoint } from '@/composables/useLongPress';
 
 export interface BranchNode {
   id: string;
@@ -60,6 +61,8 @@ const emit = defineEmits<{
   toggle: [id: string];
   select: [node: BranchNode];
   contextmenu: [node: BranchNode, event: MouseEvent];
+  /** 触屏长按节点（手机的「右键」）：上层弹底部动作面板 */
+  longpress: [node: BranchNode, point: LongPressPoint];
   /** 拖拽放置：dragged（空间或文档）被放到 target（空间或文档）上 */
   drop: [dragged: BranchNode, target: BranchNode];
   /** 拖拽放置到根层空白处：dragged 上提到当前知识库根层 */
@@ -67,6 +70,18 @@ const emit = defineEmits<{
 }>();
 
 const depth = props.depth ?? 0;
+
+/** 长按 = 触屏上的右键。触发后由侧栏打开底部动作面板（与右键同一份菜单数据） */
+const nodeLongPress = useLongPress<BranchNode>((point, node) => {
+  if (!node || node.kind === 'more' || node.id.startsWith('pending-')) return;
+  emit('longpress', node, point);
+});
+
+/** 触屏「⋯」入口：与长按同效（合成落点为按钮自身，便于面板锚定到行） */
+function onTouchMore(e: MouseEvent, node: BranchNode) {
+  if (node.kind === 'more' || node.id.startsWith('pending-')) return;
+  emit('longpress', node, { x: e.clientX, y: e.clientY, target: e.currentTarget as HTMLElement });
+}
 
 /** 可拖拽节点：空间、文件夹、文件（more 节点除外） */
 function isDraggable(node: BranchNode) {
@@ -218,8 +233,11 @@ function onDropEnd() {
         @dragleave="onDragLeave(node)"
         @drop="onDrop($event, node)"
         @dragend="onDropEnd"
-        v-long-press
-      @contextmenu="onContextMenu($event, node)"
+        @contextmenu="onContextMenu($event, node)"
+        @touchstart="nodeLongPress.handlers.onTouchstart($event, node)"
+        @touchmove="nodeLongPress.handlers.onTouchmove"
+        @touchend="nodeLongPress.handlers.onTouchend"
+        @touchcancel="nodeLongPress.handlers.onTouchcancel"
       >
         <button
           type="button"
@@ -281,11 +299,19 @@ function onDropEnd() {
           </svg>
         </button>
 
+        <!-- 触屏可见入口：⋯ 与长按同效（弹底部动作面板），补足长按的可发现性；仅粗指针设备显示 -->
+        <button
+          v-if="node.kind !== 'more' && !node.id.startsWith('pending-')"
+          type="button"
+          class="tree-branch__touch-more"
+          :aria-label="`操作：${node.label}`"
+          @click.stop="onTouchMore($event, node)"
+        >⋯</button>
+
         <button
           v-if="showChevron(node)"
           type="button"
           class="tree-branch__chevron"
-          data-long-press-ignore
           :class="{ 'tree-branch__chevron--open': isOpen(node.id) }"
           :aria-label="isOpen(node.id) ? '收起' : '展开'"
           :aria-expanded="isOpen(node.id)"
@@ -296,7 +322,6 @@ function onDropEnd() {
           </svg>
         </button>
         <span v-else class="tree-branch__chevron-spacer" aria-hidden="true" />
-        <button v-if="node.kind !== 'more' && !node.id.startsWith('pending-')" type="button" class="tree-branch__touch-more" data-long-press-ignore :aria-label="`操作：${node.label}`" @click.stop="onContextMenu($event, node)">⋯</button>
       </div>
 
       <WikiTreeBranch
@@ -310,6 +335,7 @@ function onDropEnd() {
         @toggle="emit('toggle', $event)"
         @select="emit('select', $event)"
         @contextmenu="(n, ev) => emit('contextmenu', n, ev)"
+        @longpress="(n, p) => emit('longpress', n, p)"
         @drop="(d, t) => emit('drop', d, t)"
         @drop-root="(d) => emit('dropRoot', d)"
       />
@@ -365,6 +391,9 @@ function onDropEnd() {
   transition: background var(--iwiki-duration) var(--iwiki-ease),
               color var(--iwiki-duration) var(--iwiki-ease),
               box-shadow var(--iwiki-duration) var(--iwiki-ease);
+  /* 长按唤出操作面板：禁掉 iOS 的文本选择放大镜与系统级呼出菜单 */
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 .tree-branch__row--folder,
 .tree-branch__row--space {
@@ -427,6 +456,15 @@ function onDropEnd() {
               opacity var(--iwiki-duration) var(--iwiki-ease);
 }
 .tree-branch__row:hover .tree-branch__chevron { opacity: 1; }
+
+/* 触屏 ⋯ 入口：默认隐藏，粗指针设备显示 44px 触控目标（保留自 release 线移动端适配） */
+.tree-branch__touch-more { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .tree-branch__touch-more { display: block; flex: none; width: 44px; height: 44px; border: 0; background: none; color: var(--iwiki-muted-fg); font-size: 22px; }
+  .tree-branch__main { min-height: 44px; min-width: 0; }
+  .tree-branch__chevron { opacity: 1; width: 44px; height: 44px; flex: none; }
+  .tree-branch:not(.tree-branch--root) { margin-left: 8px; padding-left: 4px; }
+}
 .tree-branch__chevron:hover {
   color: var(--iwiki-fg-secondary);
   background: rgba(31, 35, 41, 0.06);
@@ -518,7 +556,4 @@ function onDropEnd() {
 .tree-branch__row--active .tree-branch__badge {
   opacity: 1;
 }
-
-.tree-branch__touch-more{display:none}
-@media(hover:none) and (pointer:coarse){.tree-branch__touch-more{display:block;flex:none;width:44px;height:44px;border:0;background:none;color:var(--iwiki-muted-fg);font-size:22px}.tree-branch__main{min-height:44px;min-width:0}.tree-branch__chevron{opacity:1;width:44px;height:44px;flex:none}.tree-branch__chevron-spacer{width:8px}.tree-branch:not(.tree-branch--root){margin-left:8px;padding-left:4px}}
 </style>
