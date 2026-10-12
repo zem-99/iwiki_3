@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '@/services/api';
+import { applyWikilinks, type PageLinkItem } from '@/services/wikilink-render';
 import { SlMarkdownSplitEditor, SlMarkdownEditor, SlBlockEditor, SlSpinner } from '@sse/ui';
 import CanvasEditor from '@/components/CanvasEditor.vue';
 import DiagramEditor from '@/components/DiagramEditor.vue';
@@ -35,6 +36,7 @@ const {
   pageType,
   pageConfig,
   pageId,
+  spaceId,
   collabConnected,
   collabSynced,
   collabPeers,
@@ -48,6 +50,38 @@ const {
 } = props.editor;
 
 const rootRef = ref<HTMLElement | null>(null);
+
+/* ---------- wikilink 编辑体验（FM 规范 §3，本地优先改造 M2） ---------- */
+
+/** 已保存链接的预解析结果：编辑器预览把 [[…]] 渲染成真链接（新写未保存的保持原文） */
+const editorLinkItems = ref<PageLinkItem[]>([]);
+watch(
+  pageId,
+  (id) => {
+    editorLinkItems.value = [];
+    if (!id) return;
+    void api
+      .getPageLinks(id)
+      .then((r) => {
+        if (pageId.value === id) editorLinkItems.value = r.links;
+      })
+      .catch(() => {});
+  },
+  { immediate: true }
+);
+
+const previewTransform = (markdown: string) => applyWikilinks(markdown, editorLinkItems.value);
+
+/** `[[` 补全数据源：picker 搜索（服务端权限过滤）；插入文本按同/跨空间选形式（规范 §3.1） */
+const searchWikilinks = async (q: string) => {
+  const r = await api.searchPickerPages({ q: q || undefined, limit: 8 });
+  const current = spaceId.value;
+  return r.pages.map((p) => ({
+    label: p.title,
+    insert: p.spaceId === current ? `[[${p.title}]]` : `[[${p.spaceName}/${p.title}]]`,
+    hint: p.spaceId === current ? undefined : p.spaceName,
+  }));
+};
 
 /** 评论锚点：气泡评论 / 正文锚点点击 / 锚点定位 都来自块编辑器实例，这里做中转 */
 const emit = defineEmits<{
@@ -284,7 +318,9 @@ function onEmbedComment(payload: { blockId: string; blockName: string; kind: str
           :doc-align="supportsDocFont ? docAlign : ''"
           :upload-image="uploadImage"
           :upload-file="uploadFile"
-          placeholder="输入 Markdown… 支持 # 标题、表格、```mermaid 流程图"
+          :search-wikilinks="searchWikilinks"
+          :preview-transform="previewTransform"
+          placeholder="输入 Markdown… 支持 # 标题、表格、```mermaid 流程图、[[ 双链"
           @update:doc-font="setDocFont"
           @update:doc-align="setDocAlign"
         />
@@ -322,6 +358,7 @@ function onEmbedComment(payload: { blockId: string; blockName: string; kind: str
           :doc-align="supportsDocFont ? docAlign : ''"
           :upload-image="uploadImage"
           :upload-file="uploadFile"
+          :search-wikilinks="searchWikilinks"
           placeholder="开始输入，或粘贴 Markdown…"
           @update:doc-font="setDocFont($event)"
           @update:doc-align="setDocAlign($event)"
@@ -349,6 +386,7 @@ function onEmbedComment(payload: { blockId: string; blockName: string; kind: str
           :doc-align="supportsDocFont ? docAlign : ''"
           :upload-image="uploadImage"
           :upload-file="uploadFile"
+          :search-wikilinks="searchWikilinks"
           placeholder="开始输入，或粘贴 Markdown…"
           @update:doc-font="setDocFont($event)"
           @update:doc-align="setDocAlign($event)"

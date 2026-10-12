@@ -14,6 +14,14 @@ const props = defineProps<{
   placeholder?: string;
   uploadImage?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; alt?: string }>;
   uploadFile?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; filename: string; name: string; type: string }>;
+  /**
+   * wikilink 文档建议（FM 规范 §3）：`[[` 触发补全。编辑器保持目录无关——
+   * 由宿主提供搜索与「插入文本」（同空间 `[[标题]]` / 跨空间 `[[空间/标题]]`
+   * 的形式判断在宿主侧）。缺省不开启。
+   */
+  searchWikilinks?: (query: string) => Promise<{ label: string; insert: string; hint?: string }[]>;
+  /** 预览变换（如 [[…]] → 标准链接的预解析）；缺省原样 */
+  previewTransform?: (content: string) => string;
 }>();
 
 const emit = defineEmits<{
@@ -193,9 +201,152 @@ function onInput() {
     return;
   }
   emitCommitted();
+  updateWikilinkSuggest();
 }
 
-const preview = computed(() => source.value);
+const preview = computed(() =>
+  props.previewTransform ? props.previewTransform(source.value) : source.value
+);
+
+/* ---------- wikilink 补全（FM 规范 §3）：[[ 触发，↑↓ 选，Enter/Tab 插入 ---------- */
+
+type WikilinkSuggestItem = { label: string; insert: string; hint?: string };
+const wlOpen = ref(false);
+const wlItems = ref<WikilinkSuggestItem[]>([]);
+const wlActive = ref(0);
+const wlStyle = ref<{ top: string; left: string }>({ top: '0px', left: '0px' });
+/** 未闭合 `[[` 的起点（指向第一个 `[`）；插入时替换 [from, caret) */
+let wlFrom = -1;
+let wlQuery = ' ';
+let wlSeq = 0;
+let wlDebounce: ReturnType<typeof setTimeout> | null = null;
+
+/** 光标前是未闭合的 `[[query`（不含 ]、|、换行）即触发；`![[` 嵌入与代码上下文不触发 */
+const WIKILINK_PREFIX_RE = /\[\[([^\[\]|\n]*)$/;
+
+function closeWikilinkSuggest() {
+  wlOpen.value = false;
+  wlFrom = -1;
+  wlQuery = ' ';
+  wlItems.value = [];
+  wlActive.value = 0;
+  if (wlDebounce) {
+    clearTimeout(wlDebounce);
+    wlDebounce = null;
+  }
+}
+
+function updateWikilinkSuggest() {
+  const el = textareaRef.value;
+  if (!el || !props.searchWikilinks || document.activeElement !== el || composing.value) {
+    closeWikilinkSuggest();
+    return;
+  }
+  // source 与 DOM 短暂不同步（程序性赋值后、v-model 回写前）时，DOM 光标位与新文本
+  // 错位，检测会误开面板——跳过本轮，等同步后的 input/keyup 事件再判
+  if (el.value !== source.value) return;
+  const caret = el.selectionStart;
+  if (caret !== el.selectionEnd) {
+    closeWikilinkSuggest();
+    return;
+  }
+  const before = source.value.slice(0, caret);
+  const m = WIKILINK_PREFIX_RE.exec(before);
+  // 前缀 ! 表示 ![[ 嵌入语法，不属于 wikilink
+  if (!m || m.index === 0 || before[m.index - 1] === '!') {
+    closeWikilinkSuggest();
+    return;
+  }
+  wlFrom = m.index;
+  const query = m[1] ?? '';
+  if (query === wlQuery && wlOpen.value) return;
+  if (wlInCodeContext(before)) {
+    closeWikilinkSuggest();
+    return;
+  }
+  wlQuery = query;
+  wlOpen.value = true;
+  wlActive.value = 0;
+  wlPositionPanel(el, caret);
+  if (wlDebounce) clearTimeout(wlDebounce);
+  const seq = ++wlSeq;
+  wlDebounce = setTimeout(() => {
+    wlDebounce = null;
+    props
+      .searchWikilinks!(query)
+      .then((items) => {
+        if (seq !== wlSeq || !wlOpen.value) return; // 竞态守卫
+        wlItems.value = items.slice(0, 8);
+        if (!items.length) closeWikilinkSuggest();
+      })
+      .catch(() => {});
+  }, 150);
+}
+
+/** 触发点是否在代码上下文（行内代码奇数反引号 / 代码围栏内） */
+function wlInCodeContext(before: string): boolean {
+  const lineStart = before.lastIndexOf('\n', wlFrom - 1) + 1;
+  const ticks = (before.slice(lineStart, wlFrom).match(/`/g) ?? []).length;
+  if (ticks % 2 === 1) return true;
+  let fence = false;
+  for (const line of before.slice(0, lineStart).split('\n')) {
+    if (/^\s{0,3}(```|~~~)/.test(line)) fence = !fence;
+  }
+  return fence;
+}
+
+/** 镜像 div 测光标像素位（textarea 取不到）：同样式复制 → 文本截到光标 → 标记 span 偏移 */
+function wlPositionPanel(el: HTMLTextAreaElement, caret: number) {
+  const styles = window.getComputedStyle(el);
+  const mirror = document.createElement('div');
+  for (const p of [
+    'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',
+    'paddingLeft', 'paddingTop', 'borderLeftWidth', 'borderTopWidth', 'boxSizing', 'width',
+  ] as const) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (mirror.style as any)[p] = styles[p];
+  }
+  mirror.style.position = 'absolute';
+  mirror.style.visibility = 'hidden';
+  mirror.style.whiteSpace = 'pre-wrap';
+  mirror.style.wordWrap = 'break-word';
+  mirror.style.overflow = 'hidden';
+  mirror.style.height = 'auto';
+  mirror.textContent = source.value.slice(0, caret);
+  const marker = document.createElement('span');
+  marker.textContent = '\u200b';
+  mirror.appendChild(marker);
+  document.body.appendChild(mirror);
+  const top = marker.offsetTop - el.scrollTop;
+  const left = marker.offsetLeft - el.scrollLeft;
+  document.body.removeChild(mirror);
+  // 锚在光标行下一行；左右与可视区钳制，避免贴边溢出
+  wlStyle.value = {
+    top: `${Math.max(4, Math.min(top + 22, el.clientHeight - 12))}px`,
+    left: `${Math.max(8, Math.min(left, Math.max(8, el.clientWidth - 300)))}px`,
+  };
+}
+
+function commitWikilink(item: WikilinkSuggestItem) {
+  const el = textareaRef.value;
+  if (!el || wlFrom < 0) {
+    closeWikilinkSuggest();
+    return;
+  }
+  const caret = el.selectionStart;
+  let after = source.value.slice(caret);
+  if (after.startsWith(']]')) after = after.slice(2); // 吞掉已键入的闭合括号
+  source.value = source.value.slice(0, wlFrom) + item.insert + after;
+  const newCaret = wlFrom + item.insert.length;
+  closeWikilinkSuggest();
+  // onInput 必须等 textarea DOM 与 source 同步后再发：此刻同步触发会用旧 DOM 的
+  // 光标位 + 新 source 值做检测，[[ 恰好又匹配 → 面板刚关又开（实测抓到）
+  void nextTick(() => {
+    el.focus();
+    el.setSelectionRange(newCaret, newCaret);
+    onInput();
+  });
+}
 
 function insertAtCursor(snippet: string, selectInside = false) {
   const el = textareaRef.value;
@@ -371,6 +522,12 @@ const activeAlign = computed(() => currentAlign.value || props.docAlign || 'left
 const currentFont = ref('');
 const activeFont = computed(() => currentFont.value || props.docFont || '');
 
+/** 光标活动统一口：选区气泡 + wikilink 补全（keyup / pointerup / scroll 各自挂接） */
+function onCaretActivity() {
+  updateBubble();
+  updateWikilinkSuggest();
+}
+
 function updateBubble() {
   const el = textareaRef.value;
   if (!el || document.activeElement !== el) {
@@ -522,6 +679,31 @@ function onPaste(e: ClipboardEvent) {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  // wikilink 补全面板打开时优先接管导航键（↑↓ 选择、Enter/Tab 插入、Esc 关闭）
+  if (wlOpen.value && wlItems.value.length) {
+    const mod2 = e.ctrlKey || e.metaKey;
+    if (e.key === 'ArrowDown' || (e.key === 'Tab' && !mod2 && !e.altKey && !e.shiftKey)) {
+      e.preventDefault();
+      wlActive.value = (wlActive.value + 1) % wlItems.value.length;
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      wlActive.value = (wlActive.value - 1 + wlItems.value.length) % wlItems.value.length;
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !mod2 && !e.altKey) {
+      e.preventDefault();
+      commitWikilink(wlItems.value[wlActive.value]!);
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeWikilinkSuggest();
+      return;
+    }
+  }
+
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key === 'b') {
     e.preventDefault();
@@ -680,11 +862,36 @@ defineExpose({
           @compositionstart="onCompositionStart"
           @compositionend="onCompositionEnd"
           @keydown="onKeydown"
-          @keyup="updateBubble"
-          @pointerup="updateBubble"
-          @scroll.passive="updateBubble"
+          @keyup="onCaretActivity"
+          @pointerup="onCaretActivity"
+          @scroll.passive="onCaretActivity"
+          @blur="closeWikilinkSuggest"
           @paste="onPaste"
         />
+        <!-- wikilink 补全面板：@mousedown.prevent 保住 textarea 焦点（与选区气泡同法） -->
+        <div
+          v-if="wlOpen && wlItems.length"
+          class="sl-md-split__wl-suggest"
+          :style="wlStyle"
+          role="listbox"
+          aria-label="链接文档建议"
+          @mousedown.prevent
+        >
+          <button
+            v-for="(it, i) in wlItems"
+            :key="it.insert + ':' + i"
+            type="button"
+            class="sl-md-split__wl-item"
+            :class="{ 'is-active': i === wlActive }"
+            role="option"
+            :aria-selected="i === wlActive"
+            @mouseenter="wlActive = i"
+            @click="commitWikilink(it)"
+          >
+            <span class="sl-md-split__wl-label">{{ it.label }}</span>
+            <span v-if="it.hint" class="sl-md-split__wl-hint">{{ it.hint }}</span>
+          </button>
+        </div>
         <!-- 选区浮动气泡：textarea 取不到选区矩形，按选区所在行定位到该行上方 -->
         <div
           v-if="bubbleVisible"
@@ -806,6 +1013,51 @@ defineExpose({
   border-radius: 8px;
   background: var(--iwiki-card, #fff);
   box-shadow: 0 6px 20px rgb(15 23 42 / 16%);
+}
+/* wikilink 补全面板：光标行下方浮动，与选区气泡同层 */
+.sl-md-split__wl-suggest {
+  position: absolute;
+  z-index: 6;
+  min-width: 16rem;
+  max-width: 22rem;
+  max-height: 16rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0.25rem;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 8px;
+  background: var(--iwiki-card, #fff);
+  box-shadow: 0 6px 20px rgb(15 23 42 / 16%);
+}
+.sl-md-split__wl-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+.sl-md-split__wl-item.is-active {
+  background: var(--iwiki-muted, #f2f4f7);
+}
+.sl-md-split__wl-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sl-md-split__wl-hint {
+  flex-shrink: 0;
+  font-size: 0.6875rem;
+  color: var(--iwiki-muted-fg, #94a3b8);
 }
 .sl-md-split__bubble-btn {
   display: inline-flex;

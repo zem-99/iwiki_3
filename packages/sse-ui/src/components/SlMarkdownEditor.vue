@@ -36,6 +36,11 @@ const props = defineProps<{
   insertFlow?: boolean;
   uploadImage?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; alt?: string }>;
   uploadFile?: (file: File, onProgress?: (percent: number) => void) => Promise<{ url: string; filename: string; name: string; type: string }>;
+  /**
+   * wikilink 文档建议（FM 规范 §3）：`[[` 触发补全。编辑器保持目录无关，
+   * 由宿主提供搜索与「插入文本」（同空间 `[[标题]]` / 跨空间 `[[空间/标题]]`）。
+   */
+  searchWikilinks?: (query: string) => Promise<{ label: string; insert: string; hint?: string }[]>;
 }>();
 
 const emit = defineEmits<{
@@ -412,6 +417,126 @@ function onInput() {
     return;
   }
   tryConvertInlineMarkers();
+  emitFromDom(false);
+  updateWikilinkSuggest();
+}
+
+/* ---------- wikilink 补全（FM 规范 §3）：[[ 触发，↑↓ 选，Enter/Tab 插入 ---------- */
+
+type WikilinkSuggestItem = { label: string; insert: string; hint?: string };
+const wlOpen = ref(false);
+const wlItems = ref<WikilinkSuggestItem[]>([]);
+const wlActive = ref(0);
+const wlStyle = ref<{ top: string; left: string }>({ top: '0px', left: '0px' });
+let wlFrom = -1;
+let wlQuery = ' ';
+let wlSeq = 0;
+let wlDebounce: ReturnType<typeof setTimeout> | null = null;
+
+const WIKILINK_PREFIX_RE = /\[\[([^\[\]|\n]*)$/;
+
+function closeWikilinkSuggest() {
+  wlOpen.value = false;
+  wlFrom = -1;
+  wlQuery = ' ';
+  wlItems.value = [];
+  wlActive.value = 0;
+  if (wlDebounce) {
+    clearTimeout(wlDebounce);
+    wlDebounce = null;
+  }
+}
+
+/** 光标所在文本节点内是否有未闭合 `[[query`；代码块/行内代码/![[ 嵌入不触发 */
+function updateWikilinkSuggest() {
+  const range = caretRange();
+  if (!range || !props.searchWikilinks || composing.value) {
+    closeWikilinkSuggest();
+    return;
+  }
+  const node = range.startContainer;
+  if (node.nodeType !== Node.TEXT_NODE) {
+    closeWikilinkSuggest();
+    return;
+  }
+  const text = node as Text;
+  const data = text.data.slice(0, range.startOffset);
+  const m = WIKILINK_PREFIX_RE.exec(data);
+  if (!m || (m.index > 0 && data[m.index - 1] === '!')) {
+    closeWikilinkSuggest();
+    return;
+  }
+  const host = text.parentElement;
+  if (host?.closest('pre, code, .sl-md-codeblock')) {
+    closeWikilinkSuggest();
+    return;
+  }
+  wlFrom = range.startOffset - m[0]!.length;
+  const query = m[1] ?? '';
+  if (query === wlQuery && wlOpen.value) return;
+  wlQuery = query;
+  wlOpen.value = true;
+  wlActive.value = 0;
+
+  const rect = range.getBoundingClientRect();
+  wlStyle.value = {
+    top: `${Math.min(rect.bottom + 6, window.innerHeight - 200)}px`,
+    left: `${Math.max(8, Math.min(rect.left, window.innerWidth - 340))}px`,
+  };
+
+  if (wlDebounce) clearTimeout(wlDebounce);
+  const seq = ++wlSeq;
+  wlDebounce = setTimeout(() => {
+    wlDebounce = null;
+    props
+      .searchWikilinks!(query)
+      .then((items) => {
+        if (seq !== wlSeq || !wlOpen.value) return;
+        wlItems.value = items.slice(0, 8);
+        if (!items.length) closeWikilinkSuggest();
+      })
+      .catch(() => {});
+  }, 150);
+}
+
+/** 选中 `[[query` 段后整段替换为完整链接；顺手吞掉光标后已键入的 `]]` */
+function commitWikilink(item: WikilinkSuggestItem) {
+  const sel = window.getSelection();
+  const range = caretRange();
+  if (!sel || !range || wlFrom < 0) {
+    closeWikilinkSuggest();
+    return;
+  }
+  const node = range.startContainer;
+  if (node.nodeType !== Node.TEXT_NODE) {
+    closeWikilinkSuggest();
+    return;
+  }
+  try {
+    const replace = document.createRange();
+    replace.setStart(node, wlFrom);
+    replace.setEnd(node, range.startOffset);
+    sel.removeAllRanges();
+    sel.addRange(replace);
+    document.execCommand('insertText', false, item.insert);
+    // 光标后紧跟的 ]] 属于手输残留，吞掉避免 [[标题]]]]
+    const after = window.getSelection();
+    if (after?.rangeCount && after.getRangeAt(0).startContainer.nodeType === Node.TEXT_NODE) {
+      const t = after.getRangeAt(0).startContainer as Text;
+      const off = after.getRangeAt(0).startOffset;
+      if (t.data.slice(off, off + 2) === ']]') {
+        const eat = document.createRange();
+        eat.setStart(t, off);
+        eat.setEnd(t, off + 2);
+        sel.removeAllRanges();
+        sel.addRange(eat);
+        document.execCommand('insertText', false, '');
+      }
+    }
+  } catch {
+    /* 替换失败保持原文，不阻塞输入 */
+  }
+  closeWikilinkSuggest();
   emitFromDom(false);
 }
 
@@ -1574,6 +1699,31 @@ function onTableContextMenu(e: MouseEvent) {
 function onKeydown(e: KeyboardEvent) {
   if (e.isComposing) return;
 
+  // wikilink 补全面板打开时优先接管导航键（↑↓ 选择、Enter/Tab 插入、Esc 关闭）
+  if (wlOpen.value && wlItems.value.length) {
+    const modWl = e.ctrlKey || e.metaKey;
+    if (e.key === 'ArrowDown' || (e.key === 'Tab' && !modWl && !e.altKey && !e.shiftKey)) {
+      e.preventDefault();
+      wlActive.value = (wlActive.value + 1) % wlItems.value.length;
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      wlActive.value = (wlActive.value - 1 + wlItems.value.length) % wlItems.value.length;
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !modWl && !e.altKey) {
+      e.preventDefault();
+      commitWikilink(wlItems.value[wlActive.value]!);
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeWikilinkSuggest();
+      return;
+    }
+  }
+
   // 表格内 Ctrl+Enter＝单元格内换行
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && caretCell()) {
     e.preventDefault();
@@ -1918,9 +2068,38 @@ const mobileToolsOpen = ref(false);
         @paste="onPaste"
         @click="onEditorClick"
         @keydown="onKeydown"
+        @keyup="updateWikilinkSuggest"
+        @blur="closeWikilinkSuggest"
         v-long-press
       @contextmenu="onTableContextMenu"
       />
+
+      <!-- wikilink 补全面板：fixed 定位贴光标；@mousedown.prevent 保住编辑器焦点 -->
+      <Teleport to="body">
+        <div
+          v-if="wlOpen && wlItems.length"
+          class="sl-live__wl-suggest"
+          :style="wlStyle"
+          role="listbox"
+          aria-label="链接文档建议"
+          @mousedown.prevent
+        >
+          <button
+            v-for="(it, i) in wlItems"
+            :key="it.insert + ':' + i"
+            type="button"
+            class="sl-live__wl-item"
+            :class="{ 'is-active': i === wlActive }"
+            role="option"
+            :aria-selected="i === wlActive"
+            @mouseenter="wlActive = i"
+            @click="commitWikilink(it)"
+          >
+            <span class="sl-live__wl-label">{{ it.label }}</span>
+            <span v-if="it.hint" class="sl-live__wl-hint">{{ it.hint }}</span>
+          </button>
+        </div>
+      </Teleport>
 
       <!-- 插入流：悬停某一段（或光标停在空行）时行首浮出的「+」 -->
 
@@ -2345,6 +2524,51 @@ const mobileToolsOpen = ref(false);
   border-radius: 8px;
   background: var(--iwiki-card, #fff);
   box-shadow: 0 6px 20px rgb(15 23 42 / 16%);
+}
+/* wikilink 补全面板：Teleport 到 body + fixed 贴光标（坐标来自 getBoundingClientRect） */
+.sl-live__wl-suggest {
+  position: fixed;
+  z-index: 90;
+  min-width: 16rem;
+  max-width: 22rem;
+  max-height: 16rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0.25rem;
+  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border-radius: 8px;
+  background: var(--iwiki-card, #fff);
+  box-shadow: 0 6px 20px rgb(15 23 42 / 16%);
+}
+.sl-live__wl-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+.sl-live__wl-item.is-active {
+  background: var(--iwiki-muted, #f2f4f7);
+}
+.sl-live__wl-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sl-live__wl-hint {
+  flex-shrink: 0;
+  font-size: 0.6875rem;
+  color: var(--iwiki-muted-fg, #94a3b8);
 }
 .sl-live__bubble-btn {
   display: inline-flex;
