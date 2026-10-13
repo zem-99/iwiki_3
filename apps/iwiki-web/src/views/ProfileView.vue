@@ -655,8 +655,8 @@ onBeforeUnmount(() => {
             class="profile-tokens__input"
           />
           <select v-model="tokenScope" class="profile-tokens__scope" aria-label="Token 权限">
-            <option value="read">只读（查阅/检索/导出）</option>
-            <option value="read-write">可写（发布笔记/编辑文档）</option>
+            <option value="read-write">可读写（发布/编辑，默认）</option>
+            <option value="read">只读（仅查阅/检索/导出）</option>
           </select>
           <SlButton size="sm" :disabled="createLoading || !tokenName.trim()" @click="handleCreateToken">
             {{ createLoading ? '创建中…' : '创建 Token' }}
@@ -702,11 +702,11 @@ onBeforeUnmount(() => {
 
             <h4>Token 权限怎么选</h4>
             <ul class="profile-tokens__usage-list">
-              <li><strong>只读</strong>：搜索、读文档、导出、AI 问答——大多数人够用，公共内容零风险。</li>
-              <li><strong>可写</strong>：在上面基础上允许发布笔记、编辑你有权限的文档、传附件——Obsidian「一键开源」必需。</li>
+              <li><strong>可读写（默认）</strong>：发布笔记、编辑你有权限的文档、传附件、检索导出——Obsidian「一键开源」开箱即用。</li>
+              <li><strong>只读</strong>：只保留搜索、读文档、导出、AI 问答——发给不受信任的脚本时用。</li>
             </ul>
             <p class="profile-tokens__usage-hint">
-              删除类操作任何 Token 都不能做（只能登录网页操作）；写操作全程留版本记录，可随时回滚。
+              删除类操作任何 Token 都不能做（只能登录网页操作）；写操作全程留版本记录，可随时回滚；Token 可随时吊销。
             </p>
 
             <h4>内容该发到哪个空间？</h4>

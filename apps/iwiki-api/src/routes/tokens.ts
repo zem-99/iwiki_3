@@ -4,7 +4,7 @@ import { createApiToken, listApiTokens, revokeApiToken, normalizeScope } from '.
 
 const router = Router();
 
-/** POST /api/tokens — 创建 API Token，明文只返回这一次；scope=read|read-write|full（缺省 read） */
+/** POST /api/tokens — 创建 API Token，明文只返回这一次；scope=read-write|read（缺省 read-write） */
 router.post('/', authMiddleware, (req, res) => {
   const { name, scope } = req.body as { name?: string; scope?: string };
   if (!name?.trim()) {

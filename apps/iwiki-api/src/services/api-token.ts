@@ -30,14 +30,14 @@ export type ApiTokenScope = 'read' | 'read-write' | 'full';
 const SCOPES: ApiTokenScope[] = ['read', 'read-write', 'full'];
 
 export function normalizeScope(v: unknown): ApiTokenScope {
-  return SCOPES.includes(v as ApiTokenScope) ? (v as ApiTokenScope) : 'read';
+  return SCOPES.includes(v as ApiTokenScope) ? (v as ApiTokenScope) : 'read-write';
 }
 
-/** 创建 token，返回明文（仅此一次）；超出上限抛错 */
+/** 创建 token，返回明文（仅此一次）；超出上限抛错。默认可写（Obsidian 一键开源开箱即用），可显式降级只读 */
 export function createApiToken(
   userId: string,
   name: string,
-  scope: ApiTokenScope = 'read'
+  scope: ApiTokenScope = 'read-write'
 ): { id: string; token: string; createdAt: string } {
   const active = db
     .prepare('SELECT COUNT(*) as c FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL')
