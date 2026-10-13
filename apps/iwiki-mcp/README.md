@@ -39,7 +39,7 @@
 {
   "mcpServers": {
     "iwiki": {
-      "url": "https://test.iwiki.ssemarket.cn/iwiki-api/api/mcp",
+      "url": "https://test.iwiki.ssemarket.cn/api/mcp",
       "headers": {
         "Authorization": "Bearer iwk_xxxxxxxxxxxxxxxx"
       }
