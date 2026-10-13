@@ -98,7 +98,7 @@ const profileTabs = computed<ProfileTabDef[]>(() => [
   { key: 'requests', label: '我的申请', badge: pendingRequestCount.value },
   { key: 'approvals', label: '待我审批', badge: pendingApprovalCount.value, warn: true },
   { key: 'codewiki', label: 'CodeWiki' },
-  { key: 'tokens', label: 'API Token' },
+  { key: 'tokens', label: 'MCP 接入' },
   { key: 'appearance', label: '外观设置' },
 ]);
 
@@ -328,11 +328,11 @@ onBeforeUnmount(() => {
           <h2 class="iwiki-section-label">全部文档</h2>
           <span class="my-docs__count">{{ myDocuments.length }} 篇</span>
         </div>
-        <ul v-if="pagedDocuments.length" class="profile-docs">
+        <ul v-if="pagedDocuments.length" class="profile-docs iwiki-surface">
           <li
             v-for="doc in pagedDocuments"
             :key="doc.id"
-            class="profile-doc iwiki-surface"
+            class="profile-doc"
             @click="openDoc(doc.spaceId, doc.id)"
           >
             <div class="profile-doc__body">
@@ -641,7 +641,7 @@ onBeforeUnmount(() => {
     <!-- API Token -->
     <div v-else-if="activeTab === 'tokens'">
     <section class="profile-section">
-      <h2 class="iwiki-section-label">API Token</h2>
+      <h2 class="iwiki-section-label">MCP / API Token</h2>
       <div class="profile-tokens iwiki-surface">
         <p class="profile-tokens__desc">
           用于脚本或 AI 助手调用 iWiki 开放 API（请求头 <code>Authorization: Bearer iwk_...</code>），
@@ -845,13 +845,13 @@ onBeforeUnmount(() => {
 .profile-head {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  padding: 1.25rem 1.375rem;
-  margin-bottom: 2rem;
+  gap: 0.875rem;
+  padding: 0.875rem 1.125rem;
+  margin-bottom: 1rem;
 }
 .profile-head__info { flex: 1; min-width: 0; }
 .profile-head__name {
-  font-size: 1.25rem;
+  font-size: 1.125rem;
   font-weight: 700;
   letter-spacing: -0.02em;
   margin: 0 0 0.125rem;
@@ -868,7 +868,7 @@ onBeforeUnmount(() => {
   font-size: 0.8125rem;
   color: var(--iwiki-fg-secondary);
   cursor: pointer;
-  padding: 0.375rem 0.75rem;
+  padding: 0.3125rem 0.625rem;
   border-radius: var(--iwiki-radius);
 }
 .profile-head__admin:hover {
@@ -882,7 +882,7 @@ onBeforeUnmount(() => {
   font-size: 0.8125rem;
   color: var(--iwiki-muted-fg);
   cursor: pointer;
-  padding: 0.375rem 0.5rem;
+  padding: 0.3125rem 0.5rem;
   border-radius: var(--iwiki-radius);
 }
 .profile-head__logout:hover {
@@ -897,11 +897,14 @@ onBeforeUnmount(() => {
 }
 .profile-tabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  padding: 0.625rem;
-  margin-bottom: 1.5rem;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 0.25rem;
+  padding: 0.375rem;
+  margin-bottom: 1rem;
 }
+.profile-tabs::-webkit-scrollbar { display: none; }
 .my-docs__section-head {
   display: flex;
   align-items: center;
@@ -921,40 +924,32 @@ onBeforeUnmount(() => {
 .profile-tab {
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
-  padding: 0.4375rem 0.9375rem;
-  border: 1px solid var(--iwiki-border);
-  border-radius: 999px;
-  /* 未选中也保持可见的椭圆底，六个入口成为一组清晰的胶囊组 */
-  background: var(--iwiki-muted);
+  gap: 0.3125rem;
+  flex-shrink: 0;
+  padding: 0.3125rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: var(--iwiki-radius);
+  background: transparent;
   font-family: inherit;
   font-size: 0.8125rem;
   font-weight: 500;
   color: var(--iwiki-fg-secondary);
   cursor: pointer;
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease,
-    box-shadow 0.16s ease;
+  transition: background-color 0.16s ease, color 0.16s ease;
 }
 .profile-tab:hover {
-  background: var(--iwiki-primary-soft);
-  border-color: var(--iwiki-primary-border);
-  color: var(--iwiki-primary-hover);
+  background: var(--iwiki-muted);
+  color: var(--iwiki-fg);
 }
 .profile-tab:focus-visible {
   outline: 2px solid var(--iwiki-primary);
   outline-offset: 2px;
 }
 .profile-tab--active {
-  /* 选中态实心填充：比原来的浅蓝底更明确，也更有分量 */
-  background: linear-gradient(140deg, var(--iwiki-primary) 0%, var(--iwiki-primary-active) 100%);
-  border-color: transparent;
-  color: var(--iwiki-primary-fg);
+  /* 选中态：主色浅底 + 主色字（对标飞书 tab，不搞渐变和投影） */
+  background: var(--iwiki-primary-soft);
+  color: var(--iwiki-primary);
   font-weight: 600;
-  box-shadow: 0 2px 10px var(--iwiki-primary-shadow);
-}
-.profile-tab--active:hover {
-  color: var(--iwiki-primary-fg);
-  box-shadow: 0 3px 14px var(--iwiki-primary-shadow);
 }
 .profile-tab__badge {
   min-width: 1.125rem;
@@ -1058,18 +1053,18 @@ onBeforeUnmount(() => {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
+  overflow: hidden;
 }
 .profile-doc {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 1rem 1.125rem;
+  padding: 0.5625rem 1rem;
+  border-bottom: 1px solid var(--iwiki-border-subtle);
   cursor: pointer;
   transition: background var(--iwiki-duration) var(--iwiki-ease);
 }
+.profile-doc:last-child { border-bottom: none; }
 .profile-doc:hover { background: var(--iwiki-muted); }
 .profile-doc:hover .profile-doc__arrow {
   opacity: 1;
@@ -1077,18 +1072,18 @@ onBeforeUnmount(() => {
 }
 .profile-doc__body { flex: 1; min-width: 0; }
 .profile-doc__title {
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
   font-weight: 600;
-  margin: 0 0 0.375rem;
+  margin: 0 0 0.125rem;
   color: var(--iwiki-fg);
 }
 .profile-doc__content {
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   color: var(--iwiki-fg-secondary);
-  margin: 0 0 0.375rem;
-  line-height: 1.55;
+  margin: 0 0 0.125rem;
+  line-height: 1.5;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
