@@ -54,6 +54,7 @@ const {
   tokens,
   tokensLoading,
   tokenName,
+  tokenScope,
   createLoading,
   createError,
   revokeLoading,
@@ -653,6 +654,10 @@ onBeforeUnmount(() => {
             placeholder="Token 名称，如：Cursor 助手"
             class="profile-tokens__input"
           />
+          <select v-model="tokenScope" class="profile-tokens__scope" aria-label="Token 权限">
+            <option value="read">只读（查阅/检索/导出）</option>
+            <option value="read-write">可写（发布笔记/编辑文档）</option>
+          </select>
           <SlButton size="sm" :disabled="createLoading || !tokenName.trim()" @click="handleCreateToken">
             {{ createLoading ? '创建中…' : '创建 Token' }}
           </SlButton>
@@ -663,6 +668,7 @@ onBeforeUnmount(() => {
             <div class="profile-tokens__info">
               <span class="profile-tokens__name">{{ t.name }}</span>
               <span class="profile-tokens__meta">
+                {{ t.scope === 'read-write' ? '可写' : '只读' }} ·
                 创建于 {{ t.createdAt.slice(0, 10) }} ·
                 {{ t.lastUsedAt ? `最近使用 ${t.lastUsedAt.slice(0, 10)}` : '从未使用' }}
               </span>
@@ -693,6 +699,32 @@ onBeforeUnmount(() => {
               <strong>用谁的 Token，AI 就只能读写谁有权限的内容</strong>，
               与你在网页端的权限完全一致。
             </p>
+
+            <h4>Token 权限怎么选</h4>
+            <ul class="profile-tokens__usage-list">
+              <li><strong>只读</strong>：搜索、读文档、导出、AI 问答——大多数人够用，公共内容零风险。</li>
+              <li><strong>可写</strong>：在上面基础上允许发布笔记、编辑你有权限的文档、传附件——Obsidian「一键开源」必需。</li>
+            </ul>
+            <p class="profile-tokens__usage-hint">
+              删除类操作任何 Token 都不能做（只能登录网页操作）；写操作全程留版本记录，可随时回滚。
+            </p>
+
+            <h4>内容该发到哪个空间？</h4>
+            <p class="profile-tokens__usage-hint">
+              每个空间都有「空间介绍」，AI 会先读它判断内容去向：
+              <strong>公共知识库</strong>全员可读、可开放共建（AI 可直接发布）；
+              <strong>团队知识库</strong>面向团队与小群体；
+              <strong>我的知识库</strong>默认私密，AI 笔记默认落在这里。
+              五大知识板块（科研 / 课程 / 成长 / 学生工作 / 军理）由管理员从公共内容中汇聚维护，课件可在课程板块自由贡献。
+            </p>
+
+            <h4>Obsidian 用户四式（AI 客户端里的斜杠命令）</h4>
+            <ul class="profile-tokens__usage-list">
+              <li><code>publish-current-note</code> 一键开源：本地笔记（含图片）发布到知识库；frontmatter 里的 iwiki-id 让下次发布自动对齐更新，冲突如实报告、绝不静默覆盖。</li>
+              <li><code>pull-space</code> 一键补充：把空间文档拉成本地笔记（保留同步凭证）。</li>
+              <li><code>enrich-note</code> 对照完善：检索知识库，指出你笔记与公共内容的出入，给可粘贴的双链引用。</li>
+              <li><code>final-review</code> 期末合集：课件 + 笔记 + 知识库内容合成复习文档，确认后一键开源。</li>
+            </ul>
 
             <h4>方式一：远程接入（推荐，无需本地代码）</h4>
             <p class="profile-tokens__usage-hint">MCP 服务地址（复制进客户端配置）：</p>
@@ -1137,6 +1169,24 @@ onBeforeUnmount(() => {
   gap: 0.5rem;
 }
 .profile-tokens__input { flex: 1; min-width: 0; }
+.profile-tokens__scope {
+  height: 2.25rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--iwiki-border);
+  border-radius: var(--iwiki-radius);
+  background: #fff;
+  color: var(--iwiki-fg);
+  font: inherit;
+  font-size: 0.8125rem;
+  flex: none;
+}
+.profile-tokens__usage-list {
+  margin: 0.375rem 0;
+  padding-left: 1.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.8;
+  color: var(--iwiki-fg-secondary);
+}
 .profile-tokens__error {
   margin: 0.5rem 0 0;
   font-size: 0.75rem;

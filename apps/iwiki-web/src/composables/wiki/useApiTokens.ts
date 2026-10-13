@@ -5,6 +5,8 @@ export function useApiTokens() {
   const tokens = ref<ApiTokenInfo[]>([]);
   const tokensLoading = ref(false);
   const tokenName = ref('');
+  /** 权限档位：read=只读（默认） / read-write=可写（Obsidian 一键开源需要） */
+  const tokenScope = ref<'read' | 'read-write'>('read');
   const createLoading = ref(false);
   const createError = ref('');
   const revokeLoading = ref<string | null>(null);
@@ -30,11 +32,12 @@ export function useApiTokens() {
     createLoading.value = true;
     createError.value = '';
     try {
-      const { token } = await api.createApiToken(tokenName.value.trim());
+      const { token } = await api.createApiToken(tokenName.value.trim(), tokenScope.value);
       createdToken.value = { name: token.name, token: token.token };
       tokenCopied.value = false;
       showTokenModal.value = true;
       tokenName.value = '';
+      tokenScope.value = 'read';
       await loadTokens();
     } catch (e) {
       createError.value = e instanceof Error ? e.message : '创建失败';
@@ -69,6 +72,7 @@ export function useApiTokens() {
     tokens,
     tokensLoading,
     tokenName,
+    tokenScope,
     createLoading,
     createError,
     revokeLoading,

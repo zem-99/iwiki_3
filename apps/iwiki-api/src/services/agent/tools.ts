@@ -136,7 +136,7 @@ export const AGENT_TOOLS: ChatToolDefinition[] = [
     function: {
       name: 'list_spaces',
       description:
-        '列出当前用户可访问的所有知识库空间（id / 名称 / 用户角色）。用户问「我们空间里…」时，先用它确认空间与 id，再 list_docs 或 search_kb。',
+        '列出当前用户可访问的所有知识库空间（id / 名称 / 介绍 / 类型 / 用户角色）。用户问「我们空间里…」时，先用它确认空间与 id，再 list_docs 或 search_kb。空间的 description 说明了它的定位与用途，回答「该发到哪个空间」类问题时先读它。',
       parameters: { type: 'object', properties: {} },
     },
   },
@@ -719,6 +719,9 @@ function listSpaces(userId: string, isAdmin: boolean): AgentToolResult {
     .map((s) => ({
       id: s.id,
       name: s.name,
+      description: s.description,
+      kind: s.isPersonal ? ('personal' as const) : s.visibility === 'public' ? ('public' as const) : ('team' as const),
+      open_edit: Boolean(s.openEdit),
       role: spaceRoleLabel(s, userId, isAdmin),
       is_personal: Boolean(s.isPersonal),
       updated_at: s.updatedAt,

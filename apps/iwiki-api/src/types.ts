@@ -93,6 +93,8 @@ export interface Space {
   isRoot?: boolean;
   /** 团队成员（role=member）在该空间的写权限；缺省 editor */
   memberAccess?: SpaceMemberAccess;
+  /** 空间级「全员可编辑」（开放共建）：开启后任何登录用户可编辑空间内 public 文档 */
+  openEdit?: boolean;
   /** 当前用户可见的文档数（仅空间列表接口返回，避免前端拉整棵树统计） */
   pageCount?: number;
 }

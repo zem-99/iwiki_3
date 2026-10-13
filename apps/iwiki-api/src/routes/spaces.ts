@@ -528,6 +528,7 @@ router.post('/', authMiddleware, (req, res) => {
     parentId = null,
     isRoot,
     memberAccess,
+    openEdit = false,
   } = req.body as {
     name?: string;
     description?: string;
@@ -538,6 +539,7 @@ router.post('/', authMiddleware, (req, res) => {
     parentId?: string | null;
     isRoot?: boolean;
     memberAccess?: SpaceMemberAccess;
+    openEdit?: boolean;
   };
 
   const trimmedName = name?.trim() ?? '';
@@ -613,10 +615,12 @@ router.post('/', authMiddleware, (req, res) => {
   const id = `space-${nanoid(8)}`;
   const now = new Date().toISOString().slice(0, 10);
   const effectiveMemberAccess: SpaceMemberAccess = memberAccess === 'viewer' ? 'viewer' : 'editor';
+  // 开放共建只对管理员/用户组管理员创建的共享空间生效（个人/子空间一律忽略）
+  const effectiveOpenEdit = openEdit && !parent_id && !isPersonal ? 1 : 0;
   db.prepare(
     `INSERT INTO spaces
-       (id, team_id, name, description, visibility, updated_at, parent_id, owner_id, is_personal, is_root, member_access)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, team_id, name, description, visibility, updated_at, parent_id, owner_id, is_personal, is_root, member_access, open_edit)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     teamId,
@@ -628,7 +632,8 @@ router.post('/', authMiddleware, (req, res) => {
     ownerId,
     isPersonal,
     isRootFlag && !parent_id ? 1 : 0,
-    effectiveMemberAccess
+    effectiveMemberAccess,
+    effectiveOpenEdit
   );
 
   const allowed =
@@ -655,7 +660,7 @@ router.put('/:spaceId', authMiddleware, (req, res) => {
     return;
   }
 
-  const { name, description, visibility, allowedUserIds, allowedTeams, isRoot, memberAccess } = req.body as {
+  const { name, description, visibility, allowedUserIds, allowedTeams, isRoot, memberAccess, openEdit } = req.body as {
     name?: string;
     description?: string;
     visibility?: Visibility;
@@ -663,6 +668,7 @@ router.put('/:spaceId', authMiddleware, (req, res) => {
     allowedTeams?: { teamId: string; role: 'viewer' | 'editor' }[];
     isRoot?: boolean;
     memberAccess?: SpaceMemberAccess;
+    openEdit?: boolean;
   };
   if (
     !name?.trim() &&
@@ -671,7 +677,8 @@ router.put('/:spaceId', authMiddleware, (req, res) => {
     allowedUserIds === undefined &&
     allowedTeams === undefined &&
     isRoot === undefined &&
-    memberAccess === undefined
+    memberAccess === undefined &&
+    openEdit === undefined
   ) {
     res.status(400).json({ error: '缺少要更新的字段' });
     return;
@@ -707,6 +714,13 @@ router.put('/:spaceId', authMiddleware, (req, res) => {
       space.id
     );
   }
+  if (openEdit !== undefined) {
+    // 空间级「全员可编辑」：仅共享空间可开（个人空间无意义，强制忽略）
+    db.prepare('UPDATE spaces SET open_edit = ? WHERE id = ?').run(
+      openEdit && !space.isPersonal ? 1 : 0,
+      space.id
+    );
+  }
   db.prepare('UPDATE spaces SET updated_at = ? WHERE id = ?').run(
     new Date().toISOString().slice(0, 10),
     space.id
@@ -717,7 +731,8 @@ router.put('/:spaceId', authMiddleware, (req, res) => {
     visibility !== undefined ||
     allowedUserIds !== undefined ||
     allowedTeams !== undefined ||
-    memberAccess !== undefined
+    memberAccess !== undefined ||
+    openEdit !== undefined
   ) {
     broadcastCatalogChange(space.id, space.parentId ?? null);
   }

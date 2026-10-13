@@ -994,7 +994,7 @@ export const api = {
 
   updateSpace(
     spaceId: string,
-    data: { name?: string; description?: string; visibility?: string; allowedUserIds?: string[]; allowedTeams?: { teamId: string; role: 'viewer' | 'editor' }[]; isRoot?: boolean; memberAccess?: 'viewer' | 'editor' }
+    data: { name?: string; description?: string; visibility?: string; allowedUserIds?: string[]; allowedTeams?: { teamId: string; role: 'viewer' | 'editor' }[]; isRoot?: boolean; memberAccess?: 'viewer' | 'editor'; openEdit?: boolean }
   ) {
     return request<{ space: import('@/stores/wiki').WikiSpace }>(
       `/spaces/${encodeURIComponent(spaceId)}`,
@@ -1666,10 +1666,10 @@ export const api = {
     return request<{ tokens: ApiTokenInfo[] }>('/tokens');
   },
 
-  createApiToken(name: string) {
+  createApiToken(name: string, scope: string = 'read') {
     return request<{ token: ApiTokenInfo & { token: string } }>('/tokens', {
       method: 'POST',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, scope }),
     });
   },
 
@@ -2390,6 +2390,7 @@ export type RagSettingsStatus = {
 export type ApiTokenInfo = {
   id: string;
   name: string;
+  scope?: string;
   createdAt: string;
   lastUsedAt: string | null;
 };

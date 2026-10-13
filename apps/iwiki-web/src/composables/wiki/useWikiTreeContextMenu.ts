@@ -51,6 +51,10 @@ export function useWikiTreeContextMenu(options: {
   const renameSpaceId = ref('');
   const renameSpaceName = ref('');
 
+  /* ---- 空间设置（名称/介绍/全员可编辑）：弹窗本体是 SpaceSettingsModal ---- */
+  const showSpaceSettings = ref(false);
+  const settingsSpaceId = ref('');
+
   /* ---- 空间配额：弹窗本体在 SpaceQuotaDialog，这里只负责打开 ---- */
   const showSpaceQuota = ref(false);
   const quotaSpaceId = ref('');
@@ -119,7 +123,8 @@ export function useWikiTreeContextMenu(options: {
       }
 
       if (wiki.canManageSpace(space)) {
-        items.push({ id: 'rename-space', label: '重命名', dividerBefore: items.length > 0 });
+        items.push({ id: 'space-settings', label: '空间设置…', dividerBefore: items.length > 0 });
+        items.push({ id: 'rename-space', label: '重命名' });
         items.push({ id: 'space-quota', label: '空间配额…' });
         // 臃肿根空间的拆分动作只给管理员：整棵子空间树随迁，成为独立知识库
         if (wiki.isPlatformAdmin && space.parentId) {
@@ -265,6 +270,15 @@ export function useWikiTreeContextMenu(options: {
       publishVisibility.value = 'public';
       closeMenu();
       showPublish.value = true;
+      return;
+    }
+
+    if (id === 'space-settings' && t?.spaceId) {
+      const space = wiki.getSpace(t.spaceId);
+      if (!space || !wiki.canManageSpace(space)) return;
+      closeMenu();
+      settingsSpaceId.value = space.id;
+      showSpaceSettings.value = true;
       return;
     }
 
@@ -550,6 +564,8 @@ export function useWikiTreeContextMenu(options: {
     createSpaceParentLabel,
     createSpaceAsRoot,
     submitCreateSpace,
+    showSpaceSettings,
+    settingsSpaceId,
     showRenameSpace,
     renameSpaceName,
     submitRenameSpace,

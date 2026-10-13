@@ -80,6 +80,8 @@ export interface WikiSpace {
   parentId?: string | null;
   /** 团队成员（role=member）在该空间的写权限；缺省 editor */
   memberAccess?: 'viewer' | 'editor';
+  /** 空间级「全员可编辑」（开放共建）：任何登录用户可编辑空间内 public 文档 */
+  openEdit?: boolean;
   /** @deprecated 内部字段 */
   teamId?: string;
 }
@@ -1189,7 +1191,7 @@ export const useWikiStore = defineStore('wiki', () => {
     return updated;
   }
 
-  async function updateSpace(spaceId: string, data: { name?: string; description?: string; isRoot?: boolean }) {
+  async function updateSpace(spaceId: string, data: { name?: string; description?: string; isRoot?: boolean; openEdit?: boolean }) {
     const { space } = await api.updateSpace(spaceId, data);
     upsertSpace(space);
     return space;

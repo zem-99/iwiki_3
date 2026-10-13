@@ -12,6 +12,7 @@ import WikiTreeContextMenu from '@/components/WikiTreeContextMenu.vue';
 import DocOutlinePanel, { type OutlineItem } from '@/components/DocOutlinePanel.vue';
 import { useMobileOutline } from '@/composables/wiki/mobile-outline';
 import SpaceQuotaDialog from '@/components/SpaceQuotaDialog.vue';
+import SpaceSettingsModal from '@/components/SpaceSettingsModal.vue';
 import { useWikiTreeContextMenu } from '@/composables/wiki/useWikiTreeContextMenu';
 import type { PageCreateAction } from '@/composables/wiki/usePageTypeChoice';
 import type { TreeContextTarget } from '@/composables/wiki/tree-context-types';
@@ -54,6 +55,8 @@ const {
   showRenameSpace,
   renameSpaceName,
   submitRenameSpace,
+  showSpaceSettings,
+  settingsSpaceId,
   showMoveSpace,
   moveSpaceName,
   moveTargetSpaceId,
@@ -180,11 +183,22 @@ const headSub = computed(() => {
   return scopedRoot.value?.description || '';
 });
 
-/** 首页知识库列表：根空间（不含个人私密空间——它在「我的文档」里；板块空间归「知识板块」区） */
-const knowledgeBases = computed(() =>
+/**
+ * 三层知识库模型：公共知识库（全员可见，可开放共建）/ 团队知识库（visibility=team，
+ * 面向团队与小群体）/ 我的知识库（个人私密）。板块空间归「知识板块」区，不在此列。
+ */
+const publicKnowledgeBases = computed(() =>
   wiki
     .getRootSharedSpaces()
-    .filter((s) => !isModuleSpace(s))
+    .filter((s) => !isModuleSpace(s) && s.visibility === 'public')
+    .slice()
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh'))
+);
+
+const teamKnowledgeBases = computed(() =>
+  wiki
+    .getRootSharedSpaces()
+    .filter((s) => !isModuleSpace(s) && s.visibility === 'team')
     .slice()
     .sort((a, b) => a.name.localeCompare(b.name, 'zh'))
 );
@@ -876,14 +890,14 @@ async function onHeadAdd(e: MouseEvent) {
               </span>
             </button>
           </li>
-          <template v-if="knowledgeBases.length">
-            <li class="kb-section">共享空间</li>
-            <li v-for="s in knowledgeBases" :key="s.id">
+          <template v-if="publicKnowledgeBases.length">
+            <li class="kb-section">公共知识库</li>
+            <li v-for="s in publicKnowledgeBases" :key="s.id">
             <button
               type="button"
               class="kb-item"
               :class="{ 'kb-item--active': activeSpaceId === s.id }"
-              :title="s.name"
+              :title="s.description ? `${s.name}——${s.description}` : s.name"
               @click="openKnowledgeBase(s.id)"
               @contextmenu="onKnowledgeBaseContextMenu(s.id, $event)"
               @touchstart="kbLongPress.handlers.onTouchstart($event, s.id)"
@@ -895,6 +909,38 @@ async function onHeadAdd(e: MouseEvent) {
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
                   <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
                   <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                </svg>
+              </span>
+              <span class="kb-item__label">{{ s.name }}</span>
+              <span class="kb-item__chevron" aria-hidden="true">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M9 18l6-6-6-6" />
+                </svg>
+              </span>
+            </button>
+          </li>
+          </template>
+          <template v-if="teamKnowledgeBases.length">
+            <li class="kb-section">团队知识库</li>
+            <li v-for="s in teamKnowledgeBases" :key="s.id">
+            <button
+              type="button"
+              class="kb-item"
+              :class="{ 'kb-item--active': activeSpaceId === s.id }"
+              :title="s.description ? `${s.name}——${s.description}` : s.name"
+              @click="openKnowledgeBase(s.id)"
+              @contextmenu="onKnowledgeBaseContextMenu(s.id, $event)"
+              @touchstart="kbLongPress.handlers.onTouchstart($event, s.id)"
+              @touchmove="kbLongPress.handlers.onTouchmove"
+              @touchend="kbLongPress.handlers.onTouchend"
+              @touchcancel="kbLongPress.handlers.onTouchcancel"
+            >
+              <span class="kb-item__icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
                 </svg>
               </span>
               <span class="kb-item__label">{{ s.name }}</span>
@@ -936,7 +982,7 @@ async function onHeadAdd(e: MouseEvent) {
               </button>
             </li>
           </template>
-          <li v-if="!knowledgeBases.length && !myKnowledgeBases.length" class="kb-empty">
+          <li v-if="!publicKnowledgeBases.length && !teamKnowledgeBases.length && !myKnowledgeBases.length" class="kb-empty">
             暂无知识库，点右上角 + 新建
           </li>
         </ul>
@@ -1033,6 +1079,12 @@ async function onHeadAdd(e: MouseEvent) {
       v-model="showSpaceQuota"
       :space-id="quotaSpaceId"
       :space-name="quotaSpaceName"
+    />
+
+    <SpaceSettingsModal
+      v-if="showSpaceSettings && settingsSpaceId && wiki.getSpace(settingsSpaceId)"
+      :space="wiki.getSpace(settingsSpaceId)!"
+      @close="showSpaceSettings = false"
     />
 
     <SlModal v-model="showPublish" title="发布到空间" width="420px">

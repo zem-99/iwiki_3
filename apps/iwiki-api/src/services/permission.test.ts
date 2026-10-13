@@ -438,3 +438,63 @@ test('集成：组 owner（老师）本就拥有空间内文档的管理编辑�
   const space = mapSpace(dbi.prepare('SELECT * FROM spaces WHERE id = ?').get(S_CLASS) as Parameters<typeof mapSpace>[0]);
   assert.equal(canEditPage(hw, space, T_TEACHER), true);
 });
+
+/* ---- 空间级「全员可编辑」（open_edit，公共知识库开放共建） ---- */
+
+test('集成：open_edit 空间里，任何登录用户可编辑 public 文档（开放共建）', () => {
+  dbi.prepare(
+    `INSERT INTO spaces (id, team_id, name, visibility, updated_at, is_personal, open_edit)
+     VALUES ('s_open', 'team-default', '公共知识库', 'public', '2026-10-01', 0, 1)`
+  ).run();
+  dbi.prepare(
+    `INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count, updated_at)
+     VALUES ('p_open_pub', 's_open', NULL, '公共笔记', '正文', 'public', 'u_stua', 0, '2026-10-01')`
+  ).run();
+  const pub = mapPage(dbi.prepare('SELECT * FROM pages WHERE id = ?').get('p_open_pub') as Parameters<typeof mapPage>[0]);
+  const openSpace = mapSpace(dbi.prepare('SELECT * FROM spaces WHERE id = ?').get('s_open') as Parameters<typeof mapSpace>[0]);
+  // 路人（非空间成员、非编辑者）也能编辑
+  assert.equal(canEditPage(pub, openSpace, T_OUTSIDER), true);
+});
+
+test('集成：open_edit 不越界——private 文档与关闭开关后均恢复原权限', () => {
+  dbi.prepare(
+    `INSERT INTO pages (id, space_id, parent_id, title, content, visibility, editor_id, view_count, updated_at)
+     VALUES ('p_open_priv', 's_open', NULL, '私有笔记', '正文', 'private', 'u_stua', 0, '2026-10-01')`
+  ).run();
+  const priv = mapPage(dbi.prepare('SELECT * FROM pages WHERE id = ?').get('p_open_priv') as Parameters<typeof mapPage>[0]);
+  let openSpace = mapSpace(dbi.prepare('SELECT * FROM spaces WHERE id = ?').get('s_open') as Parameters<typeof mapSpace>[0]);
+  // private 文档不受 open_edit 影响：只有编辑者本人可编辑
+  assert.equal(canEditPage(priv, openSpace, T_OUTSIDER), false);
+  assert.equal(canEditPage(priv, openSpace, 'u_stua'), true);
+
+  // 关闭 open_edit 后，public 文档恢复默认（路人不可编辑）
+  dbi.prepare('UPDATE spaces SET open_edit = 0 WHERE id = ?').run('s_open');
+  openSpace = mapSpace(dbi.prepare('SELECT * FROM spaces WHERE id = ?').get('s_open') as Parameters<typeof mapSpace>[0]);
+  const pub = mapPage(dbi.prepare('SELECT * FROM pages WHERE id = ?').get('p_open_pub') as Parameters<typeof mapPage>[0]);
+  assert.equal(canEditPage(pub, openSpace, T_OUTSIDER), false);
+});
+
+test('集成：知识板块空间（含年级子空间）不对普通用户开放直建（内容由公共库汇聚）', async () => {
+  const { canCreateInSpace, isKnowledgeModuleSpace } = await import('./permission.js');
+  // 板块根空间「课程教学资源库」+ 年级子空间「大一」
+  dbi.prepare(
+    `INSERT INTO spaces (id, team_id, name, visibility, updated_at, is_personal, is_root, parent_id)
+     VALUES ('s_mod_root', 'team-default', '课程教学资源库', 'public', '2026-10-01', 0, 1, NULL)`
+  ).run();
+  dbi.prepare(
+    `INSERT INTO spaces (id, team_id, name, visibility, updated_at, is_personal, is_root, parent_id)
+     VALUES ('s_mod_grade1', 'team-default', '大一', 'public', '2026-10-01', 0, 0, 's_mod_root')`
+  ).run();
+  const root = mapSpace(dbi.prepare('SELECT * FROM spaces WHERE id = ?').get('s_mod_root') as Parameters<typeof mapSpace>[0]);
+  const grade = mapSpace(dbi.prepare('SELECT * FROM spaces WHERE id = ?').get('s_mod_grade1') as Parameters<typeof mapSpace>[0]);
+  assert.equal(isKnowledgeModuleSpace(root), true);
+  assert.equal(isKnowledgeModuleSpace(grade), true, '年级子空间沿父链命中板块');
+  // 路人不能直建（MCP/网页/API 三通道共用此判定）
+  assert.equal(canCreateInSpace(root, T_OUTSIDER), false);
+  assert.equal(canCreateInSpace(grade, T_OUTSIDER), false);
+  // 平台管理员仍可（汇聚操作）
+  assert.equal(canCreateInSpace(root, ADMIN), true);
+  // 非板块公开空间保持低门槛直建
+  const openSpace = mapSpace(dbi.prepare('SELECT * FROM spaces WHERE id = ?').get('s_open') as Parameters<typeof mapSpace>[0]);
+  assert.equal(canCreateInSpace(openSpace, T_OUTSIDER), true);
+});

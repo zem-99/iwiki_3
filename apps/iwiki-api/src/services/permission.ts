@@ -142,6 +142,7 @@ export function getSpaceRow(id: string) {
         parent_id?: string | null;
         is_root?: number | null;
         member_access?: string | null;
+        open_edit?: number | null;
       }
     | undefined;
 }
@@ -171,6 +172,7 @@ export function mapSpace(row: NonNullable<ReturnType<typeof getSpaceRow>>): Spac
     // 否则「从知识库列表移除根标记」会被这里的兜底覆盖掉。
     isRoot: Boolean(row.is_root),
     memberAccess: row.member_access === 'viewer' ? 'viewer' : 'editor',
+    openEdit: Boolean(row.open_edit),
   };
 }
 
@@ -549,6 +551,37 @@ export function canViewSpace(space: Space, userId: string, _userRole?: string): 
   return false;
 }
 
+/**
+ * 五大知识板块空间判定（服务端，与 web constants/home-sections.ts 的 spaceNames 对齐）：
+ * 板块内容由管理员从公共知识库汇聚（迁移），不开放全员直建——网页「新建文档」/ REST / MCP 三通道一致。
+ * 课程年级等板块子空间沿父链归入。军理是路由级模块（无空间），不在此列。
+ */
+const MODULE_SPACE_NAMES = new Set([
+  '科研与项目知识空间',
+  '科研与项目',
+  '课程教学资源库',
+  '课程资料库',
+  '学生成长经验库',
+  '学生工作知识空间',
+  '学生工作 / 组织工作知识空间',
+  '学生组织知识空间',
+  '成长经验',
+]);
+
+export function isKnowledgeModuleSpace(space: Space): boolean {
+  if (space.isPersonal) return false;
+  let cur: Space | undefined = space;
+  let guard = 0;
+  while (cur && guard++ < 20) {
+    const isRoot = cur.isRoot ?? !cur.parentId;
+    if (isRoot && MODULE_SPACE_NAMES.has(cur.name.trim())) return true;
+    if (!cur.parentId) break;
+    const parentRow: ReturnType<typeof getSpaceRow> = getSpaceRow(cur.parentId);
+    cur = parentRow ? mapSpace(parentRow) : undefined;
+  }
+  return false;
+}
+
 export function canCreateInSpace(space: Space, userId: string, _userRole?: string): boolean {
   if (space.isPersonal) return space.ownerId === userId;
   if (isPlatformAdmin(userId)) return true;
@@ -557,8 +590,8 @@ export function canCreateInSpace(space: Space, userId: string, _userRole?: strin
   if (getExtraTeamAccess(space, userId) === 'editor') return true;
   // 团队成员（role=member）的写权限由空间自己决定（member_access，缺省 editor）
   if (role === 'member' && space.memberAccess !== 'viewer') return true;
-  // 公开空间（如「代码仓库 Wiki」）允许任意登录用户创建文档
-  if (space.visibility === 'public') return true;
+  // 公开空间允许任意登录用户创建文档（低门槛贡献）；知识板块空间除外（内容由公共库汇聚）
+  if (space.visibility === 'public' && !isKnowledgeModuleSpace(space)) return true;
   return false;
 }
 
@@ -685,6 +718,8 @@ export function canEditPage(page: Page, space: Space, userId: string, _userRole?
   }
   // 「所有人可编辑」：公开文档 + 能进入该空间的人皆可编辑（对标腾讯文档）
   if (page.allowAllEdit && page.visibility === 'public') return true;
+  // 空间级开放共建（公共知识库）：空间内 public 文档任何登录用户可编辑
+  if (space.openEdit && page.visibility === 'public') return true;
   if (page.editorId === userId) return true;
   if (page.editorUserIds?.includes(userId)) return true;
   if (isPlatformAdmin(userId)) return true;

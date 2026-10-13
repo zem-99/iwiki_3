@@ -500,6 +500,10 @@ function ensureTeamJoinTables() {
     // 默认「可编辑」：团队空间面向协作，成员进来就能写（原先硬性只读不符合直觉）
     db.exec(`ALTER TABLE spaces ADD COLUMN member_access TEXT NOT NULL DEFAULT 'editor'`);
   }
+  if (!spaceCols.some((c) => c.name === 'open_edit')) {
+    // 空间级「全员可编辑」（公共知识库开放共建）：开启后任何登录用户可编辑空间内 public 文档
+    db.exec(`ALTER TABLE spaces ADD COLUMN open_edit INTEGER NOT NULL DEFAULT 0`);
+  }
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS team_invites (

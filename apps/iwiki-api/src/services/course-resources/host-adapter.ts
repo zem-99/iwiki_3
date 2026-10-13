@@ -36,6 +36,16 @@ function assertActor(actor: Actor, scope?: CourseHostScope): void {
   if (!getUserById(actor.userId)) fail('NOT_FOUND','资料库不可用');
   scope?.knownActors?.add(actor.userId);
 }
+/** 课件自由贡献例外：课程板块对普通登录用户保持可贡献（三层模型里唯一不收口的直通通道；
+ *  维护/迁移等高权限动作已在上游由 maintain 断言把关）。 */
+function canContributeCourse(spaceId: string, userId: string): boolean {
+  const row = getSpaceRow(spaceId);
+  if (!row) return false;
+  const space = mapSpace(row);
+  if (canCreateInSpace(space, userId)) return true;
+  return space.visibility === 'public' && !space.isPersonal;
+}
+
 function assertLibrarySync(actor: Actor, id: string, action: 'view'|'contribute'|'maintain', scope?: CourseHostScope): LibraryConfig {
   assertActor(actor,scope);
   const library=readLibraryConfig(id);
@@ -46,7 +56,7 @@ function assertLibrarySync(actor: Actor, id: string, action: 'view'|'contribute'
   const context=scope?.access ?? buildAccessContext({id:actor.userId});
   if (!root || !context.visibleSpaceIds.has(library.rootSpaceId)) fail('NOT_FOUND','资料库不可用');
   if (action==='maintain' && !library.maintainerIds.includes(actor.userId) && !isPlatformAdmin(actor.userId)) fail('FORBIDDEN','无权维护课程资料');
-  if (action!=='view' && !canCreateInSpace(mapSpace(root),actor.userId)) fail('NOT_FOUND','资料库不可用');
+  if (action!=='view' && !canContributeCourse(root.id,actor.userId)) fail('NOT_FOUND','资料库不可用');
   return library;
 }
 function assertPageSync(actor: Actor, pageId: string, action: 'view'|'edit', scope?: CourseHostScope): PageRow {
@@ -71,7 +81,7 @@ function approvedDocumentSpace(actor: Actor, spaceId: string): void {
     try { assertLibrarySync(actor,id,'contribute'); return true; } catch { return false; }
   });
   const space=getSpaceRow(spaceId);
-  if (!approved || !space || !canCreateInSpace(mapSpace(space),actor.userId)) fail('NOT_FOUND','资料库不可用');
+  if (!approved || !space || !canContributeCourse(spaceId,actor.userId)) fail('NOT_FOUND','资料库不可用');
 }
 function createDocumentSync(actor: Actor, input: DocumentInput): {pageId:string;revision:number} {
   if (!input || !['course-index','resource'].includes(input.purpose) || typeof input.title!=='string' || !input.title.trim() || typeof input.markdown!=='string') fail('VALIDATION','文档字段无效');
@@ -111,7 +121,7 @@ function relocateCourseDocumentsSync(actor: Actor, courseId: string, targetGrade
     if (!oldSpace || !newSpace || !isApprovedLibrarySpace(library, newSpace))
         fail('VALIDATION', '年级没有可用资料空间');
     const target = getSpaceRow(newSpace);
-    if (!target || !canCreateInSpace(mapSpace(target), actor.userId))
+    if (!target || !canContributeCourse(target.id, actor.userId))
         fail('NOT_FOUND', '资料库不可用');
     const pageIds = [course.indexPageId, ...listResourceRows(db, courseId).map(r => r.pageId)];
     const set = new Set(pageIds);
