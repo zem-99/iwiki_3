@@ -136,8 +136,13 @@ export const AGENT_TOOLS: ChatToolDefinition[] = [
     function: {
       name: 'list_spaces',
       description:
-        '列出当前用户可访问的所有知识库空间（id / 名称 / 介绍 / 类型 / 用户角色）。用户问「我们空间里…」时，先用它确认空间与 id，再 list_docs 或 search_kb。空间的 description 说明了它的定位与用途，回答「该发到哪个空间」类问题时先读它。',
-      parameters: { type: 'object', properties: {} },
+        '列出当前用户可访问的知识库空间（id / 名称 / 介绍 / 类型 / 用户角色；默认不含他人的个人空间）。用户问「我们空间里…」时，先用它确认空间与 id，再 list_docs 或 search_kb。空间的 description 说明了它的定位与用途，回答「该发到哪个空间」类问题时先读它。空间多时用 q 按名称过滤。',
+      parameters: {
+        type: 'object',
+        properties: {
+          q: { type: 'string', description: '按空间名称模糊过滤（可选）' },
+        },
+      },
     },
   },
   {
@@ -637,7 +642,7 @@ export async function executeTool(
   try {
     switch (name as AgentToolName) {
       case 'list_spaces':
-        return listSpaces(userId, isAdmin);
+        return listSpaces(userId, isAdmin, args.q ? String(args.q) : undefined);
       case 'list_docs':
         return listDocs(userId, String(args.space_id ?? ''), args.parent_id ? String(args.parent_id) : undefined);
       case 'read_current_doc':
@@ -710,11 +715,15 @@ export async function executeTool(
   }
 }
 
-function listSpaces(userId: string, isAdmin: boolean): AgentToolResult {
+function listSpaces(userId: string, isAdmin: boolean, q?: string): AgentToolResult {
   const rows = db.prepare('SELECT * FROM spaces ORDER BY updated_at DESC').all() as Parameters<typeof mapSpace>[0][];
+  const keyword = q?.trim().toLowerCase();
   const spaces = rows
     .map(mapSpace)
     .filter((s) => canViewSpace(s, userId))
+    // 降噪：他人的个人空间对 AI 只是目录噪音（内容不可见），默认剔除
+    .filter((s) => !s.isPersonal || s.ownerId === userId || isAdmin)
+    .filter((s) => (keyword ? s.name.toLowerCase().includes(keyword) : true))
     .slice(0, LIST_LIMIT_MAX)
     .map((s) => ({
       id: s.id,
@@ -728,8 +737,8 @@ function listSpaces(userId: string, isAdmin: boolean): AgentToolResult {
     }));
   return {
     ok: true,
-    data: { spaces, total: spaces.length },
-    summary: `可访问 ${spaces.length} 个空间`,
+    data: { spaces, total: spaces.length, query: keyword ?? null },
+    summary: keyword ? `名称含「${keyword}」的空间 ${spaces.length} 个` : `可访问 ${spaces.length} 个空间`,
   };
 }
 

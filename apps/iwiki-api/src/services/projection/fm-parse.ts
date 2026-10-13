@@ -107,23 +107,45 @@ function splitFrontmatter(raw: string): { fmText: string | null; body: string } 
 }
 
 /**
- * YAML 子集解析：`key: value` 扁平行（契约字段全是标量，够用）。
- * 数组（tags 等）与嵌套结构落入透传原文——不解析、不破坏。
+ * YAML 子集解析：`key: value` 扁平行（契约字段全是标量）+ **块序列列表**（Obsidian
+ * frontmatter 的 tags 等高频结构，逐项 `- value` 聚合为 JSON 数组字符串透传）。
+ * 其余嵌套结构仍拒绝——不解析、不破坏（规范 §2.2-3）。
  */
 function parseSimpleYaml(file: string, fmText: string): { values: Record<string, string> } | { error: string } {
   const values: Record<string, string> = {};
+  let lastKey: string | null = null;
   for (const line of fmText.split('\n')) {
     if (!line.trim() || line.trim().startsWith('#')) continue;
+    const listItem = /^\s*-\s?(.*)$/.exec(line);
+    if (listItem && lastKey !== null) {
+      const arr = safeJsonArray(values[lastKey]!);
+      arr.push(unquoteScalar(listItem[1]!.trim()));
+      values[lastKey] = JSON.stringify(arr);
+      continue;
+    }
     const m = /^([A-Za-z][\w-]*)\s*:\s*(.*)$/.exec(line);
     if (!m) return { error: `${file}: frontmatter 存在无法解析的行「${line.slice(0, 40)}」（规范 §2.2-3：拒绝部分解析）` };
     const key = m[1]!;
-    let value = m[2]!.trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1);
-    }
-    values[key] = value;
+    values[key] = unquoteScalar(m[2]!.trim());
+    lastKey = key;
   }
   return { values };
+}
+
+function unquoteScalar(value: string): string {
+  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+
+function safeJsonArray(json: string): string[] {
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
 }
 
 /**

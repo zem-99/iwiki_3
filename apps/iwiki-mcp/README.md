@@ -23,6 +23,11 @@
 | `remember_user` | 把用户的长期特性写入独有记忆（静默、跨会话生效；同内容更新不重复） |
 | `recall_user` | 检索用户独有记忆（关键词模糊匹配，不传返回最近列表）；相关记忆已自动注入上下文 |
 | `ask_clarify` | 信息不足时向用户反问 |
+| `publish_note` | 发布笔记到知识库（space_id 或 space_name 二选一；frontmatter 支持 Obsidian tags 列表，往返保形；返回 page_id 与链接；冲突如实报告不覆盖） |
+| `upload_attachment` | 上传附件（≤50MB），返回可直接嵌入的绝对 URL |
+| `export_doc` | 导出单篇 FM 格式（doc_id 或 doc_path「空间名/标题」） |
+| `export_space` | 一键拉取整个空间：全部文档 FM 格式一次返回（Obsidian pull 主通道） |
+| `lookup_glossary` | 查询学院公共词库（术语标准定义与别名） |
 | `ai_ask` | 检索增强一次性问答（无多步过程） |
 
 资源：`iwiki://spaces`、`iwiki://space/{id}/docs`、`iwiki://space/{id}/toc`、`iwiki://doc/{id}`。

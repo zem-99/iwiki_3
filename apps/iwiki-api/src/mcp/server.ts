@@ -21,6 +21,8 @@ import { getUploadDir } from '../services/upload-store.js';
 import { ingestZip } from '../services/projection/ingest.js';
 import { serializePage, type FmPageRow } from '../services/projection/fm.js';
 import { db } from '../db/init.js';
+import { mapSpace, canViewSpace } from '../services/permission.js';
+import { buildSpaceExport } from '../services/projection/export.js';
 import type { ApiTokenScope } from '../services/api-token.js';
 import { pickDefaultModel } from '../services/ai-models.js';
 import { isModelAvailableToUser } from '../services/platform-settings.js';
@@ -51,7 +53,53 @@ const WRITE_TOOLS = new Set<string>([
 ]);
 
 const ASSET_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.pdf', '.mp4', '.mp3', '.zip']);
-const UPLOAD_ATTACHMENT_MAX = 10 * 1024 * 1024;
+const UPLOAD_ATTACHMENT_MAX = 50 * 1024 * 1024;
+/** export_space 单次返回篇数上限：超过提示走 HTTP 整库导出 */
+const EXPORT_SPACE_MAX_DOCS = 200;
+
+/** 对外可见的 API 绝对地址：附件 URL 要能在任意客户端里直接打开 */
+function publicApiBase(): string {
+  return (process.env.PUBLIC_API_URL ?? process.env.PUBLIC_WEB_URL ?? '').replace(/\/+$/, '');
+}
+
+/** 对外可见的 Web 地址：发布结果回给用户一个可点击的页面链接 */
+function publicWebBase(): string {
+  return (process.env.PUBLIC_WEB_URL ?? '').replace(/\/+$/, '');
+}
+
+/** space_id / space_name 二选一解析：名称精确匹配，重名报候选列表 */
+async function resolveSpaceId(
+  userId: string,
+  spaceId: string | undefined,
+  spaceName: string | undefined
+): Promise<{ id: string } | { error: string }> {
+  if (spaceId?.trim()) return { id: spaceId.trim() };
+  const name = spaceName?.trim();
+  if (!name) return { error: '缺少目标空间：请传 space_id 或 space_name（可用 list_spaces 查询）' };
+  const spaces = (db.prepare('SELECT id, name FROM spaces WHERE name = ?').all(name) as { id: string; name: string }[])
+    .filter((row) => canViewSpaceById(row.id, userId));
+  if (!spaces.length) return { error: `找不到名为「${name}」的可访问空间（可用 list_spaces 查询确切名称）` };
+  if (spaces.length > 1) {
+    return { error: `存在 ${spaces.length} 个同名空间，请改用 space_id：${spaces.map((s) => `${s.name}(${s.id})`).join('、')}` };
+  }
+  return { id: spaces[0]!.id };
+}
+
+/** 发布后按标题定位页面 id（ingest report 是人读文本，不含 id） */
+function resolvePublishedPageId(spaceId: string, title: string): string | undefined {
+  const row = db
+    .prepare(
+      `SELECT p.id FROM pages p WHERE p.space_id = ? AND p.title = ? AND p.deleted_at IS NULL
+       ORDER BY p.updated_at DESC LIMIT 1`
+    )
+    .get(spaceId, title) as { id: string } | undefined;
+  return row?.id;
+}
+
+function canViewSpaceById(spaceId: string, viewerId: string): boolean {
+  const row = db.prepare('SELECT * FROM spaces WHERE id = ?').get(spaceId) as Parameters<typeof mapSpace>[0] | undefined;
+  return row ? canViewSpace(mapSpace(row), viewerId) : false;
+}
 
 /** AGENT_TOOLS 的 JSON Schema → zod raw shape（仅覆盖我们 schema 用到的构造，避免两处手写漂移） */
 function jsonSchemaToZodShape(schema: Record<string, unknown> | undefined): z.ZodRawShape {
@@ -211,23 +259,33 @@ export function buildMcpServer(
       'publish_note',
       {
         description:
-          '把一篇带 frontmatter 的 Markdown 文档发布到知识库（Obsidian 笔记的一键开源）。内容含 iwiki-id/iwiki-rev 头时对齐已有文档走三路合并更新（冲突如实报告，不静默覆盖）；[[双链]] 原生支持。',
+          '把一篇带 frontmatter 的 Markdown 文档发布到知识库（Obsidian 笔记的一键开源）。内容含 iwiki-id/iwiki-rev 头时对齐已有文档走三路合并更新（冲突如实报告，不静默覆盖）；[[双链]] 原生支持。目标空间用 space_id 或 space_name（精确名称，如「公共知识库」）二选一。',
         inputSchema: {
           title: z.string().describe('文档标题'),
-          content: z.string().describe('Markdown 正文（可含 --- frontmatter --- 头）'),
-          space_id: z.string().describe('目标空间 id（可用 list_spaces 查询；个人空间亦可）'),
+          content: z.string().describe('Markdown 正文（可含 --- frontmatter --- 头，支持 Obsidian 的 tags 列表）'),
+          space_id: z.string().optional().describe('目标空间 id（与 space_name 二选一；可用 list_spaces 查询）'),
+          space_name: z.string().optional().describe('目标空间名称（与 space_id 二选一，精确匹配）'),
         },
       },
       async (args) => {
+        const spaceId = await resolveSpaceId(userId, args.space_id, args.space_name);
+        if ('error' in spaceId) return toolResult({ ok: false, error: spaceId.error });
         // 单文档包成 zip 走摄取引擎：安全闸/权限/配额/iwiki-id 对齐/三路合并全部复用
         const zip = new AdmZip();
         const fmContent = args.content.startsWith('---\n')
           ? args.content
           : `---\ntype: md\n---\n\n${args.content}`;
         zip.addFile(`${args.title}.md`, Buffer.from(fmContent, 'utf8'));
-        const result = await ingestZip(zip.toBuffer(), args.space_id, userId);
+        const result = await ingestZip(zip.toBuffer(), spaceId.id, userId);
         if (!result.ok) return toolResult({ ok: false, error: result.error });
-        return toolResult({ ok: true, report: result.report });
+        const pageId = resolvePublishedPageId(spaceId.id, args.title);
+        const webBase = publicWebBase();
+        return toolResult({
+          ok: true,
+          report: result.report,
+          page_id: pageId,
+          ...(pageId && webBase ? { url: `${webBase}/space/${spaceId.id}/page/${pageId}` } : {}),
+        });
       }
     );
 
@@ -235,10 +293,10 @@ export function buildMcpServer(
       'upload_attachment',
       {
         description:
-          '上传附件（图片/PDF 等）到平台，返回可嵌入文档的 URL。Obsidian 笔记里的本地图片先传这里，再把返回地址写进文档。',
+          '上传附件（图片/PDF 等，单文件 ≤50MB）到平台，返回可直接嵌入文档的绝对 URL。Obsidian 笔记里的本地图片先传这里，再把返回地址写进文档。',
         inputSchema: {
           filename: z.string().describe('文件名（含扩展名，决定类型白名单校验）'),
-          base64: z.string().describe('文件内容 base64（≤10MB）'),
+          base64: z.string().describe('文件内容 base64（≤50MB）'),
         },
       },
       async (args) => {
@@ -248,7 +306,7 @@ export function buildMcpServer(
         }
         const bytes = Buffer.from(args.base64, 'base64');
         if (!bytes.length || bytes.length > UPLOAD_ATTACHMENT_MAX) {
-          return toolResult({ ok: false, error: '附件为空或超过 10MB 上限' });
+          return toolResult({ ok: false, error: '附件为空或超过 50MB 上限' });
         }
         const stored = `${nanoid(6)}-${args.filename.replace(/[\\/:*?"<>|]/g, '_')}`;
         try {
@@ -256,9 +314,12 @@ export function buildMcpServer(
         } catch {
           return toolResult({ ok: false, error: '附件落盘失败' });
         }
+        const base = publicApiBase();
+        const url = `/api/uploads/files/${encodeURIComponent(stored)}`;
         return toolResult({
           ok: true,
-          url: `/api/uploads/files/${encodeURIComponent(stored)}`,
+          url,
+          ...(base ? { absolute_url: `${base}${url}` } : {}),
           filename: stored,
           size_kb: Math.round(bytes.length / 1024),
         });
@@ -271,21 +332,68 @@ export function buildMcpServer(
     {
       description:
         '导出一篇文档的完整 FM 格式（frontmatter + Markdown + 结构化块），可直接存为 Obsidian 笔记文件。frontmatter 里的 iwiki-id/iwiki-rev 是以后回传同步的凭证。',
-      inputSchema: { doc_id: z.string().describe('文档 id') },
+      inputSchema: {
+        doc_id: z.string().optional().describe('文档 id（与 doc_path 二选一）'),
+        doc_path: z.string().optional().describe('路径「空间名/文档标题」（与 doc_id 二选一；与 read_doc 的 doc_path 同款）'),
+      },
     },
     async (args) => {
+      let docId = args.doc_id;
+      if (!docId && args.doc_path) {
+        // doc_path → 先读（read_doc 的同一套路径解析与可见性过滤）→ 从返回里拿 id
+        const read = await run('read_doc', { doc_path: args.doc_path });
+        if (!read.ok) return toolResult({ ok: false, error: (read.data as { error?: string }).error ?? '无权访问' });
+        docId = (read.data as { doc_id?: string }).doc_id;
+      }
+      if (!docId) return toolResult({ ok: false, error: '缺少 doc_id 或 doc_path' });
       // 读权限：复用共享工具层的可见性过滤
-      const read = await run('read_doc', { doc_id: args.doc_id });
+      const read = await run('read_doc', { doc_id: docId });
       if (!read.ok) return toolResult({ ok: false, error: (read.data as { error?: string }).error ?? '无权访问' });
       const row = db
         .prepare(
           `SELECT id, space_id, parent_id, title, content, page_type, page_config, visibility,
                   updated_at, latest_rev_no, fm_extra FROM pages WHERE id = ?`
         )
-        .get(args.doc_id) as FmPageRow | undefined;
+        .get(docId) as FmPageRow | undefined;
       if (!row) return toolResult({ ok: false, error: '文档不存在' });
       const spaceName = (db.prepare('SELECT name FROM spaces WHERE id = ?').get(row.space_id) as { name: string }).name;
       return toolResult({ ok: true, doc: serializePage(row, spaceName) });
+    }
+  );
+
+  server.registerTool(
+    'export_space',
+    {
+      description:
+        '一键拉取（pull）整个空间：返回空间内全部文档的 FM 格式（含 frontmatter 凭证），可逐篇存为 Obsidian 笔记。空间文档多时优先用它，不要逐篇调 export_doc。',
+      inputSchema: {
+        space_id: z.string().optional().describe('空间 id（与 space_name 二选一）'),
+        space_name: z.string().optional().describe('空间名称（与 space_id 二选一，精确匹配）'),
+      },
+    },
+    async (args) => {
+      const spaceId = await resolveSpaceId(userId, args.space_id, args.space_name);
+      if ('error' in spaceId) return toolResult({ ok: false, error: spaceId.error });
+      const result = buildSpaceExport(spaceId.id, userId);
+      if (!result.ok) return toolResult({ ok: false, error: result.error });
+      const zip = new AdmZip(result.buffer);
+      const docs: { file: string; content: string }[] = [];
+      let truncated = false;
+      for (const entry of zip.getEntries()) {
+        if (entry.isDirectory || !entry.entryName.endsWith('.md')) continue;
+        if (docs.length >= EXPORT_SPACE_MAX_DOCS) {
+          truncated = true;
+          break;
+        }
+        docs.push({ file: entry.entryName, content: zip.readAsText(entry) });
+      }
+      return toolResult({
+        ok: true,
+        space: spaceId.id,
+        total_docs: docs.length,
+        ...(truncated ? { truncated: true, hint: `超过 ${EXPORT_SPACE_MAX_DOCS} 篇截断；整库搬迁请用 HTTP 接口 GET /api/spaces/${spaceId.id}/export` } : {}),
+        docs,
+      });
     }
   );
 
@@ -452,8 +560,8 @@ export function buildMcpServer(
           content: {
             type: 'text' as const,
             text: `把 iWiki 空间「${space}」拉成本地笔记：
-1. list_spaces 找到空间，list_docs 列出文档；
-2. 对用户指定的文档逐篇 export_doc 导出 FM 格式，写入本地 Obsidian 库（frontmatter 保留——里面有 iwiki-id/iwiki-rev，是以后回传同步的凭证）。`,
+1. list_spaces 找到空间（可用 q 按名过滤），export_space 一次性拉全部文档（每篇含 frontmatter 凭证）；
+2. 逐篇写入本地 Obsidian 库（文件名=返回的 file 字段，frontmatter 原样保留——iwiki-id/iwiki-rev 是回传同步的凭证）。`,
           },
         },
       ],
