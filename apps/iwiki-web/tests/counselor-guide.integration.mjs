@@ -82,11 +82,26 @@ test('dormitory answers preserve cohort and leave transfer questions unresolved'
 });
 test('graduation cohorts switch tables and missing doctoral data stays explicit',async()=>{
   const page=await mount('/counselor/abroad');try{
-    assert.equal(page.host.querySelectorAll('tbody tr').length,fixture.topics.find(t=>t.id==='abroad').years[0].rows.length);
+    assert.match(page.host.querySelector('.guide-destinations h2').textContent,/26届/);
+    assert.equal(page.host.querySelector('.guide-year-tabs [aria-pressed=true]').textContent,'26届');
+    const tables=page.host.querySelectorAll('.guide-destinations table');
+    assert.equal(tables.length,2);
+    assert.equal(tables[0].querySelectorAll('tbody tr').length,9);
+    const sum=table=>[...table.querySelectorAll('tbody tr')].reduce((n,row)=>n+Number(row.children[1].textContent),0);
+    assert.equal(sum(tables[0]),17);assert.equal(sum(tables[1]),4);
+    assert.match(tables[0].textContent,/伍斯特理工学院/);
+    assert.match(tables[1].textContent,/香港中文大学（深圳）/);
+    assert.match(page.host.textContent,/未计入上方国（境）外留学 17 人/);
+    assert.ok(page.host.querySelector('a[href="https://ssemarket.cn/new/postdetail/6877"]'));
+    assert.equal(page.host.querySelector('.guide-notice').textContent,'严禁外传到其他学院，仅供本院学生参考');
+    button(page.host,'24届').click();await settle();
+    assert.equal(page.host.querySelectorAll('tbody tr').length,fixture.topics.find(t=>t.id==='abroad').years.find(y=>y.label==='24届').rows.length);
+    assert.equal(page.host.querySelectorAll('.guide-destinations table').length,1);
     button(page.host,'25届').click();await settle();
-    assert.equal(page.host.querySelectorAll('tbody tr').length,fixture.topics.find(t=>t.id==='abroad').years[1].rows.length);
+    assert.equal(page.host.querySelectorAll('tbody tr').length,fixture.topics.find(t=>t.id==='abroad').years.find(y=>y.label==='25届').rows.length);
     assert.match(page.host.querySelector('.guide-table-note').textContent,/不表示没有/);
-    assert.match(page.host.textContent,/学院内部参考/);
+    button(page.host,'26届').click();await settle();
+    assert.equal(page.host.querySelectorAll('.guide-destinations table').length,2);
   }finally{page.stop();}
 });
 test('unknown topic fails gracefully and navigation resets previous search',async()=>{
