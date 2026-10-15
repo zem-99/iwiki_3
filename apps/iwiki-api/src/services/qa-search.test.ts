@@ -12,17 +12,19 @@ const upstream = express();
 upstream.use(express.json());
 let beforeEmbed: (() => void) | undefined;
 const rerankedTexts: string[] = [];
+let embedDelay = 0, activeBatches = 0, maxBatches = 0;
 let failProvider = false, beforeRerank: (() => void) | undefined;
 const embeddedTexts: string[] = [];
-upstream.post('/embeddings', (req, res) => {
+upstream.post('/embeddings', async (req, res) => {
   if (failProvider) { res.status(503).json({ message: 'unavailable' }); return; }
   const texts: string[] = Array.isArray(req.body.input) ? req.body.input : [req.body.input];
   embeddedTexts.push(...texts); beforeEmbed?.(); beforeEmbed = undefined;
+  if (embedDelay && texts.some(text=>text.includes('问题：'))) {activeBatches++;maxBatches=Math.max(maxBatches,activeBatches);await new Promise(r=>setTimeout(r,embedDelay));activeBatches--;}
   res.json({ data: texts.map((text, index) => ({ index, embedding: /喷头|花洒|后勤|报修/.test(text) ? [1, 0, 0] : /青柠|金桔/.test(text) ? [0, 1, 0] : [0, 0, 1] })) });
 });
 upstream.post('/rerank', (req, res) => {
   rerankedTexts.push(...req.body.documents); beforeRerank?.(); beforeRerank = undefined;
-  res.json({ results: req.body.documents.map((text: string, index: number) => ({ index, relevance_score: (req.body.query.includes('青柠') ? text.includes('青柠') : req.body.query.includes('金桔') ? text.includes('金桔') : /喷头|花洒|后勤|报修/.test(text)) ? 0.9 : 0.01 })) });
+  res.json({ results: req.body.documents.map((text: string, index: number) => ({ index, relevance_score: req.body.query.includes('喷头') ? 0.005 : req.body.query.includes('中等相关') ? (/花洒|报修/.test(text) ? 0.16 : 0.01) : (req.body.query.includes('青柠') ? text.includes('青柠') : req.body.query.includes('金桔') ? text.includes('金桔') : /喷头|花洒|后勤|报修/.test(text)) ? 0.9 : 0.01 })) });
 });
 const provider = upstream.listen(0, '127.0.0.1');
 await new Promise<void>(resolve => provider.once('listening', resolve));
@@ -146,6 +148,15 @@ test('search validates authentication and the existing filter contract', async (
   assert.equal((await search('')).status, 400);
 });
 
+test('keyword fallback preserves exact original terms when campus synonyms are expanded', async () => {
+  comment.run('original-word','public',null,'喷头堵了怎么办','question');
+  try {
+    const result = await search('喷头');
+    assert.equal(result.body.search.mode, 'keyword');
+    assert.ok(result.body.questions.some((q: any) => q.id === 'original-word'));
+  } finally { db.prepare("DELETE FROM page_comments WHERE id='original-word'").run(); }
+});
+
 
 test('theme/status filtering and per-question candidates prevent long threads from starving other matches', async () => {
   comment.run('zz-crowd','public',null,'宿舍花洒报修集中讨论','question');
@@ -177,4 +188,19 @@ test('access revoked during embedding cannot send the old content to the later r
     beforeEmbed=undefined; clearSiliconFlowApiKey();
     db.prepare("UPDATE pages SET visibility='public' WHERE id='public'").run();
   }
+});
+
+
+test('moderate relevant matches survive QA calibration without accepting unrelated candidates',async()=>{
+ setSiliconFlowApiKey('test-only-provider-key',null);
+ try{const result=await search('花洒中等相关');assert.ok(result.body.questions.length>0);assert.ok(result.body.questions.every((q:any)=>q.classification?.group==='repair'));}
+ finally{clearSiliconFlowApiKey();}
+});
+
+test('cold indexing limits concurrent provider batches while preserving semantic results',async()=>{
+ for(let i=0;i<75;i++)comment.run('cold-'+i,'public',null,'校园数据并发示例 '+i,'question');
+ db.prepare('DELETE FROM qa_rag_embeddings').run();
+ setSiliconFlowApiKey('test-only-provider-key',null);embedDelay=30;maxBatches=0;
+ try{const result=await search('花洒冷启动检索');assert.equal(result.body.search.mode,'hybrid');assert.ok(result.body.total>0);assert.ok(maxBatches<=2,'cold indexing must not burst all provider batches');}
+ finally{embedDelay=0;clearSiliconFlowApiKey();db.prepare("DELETE FROM page_comments WHERE id LIKE 'cold-%'").run();}
 });
