@@ -91,6 +91,16 @@ function closePicker() {
   candidates.value = [];
 }
 
+/** 下方放不下菜单时向上翻（评论框常贴视口底部，固定下弹会整块落到屏幕外） */
+const dropUp = ref(false);
+function updateDropDirection() {
+  const el = root.value;
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const need = 264; // 菜单 max-height 16rem + 间距
+  dropUp.value = r.bottom + need > window.innerHeight && r.top > need;
+}
+
 async function runSearch(query: string) {
   const seq = ++searchSeq;
   searching.value = true;
@@ -126,6 +136,7 @@ function onInput(event: Event) {
   }
   triggerRange.value = { start: trigger.start, end: trigger.end };
   open.value = true;
+  updateDropDirection();
   if (searchTimer) clearTimeout(searchTimer);
   const query = trigger.query;
   searchTimer = setTimeout(() => void runSearch(query), 160);
@@ -198,7 +209,7 @@ onBeforeUnmount(() => {
       :rows="props.rows"
       :disabled="props.disabled"
     />
-    <div v-if="open" class="mention-field__menu iwiki-surface">
+    <div v-if="open" class="mention-field__menu iwiki-surface" :class="{ 'mention-field__menu--up': dropUp }">
       <p class="mention-field__title">
         {{ searching ? '搜索成员中…' : '选择要提及的成员' }}
       </p>
@@ -262,5 +273,14 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .mention-field__item.is-active { background: var(--iwiki-primary-soft, #eef2ff); }
+.mention-field__menu--up {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 0.25rem;
+}
+@media (hover: none) and (pointer: coarse) {
+  .mention-field__item { min-height: 2.25rem; }
+}
 .mention-field__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

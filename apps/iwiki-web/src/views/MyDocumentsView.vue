@@ -574,5 +574,16 @@ onBeforeUnmount(() => {
   .my-docs__mode, .my-docs__time { display: none; }
 }
 
-@media(max-width:640px){.my-docs__fav-row{flex-wrap:wrap;gap:4px}.my-docs__fav-main{min-width:0;flex:1 1 70%}.my-docs__recent-card{position:relative;padding-right:48px}.my-docs__recent-card .touch-action-button{position:absolute;right:2px;top:4px}.my-docs__row{cursor:pointer}.my-docs__row-main{min-width:0}.my-docs__row .touch-action-button{margin-left:auto}.my-docs__fav-btn{min-height:44px}}
+@media(max-width:640px){
+  /* 收藏行触屏多出 ⋯ 按钮成 4 个子元素，grid 三列装不下：改 flex 显式两行——标题整行、按钮一行 */
+  .my-docs__fav-row{display:flex;flex-wrap:wrap;align-items:center;gap:0.375rem}
+  .my-docs__fav-main{min-width:0;flex:1 1 100%}
+  .my-docs__recent-card{position:relative;padding-right:48px}
+  .my-docs__recent-card .touch-action-button{position:absolute;right:2px;top:4px}
+  .my-docs__row{cursor:pointer}
+  .my-docs__row-main{min-width:0}
+  .my-docs__row .touch-action-button{margin-left:auto}
+  .my-docs__fav-btn{min-height:44px}
+  .my-docs__inner{padding-left:1rem;padding-right:1rem}
+}
 </style>

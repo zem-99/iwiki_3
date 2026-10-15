@@ -513,4 +513,22 @@ async function onRollback() {
   color: #dc2626;
   font-size: 0.8rem;
 }
+
+/* 手机端：左右分栏改为「列表在上、详情在下」，240px 左栏会把详情挤到不可读 */
+@media (max-width: 640px) {
+  .phist {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+  }
+  .phist__list {
+    max-height: 9rem;
+    border-right: none;
+    border-bottom: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+    padding-right: 0;
+    padding-bottom: 0.625rem;
+  }
+  .phist__detail-head { flex-wrap: wrap; }
+  .phist__rollback { min-height: 2.25rem; }
+}
 </style>

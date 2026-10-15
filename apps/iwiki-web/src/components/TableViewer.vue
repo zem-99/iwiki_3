@@ -134,6 +134,9 @@ function columnLabel(index: number): string {
   background: var(--iwiki-primary-soft, #e6ecff); border-color: var(--iwiki-primary);
   color: var(--iwiki-primary); font-weight: 600;
 }
+@media (hover: none) and (pointer: coarse) {
+  .table-viewer__sheets button { padding: .45rem .65rem; min-height: 2.25rem; }
+}
 .table-viewer__note { color: var(--iwiki-muted-fg, #6b7280); font-size: .72rem; }
 .table-viewer__hint { color: var(--iwiki-muted-fg, #6b7280); margin: 0; font-size: .85rem; }
 .table-viewer pre { white-space: pre-wrap; overflow-wrap: anywhere; }

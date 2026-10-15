@@ -168,7 +168,7 @@ onMounted(() => {
 <style scoped>
 .ai-page {
   display: flex;
-  height: 100vh;
+  height: 100dvh; /* dvh：iOS 地址栏伸缩时不留缝/不遮挡 */
   background: var(--iwiki-bg, #fff);
   color: var(--iwiki-fg);
 }
@@ -376,6 +376,10 @@ onMounted(() => {
 }
 .ai-page__session:hover .ai-page__session-del {
   display: inline-flex;
+}
+/* 触屏无 hover（720-900 触屏设备侧栏可见）：删除按钮常显 */
+@media (hover: none) {
+  .ai-page__session-del { display: inline-flex; }
 }
 .ai-page__session-del:hover {
   background: var(--iwiki-muted, #eef0f3);

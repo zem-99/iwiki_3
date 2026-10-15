@@ -8,6 +8,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { useIsTouch } from '@sse/ui';
 import { api } from '@/services/api';
 import type { PageAnnotation, PageComment } from '@/types/comment';
 import CommentItem from '@/components/CommentItem.vue';
@@ -441,9 +442,11 @@ watch(
 const pendingBoxRef = ref<HTMLElement | null>(null);
 const pendingText = ref('');
 const pendingType = ref<'comment' | 'question'>('comment');
+const isTouch = useIsTouch();
 /**
  * 输入卡唤起（新开）或换锚点（连续按页评论）：新开清空草稿；
  * 滚动到卡片保证可见（页级锚点坐标可能在列表滚动范围外），然后聚焦输入框。
+ * 触屏不自动聚焦——软键盘弹出会压缩视口，把刚滚到中间的输入卡重新顶出屏幕。
  */
 watch(
   () => [props.pendingTop, props.pendingQuote] as const,
@@ -453,7 +456,7 @@ watch(
     void nextTick(() => {
       const box = pendingBoxRef.value;
       if (box) scrollCardIntoView(box, 'center');
-      pendingBoxRef.value?.querySelector('textarea')?.focus();
+      if (!isTouch.value) pendingBoxRef.value?.querySelector('textarea')?.focus();
     });
   }
 );
@@ -822,6 +825,13 @@ defineExpose({ reload: load, focusComment, count });
   cursor: pointer;
 }
 .cmt-side__group-toggle:hover { border-color: var(--iwiki-primary-border); color: var(--iwiki-primary); }
+
+/* 触屏：手机端评论抽屉里的小按钮统一提到可用触点 */
+@media (hover: none) and (pointer: coarse) {
+  .cmt-side__limit-btn { padding: 0.35rem 0.65rem; font-size: 0.75rem; }
+  .cmt-side__group-toggle { padding: 0.35rem 0.7rem; font-size: 0.75rem; }
+  .cmt-side__pending-btn { width: 2.25rem; height: 2.25rem; font-size: 0.95rem; }
+}
 
 /* 待提交输入卡（✅/❌） */
 .cmt-side__pending {

@@ -153,6 +153,11 @@ watch(
   color: var(--iwiki-fg);
   background: var(--iwiki-muted);
 }
+/* 触屏：折叠钮与大纲项提到可用触点 */
+@media (hover: none) and (pointer: coarse) {
+  .doc-outline__collapse { width: 2rem; height: 2rem; }
+  .doc-outline__item { padding-top: 0.4rem; padding-bottom: 0.4rem; }
+}
 .doc-outline__item--l2 { padding-left: 1.15rem; }
 .doc-outline__item--l3 { padding-left: 1.8rem; }
 .doc-outline__item--active,

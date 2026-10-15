@@ -1,4 +1,4 @@
-import { setToken, clearToken, getToken } from '@/services/api';
+import { setToken, clearToken, getToken } from '@/services/auth-token';
 
 const USER_KEY = 'iwiki-session-user';
 

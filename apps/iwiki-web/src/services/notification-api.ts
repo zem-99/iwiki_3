@@ -1,5 +1,5 @@
 import { apiUrl } from '@/config/api-base';
-import { getToken } from './api';
+import { getToken } from './auth-token';
 import type {
   Notification,
   NotificationFilters,

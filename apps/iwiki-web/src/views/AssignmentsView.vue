@@ -774,7 +774,7 @@ onMounted(async () => {
   font-variant-numeric: tabular-nums;
 }
 .asg__filter--on .asg__filter-count { color: inherit; }
-.asg__tools { display: flex; gap: 0.5rem; }
+.asg__tools { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .asg__search, .asg__sort {
   padding: 0.35rem 0.6rem;
   border: 1px solid var(--iwiki-border-subtle);
@@ -784,7 +784,7 @@ onMounted(async () => {
   font-size: 0.75rem;
   color: var(--iwiki-fg);
 }
-.asg__search { width: 15rem; }
+.asg__search { width: 15rem; max-width: 100%; }
 
 /* 卡片网格：自适应列数，撑满宽度 */
 .asg__grid {

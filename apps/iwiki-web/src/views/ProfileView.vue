@@ -895,16 +895,17 @@ onBeforeUnmount(() => {
   gap: 0.375rem;
   margin-bottom: 1rem;
 }
+/*
+ * tab 条：允许换行（chips 式）。桌面宽度放得下自然单行；手机上换行铺开，
+ * 七个入口全部可见——横滑 + 隐藏滚动条曾让「外观设置/MCP 接入」完全不可发现。
+ */
 .profile-tabs {
   display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-wrap: wrap;
   gap: 0.25rem;
   padding: 0.375rem;
   margin-bottom: 1rem;
 }
-.profile-tabs::-webkit-scrollbar { display: none; }
 .my-docs__section-head {
   display: flex;
   align-items: center;
@@ -1066,6 +1067,7 @@ onBeforeUnmount(() => {
 }
 .profile-doc:last-child { border-bottom: none; }
 .profile-doc:hover { background: var(--iwiki-muted); }
+.profile-doc:active { background: var(--iwiki-muted); }
 .profile-doc:hover .profile-doc__arrow {
   opacity: 1;
   transform: translateX(2px);
@@ -1097,6 +1099,10 @@ onBeforeUnmount(() => {
   opacity: 0;
   transition: opacity var(--iwiki-duration) var(--iwiki-ease),
               transform var(--iwiki-duration) var(--iwiki-ease);
+}
+/* 触屏无 hover：箭头常显，保留「可点进」的视觉提示 */
+@media (hover: none) {
+  .profile-doc__arrow { opacity: 1; }
 }
 /* ---- 外观：字体偏好 ---- */
 .profile-appearance { padding: 1rem 1.125rem; }
@@ -1291,5 +1297,23 @@ onBeforeUnmount(() => {
 .profile-tokens__usage-warn {
   margin: 0.35rem 0 0;
   color: #b45309;
+}
+/* ---- 手机端（≤640）---- */
+@media (max-width: 640px) {
+  .profile-head { gap: 0.5rem; padding: 0.75rem 0.875rem; }
+  .profile-head__name { font-size: 1rem; }
+  .profile-head__email {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .profile-tab { min-height: 2.25rem; }
+  .profile-tokens__form { flex-wrap: wrap; }
+  .profile-tokens__input { flex: 1 1 100%; }
+  .profile-tokens__scope { flex: 1; min-width: 0; }
+  .profile-access__item { flex-direction: column; gap: 0.625rem; }
+  .profile-access__actions { width: 100%; }
+  .profile-cw__head { flex-wrap: wrap; }
+  .profile-cw__actions { flex-wrap: wrap; }
 }
 </style>

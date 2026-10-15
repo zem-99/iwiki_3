@@ -307,7 +307,7 @@ onMounted(load);
 }
 .mya__filter-count { font-size: 0.6875rem; color: var(--iwiki-muted-fg); font-variant-numeric: tabular-nums; }
 .mya__filter--on .mya__filter-count { color: inherit; }
-.mya__tools { display: flex; gap: 0.5rem; }
+.mya__tools { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .mya__search, .mya__sort {
   padding: 0.35rem 0.6rem;
   border: 1px solid var(--iwiki-border-subtle);
@@ -317,7 +317,7 @@ onMounted(load);
   font-size: 0.75rem;
   color: var(--iwiki-fg);
 }
-.mya__search { width: 15rem; }
+.mya__search { width: 15rem; max-width: 100%; }
 
 .mya__grid {
   display: grid;

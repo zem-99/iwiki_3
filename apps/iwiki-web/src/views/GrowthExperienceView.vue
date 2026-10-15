@@ -172,4 +172,5 @@ function topicLabel(page: WikiPage) {
 .featured-empty span { max-width: 28rem; color: var(--iwiki-muted-fg); font-size: 12px; line-height: 1.8; }
 .experience-view :focus-visible { outline: 2px solid var(--iwiki-primary); outline-offset: 3px; }
 @media(max-width:680px) { .experience-view__inner { padding: 1.25rem 1rem 2rem; } .featured-list button { padding: 0.75rem 0.875rem; } .featured-list__target { font-size: 0; } .featured-list__target span { font-size: 18px; } }
+@media (hover: none) and (pointer: coarse) { .featured-filters button { padding: 9px 12px; min-height: 2.25rem; } }
 </style>

@@ -546,6 +546,12 @@ const showNotificationToast = (notification: Notification) => {
   padding: 4px 0;
 }
 
+/* 触屏：文字按钮与审批按钮提到可用触点（审批是关键操作） */
+@media (hover: none) and (pointer: coarse) {
+  .btn-text { padding: 8px 4px; }
+  .notification-actions button { padding: 10px; min-height: 2.25rem; }
+}
+
 .btn-text.danger {
   color: #ff4d4f;
 }

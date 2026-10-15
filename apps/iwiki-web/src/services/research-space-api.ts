@@ -1,5 +1,5 @@
 import { apiUrl } from '@/config/api-base';
-import { getToken } from '@/services/api';
+import { getToken } from '@/services/auth-token';
 import type {
   ActivityDto,
   ActivityListQuery,

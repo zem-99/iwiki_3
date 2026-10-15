@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import type { TreeNode } from '@sse/ui';
-import { api, getToken } from '@/services/api';
+import { api } from '@/services/api';
+import { getToken } from '@/services/auth-token';
 import { MARKDOWN_TEMPLATES } from '@/constants/markdown-templates';
 import {
   canViewSpace as canViewSpaceImpl,

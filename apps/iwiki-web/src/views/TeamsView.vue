@@ -904,4 +904,10 @@ onMounted(async () => {
 .teams-notice{color:#1a7f45;font-size:.8125rem}
 .teams-empty{display:grid;place-items:center;color:var(--iwiki-fg-secondary);min-height:320px;text-align:center}
 @media(max-width:820px){.teams-layout{grid-template-columns:1fr}.teams-row{align-items:stretch}.teams-table__row{flex-direction:column;align-items:flex-start}}
+/* 手机端：tab 条与标题按钮区换行铺开——四个 tab 在 375px 会溢出视口（用户组是底部 TabBar 主入口） */
+@media(max-width:640px){
+  .teams-tabs{flex-wrap:wrap;row-gap:0}
+  .teams-tabs button{min-height:2.25rem}
+  .team-title-actions{flex-wrap:wrap}
+}
 </style>

@@ -155,8 +155,8 @@ onBeforeUnmount(() => viewportObserver?.disconnect());
 const filterValues = ref<Record<number, string[]>>({});
 const filterOpenColumn = ref<number | null>(null);
 const filterDraft = ref<string[]>([]);
-/** 面板横向位置（跟随被点击的列表头） */
-const filterLeft = ref(0);
+/** 面板视口坐标（fixed 定位，贴在被点击的列表头下方） */
+const filterPos = ref({ left: 16, top: 80 });
 
 const filteredColumns = computed(() =>
   Object.entries(filterValues.value)
@@ -226,7 +226,14 @@ function scheduleWindowUpdate() {
   });
 }
 
-function onGridScroll() {
+function onGridScroll(e?: Event) {
+  // 筛选面板固定在视口坐标上，网格一滚就与表头脱开——直接关闭（面板内部的滚动除外）
+  if (
+    filterOpenColumn.value !== null &&
+    !(e?.target instanceof Element && e.target.closest('.table-editor__filter'))
+  ) {
+    filterOpenColumn.value = null;
+  }
   scheduleWindowUpdate();
 }
 
@@ -279,9 +286,15 @@ function openFilter(column: number, event?: MouseEvent) {
   filterOpenColumn.value = column;
   const current = filterValues.value[column];
   filterDraft.value = current ? [...current] : distinctValues(column);
-  // 面板贴在被点的那一列表头下面，而不是永远钉在左上角
+  // 面板 fixed 定位（视口坐标）贴在表头下：sticky 列头滚动后仍对得上，
+  // 且 Teleport 出 contain:paint 容器后不再被裁切
   const head = (event?.currentTarget as HTMLElement | undefined)?.closest('th');
-  filterLeft.value = Math.max(0, head?.offsetLeft ?? 0);
+  const r = head?.getBoundingClientRect();
+  const panelWidth = Math.min(288, window.innerWidth - 16);
+  filterPos.value = {
+    left: r ? Math.min(Math.max(8, r.left), window.innerWidth - panelWidth - 8) : 16,
+    top: r ? Math.min(r.bottom + 4, Math.max(8, window.innerHeight - 260)) : 80,
+  };
 }
 
 function applyFilter() {
@@ -646,38 +659,41 @@ function paste(event: ClipboardEvent, row: number, column: number) {
           </tbody>
         </table>
 
-        <!-- 列筛选面板：勾选要显示的取值 -->
-        <div
-          v-if="filterOpenColumn !== null"
-          class="table-editor__filter"
-          role="dialog"
-          aria-label="筛选"
-          :style="{ left: `${filterLeft}px` }"
-        >
-          <p class="table-editor__filter-title">{{ columnLabel(filterOpenColumn) }} 列筛选</p>
-          <div class="table-editor__filter-sort">
-            <button type="button" @click="sort(filterOpenColumn, false)">↑ 升序</button>
-            <button type="button" @click="sort(filterOpenColumn, true)">↓ 降序</button>
+        <!-- 列筛选面板：勾选要显示的取值。Teleport 到 body——容器 contain:paint 会裁切
+             fixed 子元素，留在滚动容器里会出现「滚动后找不到面板/被裁半边」 -->
+        <Teleport to="body">
+          <div
+            v-if="filterOpenColumn !== null"
+            class="table-editor__filter"
+            role="dialog"
+            aria-label="筛选"
+            :style="{ left: `${filterPos.left}px`, top: `${filterPos.top}px` }"
+          >
+            <p class="table-editor__filter-title">{{ columnLabel(filterOpenColumn) }} 列筛选</p>
+            <div class="table-editor__filter-sort">
+              <button type="button" @click="sort(filterOpenColumn, false)">↑ 升序</button>
+              <button type="button" @click="sort(filterOpenColumn, true)">↓ 降序</button>
+            </div>
+            <div class="table-editor__filter-list">
+              <label v-for="value in distinctValues(filterOpenColumn)" :key="value" class="table-editor__filter-item">
+                <input
+                  type="checkbox"
+                  :checked="filterDraft.includes(value)"
+                  @change="toggleFilterValue(value)"
+                />
+                <span>{{ value }}</span>
+              </label>
+              <p v-if="!distinctValues(filterOpenColumn).length" class="table-editor__filter-empty">该列暂无可筛选的内容</p>
+            </div>
+            <div class="table-editor__filter-actions">
+              <button type="button" @click="filterDraft = distinctValues(filterOpenColumn!)">全选</button>
+              <button type="button" @click="filterDraft = []">全不选</button>
+              <button type="button" class="table-editor__primary-sm" @click="applyFilter">确定</button>
+              <button type="button" @click="clearFilter(filterOpenColumn!)">清除筛选</button>
+              <button type="button" @click="filterOpenColumn = null">取消</button>
+            </div>
           </div>
-          <div class="table-editor__filter-list">
-            <label v-for="value in distinctValues(filterOpenColumn)" :key="value" class="table-editor__filter-item">
-              <input
-                type="checkbox"
-                :checked="filterDraft.includes(value)"
-                @change="toggleFilterValue(value)"
-              />
-              <span>{{ value }}</span>
-            </label>
-            <p v-if="!distinctValues(filterOpenColumn).length" class="table-editor__filter-empty">该列暂无可筛选的内容</p>
-          </div>
-          <div class="table-editor__filter-actions">
-            <button type="button" @click="filterDraft = distinctValues(filterOpenColumn!)">全选</button>
-            <button type="button" @click="filterDraft = []">全不选</button>
-            <button type="button" class="table-editor__primary-sm" @click="applyFilter">确定</button>
-            <button type="button" @click="clearFilter(filterOpenColumn!)">清除筛选</button>
-            <button type="button" @click="filterOpenColumn = null">取消</button>
-          </div>
-        </div>
+        </Teleport>
       </div>
 
       <div class="table-editor__sheets" aria-label="工作表">
@@ -774,11 +790,11 @@ function paste(event: ClipboardEvent, row: number, column: number) {
 /* 表头筛选按钮与拖动把手 */
 .table-editor__filter-btn {
   position: absolute !important; right: .9rem; top: 50%; transform: translateY(-50%);
-  padding: 0 .1rem !important; border: 0 !important; background: none !important;
-  color: var(--iwiki-muted-fg) !important; font-size: .62rem !important; line-height: 1;
+  padding: .3rem .25rem !important; border: 0 !important; background: none !important;
+  color: var(--iwiki-muted-fg) !important; font-size: .78rem !important; line-height: 1;
 }
 .table-editor__filter-btn--on { color: var(--iwiki-primary) !important; font-weight: 700; }
-.table-editor__col-grip, .table-editor__row-grip { position: absolute; z-index: 4; }
+.table-editor__col-grip, .table-editor__row-grip { position: absolute; z-index: 4; touch-action: none; }
 .table-editor__col-grip { top: 0; right: -3px; width: 7px; height: 100%; cursor: col-resize; }
 .table-editor__row-grip { left: 0; bottom: -3px; width: 100%; height: 7px; cursor: row-resize; }
 .table-editor__col-grip:hover, .table-editor__row-grip:hover { background: color-mix(in srgb, var(--iwiki-primary) 45%, transparent); }
@@ -795,12 +811,12 @@ function paste(event: ClipboardEvent, row: number, column: number) {
 }
 .table-editor__cell textarea:focus { outline: none; background: #fff; }
 
-/* 列筛选面板 */
+/* 列筛选面板（Teleport 到 body，fixed 视口坐标，见 openFilter） */
 .table-editor__filter {
-  position: absolute; z-index: 6; min-width: 12rem; max-width: 18rem;
+  position: fixed; z-index: 80; width: max-content; min-width: 12rem; max-width: min(18rem, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px); overflow: auto;
   padding: .5rem; border: 1px solid var(--iwiki-border-subtle, #e5e7eb); border-radius: 6px;
   background: #fff; box-shadow: 0 8px 24px rgb(15 23 42 / 12%);
-  left: 3rem; top: 2rem;
 }
 .table-editor__filter-title { margin: 0 0 .4rem; font-size: .75rem; color: var(--iwiki-muted-fg); }
 /* 排序放在筛选面板里，和表格软件的「筛选 → 排序」一致 */
@@ -812,6 +828,11 @@ function paste(event: ClipboardEvent, row: number, column: number) {
 .table-editor__filter-empty { margin: .2rem; color: var(--iwiki-muted-fg); font-size: .78rem; }
 .table-editor__filter-actions { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .45rem; }
 .table-editor__primary-sm { border-color: var(--iwiki-primary) !important; background: var(--iwiki-primary) !important; color: #fff !important; }
+/* 触屏：筛选面板里的操作按钮提到可用触点 */
+@media (hover: none) and (pointer: coarse) {
+  .table-editor__filter-sort button,
+  .table-editor__filter-actions button { min-height: 2.25rem; }
+}
 
 .table-editor__tab { border-radius: 4px 4px 0 0; font-size: .78rem; }
 .table-editor__tab[aria-pressed="true"] {

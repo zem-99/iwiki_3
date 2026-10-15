@@ -707,6 +707,12 @@ const getNotificationIcon = (type: string) => {
   cursor: not-allowed;
 }
 
+/* 触屏：审批/已读按钮提到可用触点 */
+@media (hover: none) and (pointer: coarse) {
+  .access-btn,
+  .mark-read-btn { padding: 10px 14px; min-height: 2.25rem; }
+}
+
 .mark-read-btn {
   background: var(--iwiki-success);
   color: white;

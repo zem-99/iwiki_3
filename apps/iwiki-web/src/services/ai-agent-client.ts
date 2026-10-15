@@ -1,5 +1,6 @@
 import { apiUrl } from '@/config/api-base';
-import { ApiError, getToken } from './api';
+import { ApiError } from './api';
+import { getToken } from './auth-token';
 import { consumeAgentStream } from './agent-stream-transport';
 
 /** 与后端 services/agent/loop.ts 的 AgentSseEvent 对应 */

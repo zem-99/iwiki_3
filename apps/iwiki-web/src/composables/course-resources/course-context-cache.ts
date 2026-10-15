@@ -1,4 +1,5 @@
-import { api, getToken } from '@/services/api';
+import { api } from '@/services/api';
+import { getToken } from '@/services/auth-token';
 import type { CourseContext } from '@/types/course-resources';
 
 /**

@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { getAppBasePath } from '@/config/app-base';
-import { getToken } from '@/services/api';
+import { getToken } from '@/services/auth-token';
 import { HOME_PATH } from '@/constants/home-sections';
 import { redirectLegacyGrowth } from '@/utils/growth-home';
 import { registerCourseDocumentViewLoader } from '@/utils/document-prefetch';

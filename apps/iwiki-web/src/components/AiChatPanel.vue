@@ -11,7 +11,8 @@ import {
   type AiMountMode,
 } from '@/stores/ai-home-chat';
 import { askRagStream, type AskRagOptions, type RagMessage } from '@/services/ai-rag';
-import { api, getToken } from '@/services/api';
+import { api } from '@/services/api';
+import { getToken } from '@/services/auth-token';
 import { useUserAvatar } from '@/composables/useUserAvatar';
 import ToolCallCard from './ai/ToolCallCard.vue';
 import AiUsageBar from './ai/AiUsageBar.vue';

@@ -244,6 +244,15 @@ onBeforeUnmount(() => document.removeEventListener('click', onClickOutside));
   cursor: pointer;
   flex-shrink: 0;
 }
+/* 触屏：× 只有 16px 见方，扩出可命中的触区 */
+@media (hover: none) and (pointer: coarse) {
+  .team-grant__remove {
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    font-size: 1rem;
+  }
+}
 .team-grant__remove:hover {
   color: var(--iwiki-fg, #111827);
 }

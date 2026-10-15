@@ -193,6 +193,9 @@ const repliesOf = (id: string) => props.repliesByParent.get(id) ?? [];
   cursor: pointer;
 }
 .cmt-anchor__toggle:hover { border-color: var(--iwiki-primary-border); color: var(--iwiki-primary); }
+@media (hover: none) and (pointer: coarse) {
+  .cmt-anchor__toggle { padding: 0.35rem 0.7rem; font-size: 0.75rem; }
+}
 .cmt-anchor__rest {
   margin-top: 0.4rem;
   padding-top: 0.3rem;
