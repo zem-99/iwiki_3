@@ -68,7 +68,36 @@ test('QA uses package directories and topic/group clicks update shareable filter
   button(page.host,'全部问题').click();await settle();
   button(page.host,'全部主题').click();await settle();
   assert.equal(page.router.currentRoute.value.query.theme,undefined);assert.equal(page.router.currentRoute.value.query.group,undefined);
-  assert.equal(page.host.querySelectorAll('.qa-question').length,3);
+  assert.equal(page.host.querySelectorAll('.qa-question').length,0);
+  assert.ok(page.host.querySelector('.qa-ask'));
+ }finally{page.stop();}
+});
+
+test('QA package home is search-first and moves raw questions into filtered results',async()=>{
+ const page=await mountQa('/qa',{total:183});
+ try{
+  assert.ok(page.host.querySelector('.qa-ask'));
+  assert.match(page.host.querySelector('.qa-ask')!.textContent!,/183 条历史问答/);
+  assert.equal(page.host.querySelectorAll('.qa-domain').length,4);
+  assert.equal(page.host.querySelectorAll('.qa-scene').length,4);
+  assert.equal(page.host.querySelectorAll('.qa-question').length,0);
+  button(page.host,'学业发展').click();await settle();
+  assert.ok(page.host.querySelector('.qa-results-layout'));
+  assert.ok(page.host.querySelector('.qa-filter'));
+  const question=page.host.querySelector('.qa-question');assert.ok(question);
+  assert.equal(question.querySelector('a')?.getAttribute('href'),'/space/public/page/public');
+ }finally{page.stop();}
+});
+
+test('QA navigation resets stale result filters when opening the directory or all questions',async()=>{
+ const page=await mountQa('/qa?view=all&theme=study&group=gpa&status=answered&offset=20&q=绩点');
+ try{
+  button(page.host,'返回问答目录').click();await settle();
+  assert.deepEqual(page.router.currentRoute.value.query,{});
+  await page.router.push('/qa?theme=study&group=gpa&status=open&q=绩点');await settle();
+  const allQuestions=page.host.querySelector('.qa-page-heading .qa-link') as unknown as HTMLButtonElement;
+  allQuestions.click();await settle();
+  assert.deepEqual(page.router.currentRoute.value.query,{view:'all'});
  }finally{page.stop();}
 });
 
@@ -87,7 +116,7 @@ test('QA deep links restore taxonomy, searches keep it and guide details retain 
 });
 
 test('QA rapid search cancellation leaves pagination usable',async()=>{
- const page=await mountQa('/qa',{total:21});
+ const page=await mountQa('/qa?view=all',{total:21});
  try{
   const input=page.host.querySelector('input[aria-label="搜索问题"]') as unknown as HTMLInputElement;
   input.value='临时输入';input.dispatchEvent(new Event('input',{bubbles:true}));await nextTick();
