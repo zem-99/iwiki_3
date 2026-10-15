@@ -28,11 +28,11 @@ const bundle=await build({
 const {default:View,api}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 const base={source:'page',quote:'',title:'学习与校园经验',href:'/space/public/page/public',authorName:'同学',createdAt:'2026-04-21',replies:[],pageId:'public',classification:undefined as {theme:string;group:string}|undefined};
 const records=[
- {...base,id:'gpa-1',content:'课程绩点怎么计算',classification:{theme:'study',group:'gpa'},replyCount:1,replies:[{id:'reply-1',userName:'学长',content:'按课程学分加权。'}]},
- {...base,id:'repair-1',content:'宿舍门坏了怎么报修',classification:{theme:'campus',group:'repair'},replyCount:0},
+ {...base,id:'gpa-1',pageId:'gpa-page',content:'课程绩点怎么计算',classification:{theme:'study',group:'gpa'},replyCount:1,replies:[{id:'reply-1',userName:'学长',content:'按课程学分加权。'}]},
+ {...base,id:'repair-1',pageId:'repair-page',content:'宿舍门坏了怎么报修',classification:{theme:'campus',group:'repair'},replyCount:1,replies:[{id:'reply-2',userName:'同学',content:'向宿管报修。'}]},
  {...base,id:'new-1',content:'新同学刚提出的问题',replyCount:0},
 ];
-async function mountQa(path='/qa',overrides:{total?:number}={}){
+async function mountQa(path='/qa',overrides:{total?:number;recentPageIds?:string[]}={}){
  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/qa',component:View},{path:'/home',component:{render:()=>null}},{path:'/space/:space/page/:page',component:{render:()=>null}}]});
  await router.push(path);
  api.getQaQuestions=async(options:any={})=>{
@@ -43,6 +43,7 @@ async function mountQa(path='/qa',overrides:{total?:number}={}){
    guides:(!options.theme||options.theme==='campus')?[{...QA_CURATION.guides[0],sources:[{id:'repair-1',title:'宿舍门坏了怎么报修',href:'/space/public/page/public?comment=repair-1'}]}]:[],
   };
  };
+ api.getRecentRead=async()=>({records:(overrides.recentPageIds??[]).map(pageId=>({record:{pageId}}))} as any);
  const host=dom.document.createElement('div');dom.document.body.append(host);const app=createApp(View);app.use(router);app.mount(host as unknown as Element);
  await settle();return {host,router,stop(){app.unmount();host.remove();}};
 }
@@ -68,7 +69,48 @@ test('QA uses package directories and topic/group clicks update shareable filter
   button(page.host,'全部问题').click();await settle();
   button(page.host,'全部主题').click();await settle();
   assert.equal(page.router.currentRoute.value.query.theme,undefined);assert.equal(page.router.currentRoute.value.query.group,undefined);
-  assert.equal(page.host.querySelectorAll('.qa-question').length,3);
+  assert.equal(page.host.querySelectorAll('.qa-question').length,0);
+  assert.ok(page.host.querySelector('.qa-ask'));
+ }finally{page.stop();}
+});
+
+test('QA package home is search-first and moves raw questions into filtered results',async()=>{
+ const page=await mountQa('/qa',{total:183});
+ try{
+  assert.ok(page.host.querySelector('.qa-ask'));
+  assert.match(page.host.querySelector('.qa-ask')!.textContent!,/183 条历史问答/);
+  assert.equal(page.host.querySelectorAll('.qa-domain').length,4);
+  assert.equal(page.host.querySelectorAll('.qa-scene').length,4);
+  assert.equal(page.host.querySelectorAll('.qa-question').length,0);
+  button(page.host,'学业发展').click();await settle();
+  assert.ok(page.host.querySelector('.qa-results-layout'));
+  assert.ok(page.host.querySelector('.qa-filter'));
+  const question=page.host.querySelector('.qa-question');assert.ok(question);
+  assert.equal(question.querySelector('a')?.getAttribute('href'),'/space/public/page/public');
+ }finally{page.stop();}
+});
+
+test('QA home recommends answered questions from recently read pages first',async()=>{
+ const page=await mountQa('/qa',{recentPageIds:['repair-page']});
+ try{
+  const recommendations=[...page.host.querySelectorAll('.qa-recommendation')];
+  assert.equal(recommendations.length,2);
+  assert.match(recommendations[0].textContent!,/宿舍门坏了怎么报修/);
+  assert.match(recommendations[0].textContent!,/来自你最近阅读的文档/);
+  assert.equal(page.host.querySelectorAll('.qa-domain').length,4);
+  assert.ok(page.host.querySelector('.qa-domain-examples a'));
+ }finally{page.stop();}
+});
+
+test('QA navigation resets stale result filters when opening the directory or all questions',async()=>{
+ const page=await mountQa('/qa?view=all&theme=study&group=gpa&status=answered&offset=20&q=绩点');
+ try{
+  button(page.host,'返回问答目录').click();await settle();
+  assert.deepEqual(page.router.currentRoute.value.query,{});
+  await page.router.push('/qa?theme=study&group=gpa&status=open&q=绩点');await settle();
+  const allQuestions=page.host.querySelector('.qa-page-heading .qa-link') as unknown as HTMLButtonElement;
+  allQuestions.click();await settle();
+  assert.deepEqual(page.router.currentRoute.value.query,{view:'all'});
  }finally{page.stop();}
 });
 
@@ -87,7 +129,7 @@ test('QA deep links restore taxonomy, searches keep it and guide details retain 
 });
 
 test('QA rapid search cancellation leaves pagination usable',async()=>{
- const page=await mountQa('/qa',{total:21});
+ const page=await mountQa('/qa?view=all',{total:21});
  try{
   const input=page.host.querySelector('input[aria-label="搜索问题"]') as unknown as HTMLInputElement;
   input.value='临时输入';input.dispatchEvent(new Event('input',{bubbles:true}));await nextTick();

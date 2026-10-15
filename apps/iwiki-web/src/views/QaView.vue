@@ -4,12 +4,14 @@ import { qaSearchText } from '@/utils/qa-search';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/services/api';
 import type { QaQuestion, QaDirectory, QaGuide } from '@/types/qa';
+
 const route = useRoute(), router = useRouter();
 const param = (key: string) => typeof route.query[key] === 'string' ? route.query[key] as string : '';
 const theme = computed(() => param('theme')), group = computed(() => param('group')), scene = computed(() => param('scene'));
 const filter = computed<'all'|'open'|'answered'>(() => param('status') === 'open' ? 'open' : param('status') === 'answered' ? 'answered' : 'all');
 const offset = computed(() => { const n = Number(param('offset')); return Number.isSafeInteger(n) && n >= 0 ? n : 0; });
 const questions = ref<QaQuestion[]>([]), guides = ref<QaGuide[]>([]);
+const recommendationPool = ref<QaQuestion[]>([]), recentPageIds = ref<string[]>([]);
 const directory = ref<QaDirectory>({ themes: [], groups: [], scenes: [], uncategorized: 0 });
 const loading = ref(false), error = ref(''), search = ref(qaSearchText(param('q')));
 const expanded = ref(''), draft = ref(''), sending = ref(false);
@@ -19,8 +21,26 @@ const selectionLabel = computed(() => directory.value.groups.find(g => g.id === 
   || directory.value.scenes.find(s => s.id === scene.value)?.name
   || directory.value.themes.find(t => t.id === theme.value)?.name
   || (group.value === 'uncategorized' ? '未分类问题' : '全部问题'));
+const isHome = computed(() => !param('view') && !param('q') && !param('question')
+  && !theme.value && !group.value && !scene.value && filter.value === 'all' && offset.value === 0);
+const themeIcons: Record<string, string> = { campus: '⌂', study: '▤', services: '◇', travel: '⇄' };
+const sceneIcons = ['⌂', '☕', '⌁', '◇'];
 const groupName = (id: string) => directory.value.groups.find(g => g.id === id)?.name;
+const directoryExamples = (themeId: string) => recommendationPool.value.filter(q => q.classification?.theme === themeId).slice(0, 2);
+const recommendations = computed(() => {
+  const readPages = new Set(recentPageIds.value);
+  const interests = new Set(recommendationPool.value.filter(q => q.pageId && readPages.has(q.pageId)).map(q => q.classification?.group).filter(Boolean));
+  return [...recommendationPool.value].sort((a, b) => {
+    const score = (q: QaQuestion) => (q.pageId && readPages.has(q.pageId) ? 100 : 0)
+      + (q.classification?.group && interests.has(q.classification.group) ? 20 : 0)
+      + Math.min(q.replyCount, 10);
+    return score(b) - score(a) || b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
+  }).slice(0, 5).map(question => ({ question, reason: question.pageId && readPages.has(question.pageId)
+    ? '来自你最近阅读的文档' : question.classification?.group && interests.has(question.classification.group)
+      ? '与你最近阅读的主题相关' : '已有同学回答' }));
+});
 let version = 0, searchTimer: ReturnType<typeof setTimeout> | undefined;
+
 function updateQuery(changes: Record<string, string | undefined>, reset = true) {
   clearTimeout(searchTimer);
   void router.push({ query: { ...route.query, q: qaSearchText(search.value) || undefined, ...changes, ...(reset ? { offset: undefined, question: undefined } : {}) } });
@@ -29,6 +49,16 @@ function selectTheme(id: string) { updateQuery({ theme: id || undefined, group: 
 function selectGroup(id: string, parent?: string) { updateQuery({ theme: parent, group: id, scene: undefined }); }
 function selectScene(id: string) { updateQuery({ theme: undefined, group: undefined, scene: id }); }
 function changePage(delta: number) { updateQuery({ offset: String(Math.max(0, offset.value + delta * pageSize)), question: undefined }, false); }
+function searchFor(value: string) { search.value = value; updateQuery({ q: qaSearchText(value) || undefined }); }
+function openDirectory() { clearTimeout(searchTimer); search.value = ''; void router.push({ query: {} }); }
+function openAllQuestions() { clearTimeout(searchTimer); search.value = ''; void router.push({ query: { view: 'all' } }); }
+async function loadRecommendations() {
+  const [qaResult, recentResult] = await Promise.allSettled([
+    api.getQaQuestions({ status: 'answered', limit: 100, offset: 0 }), api.getRecentRead(),
+  ]);
+  if (qaResult.status === 'fulfilled') recommendationPool.value = qaResult.value.questions.filter(q => q.replyCount > 0);
+  if (recentResult.status === 'fulfilled') recentPageIds.value = recentResult.value.records.slice(0, 20).map(entry => entry.record.pageId);
+}
 async function load() {
   const current = ++version; loading.value = true; error.value = '';
   try {
@@ -63,46 +93,133 @@ async function answer(q: QaQuestion) {
     draft.value = ''; await load();
   } catch(e) { error.value = e instanceof Error ? e.message : '回答发送失败，请重试'; } finally { sending.value = false; }
 }
-onMounted(load);
+onMounted(() => { void load(); void loadRecommendations(); });
 </script>
+
 <template>
   <section class="qa-page">
-    <header class="qa-heading"><div><h1>QA 广场</h1><span>把阅读中的疑问，变成一起探索的起点。</span></div></header>
-    <div class="qa-tools"><div role="group" aria-label="筛选问题"><button v-for="item in ([['all','全部问题'],['open','等待回答'],['answered','已有回答']] as const)" :key="item[0]" :aria-pressed="filter===item[0]" @click="updateQuery({ status: item[0] === 'all' ? undefined : item[0] })">{{item[1]}}</button></div><input v-model="search" type="search" aria-label="搜索问题" placeholder="搜索问题或文档…" /></div>
-    <section v-if="directory.themes.length" class="qa-directory" aria-label="问答主题目录">
-      <header class="qa-directory-heading"><h2>按主题浏览</h2><button :aria-pressed="!hasDirectoryFilter" @click="selectTheme('')">全部主题</button><button v-if="directory.uncategorized" :aria-pressed="group==='uncategorized'" @click="selectGroup('uncategorized')">未分类问题 · {{directory.uncategorized}}</button></header>
-      <div class="qa-theme-grid">
-        <section v-for="t in directory.themes" :key="t.id" :class="['qa-theme',{'is-selected':theme===t.id}]" data-qa-theme>
-          <button class="qa-theme-title" :aria-label="t.name" :aria-pressed="theme===t.id && !group" @click="selectTheme(t.id)"><strong>{{t.name}}</strong><span>{{t.count}} 条问答 <span aria-hidden="true">→</span></span></button>
-          <p>{{t.description}}</p>
-          <div class="qa-group-list"><button v-for="g in directory.groups.filter(g=>g.theme===t.id)" :key="g.id" data-qa-group :aria-label="g.name" :aria-pressed="group===g.id" @click="selectGroup(g.id,t.id)">{{g.name}}<span>{{g.count}}</span></button></div>
-        </section>
-      </div>
-      <div class="qa-scenes" role="group" aria-label="按场景查找"><span>按场景查找</span><button v-for="s in directory.scenes" :key="s.id" :aria-pressed="scene===s.id" :title="s.hint" @click="selectScene(s.id)">{{s.name}} <span aria-hidden="true">↗</span></button></div>
+    <header class="qa-page-heading">
+      <div><h1>问答广场</h1><p>同学们留下的经验，从这里继续被找到。</p></div>
+      <button type="button" class="qa-link" @click="openAllQuestions">全部问答 →</button>
+    </header>
+
+    <section class="qa-ask" :class="{'is-compact':!isHome}">
+      <div class="qa-ask-heading"><span class="qa-spark" aria-hidden="true">✦</span><h2>把问题说出来，找到同学们的答案。</h2></div>
+      <p class="qa-ask-hint">问问已有的经验，也看看每份回答从哪里来。</p>
+      <form @submit.prevent="updateQuery({ q: qaSearchText(search) || undefined })">
+        <label class="qa-sr" for="qa-input">描述你的校园问题</label>
+        <div class="qa-inputbox">
+          <input id="qa-input" v-model="search" type="search" maxlength="500" aria-label="搜索问题" placeholder="比如：想找南校能小组讨论的地方，有什么推荐？">
+          <div class="qa-inputfoot"><span>资料检索 · {{total}} 条历史问答</span><button type="submit" class="qa-primary">查找答案 <span aria-hidden="true">→</span></button></div>
+        </div>
+      </form>
+      <div v-if="isHome" class="qa-examples"><span>试着问</span><button type="button" @click="searchFor('宿舍花洒坏了怎么报修')">宿舍花洒坏了怎么报修</button><button type="button" @click="searchFor('南校怎么去中珠')">南校怎么去中珠</button><button type="button" @click="searchFor('体育积分怎么获得')">体育积分怎么获得</button></div>
     </section>
-    <details v-if="guides.length" class="qa-guide-library" :open="hasDirectoryFilter || Boolean(search)">
-      <summary>常用问答整理 <span>{{guides.length}} 个入口</span></summary>
-      <div class="qa-guide-grid"><details v-for="guide in guides" :key="guide.id" class="qa-guide">
-        <summary><strong>{{guide.title}}</strong><span>{{groupName(guide.group)}} · {{guide.sources.length}} 条来源</span></summary>
-        <div class="qa-guide-body"><p>{{guide.summary}}</p><ol><li v-for="step in guide.steps" :key="step">{{step}}</li></ol><p class="qa-guide-note">根据历史问答整理，可对照下方原始回答。</p><nav aria-label="整理入口的原始来源"><RouterLink v-for="source in guide.sources" :key="source.id" :to="source.href">{{source.title}} ↗</RouterLink></nav></div>
-      </details></div>
-    </details>
-    <p class="qa-window-note" role="status">{{selectionLabel}} · 共 {{total}} 个问题<span v-if="total"> · 第 {{Math.floor(offset/pageSize)+1}} / {{Math.ceil(total/pageSize)}} 页</span></p>
+
     <p v-if="error" class="qa-error" role="alert">{{error}} <button @click="load">重新加载</button></p>
     <p v-if="loading && !questions.length" class="qa-empty" role="status">正在加载问题…</p>
-    <div v-else-if="!visible.length && !error" class="qa-empty"><strong>{{search || hasDirectoryFilter || filter !== 'all' ? '没有找到相关问题' : '这里还在等待第一个问题'}}</strong><p>{{search || hasDirectoryFilter || filter !== 'all' ? '试试其他关键词、目录或回答状态。' : '阅读文档时选中正文，将评论类型设为「提问」，就会出现在这里。'}}</p><RouterLink to="/home">去看看四大模块 →</RouterLink></div>
-    <article v-for="q in visible" :key="q.id" class="qa-question">
-      <div class="qa-meta"><span :class="['qa-status',{'answered':q.replyCount>0}]">{{q.replyCount ? '已有回答' : '等待回答'}}</span><span v-if="q.classification" class="qa-category-label">{{groupName(q.classification.group)}}</span><span>{{q.authorName}}</span><time>{{new Date(q.createdAt).toLocaleDateString('zh-CN')}}</time></div>
-      <h2>{{q.content}}</h2><blockquote v-if="q.quote">{{q.quote}}</blockquote>
-      <footer><RouterLink :to="q.href">{{q.title || '查看原文'}} ↗</RouterLink><button :aria-expanded="expanded===q.id" @click="open(q)">{{q.replyCount}} 条回答 · {{expanded===q.id ? '收起' : '参与回答'}}</button></footer>
-      <div v-if="expanded===q.id" class="qa-thread"><div v-for="reply in q.replies" :key="reply.id" class="qa-reply"><strong>{{reply.userName}}</strong><p>{{reply.content}}</p></div><form @submit.prevent="answer(q)"><label :for="'answer-'+q.id">你的回答</label><textarea :id="'answer-'+q.id" v-model="draft" rows="3" maxlength="8000" placeholder="分享你的理解、经验或线索…" required></textarea><button type="submit" :disabled="sending || !draft.trim()">{{sending ? '正在发送…' : '发布回答'}}</button></form></div>
-    </article>
-    <nav v-if="total>pageSize" class="qa-pagination" aria-label="问题分页"><button :disabled="loading || offset===0" @click="changePage(-1)">上一页</button><span>{{Math.floor(offset/pageSize)+1}} / {{Math.ceil(total/pageSize)}}</span><button :disabled="loading || offset+pageSize>=total" @click="changePage(1)">下一页</button></nav>
+
+    <template v-else-if="isHome">
+      <section v-if="directory.themes.length" class="qa-home-directory" aria-label="问答主题目录">
+        <div class="qa-section-title"><div><h2>问答积累</h2><span>{{total}} 条历史问答 · {{directory.groups.length}} 个细分目录</span></div><button type="button" class="qa-link" @click="openAllQuestions">按目录浏览 →</button></div>
+        <div class="qa-directory">
+          <section v-for="t in directory.themes" :key="t.id" class="qa-domain" data-qa-theme>
+            <button class="qa-domain-head" :aria-label="t.name" :aria-pressed="theme===t.id" @click="selectTheme(t.id)"><span class="qa-domain-icon" aria-hidden="true">{{themeIcons[t.id] || '◇'}}</span><h3>{{t.name}}</h3><span>{{t.count}} 条问答　→</span></button>
+            <p>{{t.description}}</p>
+            <div class="qa-subtopics"><button v-for="g in directory.groups.filter(g=>g.theme===t.id)" :key="g.id" data-qa-group :aria-label="g.name" :aria-pressed="group===g.id" @click="selectGroup(g.id,t.id)">{{g.name}}</button></div>
+            <div v-if="directoryExamples(t.id).length" class="qa-domain-examples"><RouterLink v-for="q in directoryExamples(t.id)" :key="q.id" :to="q.href">· {{q.content}}</RouterLink></div>
+          </section>
+        </div>
+      </section>
+
+      <div class="qa-home-lower">
+        <section>
+          <div class="qa-section-title"><div><h2>先看看这些问题</h2><span>{{recentPageIds.length ? '根据最近阅读推荐 · 可回到原始回答' : '已有同学回答 · 可回到原始回答'}}</span></div></div>
+          <div class="qa-paper qa-guide-list" aria-label="推荐问答">
+            <RouterLink v-for="({question,reason},index) in recommendations" :key="question.id" class="qa-recommendation" :to="question.href">
+              <span class="qa-number">{{String(index+1).padStart(2,'0')}}</span><span class="qa-recommendation-copy"><strong>{{question.content}}</strong><small>{{groupName(question.classification?.group || '') || '问答广场'}} · {{reason}}</small></span><span aria-hidden="true">↗</span>
+            </RouterLink>
+            <p v-if="!recommendations.length" class="qa-inline-empty">暂无可推荐的已回答问题</p>
+          </div>
+        </section>
+        <section>
+          <div class="qa-section-title"><h2>按场景快速找</h2></div>
+          <div class="qa-paper qa-scenes">
+            <button v-for="(s,index) in directory.scenes" :key="s.id" class="qa-scene" :aria-pressed="scene===s.id" @click="selectScene(s.id)"><span class="qa-scene-icon" aria-hidden="true">{{sceneIcons[index] || '◇'}}</span><span><strong>{{s.name}}</strong><small>{{s.hint}}</small></span><span aria-hidden="true">→</span></button>
+          </div>
+          <p class="qa-side-note">经验还在继续积累，阅读文档时也可以把评论设为“提问”。</p>
+        </section>
+      </div>
+    </template>
+
+    <div v-else class="qa-results-layout">
+      <section class="qa-results-main">
+        <div class="qa-section-title"><div><h2>{{selectionLabel}}</h2><span role="status" aria-live="polite">{{total}} 条原始记录<span v-if="guides.length"> · {{guides.length}} 个整理入口</span></span></div><button type="button" class="qa-link" @click="openDirectory">返回问答目录</button></div>
+        <div v-if="param('q')" class="qa-query"><span>“{{param('q')}}”</span><span>按已有资料匹配</span></div>
+
+        <div v-if="guides.length" class="qa-guide-results">
+          <div class="qa-minihead"><span aria-hidden="true">▤</span> 先看整理后的入口</div>
+          <details v-for="guide in guides" :key="guide.id" class="qa-guide">
+            <summary><span><strong>{{guide.title}}</strong><small>{{groupName(guide.group)}} · {{guide.sources.length}} 条来源</small></span><span aria-hidden="true">→</span></summary>
+            <div class="qa-guide-body"><p>{{guide.summary}}</p><ol><li v-for="step in guide.steps" :key="step">{{step}}</li></ol><nav aria-label="整理入口的原始来源"><RouterLink v-for="source in guide.sources" :key="source.id" :to="source.href">{{source.title}} ↗</RouterLink></nav></div>
+          </details>
+        </div>
+
+        <div v-if="visible.length" class="qa-original-heading"><h3>原始问答</h3><span>保留原文、回答与日期</span></div>
+        <div v-if="visible.length" class="qa-paper">
+          <article v-for="q in visible" :key="q.id" class="qa-question">
+            <RouterLink class="qa-result-title" :to="q.href">{{q.content}}<span aria-hidden="true">↗</span></RouterLink>
+            <blockquote v-if="q.quote">{{q.quote}}</blockquote>
+            <div class="qa-meta"><span :class="['qa-status',{'answered':q.replyCount>0}]">{{q.replyCount ? '已有回答' : '等待回答'}}</span><span v-if="q.classification" class="qa-category-label">{{groupName(q.classification.group)}}</span><span>{{q.authorName}}</span><time>{{new Date(q.createdAt).toLocaleDateString('zh-CN')}}</time></div>
+            <footer><RouterLink :to="q.href">{{q.title || '查看原文'}} ↗</RouterLink><button :aria-expanded="expanded===q.id" @click="open(q)">{{q.replyCount}} 条回答 · {{expanded===q.id ? '收起' : '参与回答'}}</button></footer>
+            <div v-if="expanded===q.id" class="qa-thread"><div v-for="reply in q.replies" :key="reply.id" class="qa-reply"><strong>{{reply.userName}}</strong><p>{{reply.content}}</p></div><form @submit.prevent="answer(q)"><label :for="'answer-'+q.id">你的回答</label><textarea :id="'answer-'+q.id" v-model="draft" rows="3" maxlength="8000" placeholder="分享你的理解、经验或线索…" required></textarea><button type="submit" :disabled="sending || !draft.trim()">{{sending ? '正在发送…' : '发布回答'}}</button></form></div>
+          </article>
+        </div>
+        <div v-else-if="!error" class="qa-empty"><strong>{{search || hasDirectoryFilter || filter !== 'all' ? '没有找到相关问题' : '这里还在等待第一个问题'}}</strong><p>{{search || hasDirectoryFilter || filter !== 'all' ? '试试其他关键词、目录或回答状态。' : '阅读文档时选中正文，将评论类型设为「提问」，就会出现在这里。'}}</p><button type="button" class="qa-link" @click="openDirectory">返回问答目录</button></div>
+        <nav v-if="total>pageSize" class="qa-pagination" aria-label="问题分页"><button :disabled="loading || offset===0" @click="changePage(-1)">上一页</button><span>{{Math.floor(offset/pageSize)+1}} / {{Math.ceil(total/pageSize)}}</span><button :disabled="loading || offset+pageSize>=total" @click="changePage(1)">下一页</button></nav>
+      </section>
+
+      <aside class="qa-filter" aria-label="问答筛选">
+        <h3>回答状态</h3>
+        <button v-for="item in ([['all','全部问题'],['open','等待回答'],['answered','已有回答']] as const)" :key="item[0]" :aria-pressed="filter===item[0]" @click="updateQuery({ status: item[0] === 'all' ? undefined : item[0] })">{{item[1]}}</button>
+        <hr><h3>按主题缩小范围</h3>
+        <button aria-label="全部主题" :aria-pressed="!theme&&!group&&!scene" @click="selectTheme('')">全部主题 <span>{{total}}</span></button>
+        <button v-for="t in directory.themes" :key="t.id" :aria-label="t.name" :aria-pressed="theme===t.id&&!group" @click="selectTheme(t.id)">{{t.name}} <span>{{t.count}}</span></button>
+        <button v-if="directory.uncategorized" :aria-pressed="group==='uncategorized'" @click="selectGroup('uncategorized')">未分类问题 <span>{{directory.uncategorized}}</span></button>
+        <hr><h3>细分目录</h3>
+        <div class="qa-filter-groups"><button v-for="g in directory.groups.filter(g=>!theme||g.theme===theme)" :key="g.id" :aria-label="g.name" :aria-pressed="group===g.id" @click="selectGroup(g.id,g.theme)">{{g.name}} <span>{{g.count}}</span></button></div>
+        <hr><p>整理入口帮助快速了解；原始问答保留具体经历与不同说法。</p>
+      </aside>
+    </div>
+
+    <footer class="qa-footer"><span>{{total}} 条可见问答 · 已按用途整理，保留原文</span><RouterLink to="/home">返回知识首页 →</RouterLink></footer>
   </section>
 </template>
-<style scoped>
-.qa-directory{margin-top:28px}.qa-directory-heading{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px}.qa-directory-heading h2{font-size:17px;margin:0 auto 0 0}.qa-directory-heading button,.qa-scenes button{border:0;border-radius:8px;background:transparent;color:#5672ae;cursor:pointer;font:inherit;font-size:12px;padding:8px 10px}.qa-directory-heading button[aria-pressed=true],.qa-scenes button[aria-pressed=true]{background:#eef2ff;color:#4265c4}.qa-theme-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.qa-theme{padding:18px 16px;border:1px solid var(--iwiki-border);border-radius:12px;background:var(--iwiki-card);min-width:0}.qa-theme.is-selected{border-color:#a6baf0;background:var(--iwiki-card)}.qa-theme-title{width:100%;padding:0;border:0;background:transparent;color:var(--iwiki-fg);text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:7px}.qa-theme-title strong{font-size:16px}.qa-theme-title>span{font-size:12px;color:#6478a6}.qa-theme p{font-size:12px;line-height:1.65;color:var(--iwiki-fg-secondary);min-height:40px;margin:12px 0}.qa-group-list{display:flex;flex-direction:column;gap:3px}.qa-group-list button{display:flex;justify-content:space-between;gap:6px;text-align:left;border:0;background:transparent;padding:7px 8px;border-radius:6px;font:inherit;font-size:12px;color:var(--iwiki-fg-secondary);cursor:pointer}.qa-group-list button:hover{background:#f5f7fd}.qa-group-list button[aria-pressed=true]{background:#eef2ff;color:#4265c4}.qa-group-list button span{color:#8795af;font-size:11px}.qa-scenes{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px;font-size:12px;color:var(--iwiki-fg-secondary)}.qa-guide-library{margin:0 0 24px;border:1px solid var(--iwiki-border);border-radius:12px;background:var(--iwiki-card)}.qa-guide-library>summary{padding:16px 20px;font-size:14px;font-weight:600;cursor:pointer}.qa-guide-library>summary span{margin-left:10px;color:var(--iwiki-fg-secondary);font-size:12px;font-weight:400}.qa-guide-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 16px 16px}.qa-guide{border:1px solid var(--iwiki-border);border-radius:10px;min-width:0}.qa-guide>summary{padding:15px;cursor:pointer;font-size:13px;line-height:1.6}.qa-guide summary strong{font-weight:500}.qa-guide summary>span{display:block;margin-top:6px;font-size:11px;color:var(--iwiki-fg-secondary)}.qa-guide-body{border-top:1px solid var(--iwiki-border);padding:4px 16px 16px;font-size:13px;line-height:1.8;overflow-wrap:anywhere}.qa-guide-body ol{padding-left:20px}.qa-guide-body nav{display:flex;flex-direction:column;gap:7px}.qa-guide-body a{color:#5672ae;text-decoration:none}.qa-guide-note{font-size:12px;color:var(--iwiki-fg-secondary)}.qa-category-label{background:#f3f6fd;color:#6478a6;padding:4px 8px;border-radius:5px}.qa-meta{flex-wrap:wrap}summary:focus-visible{outline:3px solid #91a9ea;outline-offset:3px}@media(max-width:1000px){.qa-theme-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){.qa-theme{padding:14px 12px}.qa-theme-title strong{font-size:15px}.qa-directory-heading{gap:6px}.qa-directory-heading button{padding:8px 6px}.qa-guide-grid{grid-template-columns:1fr}.qa-scenes{gap:4px}.qa-meta{gap:8px}.qa-tools div{flex-wrap:wrap}}
 
-.qa-pagination{display:flex;align-items:center;justify-content:center;gap:20px;margin:28px 0;color:var(--iwiki-fg-secondary);font-size:13px}.qa-pagination button{border:1px solid var(--iwiki-border);background:var(--iwiki-card);color:var(--iwiki-fg);border-radius:8px;padding:9px 16px;cursor:pointer}.qa-pagination button:disabled{opacity:.45;cursor:default}.qa-window-note{color:var(--iwiki-fg-secondary);font-size:13px}
-.qa-page{width:min(100%,1120px);margin:0 auto;padding:40px 40px 80px;color:var(--iwiki-fg)}.qa-heading{display:flex;align-items:center;justify-content:space-between;padding-bottom:24px;border-bottom:1px solid var(--iwiki-border)}.qa-heading h1{font-size:24px;font-weight:600;margin:0 0 8px;letter-spacing:-0.02em}.qa-heading span{color:var(--iwiki-fg-secondary);font-size:13px}.qa-tools{display:flex;justify-content:space-between;gap:16px;align-items:center;margin:28px 0}.qa-tools div{display:flex;gap:8px}.qa-tools button{border:0;border-radius:8px;padding:9px 14px;background:transparent;color:var(--iwiki-fg-secondary);cursor:pointer;font:inherit;font-size:13px}.qa-tools button[aria-pressed=true]{background:#eef2ff;color:#4265c4}.qa-tools input{padding:10px 14px;border:1px solid var(--iwiki-border);border-radius:10px;background:var(--iwiki-card);font:inherit;font-size:13px;min-width:220px;color:inherit}.qa-question{padding:25px 28px;border:1px solid var(--iwiki-border);border-radius:16px;margin-bottom:16px;background:var(--iwiki-card)}.qa-meta{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--iwiki-fg-secondary)}.qa-status{background:#fff5e2;color:#a47620;padding:4px 9px;border-radius:5px}.qa-status.answered{background:#edf6f2;color:#37866c}.qa-question h2{font-size:17px;line-height:1.6;font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere;margin:18px 0}.qa-question blockquote{margin:0 0 18px;border-left:3px solid #d7e0f5;background:#f7f9fd;color:#71809d;padding:12px 16px;font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}.qa-question footer{display:flex;justify-content:space-between;gap:16px;font-size:12px;align-items:center;flex-wrap:wrap}.qa-question a{color:#5672ae;text-decoration:none}.qa-question button{border:0;background:transparent;color:#4265c4;cursor:pointer;font:inherit}.qa-thread{margin-top:22px;border-top:1px solid var(--iwiki-border);padding-top:16px}.qa-reply{padding:10px 0;font-size:13px}.qa-reply strong{font-size:12px;color:var(--iwiki-fg-secondary)}.qa-reply p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}.qa-thread form{display:flex;flex-direction:column;gap:10px;font-size:13px}.qa-thread textarea{border:1px solid var(--iwiki-border);border-radius:8px;padding:12px;font:inherit;color:inherit;background:var(--iwiki-card);resize:vertical}.qa-thread form button{align-self:flex-end;background:#486bc9;color:white;padding:10px 18px;border-radius:8px}.qa-thread button:disabled{opacity:.5;cursor:default}.qa-empty{padding:70px 20px;text-align:center;color:var(--iwiki-fg-secondary);font-size:14px;line-height:1.8}.qa-empty strong{color:var(--iwiki-fg);font-size:18px}.qa-empty a{color:#486bc9;text-decoration:none}.qa-error{color:#ba4141;font-size:14px}button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #91a9ea;outline-offset:3px}@media(max-width:640px){.qa-page{padding:24px 18px 60px}.qa-heading h1{font-size:21px}.qa-tools{flex-direction:column;align-items:stretch}.qa-tools div{gap:2px}.qa-question{padding:20px 18px}.qa-question footer{align-items:flex-start}.qa-tools input{min-width:0}}@media(max-width:480px){.qa-theme-grid{grid-template-columns:1fr}}
+<style scoped>
+.qa-page{--qa-brand:var(--iwiki-primary,#315fbd);--qa-brand-pale:#f2f5fb;--qa-line:var(--iwiki-border,#e5e9ef);--qa-paper:var(--iwiki-card,#fff);--qa-muted:var(--iwiki-fg-secondary,#8290a5);width:min(100%,1120px);margin:0 auto;padding:39px 40px 72px;color:var(--iwiki-fg);font-family:var(--iwiki-font-body,Inter,"PingFang SC",sans-serif)}
+.qa-page button,.qa-page input,.qa-page textarea{font:inherit}.qa-page-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;padding-bottom:24px;border-bottom:1px solid var(--qa-line)}.qa-page-heading h1{font-size:27px;font-weight:620;letter-spacing:-.035em;margin:0}.qa-page-heading p{color:var(--qa-muted);font-size:13px;margin:8px 0 0}.qa-link{border:0;background:none;color:var(--qa-brand);font-size:13px;padding:5px;cursor:pointer;text-decoration:none}.qa-link:hover{text-decoration:underline}
+.qa-ask{background:#f8f9fb;border:1px solid var(--qa-line);padding:25px 28px 21px;margin:27px 0 34px}.qa-ask.is-compact{padding:20px 23px;margin-bottom:27px}.qa-ask-heading{display:flex;align-items:center;gap:10px}.qa-ask-heading h2{font-size:19px;font-weight:600;letter-spacing:-.025em;margin:0}.qa-spark{color:var(--qa-brand);font-size:19px}.qa-ask-hint{font-size:12px;color:var(--qa-muted);margin:7px 0 15px 29px}.qa-inputbox{background:var(--qa-paper);border:1px solid #dfe4eb;padding:12px 14px}.qa-inputbox input{width:100%;border:0;outline:0;background:transparent;color:inherit;font-size:15px;padding:3px 0 13px}.qa-inputfoot{display:flex;align-items:center;border-top:1px solid #eef1f5;padding-top:10px;gap:16px}.qa-inputfoot>span{font-size:11px;color:var(--qa-muted)}.qa-primary{margin-left:auto;border:0;background:var(--qa-brand);color:#fff;padding:8px 13px;cursor:pointer}.qa-examples{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:11px;font-size:11px;color:var(--qa-muted)}.qa-examples button{border:0;background:none;padding:3px;color:#73829a;cursor:pointer}.qa-examples button:hover{color:var(--qa-brand)}
+.qa-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.qa-section-title{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin:0 0 15px}.qa-section-title>div{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.qa-section-title h2{font-size:18px;font-weight:600;margin:0;letter-spacing:-.02em}.qa-section-title span{font-size:11px;color:var(--qa-muted)}
+.qa-directory{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--qa-line);background:var(--qa-paper);margin-bottom:32px}.qa-domain{padding:22px 20px;border-right:1px solid var(--qa-line);min-width:0}.qa-domain:last-child{border-right:0}.qa-domain-head{display:grid;grid-template-columns:26px 1fr;align-items:center;gap:4px 8px;width:100%;border:0;background:none;text-align:left;padding:0;color:inherit;cursor:pointer}.qa-domain-icon{grid-row:1/3;font-size:21px;color:var(--qa-brand)}.qa-domain-head h3{font-size:16px;font-weight:600;margin:0}.qa-domain-head>span:last-child{font-size:10px;color:var(--qa-muted)}.qa-domain>p{font-size:11px;line-height:1.7;color:var(--qa-muted);margin:15px 0 12px}.qa-subtopics{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.qa-subtopics button{border:0;background:none;color:#687892;padding:4px 0;font-size:11px;text-align:left;cursor:pointer}.qa-subtopics button:hover,.qa-subtopics button[aria-pressed=true]{color:var(--qa-brand)}
+.qa-home-lower{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(260px,.7fr);gap:28px}.qa-paper{border:1px solid var(--qa-line);background:var(--qa-paper)}.qa-guide{border-bottom:1px solid var(--qa-line)}.qa-guide:last-child{border-bottom:0}.qa-guide>summary{display:flex;align-items:center;gap:14px;padding:16px 18px;cursor:pointer;list-style:none}.qa-guide>summary::-webkit-details-marker{display:none}.qa-guide>summary>span:nth-child(2){min-width:0;flex:1}.qa-guide>summary strong{display:block;font-size:14px;font-weight:550;line-height:1.55}.qa-guide>summary small{display:block;color:var(--qa-muted);font-size:10px;margin-top:4px}.qa-number{font-family:Georgia,serif;color:var(--qa-muted);font-size:13px}.qa-guide-body{border-top:1px solid var(--qa-line);padding:17px 20px 20px;font-size:12px;line-height:1.85;color:#68778e}.qa-guide-body ol{padding-left:20px}.qa-guide-body nav{display:flex;flex-direction:column;gap:6px}.qa-guide-body a{color:var(--qa-brand);text-decoration:none}.qa-scenes{display:flex;flex-direction:column}.qa-scene{display:grid;grid-template-columns:30px 1fr auto;align-items:center;gap:11px;padding:17px 18px;border:0;border-bottom:1px solid var(--qa-line);background:none;color:inherit;text-align:left;cursor:pointer}.qa-scene:last-child{border-bottom:0}.qa-scene:hover,.qa-scene[aria-pressed=true]{background:var(--qa-brand-pale)}.qa-scene-icon{color:var(--qa-brand);font-size:20px}.qa-scene strong{display:block;font-size:13px;font-weight:550}.qa-scene small{display:block;color:var(--qa-muted);font-size:10px;margin-top:4px}.qa-side-note,.qa-inline-empty{font-size:11px;color:var(--qa-muted);line-height:1.75;margin:12px 2px}
+.qa-results-layout{display:grid;grid-template-columns:minmax(0,1fr) 218px;gap:28px;align-items:start}.qa-query{display:flex;justify-content:space-between;gap:12px;background:var(--qa-brand-pale);color:#536d9f;padding:10px 14px;margin:-2px 0 17px;font-size:12px}.qa-minihead{font-size:12px;color:#657695;margin-bottom:9px}.qa-guide-results{margin-bottom:25px}.qa-guide-results>.qa-guide{border:1px solid var(--qa-line);border-bottom:0;background:var(--qa-paper)}.qa-guide-results>.qa-guide:last-child{border-bottom:1px solid var(--qa-line)}.qa-original-heading{display:flex;align-items:baseline;justify-content:space-between;margin:20px 0 11px}.qa-original-heading h3{font-size:15px;margin:0}.qa-original-heading span{font-size:10px;color:var(--qa-muted)}
+.qa-question{padding:21px 22px;border-bottom:1px solid var(--qa-line)}.qa-question:last-child{border-bottom:0}.qa-result-title{display:flex;justify-content:space-between;gap:14px;min-width:0;overflow-wrap:anywhere;color:var(--iwiki-fg);font-size:15px;font-weight:550;line-height:1.65;text-decoration:none}.qa-result-title:hover{color:var(--qa-brand)}.qa-question blockquote{margin:13px 0;border-left:2px solid #d5ddec;background:#f8f9fb;color:#728099;padding:10px 13px;font-size:12px;line-height:1.7;white-space:pre-wrap}.qa-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:13px;font-size:10px;color:var(--qa-muted)}.qa-status,.qa-category-label{padding:3px 6px;background:#faf4e7;color:#9c772f}.qa-status.answered{background:#edf6f2;color:#3f826d}.qa-category-label{background:#f0f3f9;color:#637696}.qa-question footer{display:flex;justify-content:space-between;gap:14px;align-items:center;margin-top:14px;font-size:11px}.qa-question footer>*{min-width:0;overflow-wrap:anywhere}.qa-question footer a{color:var(--qa-brand);text-decoration:none}.qa-question footer button{border:0;background:none;color:var(--qa-brand);cursor:pointer}.qa-thread{margin-top:16px;border-top:1px solid var(--qa-line);padding-top:12px}.qa-reply{padding:9px 0;font-size:12px}.qa-reply strong{font-size:10px;color:var(--qa-muted)}.qa-reply p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75}.qa-thread form{display:flex;flex-direction:column;gap:9px;font-size:12px}.qa-thread textarea{border:1px solid var(--qa-line);padding:11px;color:inherit;background:var(--qa-paper);resize:vertical}.qa-thread form button{align-self:flex-end;border:0;background:var(--qa-brand);color:#fff;padding:8px 15px;cursor:pointer}.qa-thread button:disabled{opacity:.5;cursor:default}
+.qa-filter{position:sticky;top:18px;border-left:1px solid var(--qa-line);padding-left:20px;display:flex;flex-direction:column;align-items:stretch}.qa-filter h3{font-size:12px;color:var(--qa-muted);margin:0 0 8px}.qa-filter>button,.qa-filter-groups button{display:flex;justify-content:space-between;align-items:center;min-height:32px;gap:8px;border:0;background:none;color:#687892;padding:6px 7px;text-align:left;font-size:12px;cursor:pointer}.qa-filter button:hover,.qa-filter button[aria-pressed=true]{color:var(--qa-brand);background:var(--qa-brand-pale)}.qa-filter button span{color:var(--qa-muted)}.qa-filter hr{width:100%;border:0;border-top:1px solid var(--qa-line);margin:15px 0}.qa-filter-groups{display:flex;flex-direction:column}.qa-filter p{font-size:11px;color:var(--qa-muted);line-height:1.7;margin:0}
+.qa-pagination{display:flex;align-items:center;justify-content:center;gap:18px;margin:25px 0;color:var(--qa-muted);font-size:12px}.qa-pagination button{border:1px solid var(--qa-line);background:var(--qa-paper);color:inherit;padding:8px 14px;cursor:pointer}.qa-pagination button:disabled{opacity:.4;cursor:default}.qa-empty{padding:56px 18px;text-align:center;color:var(--qa-muted);font-size:13px;line-height:1.8}.qa-empty strong{display:block;color:var(--iwiki-fg);font-size:17px}.qa-error{color:#b24b4b;background:#fff4f2;border-left:2px solid #c75b52;padding:10px 13px;font-size:12px}.qa-error button{border:0;background:none;color:inherit;text-decoration:underline;cursor:pointer}.qa-footer{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-top:34px;padding-top:18px;border-top:1px solid var(--qa-line);font-size:10px;color:var(--qa-muted)}.qa-footer a{color:var(--qa-brand);text-decoration:none}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid #7798dc;outline-offset:3px}
+@media(max-width:900px){.qa-directory{grid-template-columns:repeat(2,minmax(0,1fr))}.qa-domain:nth-child(2){border-right:0}.qa-domain:nth-child(-n+2){border-bottom:1px solid var(--qa-line)}.qa-results-layout{grid-template-columns:minmax(0,1fr) 185px;gap:20px}.qa-home-lower{gap:20px}}
+@media(max-width:700px){.qa-page{padding:25px 20px 64px}.qa-page-heading{gap:12px}.qa-page-heading h1{font-size:23px}.qa-ask{padding:20px 17px}.qa-ask-hint{margin-left:0}.qa-home-lower,.qa-results-layout{grid-template-columns:1fr}.qa-filter{position:static;order:-1;border-left:0;border:1px solid var(--qa-line);padding:13px;display:flex;flex-direction:row;flex-wrap:wrap;gap:4px 9px}.qa-filter h3{width:100%;margin-top:5px}.qa-filter hr,.qa-filter p{display:none}.qa-filter-groups{display:flex;flex-direction:row;flex-wrap:wrap}.qa-filter>button,.qa-filter-groups button{padding:5px 7px}.qa-results-main{min-width:0}}
+@media(max-width:500px){.qa-directory{grid-template-columns:1fr}.qa-domain{border-right:0;border-bottom:1px solid var(--qa-line)!important}.qa-domain:last-child{border-bottom:0!important}.qa-inputfoot{align-items:flex-end}.qa-inputfoot>span{max-width:130px}.qa-examples{display:none}.qa-page-heading p{font-size:11px}.qa-page-heading .qa-link{white-space:nowrap}.qa-footer{flex-wrap:wrap}}
+.qa-page{width:min(100%,1600px)}
+.qa-page-heading>div{display:flex;align-items:baseline;gap:18px;flex-wrap:wrap}.qa-page-heading p{margin:0}
+.qa-ask{background:var(--qa-paper);border-top:3px solid var(--qa-brand);box-shadow:0 2px 12px #1b385a0a}
+.qa-inputbox{background:#f6f8fa;border:0;min-height:140px;display:flex;flex-direction:column;justify-content:space-between}.qa-inputbox input{background:transparent}.qa-inputfoot{border-top:0}
+.qa-directory{grid-template-columns:repeat(2,minmax(0,1fr));border-top:2px solid #71879d}
+.qa-domain{min-height:215px;padding:26px 31px;border-bottom:1px solid var(--qa-line)}.qa-domain:nth-child(2n){border-right:0}.qa-domain:nth-last-child(-n+2){border-bottom:0}
+.qa-domain-head{grid-template-columns:29px 1fr auto}.qa-domain-head>span:last-child{grid-column:3;grid-row:1;font-size:12px}.qa-domain>p{margin:9px 0 12px 37px;font-size:12px}.qa-subtopics{margin-left:37px;flex-direction:row;flex-wrap:wrap;gap:4px 14px}.qa-subtopics button{font-size:12px}.qa-domain-examples{display:flex;flex-direction:column;gap:5px;margin:14px 0 0 37px}.qa-domain-examples a{color:var(--qa-muted);text-decoration:none;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qa-domain-examples a:hover{color:var(--qa-brand)}
+.qa-home-lower{grid-template-columns:minmax(0,1.55fr) minmax(280px,1fr)}.qa-recommendation{display:flex;align-items:center;gap:20px;padding:19px 23px;border-bottom:1px solid var(--qa-line);color:var(--iwiki-fg);text-decoration:none;min-width:0}.qa-recommendation:last-of-type{border-bottom:0}.qa-recommendation:hover{background:var(--qa-brand-pale)}.qa-recommendation-copy{flex:1;min-width:0}.qa-recommendation-copy strong{display:block;font-size:14px;font-weight:550;overflow-wrap:anywhere}.qa-recommendation-copy small{display:block;color:var(--qa-muted);font-size:11px;margin-top:6px}
+@media(max-width:900px){.qa-domain:nth-child(2){border-bottom:1px solid var(--qa-line)}}
+@media(max-width:700px){.qa-home-lower{grid-template-columns:1fr}.qa-domain{padding:20px 18px}.qa-domain>p,.qa-subtopics,.qa-domain-examples{margin-left:0}.qa-domain-head{grid-template-columns:25px 1fr auto}}
+@media(max-width:500px){.qa-directory{grid-template-columns:1fr}.qa-domain{min-height:0}.qa-domain:nth-last-child(2){border-bottom:1px solid var(--qa-line)}.qa-page-heading>div{display:block}.qa-page-heading p{margin-top:7px}.qa-inputbox{min-height:120px}.qa-recommendation{padding:16px 14px;gap:11px}}
 </style>
