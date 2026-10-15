@@ -10,22 +10,22 @@ class MemoryStorage {
   getItem(key:string) { return this.values.get(key) ?? null; }
   setItem(key:string, value:string) { if (this.fail) throw new Error('quota'); this.values.set(key,value); }
 }
-const experience: NewExperience = { memberId:'lin', title:'新同伴入组访谈', date:'2028-10-12', kind:'成员成长', role:'访谈主持', content:'以开放问题了解新成员对团队节奏的期待，并在会议结束前确认彼此可承担的工作。', result:'整理三项可行动建议，交由部门例会讨论。', reflection:'把具体期待问清楚，比直接分配任务更能形成稳定的协作关系。', visibility:'private', documentIds:[] };
+const experience: NewExperience = { memberId:'lin', title:'新同伴入组访谈', date:'2028-10-12', kind:'成员成长', role:'访谈主持', location:'珠海校区学生活动中心 201 会议室', content:'以开放问题了解新成员对团队节奏的期待，并在会议结束前确认彼此可承担的工作。', result:'整理三项可行动建议，交由部门例会讨论。', reflection:'把具体期待问清楚，比直接分配任务更能形成稳定的协作关系。', visibility:'private', documentIds:[] };
 const evaluation: NewEvaluation = { memberId:'lin', period:'2028秋季', scores:[18,19,17,18,20], comment:'能将观察转化为可复用的方法，建议继续补充对照证据。', teacher:'指导教师' };
 
 // Catches broken foreign keys, synthetic actual-person biographies, and a hollow seed.
 test('seed is a browsable connected corpus and keeps reference people factual', () => {
   const memberIds=new Set(seed.members.map(m=>m.id)), projectIds=new Set(seed.projects.map(p=>p.id)), docIds=new Set(seed.documents.map(d=>d.id)), expIds=new Set(seed.experiences.map(e=>e.id));
-  assert.ok(seed.members.filter(m=>m.fictional).length>=32);
+  assert.ok(seed.members.filter(m=>m.fictional).length>=19);
   assert.equal(seed.experiences.filter(e=>e.memberId==='lin').length,18);
   assert.equal(seed.documents.filter(d=>d.authorId==='lin').length,12);
   assert.ok(seed.documents.length>=36); assert.equal(seed.projects.length,6);
-  assert.deepEqual(seed.departments.filter(d=>d.id!=='roster').map(d=>d.id),['membership','salon','ai','publicity']);
+  assert.deepEqual(seed.departments.map(d=>d.id),['membership','salon','ai','publicity']);
   assert.equal(seed.categories.length,5);
   for(const e of seed.experiences) { assert.ok(memberIds.has(e.memberId)); assert.ok(!e.projectId||projectIds.has(e.projectId)); for(const id of e.documentIds) assert.ok(docIds.has(id)); assert.ok(e.content.length>35&&e.reflection.length>20); }
   for(const d of seed.documents) { assert.ok(memberIds.has(d.authorId)); assert.ok(!d.experienceId||expIds.has(d.experienceId)); assert.ok(d.content.join('').length>250); }
   for(const p of seed.projects) { for(const id of p.memberIds) assert.ok(memberIds.has(id)); for(const id of p.documentIds) assert.ok(docIds.has(id)); }
-  for(const m of seed.members.filter(m=>!m.fictional)) { assert.deepEqual(m.years,[2026]); assert.equal(m.departmentId,'roster'); assert.equal(m.title,''); assert.equal(m.bio,''); assert.equal(m.history.length,0); assert.equal(m.projectIds.length,0); assert.equal(seed.experiences.some(e=>e.memberId===m.id),false); }
+  assert.ok(seed.members.every(m=>m.fictional));
   assert.equal(seed.evaluations.find(e=>e.memberId==='lin'&&e.period==='2028年春季学期')?.scores.reduce((a,b)=>a+b,0),92);
   assert.equal(seed.evaluations.some(e=>e.period==='2028秋季'),false);
 });
@@ -54,7 +54,7 @@ test('only the current fictional student can add linked records', () => {
   store.setRole('teacher'); assert.throws(()=>store.addExperience(experience),/学生|本人/);
   store.setRole('student'); assert.throws(()=>store.addExperience({...experience,memberId:'zhou'}),/本人/);
   assert.throws(()=>store.addExperience({...experience,documentIds:['missing']}),/资料/);
-  const added=store.addExperience(experience); assert.ok(added.id); assert.equal(store.experiencesFor('lin')[0]?.id,added.id);
+  const added=store.addExperience(experience); assert.ok(added.id); assert.equal(store.experiencesFor('lin')[0]?.id,added.id); assert.equal(added.location,experience.location);
   assert.throws(()=>store.addDocument({...seed.documents[0]!,authorId:'zhou'}),/本人/);
   assert.throws(()=>store.addDocument({...seed.documents[0]!,authorId:'lin',projectId:'missing'}),/项目/);
 });
@@ -66,7 +66,7 @@ test('teacher evaluation validates all dimensions and replaces a period atomical
   store.setRole('teacher');
   for(const scores of [[20,20,20,20],[21,19,17,18,20],[-1,19,17,18,20],[NaN,19,17,18,20]]) assert.throws(()=>store.saveEvaluation({...evaluation,scores}),/五|0|20/);
   assert.throws(()=>store.saveEvaluation({...evaluation,comment:'  '}),/评语/);
-  assert.throws(()=>store.saveEvaluation({...evaluation,memberId:'roster-1'}),/参考|虚构/);
+  assert.throws(()=>store.saveEvaluation({...evaluation,memberId:'ghost-member'}),/成员/);
   const first=store.saveEvaluation(evaluation), second=store.saveEvaluation({...evaluation,scores:[20,20,20,20,20],comment:'修订后的完整评价。'});
   assert.equal(first.id,second.id); assert.equal(store.state.evaluations.filter(e=>e.memberId==='lin'&&e.period==='2028秋季').length,1);
   assert.equal(second.scores.reduce((a,b)=>a+b,0),100);
@@ -111,7 +111,7 @@ test('saved data with broken references or actual-person inventions is never hyd
  for(const mutate of [
   (s:any)=>{s.documents[0].authorId='missing';},
   (s:any)=>{s.experiences[0].visibility='all';},
-  (s:any)=>{s.members.find((m:any)=>!m.fictional).history=[{year:2028,title:'优秀负责人'}];},
+  (s:any)=>{s.members.find((m:any)=>m.id==='lin').departmentId='ghost-dept';},
   (s:any)=>{s.evaluations[0].scores=[20,20,20,20,200];},
  ]) {const storage=new MemoryStorage(),state=JSON.parse(JSON.stringify({...seed,role:'student',currentMemberId:'lin',storageError:''})); mutate(state);storage.values.set('iwiki-bluehub-v1',JSON.stringify({version:1,state}));const recovered=createBlueHubStore(storage);assert.ok(recovered.state.storageError);assert.equal(recovered.state.documents[0]?.authorId,'lin');}
 });

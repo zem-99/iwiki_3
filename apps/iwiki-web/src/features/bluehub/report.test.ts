@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Experience, Member, HeritageDocument } from './types';
-const member: Member = { id:'lin', name:'林予安', departmentId:'brand', title:'宣传部副部长', college:'设计学院', campus:'南校园', joined:'2027-09-01', bio:'', quote:'', avatarColor:'#2864df', projectIds:[], fictional:true, years:[2028], history:[] };
+const member: Member = { id:'lin', name:'吴欢倩', departmentId:'brand', title:'宣传部副部长', college:'设计学院', campus:'南校园', joined:'2027-09-01', bio:'', quote:'', avatarColor:'#2864df', projectIds:[], fictional:true, years:[2028], history:[] };
 const record = (id:string, date:string, visibility:Experience['visibility']='public', memberId='lin'): Experience => ({id, memberId, date, visibility, title:`工作${id}`, kind:'项目实践', role:'统筹', content:`独立内容${id}`, result:`实际成果${id}`, reflection:`反思${id}`, documentIds:id==='a'?['proof']:[]});
 const records = [record('a','2028-09-01'),record('b','2028-10-15','teacher'),record('secret','2028-10-10','private'),record('old','2028-01-01'),record('other','2028-10-01','public','other')];
 const options = { memberId:'lin', from:'2028-09-01', to:'2028-10-15', selectedIds:['a','b','secret','old','other'], role:'student' as const, currentMemberId:'lin' };
@@ -23,7 +23,7 @@ test('generated seven-section report uses selected content, role, plan, linked d
  const doc: HeritageDocument={id:'proof',title:'品牌手册 & 初稿',categoryId:'c',format:'PDF',summary:'实际品牌资料',authorId:'lin',date:'2028-09-01',tags:[],content:[],shared:true,accent:'#2864df'};
  const output=generateReport(member,records,[doc],{...options,selectedIds:['a'],position:'项目负责人',plan:'下一阶段组织两次复盘。'});
  assert.equal((output.match(/^## /gm)||[]).length,7);
- for(const text of ['林予安','2028-09-01','2028-10-15','项目负责人','独立内容a','实际成果a','反思a','品牌手册 & 初稿','下一阶段组织两次复盘。']) assert.ok(output.includes(text),text);
+ for(const text of ['吴欢倩','2028-09-01','2028-10-15','项目负责人','独立内容a','实际成果a','反思a','品牌手册 & 初稿','下一阶段组织两次复盘。']) assert.ok(output.includes(text),text);
  assert.ok(!output.includes('独立内容b'));assert.ok(!output.includes('secret'));assert.ok(!output.includes('92'));
  assert.throws(()=>generateReport({...member,fictional:false},records,[],options),/参考名单/);
  assert.throws(()=>generateReport(member,records,[],{...options,selectedIds:[]}),/至少/);

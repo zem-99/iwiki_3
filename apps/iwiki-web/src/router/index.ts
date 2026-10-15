@@ -26,7 +26,7 @@ const router = createRouter({
       component: () => import('@/features/bluehub/BlueHubLayout.vue'),
       meta: { public: true },
       children: [
-        { path: '', name: 'bluehub-home', component: () => import('@/features/bluehub/BlueHubHome.vue') },
+        { path: '', name: 'bluehub-home', redirect: { name: 'bluehub-person', params: { memberId: 'lin' } } },
         { path: 'people/:memberId', name: 'bluehub-person', component: () => import('@/features/bluehub/BlueHubPerson.vue') },
         { path: 'people/:memberId/report', name: 'bluehub-report', component: () => import('@/features/bluehub/BlueHubReport.vue') },
         { path: 'atlas', name: 'bluehub-atlas', component: () => import('@/features/bluehub/BlueHubAtlas.vue') },

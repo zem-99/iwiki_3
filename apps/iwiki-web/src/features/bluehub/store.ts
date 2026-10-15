@@ -21,7 +21,7 @@ export function createBlueHubStore(storage:BlueHubStorage|null=browserStorage())
     catch { state.storageError='本地保存失败，可能是浏览器存储空间不足或存储被禁用。本次更改未保存。'; throw new Error(state.storageError); }
     Object.assign(state,next); return result;
   }
-  function requireOwner(memberId:string) { if(state.role!=='student') throw new Error('请切换为学生视角后，由本人添加记录。'); if(memberId!==state.currentMemberId) throw new Error('只能为本人添加记录。'); if(!state.members.some(m=>m.id===memberId&&m.fictional)) throw new Error('参考名单仅供查阅，不支持添加虚构经历。'); }
+  function requireOwner(memberId:string) { if(state.role!=='student') throw new Error('请切换为学生视角后，由本人添加记录。'); if(memberId!==state.currentMemberId) throw new Error('只能为本人添加记录。'); if(!state.members.some(m=>m.id===memberId&&m.fictional)) throw new Error('该成员不支持添加记录，请切换为本人后再试。'); }
   function requireStrings(input:object,keys:string[]) { for(const key of keys) if(typeof (input as Record<string,unknown>)[key]!=='string'||!(input as Record<string,string>)[key]?.trim()) throw new Error('请完整填写标题、内容和相关信息。'); }
   function validateExperience(input:NewExperience) {
     requireOwner(input.memberId); requireStrings(input,['title','kind','role','content']);
