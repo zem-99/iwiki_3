@@ -11,6 +11,7 @@ process.env.IWIKI_DATA_DIR = dataDir;
 process.env.RESEARCH_PROFESSOR_SPACE_ID = 'space-research-integration';
 
 const { db, initSchema } = await import('../../db/init.js');
+const { pinTestSessionsForAllUsers } = await import('../../testing/test-sessions.js');
 const { default: researchSpaceRouter } = await import('../../routes/research-space.js');
 const { createPage } = await import('../page-create.js');
 const { createProfessor, setProfessorUserBinding } = await import('./professors.js');
@@ -25,6 +26,7 @@ db.prepare('INSERT INTO users(id,name,role) VALUES(?,?,?),(?,?,?),(?,?,?)').run(
 );
 db.prepare('INSERT INTO research_space_admins(user_id,added_by,created_at) VALUES(?,?,?)')
   .run('admin-integration', 'admin-integration', now);
+pinTestSessionsForAllUsers();
 db.prepare('INSERT INTO teams(id,name) VALUES(?,?)')
   .run('team-research-integration', 'Research');
 db.prepare('INSERT INTO team_members(team_id,user_id,role,joined_at,added_by) VALUES(?,?,?,?,?)')

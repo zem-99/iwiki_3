@@ -7,6 +7,13 @@ import CodeWikiRegisterModal from '@/components/CodeWikiRegisterModal.vue';
 import CodeWikiQuotaRequestModal from '@/components/CodeWikiQuotaRequestModal.vue';
 import { useProfilePage, type ProfileTab } from '@/composables/wiki/useProfilePage';
 import { useApiTokens } from '@/composables/wiki/useApiTokens';
+import {
+  useSessions,
+  summarizeUserAgent,
+  formatSessionDate,
+  formatSessionActivity,
+  formatSessionExpiry,
+} from '@/composables/wiki/useSessions';
 import { useUserAvatar } from '@/composables/useUserAvatar';
 import { api, type CodeWikiItem } from '@/services/api';
 import {
@@ -51,6 +58,16 @@ const {
 } = useProfilePage();
 
 const {
+  sessions,
+  sessionsLoading,
+  sessionsError,
+  revokeSessionLoading,
+  logoutAllLoading,
+  handleRevokeSession,
+  handleLogoutAll,
+} = useSessions();
+
+const {
   tokens,
   tokensLoading,
   tokenName,
@@ -86,6 +103,15 @@ const mcpConfigSample = JSON.stringify(
   2
 );
 
+/*
+ * 全端下线后当前浏览器的会话也一起没了：吊销完直接走登出流程（清本地凭证 + 回登录页），
+ * 否则界面还挂着已失效的 token，接下来每个请求都 401。
+ */
+async function onLogoutAll() {
+  const revoked = await handleLogoutAll();
+  if (revoked > 0) logout();
+}
+
 const avatarUrl = useUserAvatar();
 const showCodeWikiModal = ref(false);
 const showQuotaRequestModal = ref(false);
@@ -99,6 +125,7 @@ const profileTabs = computed<ProfileTabDef[]>(() => [
   { key: 'approvals', label: '待我审批', badge: pendingApprovalCount.value, warn: true },
   { key: 'codewiki', label: 'CodeWiki' },
   { key: 'tokens', label: 'MCP 接入' },
+  { key: 'sessions', label: '登录设备' },
   { key: 'appearance', label: '外观设置' },
 ]);
 
@@ -755,6 +782,47 @@ onBeforeUnmount(() => {
     </section>
     </div>
 
+    <!-- 登录设备 -->
+    <div v-else-if="activeTab === 'sessions'">
+    <section class="profile-section">
+      <h2 class="iwiki-section-label">登录设备</h2>
+      <div class="profile-sessions iwiki-surface">
+        <p class="profile-sessions__desc">
+          登录状态由服务端签发并保存（30 天未使用自动失效）。这里列出仍然有效的登录，
+          认出不是自己的设备就下线它；怀疑凭证泄露时「全端下线」，然后重新登录。
+        </p>
+        <p v-if="sessionsError" class="profile-sessions__error">{{ sessionsError }}</p>
+        <ul v-if="sessions.length" class="profile-sessions__list">
+          <li v-for="s in sessions" :key="s.id" class="profile-sessions__item">
+            <div class="profile-sessions__info">
+              <span class="profile-sessions__device">{{ summarizeUserAgent(s.userAgent) }}</span>
+              <span class="profile-sessions__meta">
+                登录于 {{ formatSessionDate(s.createdAt) }} ·
+                {{ formatSessionActivity(s.lastUsedAt) }} ·
+                {{ formatSessionExpiry(s.expiresAt) }}
+                <template v-if="s.ip"> · 来源 {{ s.ip }}</template>
+              </span>
+            </div>
+            <SlButton
+              size="sm"
+              variant="secondary"
+              :disabled="revokeSessionLoading === s.id"
+              @click="handleRevokeSession(s.id)"
+            >
+              {{ revokeSessionLoading === s.id ? '下线中…' : '下线' }}
+            </SlButton>
+          </li>
+        </ul>
+        <p v-else-if="!sessionsLoading" class="profile-sessions__empty">暂无其它有效登录</p>
+        <div class="profile-sessions__actions">
+          <SlButton variant="secondary" :disabled="logoutAllLoading" @click="handleLogoutAll">
+            {{ logoutAllLoading ? '下线中…' : '全端下线' }}
+          </SlButton>
+        </div>
+      </div>
+    </section>
+    </div>
+
     <SlModal :model-value="showTokenModal" title="Token 创建成功" width="480px" @update:model-value="closeTokenModal">
       <template v-if="createdToken">
         <p class="profile-tokens__modal-warn">
@@ -1226,6 +1294,55 @@ onBeforeUnmount(() => {
   margin: 0.875rem 0 0;
   font-size: 0.8125rem;
   color: var(--iwiki-muted-fg);
+}
+/* 登录设备：结构与 Token 列表一致，只多了「即将失效」的强调色 */
+.profile-sessions__desc {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--iwiki-fg-secondary);
+  line-height: 1.7;
+}
+.profile-sessions__list {
+  list-style: none;
+  margin: 0.875rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.profile-sessions__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.625rem 0;
+  border-top: 1px solid var(--iwiki-border-subtle);
+}
+.profile-sessions__info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+.profile-sessions__device {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.profile-sessions__meta {
+  font-size: 0.75rem;
+  color: var(--iwiki-muted-fg);
+}
+.profile-sessions__empty {
+  margin: 0.875rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--iwiki-muted-fg);
+}
+.profile-sessions__error {
+  margin: 0.75rem 0 0;
+  font-size: 0.8125rem;
+  color: #dc2626;
+}
+.profile-sessions__actions {
+  margin: 1rem 0 0;
 }
 .profile-tokens__modal-warn {
   margin: 0 0 0.75rem;

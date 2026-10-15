@@ -214,7 +214,7 @@ export class WebSocketServerManager {
           return;
         }
 
-        // 与 REST authMiddleware 一致：token 为用户 ID 或 iwk_ API Token
+        // 与 REST authMiddleware 一致：token 为登录会话 token 或 iwk_ API Token
         const user = resolveUser(token);
         if (!user) {
           ws.close(1008, 'Invalid token');

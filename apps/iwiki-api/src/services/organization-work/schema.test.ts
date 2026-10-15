@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 const directory = mkdtempSync(join(tmpdir(), 'iwiki-org-native-'));
 process.env.IWIKI_DATA_DIR = directory;
 const { db, initSchema, resetDatabase } = await import('../../db/init.js');
+const { pinTestSessionsForAllUsers } = await import('../../testing/test-sessions.js');
 const { OrganizationService } = await import('./service.js');
 const { authMiddleware } = await import('../../middleware/auth.js');
 import express from 'express';
@@ -15,6 +16,7 @@ test('native auth/admin certification composes with module initialization and fu
     initSchema();
     db.prepare('INSERT INTO users(id,name,oauth_id) VALUES (?,?,?)').run('org-admin', '管理员', 'org-admin');
     db.prepare('INSERT INTO users(id,name,oauth_id) VALUES (?,?,?)').run('org-user', '普通用户', 'org-user');
+    pinTestSessionsForAllUsers();
     db.prepare('INSERT INTO platform_admins(oauth_id,added_at) VALUES (?,?)').run('org-admin', '2026-10-08');
     const service = new OrganizationService(db);
     const app = express();

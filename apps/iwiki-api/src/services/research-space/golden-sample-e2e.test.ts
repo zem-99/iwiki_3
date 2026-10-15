@@ -29,6 +29,7 @@ const selectedDigests = readJson<Array<{ professorExternalKey: string; originalT
 const validationReport = readJson<{ counts: Record<string, number> }>('validation-report.json');
 
 const { db, initSchema } = await import('../../db/init.js');
+const { pinTestSessionsForAllUsers } = await import('../../testing/test-sessions.js');
 const { importEnvelope } = await import('./imports.js');
 const { initializeProfessorManualBody } = await import('./professor-manual-body.js');
 const {
@@ -57,6 +58,7 @@ for (const [id, name] of [
   ['student-c16-golden', 'Golden Student'],
   ['bound-professor-c16-golden', 'Bound Professor'],
 ]) insertUser.run(id, name);
+pinTestSessionsForAllUsers();
 db.prepare('INSERT INTO teams (id, name) VALUES (?, ?)').run('team-c16-golden', 'Golden Research Team');
 db.prepare(`
   INSERT INTO spaces (id, team_id, name, visibility, updated_at, is_personal, member_access)

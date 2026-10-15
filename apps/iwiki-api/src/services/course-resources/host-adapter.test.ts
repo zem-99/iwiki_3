@@ -7,6 +7,7 @@ import { join } from 'node:path';
 process.env.IWIKI_DATA_DIR = mkdtempSync(join(tmpdir(), 'iwiki-host-test-'));
 process.env.IWIKI_UPLOAD_DIR = mkdtempSync(join(tmpdir(), 'iwiki-host-upload-'));
 const { db, initSchema } = await import('../../db/init.js');
+const { pinTestSessionsForAllUsers } = await import('../../testing/test-sessions.js');
 initSchema();
 const { createCourseRecord } = await import('./repository.js');
 const { CourseHostAdapter } = await import('./host-adapter.js');
@@ -14,6 +15,7 @@ const { setSpaceQuota } = await import('../space-quota.js');
 const { getLatestPageText } = await import('../collab/revision-loader.js');
 const actor = { userId: 'owner' };
 for (const id of ['owner','other','outsider']) db.prepare('INSERT INTO users(id,name) VALUES (?,?)').run(id,id);
+pinTestSessionsForAllUsers();
 db.prepare("INSERT INTO teams(id,name) VALUES ('team','Team')").run();
 for (const [id,vis,parent] of [['root','public',null],['grade','public','root'],['private','private','root'],['team-space','team','root'],['outside','public',null]]) {
   db.prepare('INSERT INTO spaces(id,team_id,name,visibility,updated_at,owner_id,parent_id) VALUES (?,?,?,?,?,?,?)').run(id,'team',id,vis,'2026-10-03','owner',parent);
@@ -139,6 +141,7 @@ test('owner_and_platform_admin_projection_cannot_publish_private_resource_or_tea
   db.prepare("INSERT INTO course_teachers(id,library_id,name,page_id) VALUES ('audience-teacher','library','Teacher',?)").run(teacher.pageId);
   db.prepare("INSERT INTO course_course_teachers(course_id,teacher_id) VALUES ('audience-course','audience-teacher')").run();
   db.prepare("INSERT INTO users(id,name,oauth_id) VALUES ('admin','Admin','synthetic-admin')").run();
+  pinTestSessionsForAllUsers();
   db.prepare("INSERT INTO platform_admins(oauth_id,added_at) VALUES ('synthetic-admin','2026-10-03')").run();
   const publishingHost=new CourseHostAdapter((course,teachers,resources,context)=>[
    `# ${course.name}`,resources.map(r=>`${r.title} ${r.originalName} ${context?.documentPaths[r.pageId]}`).join('\n'),teachers.map(t=>t.pageId ? context?.documentPaths[t.pageId] : 'Teacher text').join('\n'),

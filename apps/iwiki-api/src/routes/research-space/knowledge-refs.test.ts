@@ -9,6 +9,7 @@ import express from 'express';
 const dataDir = mkdtempSync(join(tmpdir(), 'iwiki-c08-http-'));
 process.env.IWIKI_DATA_DIR = dataDir;
 const { db, initSchema } = await import('../../db/init.js');
+const { pinTestSessionsForAllUsers } = await import('../../testing/test-sessions.js');
 const router = (await import('./knowledge-refs.js')).knowledgeRefsRouter;
 const app = express(); app.use(express.json()); app.use('/api/research-space/knowledge-refs', router);
 const server = app.listen(0, '127.0.0.1');
@@ -20,6 +21,7 @@ before(async () => {
   initSchema();
   db.prepare('INSERT INTO users (id,name) VALUES (?,?),(?,?)').run('admin-http-c08','Admin','viewer-http-c08','Viewer');
   db.prepare('INSERT INTO research_space_admins (user_id,created_at) VALUES (?,?)').run('admin-http-c08', new Date().toISOString());
+  pinTestSessionsForAllUsers();
 });
 after(async () => {
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

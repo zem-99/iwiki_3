@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue';
 import { defineStore } from 'pinia';
-import { getToken, clearToken, api } from '@/services/api';
+import { api } from '@/services/api';
+import { getToken, onSessionExpired } from '@/services/auth-token';
 import { persistAuth, clearPersistedAuth, loadPersistedUser } from '@/composables/auth/oauth-session';
 import { useWikiStore } from '@/stores/wiki';
 import { useAiHomeChatStore } from '@/stores/ai-home-chat';
@@ -66,12 +67,25 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function logout() {
+    // 会话在服务端是有状态的：只清本地凭证，别人设备上的登录态还活着，所以先吊销。
+    // 失败不阻塞登出（网络断了也要让用户界面退出）。
+    api.logout().catch(() => undefined);
     useOnboardingStore().resetForLogout();
     clearPersistedAuth();
     user.value = null;
     useWikiStore().reset();
     useAiHomeChatStore().resetSession();
   }
+
+  // 会话过期 / 被吊销：业务请求拿到 401 时清掉本地登录态，路由守卫随即引导重新登录。
+  onSessionExpired(() => {
+    if (!getToken()) return;
+    useOnboardingStore().resetForLogout();
+    clearPersistedAuth();
+    user.value = null;
+    useWikiStore().reset();
+    useAiHomeChatStore().resetSession();
+  });
 
   return {
     user,

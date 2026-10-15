@@ -3,7 +3,7 @@ import { assertManagedPageMutation } from '../services/course-resources/managed-
  * 实时协同编辑（Yjs over WebSocket）
  *
  * 协议：y-websocket 的 sync/awareness 二进制协议，挂载在 /ws/collab/:pageId。
- * 认证：复用 REST 的 resolveUser（Bearer token = 用户 ID 或 iwk_ API Token），
+ * 认证：复用 REST 的 resolveUser（token = 登录会话 token 或 iwk_ API Token），
  *       前端通过 ?token= 传入。
  * 持久化：每个文档一个 Y.Doc 房间；更新去抖后写入 SQLite yjs_docs，
  *         并将正文快照写回 pages.content / wiki_revision，保证阅读页与版本历史一致。

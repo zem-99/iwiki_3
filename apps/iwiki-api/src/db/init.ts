@@ -346,6 +346,7 @@ export function initSchema() {
   ensureAccessRequestColumns();
   ensureEmailActionTokensTable();
   ensureApiTokensTable();
+  ensureUserSessionsTable();
   ensureCodeWikiTables();
   ensureCodeWikiQuotaRequestTable();
   ensureCodeWikiProUsageTable();
@@ -837,6 +838,28 @@ function ensureApiTokensTable() {
   }
 }
 
+/**
+ * 登录会话表：users.id 不再当 Bearer token 用（可枚举 → 可冒充），
+ * 改为服务端签发的随机 token，库里只存 SHA-256。详见 services/session.ts。
+ */
+function ensureUserSessionsTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      user_agent TEXT NOT NULL DEFAULT '',
+      ip TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_user_sessions_expiry ON user_sessions(expires_at);
+  `);
+}
+
 /** 公共词库：全局术语表。doc_id 指向关联文档（文档删除时置空，词条本身保留）。 */
 function ensureGlossaryTermsTable() {
   db.exec(`
@@ -1290,6 +1313,7 @@ export function resetDatabase() {
     'page_comment_settings',
     'page_favorites',
     'page_views',
+    'user_sessions',
     'api_tokens',
     'email_action_tokens',
     'code_wiki_quota_requests',

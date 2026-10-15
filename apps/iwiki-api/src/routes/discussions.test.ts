@@ -19,6 +19,9 @@ const { createAnnotation } = await import('../services/page-comments.js');
 for (const id of ['owner', 'reader', 'other', 'admin', 'rate']) {
   db.prepare('INSERT INTO users (id,name,oauth_id) VALUES (?,?,?)').run(id, `Display ${id}`, `oauth-${id}`);
 }
+// Bearer 不再是用户 ID：给测试角色 pin 固定会话凭证（见 testing/test-sessions.ts）
+const { pinTestSessionsForAllUsers } = await import('../testing/test-sessions.js');
+pinTestSessionsForAllUsers();
 db.prepare("INSERT INTO platform_admins(oauth_id,added_at) VALUES ('oauth-admin','2026-01-01')").run();
 db.prepare("INSERT INTO teams(id,name) VALUES ('team','Team')").run();
 db.prepare("INSERT INTO spaces(id,team_id,name,visibility,updated_at) VALUES ('shared','team','Shared','public','2026-01-01')").run();

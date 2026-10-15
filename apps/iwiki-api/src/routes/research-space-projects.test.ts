@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 const dataDir = mkdtempSync(join(tmpdir(), 'iwiki-c06-routes-'));
 process.env.IWIKI_DATA_DIR = dataDir;
 const { db, initSchema } = await import('../db/init.js');
+const { pinTestSessionsForAllUsers } = await import('../testing/test-sessions.js');
 const { importCompetitionCatalog } = await import('../db/research-space-schema.js');
 const catalogSource = (await import('../research-assets/competition-catalog.json', { with: { type: 'json' } })).default;
 const router = (await import('./research-space-projects.js')).default;
@@ -23,6 +24,7 @@ before(async () => {
   process.env.RESEARCH_PROFESSOR_SPACE_ID = 'space-route-c13r';
   initSchema();
   db.prepare('INSERT INTO users (id,name) VALUES (?,?),(?,?),(?,?),(?,?),(?,?),(?,?)').run('admin-route-c06','Admin','prof-route-c06','Professor','student-route-c06','Student','student-b-route-c13r','Student B','publisher-route-c13r','Publisher A','publisher-b-route-c13r','Publisher B');
+  pinTestSessionsForAllUsers();
   db.prepare("INSERT INTO research_space_role_memberships(user_id,role,added_by,created_at) VALUES(?,'content_publisher',?,?),(?,'content_publisher',?,?)").run('publisher-route-c13r','admin-route-c06',new Date().toISOString(),'publisher-b-route-c13r','admin-route-c06',new Date().toISOString());
   db.prepare('INSERT INTO research_space_admins (user_id,created_at) VALUES (?,?)').run('admin-route-c06', new Date().toISOString());
   db.prepare('INSERT INTO research_space_publishers (user_id,added_by,created_at) VALUES (?,?,?)').run('publisher-route-c13r','admin-route-c06',new Date().toISOString());

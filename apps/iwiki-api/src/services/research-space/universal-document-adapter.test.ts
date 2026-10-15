@@ -10,6 +10,7 @@ process.env.RESEARCH_PROFESSOR_SPACE_ID = 'space_research';
 process.env.RESEARCH_SYNC_ACTOR_USER_ID = 'user_sync';
 
 const { db, initSchema } = await import('../../db/init.js');
+const { pinTestSessionsForAllUsers } = await import('../../testing/test-sessions.js');
 const { createPage } = await import('../page-create.js');
 const { getPageEditInfo, savePageWithMerge } = await import('../collab/collab-service.js');
 const { trashPageRecursive } = await import('../page-delete.js');
@@ -62,6 +63,7 @@ before(() => {
     ['user_sync', 'Sync Actor'],
     ['user_manager', 'Professor Manager'],
   ]) insertUser.run(id, name);
+  pinTestSessionsForAllUsers();
   db.prepare('INSERT INTO teams (id, name) VALUES (?, ?)').run('team_research', 'Research');
   db.prepare(
     `INSERT INTO spaces

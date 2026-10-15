@@ -53,6 +53,7 @@ import { startLinkIndex } from './services/links/link-index.js';
 import { startTreeProjector } from './services/projection/tree-projector.js';
 import { isRagVectorConfigured } from './services/rag-settings.js';
 import { migrateLegacySecrets } from './services/secret-migration.js';
+import { purgeExpiredSessions } from './services/session.js';
 import { ensureCodeWikiSpace } from './services/code-wiki-space.js';
 import { backfillCodeWikiSubSpaces } from './services/code-wiki.js';
 import { backfillCollectionSpaces } from './services/collection-space.js';
@@ -93,6 +94,8 @@ backfillCodeWikiSubSpaces();
 backfillCollectionSpaces();
 // 把 .env / 明文密钥一次性迁移为数据库 SM4 密文（幂等）
 migrateLegacySecrets();
+// 清理过期 / 已吊销的登录会话（登录凭证见 services/session.ts）
+purgeExpiredSessions();
 startCodeWikiWorker();
 startResearchDocumentSyncWorker();
 // RAG 事件引擎：崩溃恢复（running 悬置文件回 pending）+ 20s 巡检兜底（设计 D5）
@@ -241,6 +244,14 @@ const server = app.listen(PORT, () => {
   // 启动维护任务
   runCollabMaintenance();
   setInterval(runCollabMaintenance, 60 * 60 * 1000);
+  // 登录会话表每天清一次过期 / 已吊销行（启动时已清过一轮）
+  setInterval(() => {
+    try {
+      purgeExpiredSessions();
+    } catch (e) {
+      console.warn('[session] 清理过期会话失败:', e instanceof Error ? e.message : e);
+    }
+  }, 24 * 60 * 60 * 1000);
 
   /*
    * 文档收集的定时催交：老师设了提醒时间后，到点自动给「还没交的人」发提醒。

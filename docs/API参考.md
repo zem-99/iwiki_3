@@ -31,9 +31,27 @@
 | GET | `/api/auth/oauth/config` | OAuth 应用信息 |
 | GET | `/api/auth/oauth/login-url` | 获取授权 URL |
 | POST | `/api/auth/oauth/token` | code 换 sessionId |
-| POST | `/api/auth/oauth/userinfo` | sessionId 换用户 + token |
-| GET | `/api/auth/me` | 当前用户 |
+| POST | `/api/auth/oauth/userinfo` | sessionId 换用户 + 会话 token |
+| POST | `/api/auth/callback` | 一步完成登录，返回会话 token |
+| GET | `/api/auth/me` | 当前用户（会话 token 或 API Token 均可） |
+| POST | `/api/auth/logout` | 退出：吊销当前会话 |
+| POST | `/api/auth/logout-all` | 全端下线：吊销本人全部会话 |
+| GET | `/api/auth/sessions` | 本人仍有效的会话（设备）列表 |
+| DELETE | `/api/auth/sessions/:id` | 下线某台设备 |
 | GET | `/api/auth/users` | 用户列表（**仅管理员**） |
+
+### 2.1 登录会话 token
+
+登录返回的 `token` 是服务端签发的**随机不透明串**（`iwks_<64位hex>`），不是用户 ID：
+
+- 库里只存 sha256 hash；不认识的 token 一律 401，无法枚举、无法伪造。
+- 30 天有效，使用中滑动续期（剩余不足一半时补满）；可用 `IWIKI_SESSION_TTL_DAYS` 调整。
+- 每个用户最多 20 个并发会话，超出时淘汰最旧的一个。
+- `POST /api/auth/logout` 只下线当前设备；`POST /api/auth/logout-all` 全端下线。
+
+> 历史版本把 `users.id`（形如 `user-oauth-561`）直接当 Bearer 用。用户 ID 可枚举，
+> 等于任何人猜到 ID 就能冒充对方，已废弃：这类值现在一律 401，需要重新登录。
+> 脚本 / AI 助手请改用 API Token（第 11 节）。
 
 ---
 

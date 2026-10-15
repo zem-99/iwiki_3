@@ -7,6 +7,7 @@ import type { RegisterInput, AttachmentPlatform } from './contracts.js';
 process.env.IWIKI_DATA_DIR = mkdtempSync(join(tmpdir(), 'iwiki-t4-data-'));
 process.env.IWIKI_UPLOAD_DIR = mkdtempSync(join(tmpdir(), 'iwiki-t4-upload-'));
 const { db, initSchema } = await import('../../db/init.js');
+const { pinTestSessionsForAllUsers, pinTestSession } = await import('../../testing/test-sessions.js');
 initSchema();
 const { CourseHostAdapter } = await import('./host-adapter.js');
 const { renderCourseIndex } = await import('./projection.js');
@@ -14,6 +15,7 @@ const { createCourseRegistrationService } = await import('./registration.js');
 const { createCourseSyncService } = await import('./sync.js');
 for (const id of ['contributor', 'maintainer', 'denied'])
     db.prepare('INSERT INTO users(id,name,oauth_id) VALUES (?,?,?)').run(id, id, id);
+pinTestSessionsForAllUsers();
 db.prepare("INSERT INTO platform_admins(oauth_id,added_at) VALUES ('maintainer','2026-10-04')").run();
 db.prepare("INSERT INTO teams(id,name) VALUES ('team','Synthetic')").run();
 for (const [id, parent] of [['root', null], ['g1', 'root'], ['g2', 'root'], ['g4', 'root']])
@@ -160,6 +162,8 @@ test('production_composition_starts_and_stops_cleanly_with_only_synthetic_data',
         const { default: Database } = await import('better-sqlite3');
         const childDb = new Database(join(data, 'iwiki.db'));
         childDb.prepare('INSERT INTO users(id,name) VALUES (?,?)').run('synthetic-json-user', 'Synthetic JSON actor');
+        // 子进程库同样只认会话凭证：给这个合成用户 pin 一个固定会话
+        pinTestSession(childDb, 'synthetic-json-user');
         childDb.close();
         for (const [payload, status, code] of [['{', 400, 'VALIDATION'], [JSON.stringify({ note: 'x'.repeat(2100000) }), 413, 'LIMIT_EXCEEDED']] as const) {
             const response = await fetch('http://127.0.0.1:' + port + '/api/course-resources/resources', { method: 'POST', headers: { Authorization: 'Bearer synthetic-json-user', 'Content-Type': 'application/json' }, body: payload });

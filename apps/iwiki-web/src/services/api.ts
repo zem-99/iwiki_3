@@ -14,7 +14,7 @@ const API_BASE = (import.meta.env.VITE_API_BASE as string) || '/api';
 
 // 令牌读写单独成模块：缓存层只需账号标识，不该为此拉起整个 api（及 UI 组件）。
 export { getToken, setToken, clearToken } from './auth-token';
-import { getToken } from './auth-token';
+import { getToken, notifySessionExpired } from './auth-token';
 
 export class ApiError extends Error {
   status: number;
@@ -170,6 +170,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    // 会话 token 会过期也可被吊销，所以「本地还存着 token」不等于「登录有效」。
+    // 带凭证的业务请求拿到 401 → 通知登录态失效，清掉本地凭证，让路由守卫送去重登；
+    // /auth/* 自身（登录换 token、退出、me）不触发，避免登录失败也把界面搞乱。
+    if (res.status === 401 && token && !path.startsWith('/auth/')) {
+      notifySessionExpired();
+    }
     throw new ApiError(
       (data as { error?: string }).error ?? `请求失败 (${res.status})`,
       res.status
@@ -374,6 +380,37 @@ export const api = {
         onboardingStep?: number;
       };
     }>('/auth/me');
+  },
+
+  /** 退出登录：吊销服务端会话（会话是有状态的，只清本地等于还挂在别人设备上） */
+  logout() {
+    return request<{ ok: boolean }>('/auth/logout', { method: 'POST' });
+  },
+
+  /** 本人当前仍有效的登录会话（设备）列表 */
+  getSessions() {
+    return request<{
+      sessions: {
+        id: string;
+        createdAt: string;
+        lastUsedAt: string | null;
+        expiresAt: string;
+        userAgent: string;
+        ip: string;
+      }[];
+    }>('/auth/sessions');
+  },
+
+  /** 下线某台设备 */
+  revokeSession(sessionId: string) {
+    return request<{ ok: boolean }>(`/auth/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  /** 全端下线（怀疑凭证泄露时用） */
+  logoutAll() {
+    return request<{ ok: boolean; revoked: number }>('/auth/logout-all', { method: 'POST' });
   },
 
   getMeSettings() {
