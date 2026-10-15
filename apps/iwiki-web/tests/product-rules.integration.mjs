@@ -16,7 +16,7 @@ const { parse, compileScript } = await import('@vue/compiler-sfc');
 const src = resolve('apps/iwiki-web/src');
 mkdirSync('.product-rules-tests', { recursive: true });
 const filename = resolve('.product-rules-tests/components.mjs');
-await build({ stdin: { contents: `export {default as Dialog} from './components/ProductRulesDialog.vue'; export {default as Banner} from './components/ProductRulesBanner.vue'; export {useProductRules,productRulesStorageKey} from './composables/useProductRules'; export {default as rules} from './data/product-rules.json';`, resolveDir: src }, outfile: filename, bundle: true, platform: 'node', format: 'esm', alias: { '@': src }, plugins: [{ name: 'actual-components', setup(builder) {
+await build({ stdin: { contents: `export {default as Dialog} from './components/ProductRulesDialog.vue'; export {default as Banner} from './components/ProductRulesBanner.vue'; export {useProductRules} from './composables/useProductRules'; export {default as rules} from './data/product-rules.json';`, resolveDir: src }, outfile: filename, bundle: true, platform: 'node', format: 'esm', alias: { '@': src }, plugins: [{ name: 'actual-components', setup(builder) {
   builder.onResolve({ filter: /^vue$/ }, args => ({ path: import.meta.resolve(args.path), external: true }));
   builder.onLoad({ filter: /\.vue$/ }, args => {
     const { descriptor } = parse(readFileSync(args.path, 'utf8'), { filename: args.path });
@@ -33,34 +33,12 @@ async function mount() {
   return { host, stop() { app.unmount(); host.remove(); } };
 }
 
-test('first authenticated entry opens automatically; closing remembers dismissal across navigation and reload', async () => {
-  const state = mod.useProductRules(); state.maybeAutoOpen('first-user'); assert.equal(state.open.value, true);
-  state.closeRules(); assert.equal(localStorage.getItem(mod.productRulesStorageKey('first-user')), '1');
-  state.maybeAutoOpen('first-user'); assert.equal(state.open.value, false);
-  const reloaded = await fresh(); reloaded.useProductRules().maybeAutoOpen('first-user'); assert.equal(reloaded.useProductRules().open.value, false);
+test('the notice never opens on its own: only the banner (or openRules) opens it', () => {
+  const state = mod.useProductRules();
+  assert.equal(state.open.value, false, 'no auto-open on load');
+  assert.equal(typeof state.maybeAutoOpen, 'undefined', 'auto-open entry point is gone');
 });
-test('new users have separate first-entry state; onboarding delays the notice without marking it read', () => {
-  const state = mod.useProductRules(); state.maybeAutoOpen('new-user', true); assert.equal(state.open.value, false);
-  assert.equal(localStorage.getItem(mod.productRulesStorageKey('new-user')), null);
-  state.maybeAutoOpen('new-user', false); assert.equal(state.open.value, true); state.closeRules();
-  state.maybeAutoOpen(''); assert.equal(state.open.value, false);
-});
-test('abandoning the dialog without closing (reload / tab close) still counts as delivered once', async () => {
-  const state = mod.useProductRules(); state.maybeAutoOpen('abandon-user');
-  assert.equal(state.open.value, true, 'first entry opens');
-  assert.equal(localStorage.getItem(mod.productRulesStorageKey('abandon-user')), '1', 'delivery is recorded the moment it opens');
-  // No closeRules() here: the user simply leaves (module reloaded, storage intact).
-  const reloaded = await fresh(); const next = reloaded.useProductRules();
-  next.maybeAutoOpen('abandon-user'); assert.equal(next.open.value, false, 'never auto-opens a second time');
-});
-test('disabled localStorage never prevents reading or closing; session dismissal still prevents repeated popups', () => {
-  const saved = globalThis.localStorage;
-  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem() { throw Error('disabled'); }, setItem() { throw Error('disabled'); } } });
-  try {
-    const state = mod.useProductRules(); state.maybeAutoOpen('storage-disabled'); assert.equal(state.open.value, true);
-    assert.doesNotThrow(() => state.closeRules()); state.maybeAutoOpen('storage-disabled'); assert.equal(state.open.value, false);
-  } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: saved }); }
-});
+
 test('banner opens all original paragraphs, and the close control is the first button at the top', async () => {
   const page = await mount(); try {
     const launcher = page.host.querySelector('[data-product-rules-banner]'); launcher.focus(); launcher.click(); await settle();
