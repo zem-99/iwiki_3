@@ -10,6 +10,7 @@ const testDataDir = mkdtempSync(join(tmpdir(), 'iwiki-research-professors-'));
 process.env.IWIKI_DATA_DIR = testDataDir;
 
 const { db, initSchema } = await import('../../db/init.js');
+const { pinTestSessionsForAllUsers } = await import('../../testing/test-sessions.js');
 const { createProfessor, getProfessor, listProfessors, replaceProfessorDirections, searchProfessorBindingUsers, setProfessorUserBinding, updateProfessor } = await import('./professors.js');
 const { createDirection, getDirection, listDirections, listDirectionProfessors, updateDirection } = await import('./directions.js');
 const { ResearchSpaceError } = await import('./errors.js');
@@ -24,6 +25,7 @@ db.prepare('INSERT INTO users (id, name, role) VALUES (?, ?, ?)').run('prof-user
 db.prepare('INSERT INTO users (id, name, role) VALUES (?, ?, ?)').run('manager-c16', 'Professor Manager', '编辑者');
 db.prepare('INSERT INTO research_space_admins (user_id, added_by, created_at) VALUES (?, ?, ?)').run('admin-c04', 'admin-c04', now);
 db.prepare("INSERT INTO research_space_role_memberships (user_id, role, added_by, created_at) VALUES (?, 'professor_manager', ?, ?)").run('manager-c16', 'admin-c04', now);
+pinTestSessionsForAllUsers();
 
 after(() => {
   db.close();

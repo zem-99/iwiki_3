@@ -64,6 +64,9 @@ initSchema();
 for (const [id, name] of [['course-demo-author', '课程演示贡献者（隔离数据）'], ['course-demo-reader', '课程演示读者（隔离数据）'], ['course-demo-admin', '课程演示管理员（隔离数据）']]) {
   db.prepare('INSERT INTO users(id,name,oauth_id,onboarding_completed) VALUES (?,?,?,1)').run(id, name, id);
 }
+// 隔离验收库：给演示账号 pin 固定会话凭证（生产鉴权只认服务端签发的会话 token）
+const { pinTestSessionsForAllUsers } = await import('../apps/iwiki-api/src/testing/test-sessions.ts');
+pinTestSessionsForAllUsers();
 db.prepare("INSERT INTO platform_admins(oauth_id,added_at) VALUES ('course-demo-admin',?)").run(new Date().toISOString());
 db.prepare("INSERT INTO teams(id,name) VALUES ('course-demo-team','课程模块隔离验收')").run();
 for (const [id, name, parent] of [['course-demo-root', '课程教学资源库（本地验收）', null], ['course-demo-g1', '大一', 'course-demo-root'], ['course-demo-g2', '大二', 'course-demo-root'], ['course-demo-g3', '大三', 'course-demo-root']]) {

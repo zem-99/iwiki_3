@@ -13,6 +13,7 @@ process.env.RESEARCH_PROFESSOR_SPACE_ID = 'space-c16-manual';
 process.env.RESEARCH_SYNC_ACTOR_USER_ID = 'sync-c16-manual';
 
 const { db, initSchema } = await import('../../db/init.js');
+const { pinTestSessionsForAllUsers } = await import('../../testing/test-sessions.js');
 const { mapPage } = await import('../permission.js');
 const {
   createRecruitment,
@@ -118,6 +119,7 @@ before(() => {
     ['student-c16-manual', 'Student'],
     ['prof-user-c16-manual', 'Professor'],
   ]) insertUser.run(id, name);
+  pinTestSessionsForAllUsers();
   db.prepare('INSERT INTO teams (id, name) VALUES (?, ?)').run('team-c16-manual', 'Research Team');
   db.prepare(`
     INSERT INTO spaces (id, team_id, name, visibility, updated_at, is_personal, member_access)

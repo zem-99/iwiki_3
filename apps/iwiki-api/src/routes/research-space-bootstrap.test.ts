@@ -10,6 +10,7 @@ const dataDir = mkdtempSync(join(tmpdir(), 'iwiki-c16-bootstrap-'));
 process.env.IWIKI_DATA_DIR = dataDir;
 process.env.RESEARCH_BOOTSTRAP_OAUTH_ID = '826';
 const { db, initSchema } = await import('../db/init.js');
+const { pinTestSessionsForAllUsers } = await import('../testing/test-sessions.js');
 const router = (await import('./research-space-projects.js')).default;
 const app = express(); app.use(express.json()); app.use('/api/research-space', router);
 const server = app.listen(0, '127.0.0.1');
@@ -20,6 +21,7 @@ before(async () => {
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/research-space`;
   initSchema();
   db.prepare('INSERT INTO users (id,name,oauth_id) VALUES (?,?,?),(?,?,?)').run('local-bootstrap','Local Admin','826','ordinary-user','Student','999');
+  pinTestSessionsForAllUsers();
 });
 after(async () => {
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

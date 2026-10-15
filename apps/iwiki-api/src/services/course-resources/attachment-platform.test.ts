@@ -36,6 +36,9 @@ const query = createCourseQueryService({ db, host });
 let sequence = 0;
 let now = Date.now();
 for (const id of ['author', 'other', 'admin']) db.prepare('INSERT INTO users(id,name,oauth_id) VALUES (?,?,?)').run(id, id, id);
+// Bearer 不再是用户 ID：给测试角色 pin 固定会话凭证（见 testing/test-sessions.ts）
+const { pinTestSessionsForAllUsers } = await import('../../testing/test-sessions.js');
+pinTestSessionsForAllUsers();
 db.prepare("INSERT INTO platform_admins(oauth_id,added_at) VALUES ('admin','2026-10-05')").run();
 db.prepare("INSERT INTO teams(id,name) VALUES ('private-team','Course tests')").run();
 for (const [id, parent] of [['private-root', null], ['private-grade', 'private-root']]) {
@@ -219,6 +222,7 @@ test('production composition enables the real private adapter and survives a ser
   const reservation=createServer();reservation.listen(0,'127.0.0.1');await new Promise<void>(r=>reservation.once('listening',r));
   const port=(reservation.address() as AddressInfo).port;await new Promise<void>(r=>reservation.close(()=>r()));
   db.prepare("INSERT INTO users(id,name,oauth_id) VALUES ('production-author','Local HTTP test','production-author')").run();
+  pinTestSessionsForAllUsers();
   const base=`http://127.0.0.1:${port}`;
   async function start(extra:Record<string,string> = {}) {
     const environment:Record<string,string>={};

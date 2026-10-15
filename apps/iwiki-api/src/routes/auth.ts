@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { authMiddleware } from '../middleware/auth.js';
 import { requirePlatformAdmin } from '../middleware/platform-admin.js';
 import { db } from '../db/init.js';
@@ -9,6 +9,14 @@ import { checkOAuthApp, exchangeCodeForToken, fetchOAuthUserInfo } from '../serv
 import { createOAuthState, consumeOAuthState } from '../services/oauth-session.js';
 import { buildOAuthAuthorizeUrl, resolveOAuthRedirectUri } from '../services/oauth-params.js';
 import { upsertOAuthUser } from '../services/oauth-user.js';
+import {
+  createSession,
+  listSessions,
+  revokeAllSessions,
+  revokeSession,
+  revokeSessionById,
+} from '../services/session.js';
+import { isApiToken } from '../services/api-token.js';
 import { proxyUserAvatar } from '../services/user-avatar.js';
 import {
   createCallbackSession,
@@ -16,6 +24,19 @@ import {
 } from '../services/oauth-callback-session.js';
 
 const router = Router();
+
+/**
+ * 登录成功后签发会话凭证。
+ *
+ * 返回的是随机不透明 token（不是 user id！）：user id 可枚举，当凭证用等于没有鉴权。
+ * 设备信息一并落库，便于用户在个人页面核对「哪些设备还登录着」。
+ */
+function issueSession(req: Request, userId: string): string {
+  return createSession(userId, {
+    userAgent: String(req.headers['user-agent'] ?? ''),
+    ip: req.ip ?? '',
+  });
+}
 
 function mapUser(user: NonNullable<ReturnType<typeof getUserById>>) {
   return {
@@ -120,7 +141,7 @@ router.post('/oauth/userinfo', async (req, res) => {
     const profile = await fetchOAuthUserInfo(accessToken);
     const user = upsertOAuthUser(profile);
     res.json({
-      token: user.id,
+      token: issueSession(req, user.id),
       user: mapUser(user),
       profile: {
         userId: profile.user_id,
@@ -159,7 +180,7 @@ router.post('/oauth/callback', async (req, res) => {
     const user = upsertOAuthUser(profile);
     // 交给审计中间件：登录接口本身没有 req.user，这里补上「谁登录了」
     res.locals.auditUser = { id: user.id, name: user.name };
-    res.json({ token: user.id, user: mapUser(user) });
+    res.json({ token: issueSession(req, user.id), user: mapUser(user) });
   } catch (e) {
     res.status(401).json({ error: e instanceof Error ? e.message : 'OAuth 登录失败' });
   }
@@ -264,18 +285,39 @@ router.put('/me/settings', authMiddleware, (req, res) => {
   res.json({ settings: mapOnboardingSettings(user!) });
 });
 
-router.get('/me', (req, res) => {
+/** 当前凭证对应的用户（会话 token 与 iwk_ API Token 都可用） */
+router.get('/me', authMiddleware, (req, res) => {
+  res.json({ user: mapUser(req.user!) });
+});
+
+/** 退出登录：吊销当前会话。前端即使没带凭证也返回 ok（幂等，不暴露 token 是否存在）。 */
+router.post('/logout', (req, res) => {
   const header = req.headers.authorization;
-  if (!header?.startsWith('Bearer ')) {
-    res.status(401).json({ error: '未登录' });
+  if (header?.startsWith('Bearer ')) {
+    const bearer = header.slice(7).trim();
+    if (!isApiToken(bearer)) revokeSession(bearer);
+  }
+  res.json({ ok: true });
+});
+
+/** 本人其它登录会话（设备）列表；不含 token 本身 */
+router.get('/sessions', authMiddleware, (req, res) => {
+  res.json({ sessions: listSessions(req.user!.id) });
+});
+
+/** 吊销本人某个会话（下线某台设备） */
+router.delete('/sessions/:sessionId', authMiddleware, (req, res) => {
+  const ok = revokeSessionById(req.user!.id, req.params.sessionId);
+  if (!ok) {
+    res.status(404).json({ error: '会话不存在或已下线' });
     return;
   }
-  const user = getUserById(header.slice(7).trim());
-  if (!user) {
-    res.status(401).json({ error: '用户不存在' });
-    return;
-  }
-  res.json({ user: mapUser(user) });
+  res.json({ ok: true });
+});
+
+/** 全端下线：吊销本人所有会话（怀疑凭证泄露时用） */
+router.post('/logout-all', authMiddleware, (req, res) => {
+  res.json({ ok: true, revoked: revokeAllSessions(req.user!.id) });
 });
 
 router.get('/avatar/:userId', async (req, res) => {

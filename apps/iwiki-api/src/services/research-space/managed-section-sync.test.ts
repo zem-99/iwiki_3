@@ -10,6 +10,7 @@ process.env.RESEARCH_PROFESSOR_SPACE_ID = 'space-c14';
 process.env.RESEARCH_SYNC_ACTOR_USER_ID = 'sync-c14';
 
 const { db, initSchema } = await import('../../db/init.js');
+const { pinTestSessionsForAllUsers } = await import('../../testing/test-sessions.js');
 const { getPageEditInfo, savePageWithMerge } = await import('../collab/collab-service.js');
 const { canEditPage, canViewPage, getGrantedPageIds, getSpaceRow, mapPage, mapSpace } =
   await import('../permission.js');
@@ -92,6 +93,7 @@ before(() => {
     ['project-prof-user-c14', 'Project Professor'],
     ['failure-prof-user-c14', 'Failure Professor'],
   ]) insertUser.run(id, name);
+  pinTestSessionsForAllUsers();
   db.prepare('INSERT INTO teams (id, name) VALUES (?, ?)').run('team-c14', 'Research Team');
   db.prepare(`
     INSERT INTO spaces (id, team_id, name, visibility, updated_at, is_personal, member_access)
@@ -433,6 +435,7 @@ test('out-of-scope projection repairs fail once without repair-event churn', asy
             'admin-c14','public','universal',?)
   `).run(fixedNow);
   db.prepare('INSERT INTO users(id,name) VALUES(?,?)').run('outside-binding-prof-user-c14', 'Outside Professor');
+  pinTestSessionsForAllUsers();
   db.prepare(`
     INSERT INTO research_professors(id,user_id,name,created_at,updated_at,created_by,updated_by)
     VALUES ('outside-binding-prof-c14','outside-binding-prof-user-c14','Outside Binding',

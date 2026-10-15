@@ -9,6 +9,7 @@ import { join } from 'node:path';
 const dataDir = mkdtempSync(join(tmpdir(), 'iwiki-research-meetings-'));
 process.env.IWIKI_DATA_DIR = dataDir;
 const { db, initSchema } = await import('../../db/init.js');
+const { pinTestSessionsForAllUsers } = await import('../../testing/test-sessions.js');
 const { createProfessor } = await import('./professors.js');
 const {
   createResearchGroup, createMeetingSchedule, deactivateMeetingSchedule, deactivateResearchGroup,
@@ -23,6 +24,7 @@ const dateOffset = (days: number) => new Date(Date.parse(`${today}T00:00:00.000Z
 db.prepare('INSERT INTO users(id,name,role) VALUES(?,?,?)').run('admin-c05', 'Admin', '编辑者');
 db.prepare('INSERT INTO users(id,name,role) VALUES(?,?,?)').run('student-c05', 'Student', '编辑者');
 db.prepare('INSERT INTO research_space_admins(user_id,added_by,created_at) VALUES(?,?,?)').run('admin-c05', 'admin-c05', now);
+pinTestSessionsForAllUsers();
 after(() => { db.close(); rmSync(dataDir, { recursive: true, force: true }); });
 
 test('public lists always apply current public visibility regardless of filters or caller role', () => {
@@ -115,6 +117,7 @@ test('meeting publishers manage only their own meetings while research admins ma
   const now=new Date().toISOString();
   db.prepare('INSERT INTO users(id,name,role) VALUES(?,?,?),(?,?,?)').run('meeting-pub-a','Meeting A','student','meeting-pub-b','Meeting B','student');
   db.prepare("INSERT INTO research_space_role_memberships(user_id,role,added_by,created_at) VALUES(?,'meeting_publisher',?,?),(?,'meeting_publisher',?,?)").run('meeting-pub-a','admin-c05',now,'meeting-pub-b','admin-c05',now);
+  pinTestSessionsForAllUsers();
   const group=createResearchGroup({kind:'lab',name:'Publisher-owned meetings'},'admin-c05',db);
   const app=express();app.use(express.json());app.use('/api/research-space/meetings',meetingsRouter);
   const server=app.listen(0,'127.0.0.1');await once(server,'listening');const address=server.address();assert.ok(address&&typeof address!=='string');

@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 const directory = mkdtempSync(join(tmpdir(), 'iwiki-military-native-'));
 process.env.IWIKI_DATA_DIR = directory;
 const { db, initSchema, resetDatabase } = await import('../../db/init.js');
+const { pinTestSessionsForAllUsers } = await import('../../testing/test-sessions.js');
 const { authMiddleware } = await import('../../middleware/auth.js');
 const { isPlatformAdmin } = await import('../platform-admin.js');
 const { createMilitaryResourcesRouter } = await import('../../routes/military-resources.js');
@@ -20,6 +21,7 @@ test('native schema/auth/admin and full reset keep military resources empty and 
     initMilitarySchema(db); initMilitarySchema(db);
     db.prepare('INSERT INTO users(id,name,oauth_id) VALUES (?,?,?)').run('military-user', '用户', 'military-user');
     db.prepare('INSERT INTO users(id,name,oauth_id) VALUES (?,?,?)').run('military-admin', '管理员', 'military-admin');
+    pinTestSessionsForAllUsers();
     db.prepare('INSERT INTO platform_admins(oauth_id,added_at) VALUES (?,?)').run('military-admin', '2026-10-08');
     const app = express(); app.use('/api/military-resources', createMilitaryResourcesRouter({ db, privateRoot: join(directory, 'military-uploads'), authMiddleware, isAdmin: isPlatformAdmin }));
     server = app.listen(0, '127.0.0.1'); await new Promise<void>(r => server!.once('listening', r));
