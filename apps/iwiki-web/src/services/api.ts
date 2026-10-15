@@ -706,7 +706,7 @@ export const api = {
 
   getQaQuestions(options?: { q?: string; status?: 'all'|'open'|'answered'; limit?: number; offset?: number; theme?: string; group?: string; scene?: string }) {
     const query=options ? '?'+new URLSearchParams(Object.entries(options).map(([key,value])=>[key,String(value)])).toString() : '';
-    return request<{ questions: QaQuestion[]; total?: number; limit: number; offset?: number; directory?: QaDirectory; guides?: QaGuide[] }>('/qa/questions'+query);
+    return request<{ questions: QaQuestion[]; total?: number; limit: number; offset?: number; directory?: QaDirectory; guides?: QaGuide[]; search?: {mode:'keyword'|'hybrid';degraded:boolean} }>((options?.q?.trim() ? '/qa/search' : '/qa/questions')+query);
   },
   getTopicDiscussions(topic: string) { return request<{ comments: TopicComment[] }>(`/topics/${encodeURIComponent(topic)}/discussions`); },
   getResearchModule(module: ResearchModuleId) { return request<ResearchModuleResponse>(`/topics/research/modules/${encodeURIComponent(module)}`); },

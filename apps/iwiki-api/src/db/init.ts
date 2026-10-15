@@ -1021,6 +1021,14 @@ function ensureWikiCollabTables() {
 
 function ensurePageRagChunksTable() {
   db.exec(`
+    -- QA caches vectors only. Current source text and permissions are read on every search.
+    CREATE TABLE IF NOT EXISTS qa_rag_embeddings (
+      document_id TEXT PRIMARY KEY,
+      content_hash TEXT NOT NULL,
+      model TEXT NOT NULL,
+      embedding TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS page_rag_chunks (
       id TEXT PRIMARY KEY,
       page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,

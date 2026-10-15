@@ -40,7 +40,7 @@ async function mountQa(path='/qa',overrides:{total?:number;recentPageIds?:string
   requests.push(options);
   const candidates=records.filter(q=>(!options.q||q.content.includes(options.q))&&(options.status!=='answered'||q.replyCount>0)&&(options.status!=='open'||q.replyCount===0));
   const filtered=candidates.filter(q=>(!options.theme||q.classification?.theme===options.theme)&&(!options.group||(options.group==='uncategorized'?!q.classification:q.classification?.group===options.group)));
-  return {questions:filtered,total:overrides.total??filtered.length,limit:20,offset:0,
+  return {questions:filtered.map(q=>options.q ? {...q,match:{text:q.replies[0]?.content ?? q.content,source:q.replyCount?'reply':'question',terms:['课程'],updatedAt:'2026-10-15'}} : q),search:options.q?{mode:'hybrid',degraded:false}:undefined,total:overrides.total??filtered.length,limit:20,offset:0,
    directory:{themes:QA_CURATION.themes.map(x=>({...x,count:candidates.filter(q=>q.classification?.theme===x.id).length})),groups:QA_CURATION.groups.map(x=>({...x,count:candidates.filter(q=>q.classification?.group===x.id).length})),scenes:QA_CURATION.scenes.map(x=>({...x,count:1})),uncategorized:candidates.filter(q=>!q.classification).length},
    guides:(!options.theme||options.theme==='campus')?[{...QA_CURATION.guides[0],sources:[{id:'repair-1',title:'宿舍门坏了怎么报修',href:'/space/public/page/public?comment=repair-1'}]}]:[],
   };
@@ -120,7 +120,7 @@ test('QA deep links restore taxonomy, searches keep it and guide details retain 
  const page=await mountQa('/qa?theme=study&group=gpa');
  try{
   assert.equal(button(page.host,'成绩与绩点').getAttribute('aria-pressed'),'true');
-  const input=page.host.querySelector('input[aria-label="搜索问题"]') as unknown as HTMLInputElement;input.value='绩点';input.dispatchEvent(new Event('input',{bubbles:true}));await settle();await settle();
+  const input=page.host.querySelector('textarea[aria-label="描述你的问题"]') as unknown as HTMLTextAreaElement;input.value='绩点';input.dispatchEvent(new Event('input',{bubbles:true}));await nextTick();button(page.host,'查找答案').click();await settle();
   assert.equal(page.router.currentRoute.value.query.group,'gpa');assert.equal(page.router.currentRoute.value.query.q,'绩点');
   await page.router.push('/qa?theme=campus&group=repair');await settle();
   const guide=page.host.querySelector('details.qa-guide');assert.ok(guide);
@@ -133,7 +133,7 @@ test('QA deep links restore taxonomy, searches keep it and guide details retain 
 test('QA rapid search cancellation leaves pagination usable',async()=>{
  const page=await mountQa('/qa?view=all',{total:21});
  try{
-  const input=page.host.querySelector('input[aria-label="搜索问题"]') as unknown as HTMLInputElement;
+  const input=page.host.querySelector('textarea[aria-label="描述你的问题"]') as unknown as HTMLTextAreaElement;
   input.value='临时输入';input.dispatchEvent(new Event('input',{bubbles:true}));await nextTick();
   input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));await settle();
   assert.equal(button(page.host,'下一页').disabled,false);
@@ -141,8 +141,8 @@ test('QA rapid search cancellation leaves pagination usable',async()=>{
  }finally{page.stop();}
 });
 
-// The new question composer is a preview: typing and example clicks must not run search.
-test('QA question composer stays disconnected from keyword search and preserves directory navigation',async()=>{
+// Search is explicit; typing and example clicks must not spend provider requests.
+test('QA question composer submits only on request and preserves directory navigation',async()=>{
  const page=await mountQa();
  try{
   const input=page.host.querySelector('textarea[aria-label="描述你的问题"]') as unknown as HTMLTextAreaElement;
@@ -151,15 +151,18 @@ test('QA question composer stays disconnected from keyword search and preserves 
   input.value='南校怎么去中珠';input.dispatchEvent(new Event('input',{bubbles:true}));await settle();
   assert.equal(page.requests.length,count);
   assert.equal(page.router.currentRoute.value.query.q,undefined);
-  assert.equal(button(page.host,'查找答案').disabled,true);
+  assert.equal(button(page.host,'查找答案').disabled,false);
   const example=page.host.querySelector('[data-qa-example]') as unknown as HTMLButtonElement;
   example.click();await settle();
   assert.equal(input.value,example.textContent!.trim());
   assert.equal(page.requests.length,count);
+  input.value='宿舍';input.dispatchEvent(new Event('input',{bubbles:true}));await nextTick();
+  button(page.host,'查找答案').click();await settle();
+  assert.equal(page.router.currentRoute.value.query.q,'宿舍');
+  assert.match(page.host.querySelector('.qa-question')!.textContent!,/宿舍门坏了怎么报修/);
   button(page.host,'校园生活').click();await settle();
   assert.equal(page.router.currentRoute.value.query.theme,'campus');
-  assert.equal(page.router.currentRoute.value.query.q,undefined);
-  assert.match(page.host.querySelector('.qa-question')!.textContent!,/宿舍门坏了怎么报修/);
+  assert.equal(page.router.currentRoute.value.query.q,'宿舍');
  }finally{page.stop();}
 });
 
@@ -183,12 +186,25 @@ test('QA keyword input keeps focus while filtered results are pending',async()=>
  const previous=api.getQaQuestions;
  try{
   api.getQaQuestions=async(options:any)=>{await pending;return previous(options);};
-  const input=page.host.querySelector('input[aria-label="搜索问题"]') as unknown as HTMLInputElement;
-  input.focus();input.value='绩点';input.dispatchEvent(new Event('input',{bubbles:true}));await settle();
+  const input=page.host.querySelector('textarea[aria-label="描述你的问题"]') as unknown as HTMLTextAreaElement;
+  input.focus();input.value='绩点';input.dispatchEvent(new Event('input',{bubbles:true}));await nextTick();
+  (page.host.querySelector('.qa-composer') as unknown as HTMLFormElement).dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await settle();
   assert.equal(page.router.currentRoute.value.query.q,'绩点');
-  assert.ok(Object.is(page.host.querySelector('input[aria-label="搜索问题"]'),input),'keyword control remains mounted during request');
+  assert.ok(Object.is(page.host.querySelector('textarea[aria-label="描述你的问题"]'),input),'keyword control remains mounted during request');
   assert.ok(Object.is(dom.document.activeElement,input),'keyword input keeps focus');
   assert.doesNotMatch(page.host.textContent!,/没有找到相关问题/);
   release();await settle();
  }finally{release();api.getQaQuestions=previous;page.stop();}
+});
+
+
+test('QA search previews the matching answer and retains provenance',async()=>{
+ const page=await mountQa('/qa?q=绩点');
+ try{
+  assert.match(page.host.querySelector('.qa-match')!.textContent!,/按课程学分加权/);
+  assert.ok(page.host.querySelector('.qa-match mark'));
+  assert.equal(page.host.querySelector('.qa-match a')?.getAttribute('href'),'/space/public/page/public');
+  assert.match(page.host.querySelector('.qa-query')!.textContent!,/语义与关键词/);
+  assert.equal((page.host.querySelector('textarea[aria-label="描述你的问题"]') as unknown as HTMLTextAreaElement).value,'绩点');
+ }finally{page.stop();}
 });

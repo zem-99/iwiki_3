@@ -49,7 +49,7 @@ function clipText(text: string, max: number): string {
 const QUERY_EMBED_CACHE_MAX = 200;
 const queryEmbedCache = new Map<string, number[]>();
 
-async function embedQueryCached(query: string): Promise<number[]> {
+export async function embedQueryCached(query: string): Promise<number[]> {
   const key = `${getEmbeddingModel()}\n${query}`;
   const hit = queryEmbedCache.get(key);
   if (hit) {
@@ -99,7 +99,7 @@ const zhSegmenter: Intl.Segmenter | null = (() => {
  * - 中文：长度 ≤2 保持原样；≥3 优先 Intl.Segmenter 词级切分（丢弃单字噪声），
  *   若 ICU 把整段当一个词（未真正切分）则退回 2-gram，保证召回不劣化。
  */
-function tokenize(text: string): string[] {
+export function tokenize(text: string): string[] {
   const lower = text.toLowerCase();
   const tokens = new Set<string>();
   for (const m of lower.match(/[a-z0-9]{2,}/g) ?? []) tokens.add(m);
@@ -151,7 +151,7 @@ type ScorableChunk = {
 };
 
 /** BM25 风格的关键词打分（字符级长度归一，中文按 bigram 命中） */
-function bm25Scores(chunks: ScorableChunk[], tokens: string[]): number[] {
+export function bm25Scores(chunks: ScorableChunk[], tokens: string[]): number[] {
   const n = chunks.length;
   if (!n || !tokens.length) return new Array(n).fill(0);
 

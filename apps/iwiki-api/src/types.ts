@@ -228,6 +228,8 @@ export interface QaQuestion {
   topic?: KnowledgeTopic;
   hash?: string;
   classification?: { theme: string; group: string };
+  updatedAt?: string;
+  match?: { text: string; source: 'question' | 'reply'; replyId?: string; updatedAt: string; terms: string[] };
 }
 
 /**
