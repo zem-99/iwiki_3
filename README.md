@@ -44,7 +44,14 @@ npm run dev:web   # http://localhost:5173
 
 ## 部署（发布流水线）
 
-线上发布由 `/root/SSE_Market/iWiki/iwiki.py` 统一负责，**拉代码 → 部署测试 → 验收 → 部署正式**：
+线上发布脚本源码为 [`deploy/iwiki.py`](./deploy/iwiki.py)，服务器入口 `/root/SSE_Market/iWiki/iwiki.py`，**提交并推送分支 → PR 审查 → 主干整合 → 测试验收 → 正式发布**。开发者首次进入仓库执行：
+
+```bash
+python3 scripts/git_workflow.py setup   # 保留本人昵称/邮箱，启用本仓库检查
+npm run check:git                      # Git 与发布保护回归测试（不访问线上）
+```
+
+完整操作与现有 PR 整理规则见 [Git 与发布管理](./docs/Git与发布管理.md)。
 
 ```bash
 python3 iwiki.py pull                 # 拉最新代码并构建 release
@@ -56,6 +63,7 @@ python3 iwiki.py test <release-id>    # 部署指定 release
 python3 iwiki.py rollback prod        # 回滚正式站到上一个 release
 python3 iwiki.py status               # 查看部署状态 / 容器 / 证书 / 磁盘
 python3 iwiki.py releases             # 列出所有 release
+python3 iwiki.py verify <release-id>   # 只读核对完整发布包及校验值
 python3 iwiki.py logs                 # 跟随查看容器日志
 ```
 
@@ -64,6 +72,9 @@ python3 iwiki.py logs                 # 跟随查看容器日志
 - release 命名 `YYYYMMDD-HHMMSS-<短 SHA>`，产物存于 `releases/`
 - 测试与正式数据完全隔离，共用同一套额度/服务
 - 分支改动走 PR 审批，**不直接合并 master**
+- 使用开发者本机配置的昵称和邮箱提交；保留他人历史署名，不以改写历史补署名
+- 默认构建要求本地 master 与 origin/master 一致；测试分支必须先推送，正式提交必须已进入主干并包含当前正式版本
+- 新发布包带完整文件校验清单；测试、正式使用同一份产物。恢复版本按正式发布历史选择，兼容旧完整恢复包
 - 详细步骤（编译、Nginx、Docker、`.env`）→ [部署指南](./docs/部署指南.md)
 
 ---

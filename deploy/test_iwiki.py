@@ -1,0 +1,191 @@
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('pipeline', Path(__file__).with_name('iwiki.py'))
+p = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(p)
+
+
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        self.root = root
+        self.releases = root / 'releases'
+        self.releases.mkdir()
+        for key, value in {'ROOT':root, 'RELEASES':self.releases, 'TEST_DIR':root/'test'}.items():
+            mock = patch.object(p, key, value)
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def release(self, name, commit='a'*40):
+        target = self.releases/name
+        for name in ('api/dist/index.js','api/package.json','api/Dockerfile','web/html/index.html'):
+            path = target/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('artifact')
+        (target/'META').write_text(f'release={target.name}\ncommit={commit}\n')
+        return target
+
+    def test_release_requires_provenance_not_just_four_files(self):
+        target = self.release('20260101-a')
+        (target/'META').unlink()
+        with self.assertRaises(p.IWikiError): p.verify_release(target.name)
+
+    def test_second_release_process_cannot_take_the_lock(self):
+        with p.release_lock():
+            with self.assertRaisesRegex(p.IWikiError,'正在执行'):
+                with p.release_lock():self.fail('second publisher entered')
+        with p.release_lock():pass
+
+    def test_manifest_detects_changed_and_extra_artifacts(self):
+        target = self.release('20260101-a')
+        p.seal_release(target.name)
+        p.verify_release(target.name)
+        original = (target/'web/html/index.html').read_text()
+        (target/'web/html/index.html').write_text('changed')
+        with self.assertRaises(p.IWikiError): p.verify_release(target.name)
+        (target/'web/html/index.html').write_text(original)
+        (target/'api/dist/extra.js').write_text('unrecorded')
+        with self.assertRaises(p.IWikiError): p.verify_release(target.name)
+
+    def test_missing_artifact_is_rejected_before_deployment(self):
+        target=self.release('20260101-a')
+        (target/'api/dist/index.js').unlink()
+        with self.assertRaises(p.IWikiError): p.verify_release(target.name)
+
+    def test_manifest_cannot_hide_an_extra_file(self):
+        target=self.release('20260101-a')
+        p.seal_release(target.name)
+        (target/'web/html/untracked.js').write_text('new')
+        with self.assertRaises(p.IWikiError): p.verify_release(target.name)
+
+    def test_manifest_refuses_symlinked_artifacts(self):
+        target=self.release('20260101-a')
+        outside=self.root/'outside'; outside.write_text('private')
+        (target/'api/secret').symlink_to(outside)
+        with self.assertRaises(p.IWikiError): p.seal_release(target.name)
+
+    def test_release_name_cannot_escape_release_directory(self):
+        with self.assertRaises(p.IWikiError): p.verify_release('../outside')
+
+    def test_normal_deployment_rejects_unsealed_legacy_package(self):
+        target=self.release('20260101-a')
+        with patch.object(p,'check_deps'),patch.object(p,'sync_api') as sync:
+            with self.assertRaises(p.IWikiError):p.cmd_test(target.name)
+            with self.assertRaises(p.IWikiError):p.cmd_prod(target.name)
+        sync.assert_not_called()
+
+    def test_production_rejects_unmerged_branch_before_backup(self):
+        target=self.release('20260101-a');p.seal_release(target.name)
+        with patch.object(p,'check_deps'),patch.object(p,'require_pushed_commit'),patch.object(p,'run_ok',return_value=False),patch.object(p,'backup_prod') as backup:
+            with self.assertRaisesRegex(p.IWikiError,'PR'):p.cmd_prod(target.name)
+        backup.assert_not_called()
+
+    def test_skip_test_guard_still_preserves_production_history(self):
+        current=self.release('20260102-b','b'*40)
+        target=self.release('20260103-c');p.seal_release(target.name)
+        (self.root/'.deployed-release').write_text(current.name)
+        with patch.object(p,'check_deps'),patch.object(p,'require_pushed_commit'),patch.object(p,'run_ok',side_effect=[True,False]),patch.object(p,'backup_prod') as backup:
+            with self.assertRaisesRegex(p.IWikiError,'整合'):p.cmd_prod(target.name,skip_guard=True)
+        backup.assert_not_called()
+
+    def test_rollback_uses_real_previous_production_not_intermediate_test_build(self):
+        older=self.release('20260101-a').name
+        self.release('20260102-b')
+        current=self.release('20260103-c').name
+        (self.root/'deployment-history.jsonl').write_text(json.dumps({'release':current,'previous':older})+'\n')
+        self.assertEqual(p.select_rollback_release(current),older)
+
+    def test_rollback_skips_newer_and_incomplete_releases(self):
+        older=self.release('20260101-a').name
+        current=self.release('20260103-c').name
+        self.release('20260104-d')
+        (self.releases/'20260102-b').mkdir()
+        (self.root/'.deployed-release').write_text(current)
+        with patch.object(p,'check_deps'),patch.object(p,'cmd_prod') as deploy,patch.object(p.sys.stdin,'isatty',return_value=False):
+            p.cmd_rollback()
+        self.assertEqual(deploy.call_args.args[0],older)
+
+    def test_pruning_keeps_active_releases_and_a_valid_rollback(self):
+        older=self.release('20260101-a').name
+        current=self.release('20260102-b').name
+        test=self.release('20260103-c').name
+        for i in range(4,12):self.release(f'202601{i:02}-d')
+        (self.root/'.deployed-release').write_text(current)
+        (self.root/'test').mkdir()
+        (self.root/'test/.deployed-release').write_text(test)
+        p.prune_releases()
+        for name in (older,current,test):self.assertTrue((self.releases/name).is_dir(),name)
+
+
+class GitTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name); self.origin=self.root/'origin.git'; self.repo=self.root/'repo'
+        self.git('init','--bare',self.origin,cwd=self.root)
+        self.git('clone',self.origin,self.repo,cwd=self.root)
+        self.git('config','user.name','Test Developer'); self.git('config','user.email','test@example.invalid')
+        self.git('checkout','-b','master')
+        (self.repo/'package-lock.json').write_text('{}')
+        self.git('add','.'); self.git('commit','-m','baseline'); self.git('push','-u','origin','master')
+        mock=patch.object(p,'REPO',self.repo); mock.start(); self.addCleanup(mock.stop)
+
+    def git(self,*args,cwd=None):
+        return subprocess.check_output(['git',*map(str,args)],cwd=cwd or self.repo,stderr=subprocess.DEVNULL,text=True).strip()
+
+    def commit(self):
+        (self.repo/'new').write_text('new');self.git('add','.');self.git('commit','-m','unpublished')
+
+    def test_lockfile_changes_are_not_discarded_as_build_noise(self):
+        (self.repo/'package-lock.json').write_text('{"changed":true}')
+        p.clean_noise()
+        self.assertTrue(p.dirty_paths())
+        self.assertIn('changed',(self.repo/'package-lock.json').read_text())
+
+    def test_default_pull_rejects_local_ahead_even_if_remote_has_no_new_commits(self):
+        self.commit()
+        with patch.object(p,'check_deps'),patch.object(p,'make_release') as build:
+            with self.assertRaises(p.IWikiError):p.cmd_pull()
+        build.assert_not_called()
+
+    def test_branch_build_rejects_unpublished_local_branch(self):
+        self.git('checkout','-b','private-feature'); self.commit()
+        with patch.object(p,'check_deps'),patch.object(p,'make_release') as build:
+            with self.assertRaises(p.IWikiError):p.cmd_pull_branch('private-feature')
+        build.assert_not_called()
+
+    def test_default_pull_rejects_non_master_checkout(self):
+        self.git('checkout','-b','other')
+        with patch.object(p,'check_deps'),patch.object(p,'make_release') as build:
+            with self.assertRaises(p.IWikiError):p.cmd_pull()
+        build.assert_not_called()
+
+    def test_source_commit_must_exist_in_fresh_remote_refs(self):
+        base=self.git('rev-parse','HEAD');p.require_pushed_commit(base)
+        self.commit();new=self.git('rev-parse','HEAD')
+        with self.assertRaises(p.IWikiError):p.require_pushed_commit(new)
+        self.git('push','origin','HEAD:refs/heads/feature')
+        p.require_pushed_commit(new)
+
+    def test_release_cannot_drop_current_production_history(self):
+        base=self.git('rev-parse','HEAD');self.commit();current=self.git('rev-parse','HEAD')
+        with self.assertRaises(p.IWikiError):p.require_descendant(base,current)
+        p.require_descendant(current,base)
+
+    def test_build_stops_if_checkout_changes_during_pack(self):
+        def command(args, **kwargs):
+            if args[:3]==['npm','run','pack:prod']:self.commit()
+            return subprocess.CompletedProcess(args,0)
+        with patch.object(p,'ROOT',self.root),patch.object(p,'RELEASES',self.root/'releases'),patch.object(p,'require_pushed_commit'),patch.object(p,'dirty_paths',return_value=[]),patch.object(p,'run',side_effect=command):
+            with self.assertRaisesRegex(p.IWikiError,'构建期间'):
+                p.make_release('master')
+
+
+if __name__=='__main__':unittest.main()
