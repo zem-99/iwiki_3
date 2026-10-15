@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
+import QaIcon from '@/components/QaIcon.vue';
 import { qaSearchText } from '@/utils/qa-search';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/services/api';
@@ -14,6 +15,8 @@ const questions = ref<QaQuestion[]>([]), guides = ref<QaGuide[]>([]);
 const recommendationPool = ref<QaQuestion[]>([]), recentPageIds = ref<string[]>([]);
 const directory = ref<QaDirectory>({ themes: [], groups: [], scenes: [], uncategorized: 0 });
 const loading = ref(false), error = ref(''), search = ref(qaSearchText(param('q')));
+const questionDraft = ref('');
+const examples = ['宿舍花洒坏了怎么报修', '南校怎么去中珠', '体育积分怎么获得'];
 const expanded = ref(''), draft = ref(''), sending = ref(false);
 const visible = questions, total = ref(0), pageSize = 20;
 const hasDirectoryFilter = computed(() => Boolean(theme.value || group.value || scene.value));
@@ -23,8 +26,6 @@ const selectionLabel = computed(() => directory.value.groups.find(g => g.id === 
   || (group.value === 'uncategorized' ? '未分类问题' : '全部问题'));
 const isHome = computed(() => !param('view') && !param('q') && !param('question')
   && !theme.value && !group.value && !scene.value && filter.value === 'all' && offset.value === 0);
-const themeIcons: Record<string, string> = { campus: '⌂', study: '▤', services: '◇', travel: '⇄' };
-const sceneIcons = ['⌂', '☕', '⌁', '◇'];
 const groupName = (id: string) => directory.value.groups.find(g => g.id === id)?.name;
 const directoryExamples = (themeId: string) => recommendationPool.value.filter(q => q.classification?.theme === themeId).slice(0, 2);
 const recommendations = computed(() => {
@@ -49,7 +50,6 @@ function selectTheme(id: string) { updateQuery({ theme: id || undefined, group: 
 function selectGroup(id: string, parent?: string) { updateQuery({ theme: parent, group: id, scene: undefined }); }
 function selectScene(id: string) { updateQuery({ theme: undefined, group: undefined, scene: id }); }
 function changePage(delta: number) { updateQuery({ offset: String(Math.max(0, offset.value + delta * pageSize)), question: undefined }, false); }
-function searchFor(value: string) { search.value = value; updateQuery({ q: qaSearchText(value) || undefined }); }
 function openDirectory() { clearTimeout(searchTimer); search.value = ''; void router.push({ query: {} }); }
 function openAllQuestions() { clearTimeout(searchTimer); search.value = ''; void router.push({ query: { view: 'all' } }); }
 async function loadRecommendations() {
@@ -76,8 +76,9 @@ watch(search, value => {
   if (qaSearchText(value) === qaSearchText(param('q'))) return;
   searchTimer = setTimeout(() => updateQuery({ q: qaSearchText(value) || undefined }), 250);
 });
-watch(() => route.fullPath, () => {
-  // 离开 /qa 去其他页面时 fullPath 也会变；此时不重置状态、不再发起请求。
+// Section anchors only scroll; preserve unfinished replies on hash-only navigation.
+watch(() => JSON.stringify([route.path, route.query]), () => {
+  // 离开 /qa 时不重置状态、不再发起请求。
   if (route.path !== '/qa') return;
   clearTimeout(searchTimer); search.value = qaSearchText(param('q')); expanded.value = ''; draft.value = ''; questions.value = [];
   void load();
@@ -103,17 +104,14 @@ onMounted(() => { void load(); void loadRecommendations(); });
       <button type="button" class="qa-link" @click="openAllQuestions">全部问答 →</button>
     </header>
 
-    <section class="qa-ask" :class="{'is-compact':!isHome}">
-      <div class="qa-ask-heading"><span class="qa-spark" aria-hidden="true">✦</span><h2>把问题说出来，找到同学们的答案。</h2></div>
-      <p class="qa-ask-hint">问问已有的经验，也看看每份回答从哪里来。</p>
-      <form @submit.prevent="updateQuery({ q: qaSearchText(search) || undefined })">
-        <label class="qa-sr" for="qa-input">描述你的校园问题</label>
-        <div class="qa-inputbox">
-          <input id="qa-input" v-model="search" type="search" maxlength="500" aria-label="搜索问题" placeholder="比如：想找南校能小组讨论的地方，有什么推荐？">
-          <div class="qa-inputfoot"><span>资料检索 · {{total}} 条历史问答</span><button type="submit" class="qa-primary">查找答案 <span aria-hidden="true">→</span></button></div>
-        </div>
-      </form>
-      <div v-if="isHome" class="qa-examples"><span>试着问</span><button type="button" @click="searchFor('宿舍花洒坏了怎么报修')">宿舍花洒坏了怎么报修</button><button type="button" @click="searchFor('南校怎么去中珠')">南校怎么去中珠</button><button type="button" @click="searchFor('体育积分怎么获得')">体育积分怎么获得</button></div>
+    <section class="qa-ask" aria-labelledby="qa-ask-title">
+      <div class="qa-ask-heading"><QaIcon name="sparkle" /><div><h2 id="qa-ask-title">把问题说出来，找到同学们的答案。</h2><p>问问已有的经验，也看看每份回答从哪里来。</p></div></div>
+      <div class="qa-composer">
+        <textarea v-model="questionDraft" aria-label="描述你的问题" aria-describedby="qa-search-note" maxlength="500" rows="3" placeholder="比如：想找南校能小组讨论的地方，有什么推荐？"></textarea>
+        <div class="qa-composer-footer"><span>资料浏览 · {{total}} 条历史问答</span><button type="button" class="qa-search-button" aria-label="查找答案" disabled>查找答案 <span aria-hidden="true">→</span></button></div>
+      </div>
+      <p id="qa-search-note" class="qa-search-note">搜索功能准备中，可先浏览下方问答目录</p>
+      <div class="qa-examples"><span>试着问</span><button v-for="example in examples" :key="example" type="button" data-qa-example @click="questionDraft = example">{{example}}</button></div>
     </section>
 
     <p v-if="error" class="qa-error" role="alert">{{error}} <button @click="load">重新加载</button></p>
@@ -124,7 +122,7 @@ onMounted(() => { void load(); void loadRecommendations(); });
         <div class="qa-section-title"><div><h2>问答积累</h2><span>{{total}} 条历史问答 · {{directory.groups.length}} 个细分目录</span></div><button type="button" class="qa-link" @click="openAllQuestions">按目录浏览 →</button></div>
         <div class="qa-directory">
           <section v-for="t in directory.themes" :key="t.id" class="qa-domain" data-qa-theme>
-            <button class="qa-domain-head" :aria-label="t.name" :aria-pressed="theme===t.id" @click="selectTheme(t.id)"><span class="qa-domain-icon" aria-hidden="true">{{themeIcons[t.id] || '◇'}}</span><h3>{{t.name}}</h3><span>{{t.count}} 条问答　→</span></button>
+            <button class="qa-domain-head" :aria-label="t.name" :aria-pressed="theme===t.id" @click="selectTheme(t.id)"><QaIcon class="qa-domain-icon" :name="t.id" /><h3>{{t.name}}</h3><span>{{t.count}} 条问答　→</span></button>
             <p>{{t.description}}</p>
             <div class="qa-subtopics"><button v-for="g in directory.groups.filter(g=>g.theme===t.id)" :key="g.id" data-qa-group :aria-label="g.name" :aria-pressed="group===g.id" @click="selectGroup(g.id,t.id)">{{g.name}}</button></div>
             <div v-if="directoryExamples(t.id).length" class="qa-domain-examples"><RouterLink v-for="q in directoryExamples(t.id)" :key="q.id" :to="q.href">· {{q.content}}</RouterLink></div>
@@ -145,7 +143,7 @@ onMounted(() => { void load(); void loadRecommendations(); });
         <section>
           <div class="qa-section-title"><h2>按场景快速找</h2></div>
           <div class="qa-paper qa-scenes">
-            <button v-for="(s,index) in directory.scenes" :key="s.id" class="qa-scene" :aria-pressed="scene===s.id" @click="selectScene(s.id)"><span class="qa-scene-icon" aria-hidden="true">{{sceneIcons[index] || '◇'}}</span><span><strong>{{s.name}}</strong><small>{{s.hint}}</small></span><span aria-hidden="true">→</span></button>
+            <button v-for="s in directory.scenes" :key="s.id" class="qa-scene" :aria-pressed="scene===s.id" @click="selectScene(s.id)"><QaIcon class="qa-scene-icon" :name="s.id" /><span><strong>{{s.name}}</strong><small>{{s.hint}}</small></span><span aria-hidden="true">→</span></button>
           </div>
           <p class="qa-side-note">经验还在继续积累，阅读文档时也可以把评论设为“提问”。</p>
         </section>
@@ -180,7 +178,7 @@ onMounted(() => { void load(); void loadRecommendations(); });
       </section>
 
       <aside class="qa-filter" aria-label="问答筛选">
-        <h3>回答状态</h3>
+        <label for="qa-keyword" class="qa-keyword-label">筛选原始问答</label><input id="qa-keyword" v-model="search" class="qa-keyword" type="search" aria-label="搜索问题" maxlength="500" placeholder="输入关键词…"><h3>回答状态</h3>
         <button v-for="item in ([['all','全部问题'],['open','等待回答'],['answered','已有回答']] as const)" :key="item[0]" :aria-pressed="filter===item[0]" @click="updateQuery({ status: item[0] === 'all' ? undefined : item[0] })">{{item[1]}}</button>
         <hr><h3>按主题缩小范围</h3>
         <button aria-label="全部主题" :aria-pressed="!theme&&!group&&!scene" @click="selectTheme('')">全部主题 <span>{{total}}</span></button>
@@ -222,4 +220,133 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 @media(max-width:900px){.qa-domain:nth-child(2){border-bottom:1px solid var(--qa-line)}}
 @media(max-width:700px){.qa-home-lower{grid-template-columns:1fr}.qa-domain{padding:20px 18px}.qa-domain>p,.qa-subtopics,.qa-domain-examples{margin-left:0}.qa-domain-head{grid-template-columns:25px 1fr auto}}
 @media(max-width:500px){.qa-directory{grid-template-columns:1fr}.qa-domain{min-height:0}.qa-domain:nth-last-child(2){border-bottom:1px solid var(--qa-line)}.qa-page-heading>div{display:block}.qa-page-heading p{margin-top:7px}.qa-inputbox{min-height:120px}.qa-recommendation{padding:16px 14px;gap:11px}}
+.qa-ask {
+  border:1px solid var(--qa-line);
+  border-top:3px solid var(--qa-brand);
+  background:var(--qa-paper);
+  padding:26px 28px 20px;
+  border-radius:3px;
+}
+.qa-ask-heading {
+  display:flex;
+  gap:12px;
+  align-items:flex-start;
+  margin-bottom:21px;
+}
+.qa-ask-heading>svg {
+  color:var(--qa-brand);
+  flex-shrink:0;
+  margin-top:4px;
+  width:22px;
+  height:22px;
+}
+.qa-ask h2 {
+  font-size:23px;
+  font-weight:650;
+}
+.qa-ask-heading p {
+  margin:8px 0 0;
+  color:var(--qa-muted);
+  font-size:13px;
+}
+.qa-composer {
+  border:1px solid var(--qa-line);
+  background:var(--iwiki-bg,#f5f6f7);
+  border-radius:6px;
+  padding:16px;
+}
+.qa-composer:focus-within {
+  border-color:var(--qa-brand);
+}
+.qa-composer textarea {
+  display:block;
+  box-sizing:border-box;
+  width:100%;
+  min-height:86px;
+  padding:0;
+  border:0;
+  resize:vertical;
+  background:transparent;
+  color:var(--iwiki-fg);
+  font-size:16px;
+  line-height:1.8;
+}
+.qa-composer textarea:focus-visible {
+  outline:none;
+}
+.qa-composer textarea::placeholder {
+  color:var(--qa-muted);
+  opacity:.8;
+}
+.qa-composer-footer {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  margin-top:8px;
+}
+.qa-composer-footer>span {
+  font-size:12px;
+  color:var(--qa-muted);
+}
+.qa-search-button {
+  display:flex;
+  gap:20px;
+  align-items:center;
+  flex-shrink:0;
+  border:0;
+  border-radius:4px;
+  background:var(--qa-brand);
+  color:#fff;
+  padding:10px 18px;
+}
+.qa-search-button:disabled {
+  opacity:.65;
+}
+.qa-search-button span {
+  font-size:19px;
+  line-height:1;
+}
+.qa-examples {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px 14px;
+  margin-top:15px;
+  color:var(--qa-muted);
+  font-size:12px;
+}
+.qa-examples button {
+  padding:2px 5px;
+  border:0;
+  border-radius:3px;
+  background:var(--iwiki-primary-soft,#eef3ff);
+  color:var(--qa-muted);
+  font-size:12px;
+}
+.qa-examples button:hover {
+  color:var(--qa-brand);
+}
+
+.qa-page { width:100%; max-width:1440px; box-sizing:border-box; padding:40px clamp(24px,4vw,64px) 40px; }
+.qa-page-heading { border-bottom:0; padding-bottom:0; align-items:center; }
+.qa-page-heading h1 { font-size:32px; font-weight:700; }
+.qa-domain-icon,.qa-scene-icon { width:22px; height:22px; }
+.qa-search-note { margin:10px 0 0; color:var(--qa-muted); font-size:12px; }
+.qa-keyword-label { display:block; font-size:13px; font-weight:600; margin-bottom:10px; }
+.qa-keyword { width:100%; box-sizing:border-box; border:1px solid var(--qa-line); background:var(--qa-paper); color:inherit; padding:9px 10px; margin-bottom:20px; border-radius:4px; font-size:13px; }
+.qa-composer:focus-within { outline:2px solid var(--qa-brand); outline-offset:2px; }
+.qa-composer textarea { scroll-margin-top:20px; }
+.qa-domain-examples a,.qa-result-title,.qa-recommendation-copy strong { overflow-wrap:anywhere; }
+@media(max-width:640px) {
+ .qa-page { padding:24px 16px 40px; }
+ .qa-page-heading h1 { font-size:27px; }
+ .qa-ask { padding:20px 16px 16px; }
+ .qa-ask h2 { font-size:19px; }
+ .qa-composer-footer { align-items:flex-start; flex-direction:column; gap:12px; }
+ .qa-search-button { align-self:flex-end; }
+ .qa-composer textarea { font-size:14px; }
+ .qa-ask-heading { align-items:flex-start; }
+}
+@media(prefers-reduced-motion:reduce) { .qa-page * { transition:none; scroll-behavior:auto; } }
 </style>

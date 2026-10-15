@@ -33,9 +33,11 @@ const records=[
  {...base,id:'new-1',content:'新同学刚提出的问题',replyCount:0},
 ];
 async function mountQa(path='/qa',overrides:{total?:number;recentPageIds?:string[]}={}){
+ const requests:any[]=[];
  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/qa',component:View},{path:'/home',component:{render:()=>null}},{path:'/space/:space/page/:page',component:{render:()=>null}}]});
  await router.push(path);
  api.getQaQuestions=async(options:any={})=>{
+  requests.push(options);
   const candidates=records.filter(q=>(!options.q||q.content.includes(options.q))&&(options.status!=='answered'||q.replyCount>0)&&(options.status!=='open'||q.replyCount===0));
   const filtered=candidates.filter(q=>(!options.theme||q.classification?.theme===options.theme)&&(!options.group||(options.group==='uncategorized'?!q.classification:q.classification?.group===options.group)));
   return {questions:filtered,total:overrides.total??filtered.length,limit:20,offset:0,
@@ -45,7 +47,7 @@ async function mountQa(path='/qa',overrides:{total?:number;recentPageIds?:string
  };
  api.getRecentRead=async()=>({records:(overrides.recentPageIds??[]).map(pageId=>({record:{pageId}}))} as any);
  const host=dom.document.createElement('div');dom.document.body.append(host);const app=createApp(View);app.use(router);app.mount(host as unknown as Element);
- await settle();return {host,router,stop(){app.unmount();host.remove();}};
+ await settle();return {host,router,requests,stop(){app.unmount();host.remove();}};
 }
 async function settle(){await nextTick();await new Promise(resolve=>setTimeout(resolve,300));await nextTick();}
 function button(host:HappyElement,label:string){const found=[...host.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')===label||b.textContent?.trim()===label);assert.ok(found,`button ${label} exists`);return found as unknown as HTMLButtonElement;}
@@ -136,5 +138,40 @@ test('QA rapid search cancellation leaves pagination usable',async()=>{
   input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));await settle();
   assert.equal(button(page.host,'下一页').disabled,false);
   button(page.host,'下一页').click();await settle();assert.equal(page.router.currentRoute.value.query.offset,'20');
+ }finally{page.stop();}
+});
+
+// The new question composer is a preview: typing and example clicks must not run search.
+test('QA question composer stays disconnected from keyword search and preserves directory navigation',async()=>{
+ const page=await mountQa();
+ try{
+  const input=page.host.querySelector('textarea[aria-label="描述你的问题"]') as unknown as HTMLTextAreaElement;
+  assert.ok(input,'question composer exists');
+  const count=page.requests.length;
+  input.value='南校怎么去中珠';input.dispatchEvent(new Event('input',{bubbles:true}));await settle();
+  assert.equal(page.requests.length,count);
+  assert.equal(page.router.currentRoute.value.query.q,undefined);
+  assert.equal(button(page.host,'查找答案').disabled,true);
+  const example=page.host.querySelector('[data-qa-example]') as unknown as HTMLButtonElement;
+  example.click();await settle();
+  assert.equal(input.value,example.textContent!.trim());
+  assert.equal(page.requests.length,count);
+  button(page.host,'校园生活').click();await settle();
+  assert.equal(page.router.currentRoute.value.query.theme,'campus');
+  assert.equal(page.router.currentRoute.value.query.q,undefined);
+  assert.match(page.host.querySelector('.qa-question')!.textContent!,/宿舍门坏了怎么报修/);
+ }finally{page.stop();}
+});
+
+test('QA section navigation retains an unfinished answer without refetching',async()=>{
+ const page=await mountQa('/qa?view=all');
+ try{
+  (page.host.querySelector('.qa-question footer button') as unknown as HTMLButtonElement).click();await nextTick();
+  const input=page.host.querySelector('.qa-thread textarea') as unknown as HTMLTextAreaElement;
+  input.value='还没有发布的回答';input.dispatchEvent(new Event('input',{bubbles:true}));await nextTick();
+  const count=page.requests.length;
+  await page.router.push({query:page.router.currentRoute.value.query,hash:'#qa-records'});await settle();
+  assert.equal(page.requests.length,count);
+  assert.equal((page.host.querySelector('.qa-thread textarea') as unknown as HTMLTextAreaElement)?.value,'还没有发布的回答');
  }finally{page.stop();}
 });
