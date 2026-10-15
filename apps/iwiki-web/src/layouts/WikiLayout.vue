@@ -11,7 +11,6 @@ import AiChatPanel from '@/components/AiChatPanel.vue';
 import OnboardingGuide from '@/components/OnboardingGuide.vue';
 import ProductRulesDialog from '@/components/ProductRulesDialog.vue';
 import { useProductRules } from '@/composables/useProductRules';
-import { useWikiStore } from '@/stores/wiki';
 import PageCreateMenu from '@/components/PageCreateMenu.vue';
 import DraftResumeModal from '@/components/DraftResumeModal.vue';
 import { useOnboardingStore } from '@/stores/onboarding';
@@ -32,9 +31,7 @@ const route = useRoute();
 const ui = useWikiUiStore();
 const aiPanel = ref<InstanceType<typeof AiChatPanel>>();
 const onboarding = useOnboardingStore();
-const wiki = useWikiStore();
-const { open: rulesOpen, maybeAutoOpen } = useProductRules();
-watch(() => [wiki.currentUser.id, onboarding.open] as const, ([userId, guideOpen]) => maybeAutoOpen(userId, guideOpen), { immediate: true });
+const { open: rulesOpen } = useProductRules();
 watch(rulesOpen, visible => { if (!visible) onboarding.maybeAutoStart(String(route.name ?? '')); });
 const navigationRoute = computed(() => ({ name: String(route.name), spaceId: route.params.spaceId as string | undefined, pageId: route.params.pageId as string | undefined }));
 /** 与页面视图共享同一份上下文缓存：同一次导航只请求一次，重复进入直接命中 */
