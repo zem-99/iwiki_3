@@ -60,6 +60,7 @@ test('QA uses package directories and topic/group clicks update shareable filter
   button(page.host,'学业发展').click();await settle();
   assert.equal(page.router.currentRoute.value.query.theme,'study');
   assert.equal(page.host.querySelectorAll('.qa-question').length,1);
+  assert.equal(button(page.host,'全部主题').querySelector('span')?.textContent,'3');
   assert.match(page.host.querySelector('.qa-question')!.textContent!,/课程绩点怎么计算/);
   button(page.host,'成绩与绩点').click();await settle();
   assert.equal(page.router.currentRoute.value.query.group,'gpa');

@@ -14,6 +14,7 @@ const offset = computed(() => { const n = Number(param('offset')); return Number
 const questions = ref<QaQuestion[]>([]), guides = ref<QaGuide[]>([]);
 const recommendationPool = ref<QaQuestion[]>([]), recentPageIds = ref<string[]>([]);
 const directory = ref<QaDirectory>({ themes: [], groups: [], scenes: [], uncategorized: 0 });
+const directoryTotal = computed(() => directory.value.themes.reduce((sum, item) => sum + item.count, directory.value.uncategorized));
 const loading = ref(false), error = ref('');
 const questionDraft = ref(qaSearchText(param('q')));
 const searchInfo = ref<{mode:'keyword'|'hybrid';degraded:boolean}>();
@@ -191,7 +192,7 @@ onMounted(() => { void load(); void loadRecommendations(); });
         <h3>回答状态</h3>
         <button v-for="item in ([['all','全部问题'],['open','等待回答'],['answered','已有回答']] as const)" :key="item[0]" :aria-pressed="filter===item[0]" @click="updateQuery({ status: item[0] === 'all' ? undefined : item[0] })">{{item[1]}}</button>
         <hr><h3>按主题缩小范围</h3>
-        <button aria-label="全部主题" :aria-pressed="!theme&&!group&&!scene" @click="selectTheme('')">全部主题 <span>{{total}}</span></button>
+        <button aria-label="全部主题" :aria-pressed="!theme&&!group&&!scene" @click="selectTheme('')">全部主题 <span>{{directoryTotal}}</span></button>
         <button v-for="t in directory.themes" :key="t.id" :aria-label="t.name" :aria-pressed="theme===t.id&&!group" @click="selectTheme(t.id)">{{t.name}} <span>{{t.count}}</span></button>
         <button v-if="directory.uncategorized" :aria-pressed="group==='uncategorized'" @click="selectGroup('uncategorized')">未分类问题 <span>{{directory.uncategorized}}</span></button>
         <hr><h3>细分目录</h3>
