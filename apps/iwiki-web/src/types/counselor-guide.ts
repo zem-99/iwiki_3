@@ -19,7 +19,7 @@ export interface GuideTopic {
   intro: string; notices: string[]; sources: number[]; entries: GuideEntry[];
   qa: GuideQuestion[]; unanswered: string[];
   steps?: { title: string; text: string; source: GuideSource }[];
-  years?: { label: string; total: number; rows: { school: string; count: number; detail: string }[]; source: GuideSource }[];
+  years?: { label: string; total: number; rows: { school: string; count: number; detail: string }[]; additionalRows?: { school: string; count: number; detail: string }[]; source: GuideSource }[];
 }
 export interface CounselorGuide {
   title: string; description: string; updatedAt: string;

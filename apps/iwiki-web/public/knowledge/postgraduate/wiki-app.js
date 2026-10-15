@@ -33,8 +33,8 @@ const sourceDialog=$('#source-dialog');let sourceReturnFocus=null;
 function openSource(id,block){
   if(!sourceDialog.open)sourceReturnFocus=document.activeElement;
   const source=sourceMap.get(id);
-  $('#source-dialog-title').textContent=source?source.title:'原帖目录 · 30 篇';
-  if(!source){$('#source-content').innerHTML=`<p class="source-library-meta">2024—2026 年发布 · 129 条主评论 · 247 条楼中楼回复 · 归档于 2026.10.05</p><div class="source-library">${WIKI_SOURCES.map(s=>`<button data-source="${s.id}"><strong>${escapeHTML(s.title)}</strong><span>${escapeHTML(s.author)} · ${s.date.slice(0,10)} · ${s.commentCount} 条评论与回复</span></button>`).join('')}</div>`;}
+  $('#source-dialog-title').textContent=source?source.title:`原帖目录 · ${WIKI_SOURCES.length} 篇`;
+  if(!source){$('#source-content').innerHTML=`<p class="source-library-meta">2024—2026 年发布 · ${WIKI_SOURCES.reduce((sum,s)=>sum+s.commentCount,0)} 条评论与回复 · 历史归档 2026.10.05，23级统计补录于 2026.10.14</p><div class="source-library">${WIKI_SOURCES.map(s=>`<button data-source="${s.id}"><strong>${escapeHTML(s.title)}</strong><span>${escapeHTML(s.author)} · ${s.date.slice(0,10)} · ${s.commentCount} 条评论与回复</span></button>`).join('')}</div>`;}
   else{
     const related=articles.filter(a=>a.refs.some(r=>r[0]===id));
     $('#source-content').innerHTML=`<div class="source-original-meta"><button id="back-to-sources">← 全部原帖</button><a href="${source.url}" target="_blank" rel="noopener noreferrer">前往集市原帖 ↗</a></div><p class="source-library-meta">${escapeHTML(source.author)} · ${source.date} · ${source.commentCount} 条评论与回复</p>${related.length?`<details class="source-related"><summary>本帖整理出的 ${related.length} 篇主题文章</summary>${related.map(a=>`<button data-source-related="${a.id}">${escapeHTML(a.title)} ↗</button>`).join('')}</details>`:''}<div class="source-original">${source.blocks.filter(b=>Number(b.id.slice(1))>=10).map(b=>{

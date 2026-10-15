@@ -1,7 +1,7 @@
 {
   "title": "听导员的话",
   "description": "把值得留下的分享，整理成随时能查的生活与成长指南。",
-  "updatedAt": "2026-10-10",
+  "updatedAt": "2026-10-14",
   "authors": [
     {
       "name": "十栖",
@@ -3205,21 +3205,50 @@
       "id": "abroad",
       "title": "软工本科留学去向参考",
       "category": "成长参考",
-      "description": "按届别查看 24 届、25 届国（境）外深造去向。",
+      "description": "按届别查看 24 届、25 届、26 届国（境）外深造去向。",
       "symbol": "学",
       "accent": "violet",
       "kind": "destinations",
       "intro": "这是一份历史去向汇总，帮助了解同学曾经选择的学校。它没有申请人数、背景与录取过程，不能据此计算成功率或推断申请难度。",
       "notices": [
-        "学院内部参考，请勿外传。原帖说明 25 届未提供直博数据，不能理解为无人直博。"
+        "严禁外传到其他学院，仅供本院学生参考",
+        "26 届统计更新于 2026 年 10 月 14 日。25 届原帖未提供直博数据，不能理解为无人直博。"
       ],
       "sources": [
+        6877,
         4540
       ],
       "entries": [],
       "qa": [],
       "unanswered": [],
       "years": [
+        {
+          "label": "26届",
+          "total": 17,
+          "rows": [
+            { "school": "约翰霍普金斯大学", "count": 2, "detail": "原帖未提供" },
+            { "school": "芝加哥大学", "count": 1, "detail": "原帖未提供" },
+            { "school": "伍斯特理工学院", "count": 1, "detail": "含 1 人直博" },
+            { "school": "帝国理工学院", "count": 1, "detail": "原帖未提供" },
+            { "school": "新加坡国立大学", "count": 1, "detail": "原帖未提供" },
+            { "school": "南洋理工大学", "count": 2, "detail": "原帖未提供" },
+            { "school": "香港大学", "count": 4, "detail": "含 1 人直博" },
+            { "school": "香港中文大学", "count": 4, "detail": "含 2 人直博" },
+            { "school": "香港城市大学", "count": 1, "detail": "原帖未提供" }
+          ],
+          "additionalRows": [
+            { "school": "香港中文大学（深圳）", "count": 2, "detail": "2 人均为直博" },
+            { "school": "香港科技大学（广州）", "count": 2, "detail": "含 1 人直博" }
+          ],
+          "source": {
+            "postId": 6877,
+            "kind": "post",
+            "recordId": 6877,
+            "date": "2026-10-14",
+            "label": "软工26届本科留学深造情况",
+            "url": "https://ssemarket.cn/new/postdetail/6877"
+          }
+        },
         {
           "label": "24届",
           "total": 15,
@@ -3605,6 +3634,16 @@
       "images": [],
       "url": "https://ssemarket.cn/new/postdetail/2387",
       "internal": false
+    },
+    {
+      "id": 6877,
+      "title": "软工26届本科留学深造情况",
+      "date": "2026-10-14",
+      "author": "十栖",
+      "body": "24-25届的数据看我历史帖，27届的目前还没法统计。本类帖子内容请勿外传请勿外传请勿外传，谢谢理解～\n\n26届软工本科毕业生国（境）外留学17人：\n约翰霍普金斯大学（2人）\n芝加哥大学（1人）\n伍斯特理工学院（1人，含1直博）\n帝国理工学院（1人）\n新加坡国立大学（1人）\n南洋理工大学（2人）\n香港大学（4人，含1直博）\n香港中文大学（4人，含2直博）\n香港城市大学（1人）\n\n另外还有2名直博港中文（深圳），2名（含1直博）港科大（广州）",
+      "images": [],
+      "url": "https://ssemarket.cn/new/postdetail/6877",
+      "internal": true
     },
     {
       "id": 4540,
