@@ -28,11 +28,11 @@ const bundle=await build({
 const {default:View,api}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 const base={source:'page',quote:'',title:'学习与校园经验',href:'/space/public/page/public',authorName:'同学',createdAt:'2026-04-21',replies:[],pageId:'public',classification:undefined as {theme:string;group:string}|undefined};
 const records=[
- {...base,id:'gpa-1',content:'课程绩点怎么计算',classification:{theme:'study',group:'gpa'},replyCount:1,replies:[{id:'reply-1',userName:'学长',content:'按课程学分加权。'}]},
- {...base,id:'repair-1',content:'宿舍门坏了怎么报修',classification:{theme:'campus',group:'repair'},replyCount:0},
+ {...base,id:'gpa-1',pageId:'gpa-page',content:'课程绩点怎么计算',classification:{theme:'study',group:'gpa'},replyCount:1,replies:[{id:'reply-1',userName:'学长',content:'按课程学分加权。'}]},
+ {...base,id:'repair-1',pageId:'repair-page',content:'宿舍门坏了怎么报修',classification:{theme:'campus',group:'repair'},replyCount:1,replies:[{id:'reply-2',userName:'同学',content:'向宿管报修。'}]},
  {...base,id:'new-1',content:'新同学刚提出的问题',replyCount:0},
 ];
-async function mountQa(path='/qa',overrides:{total?:number}={}){
+async function mountQa(path='/qa',overrides:{total?:number;recentPageIds?:string[]}={}){
  const router=createRouter({history:createMemoryHistory(),routes:[{path:'/qa',component:View},{path:'/home',component:{render:()=>null}},{path:'/space/:space/page/:page',component:{render:()=>null}}]});
  await router.push(path);
  api.getQaQuestions=async(options:any={})=>{
@@ -43,6 +43,7 @@ async function mountQa(path='/qa',overrides:{total?:number}={}){
    guides:(!options.theme||options.theme==='campus')?[{...QA_CURATION.guides[0],sources:[{id:'repair-1',title:'宿舍门坏了怎么报修',href:'/space/public/page/public?comment=repair-1'}]}]:[],
   };
  };
+ api.getRecentRead=async()=>({records:(overrides.recentPageIds??[]).map(pageId=>({record:{pageId}}))} as any);
  const host=dom.document.createElement('div');dom.document.body.append(host);const app=createApp(View);app.use(router);app.mount(host as unknown as Element);
  await settle();return {host,router,stop(){app.unmount();host.remove();}};
 }
@@ -86,6 +87,18 @@ test('QA package home is search-first and moves raw questions into filtered resu
   assert.ok(page.host.querySelector('.qa-filter'));
   const question=page.host.querySelector('.qa-question');assert.ok(question);
   assert.equal(question.querySelector('a')?.getAttribute('href'),'/space/public/page/public');
+ }finally{page.stop();}
+});
+
+test('QA home recommends answered questions from recently read pages first',async()=>{
+ const page=await mountQa('/qa',{recentPageIds:['repair-page']});
+ try{
+  const recommendations=[...page.host.querySelectorAll('.qa-recommendation')];
+  assert.equal(recommendations.length,2);
+  assert.match(recommendations[0].textContent!,/宿舍门坏了怎么报修/);
+  assert.match(recommendations[0].textContent!,/来自你最近阅读的文档/);
+  assert.equal(page.host.querySelectorAll('.qa-domain').length,4);
+  assert.ok(page.host.querySelector('.qa-domain-examples a'));
  }finally{page.stop();}
 });
 
