@@ -175,3 +175,20 @@ test('QA section navigation retains an unfinished answer without refetching',asy
   assert.equal((page.host.querySelector('.qa-thread textarea') as unknown as HTMLTextAreaElement)?.value,'还没有发布的回答');
  }finally{page.stop();}
 });
+
+test('QA keyword input keeps focus while filtered results are pending',async()=>{
+ const page=await mountQa('/qa?view=all');
+ let release!:()=>void;
+ const pending=new Promise<void>(resolve=>{release=resolve;});
+ const previous=api.getQaQuestions;
+ try{
+  api.getQaQuestions=async(options:any)=>{await pending;return previous(options);};
+  const input=page.host.querySelector('input[aria-label="搜索问题"]') as unknown as HTMLInputElement;
+  input.focus();input.value='绩点';input.dispatchEvent(new Event('input',{bubbles:true}));await settle();
+  assert.equal(page.router.currentRoute.value.query.q,'绩点');
+  assert.ok(Object.is(page.host.querySelector('input[aria-label="搜索问题"]'),input),'keyword control remains mounted during request');
+  assert.ok(Object.is(dom.document.activeElement,input),'keyword input keeps focus');
+  assert.doesNotMatch(page.host.textContent!,/没有找到相关问题/);
+  release();await settle();
+ }finally{release();api.getQaQuestions=previous;page.stop();}
+});

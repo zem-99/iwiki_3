@@ -117,7 +117,7 @@ onMounted(() => { void load(); void loadRecommendations(); });
     <p v-if="error" class="qa-error" role="alert">{{error}} <button @click="load">重新加载</button></p>
     <p v-if="loading && !questions.length" class="qa-empty" role="status">正在加载问题…</p>
 
-    <template v-else-if="isHome">
+    <template v-if="isHome">
       <section v-if="directory.themes.length" class="qa-home-directory" aria-label="问答主题目录">
         <div class="qa-section-title"><div><h2>问答积累</h2><span>{{total}} 条历史问答 · {{directory.groups.length}} 个细分目录</span></div><button type="button" class="qa-link" @click="openAllQuestions">按目录浏览 →</button></div>
         <div class="qa-directory">
@@ -173,7 +173,7 @@ onMounted(() => { void load(); void loadRecommendations(); });
             <div v-if="expanded===q.id" class="qa-thread"><div v-for="reply in q.replies" :key="reply.id" class="qa-reply"><strong>{{reply.userName}}</strong><p>{{reply.content}}</p></div><form @submit.prevent="answer(q)"><label :for="'answer-'+q.id">你的回答</label><textarea :id="'answer-'+q.id" v-model="draft" rows="3" maxlength="8000" placeholder="分享你的理解、经验或线索…" required></textarea><button type="submit" :disabled="sending || !draft.trim()">{{sending ? '正在发送…' : '发布回答'}}</button></form></div>
           </article>
         </div>
-        <div v-else-if="!error" class="qa-empty"><strong>{{search || hasDirectoryFilter || filter !== 'all' ? '没有找到相关问题' : '这里还在等待第一个问题'}}</strong><p>{{search || hasDirectoryFilter || filter !== 'all' ? '试试其他关键词、目录或回答状态。' : '阅读文档时选中正文，将评论类型设为「提问」，就会出现在这里。'}}</p><button type="button" class="qa-link" @click="openDirectory">返回问答目录</button></div>
+        <div v-else-if="!loading && !error" class="qa-empty"><strong>{{search || hasDirectoryFilter || filter !== 'all' ? '没有找到相关问题' : '这里还在等待第一个问题'}}</strong><p>{{search || hasDirectoryFilter || filter !== 'all' ? '试试其他关键词、目录或回答状态。' : '阅读文档时选中正文，将评论类型设为「提问」，就会出现在这里。'}}</p><button type="button" class="qa-link" @click="openDirectory">返回问答目录</button></div>
         <nav v-if="total>pageSize" class="qa-pagination" aria-label="问题分页"><button :disabled="loading || offset===0" @click="changePage(-1)">上一页</button><span>{{Math.floor(offset/pageSize)+1}} / {{Math.ceil(total/pageSize)}}</span><button :disabled="loading || offset+pageSize>=total" @click="changePage(1)">下一页</button></nav>
       </section>
 
