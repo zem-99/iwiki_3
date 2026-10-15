@@ -16,7 +16,7 @@ export function validQaDirectorySelector(kind: 'theme'|'group'|'scene', value: u
 
 export const QA_QUESTION_LIMIT = 100;
 interface NativeQuestionRow {
-  id: string; page_id: string; content: string; user_name: string | null; created_at: string;
+  id: string; page_id: string; content: string; user_name: string | null; created_at: string; updated_at: string;
 }
 
 /** Return only after current page permissions pass; cached decisions are request-scoped. */
@@ -24,7 +24,7 @@ export function listQaQuestions(viewerId: string, role?: string, window = QA_QUE
   const grants = getGrantedPageIds(viewerId);
   const viewablePages = new Map<string, Page | null>();
   const native: QaQuestion[] = [];
-  const candidates = db.prepare(`SELECT c.id, c.page_id, c.content, c.created_at, u.name AS user_name
+  const candidates = db.prepare(`SELECT c.id, c.page_id, c.content, c.created_at, c.updated_at, u.name AS user_name
     FROM page_comments c LEFT JOIN users u ON u.id = c.user_id
     WHERE c.comment_type = 'question' AND c.parent_id IS NULL
     ORDER BY c.created_at DESC, c.id DESC`).iterate() as IterableIterator<NativeQuestionRow>;
@@ -52,7 +52,7 @@ export function listQaQuestions(viewerId: string, role?: string, window = QA_QUE
       title: page.title,
       href: `/space/${encodeURIComponent(page.spaceId)}/page/${encodeURIComponent(page.id)}?comment=${encodeURIComponent(question.id)}`,
       authorName: question.id.startsWith('qimp-') ? 'Ch1pmunk' : sanitizeUserName(question.user_name),
-      createdAt: question.created_at,
+      createdAt: question.created_at, updatedAt: question.updated_at,
       replyCount: replies.length,
       replies: replies.map(reply => ({ ...reply, userId:'', avatarUrl:undefined })),
       classification: classifications.get(question.id),
@@ -66,7 +66,7 @@ export function listQaQuestions(viewerId: string, role?: string, window = QA_QUE
     return {
       id: question.id, source: 'topic', topic: question.pageId, hash: question.hash,
       content: question.content, quote: question.quote, title: question.title,
-      href: path + question.hash, authorName: question.userName, createdAt: question.createdAt,
+      href: path + question.hash, authorName: question.userName, createdAt: question.createdAt, updatedAt: question.updatedAt,
       replyCount: replies.length, replies:replies.map(reply => ({...reply,userId:''})),
     };
   });
@@ -75,33 +75,45 @@ export function listQaQuestions(viewerId: string, role?: string, window = QA_QUE
     .slice(0, window);
 }
 
-/** Search/pagination run after live visibility checks, including total counts. */
-export function queryQaQuestions(viewerId: string, role: string | undefined, options: {
+export interface QaQueryOptions {
   q: string; offset: number; limit: number; status: 'all'|'open'|'answered';
   theme?: string; group?: string; scene?: string;
-}) {
+}
+export interface QaRetrieval {
+  questions: Map<string, { score: number; match?: QaQuestion['match'] }>;
+  guides: Map<string, number>;
+}
+
+/** Search/pagination run after live visibility checks, including total counts. */
+export function queryQaQuestions(viewerId: string, role: string | undefined, options: QaQueryOptions, retrieval?: QaRetrieval) {
   const search=options.q.trim().toLocaleLowerCase();
   const accessible=listQaQuestions(viewerId,role,2147483647);
   const candidates=accessible.filter(question =>
-    (!search || `${question.content} ${question.title} ${question.quote}`.toLocaleLowerCase().includes(search))
+    (retrieval ? retrieval.questions.has(question.id) : !search || `${question.content} ${question.title} ${question.quote}`.toLocaleLowerCase().includes(search))
     && (options.status==='all' || (options.status==='answered' ? question.replyCount>0 : question.replyCount===0)));
   const scene=QA_CURATION.scenes.find(row=>row.id===options.scene);
   const matches=(theme: string|undefined, group: string|undefined) =>
     (!options.theme || theme===options.theme)
     && (!options.group || (options.group==='uncategorized' ? !group : group===options.group))
     && (!scene || (scene.groups as readonly string[]).includes(group ?? ''));
-  const rows=candidates.filter(question=>matches(question.classification?.theme,question.classification?.group));
+  const rows=candidates.filter(question=>matches(question.classification?.theme,question.classification?.group))
+    .map(question=>({...question, ...(retrieval?.questions.get(question.id)?.match ? {match:retrieval.questions.get(question.id)!.match} : {})}));
+  if (retrieval) rows.sort((a,b)=>(retrieval.questions.get(b.id)?.score ?? 0)-(retrieval.questions.get(a.id)?.score ?? 0));
   const visibleById=new Map(accessible.map(question=>[question.id,question]));
   const guides=QA_CURATION.guides.filter(guide=>
     guide.sourceIds.every(id=>visibleById.has(importPrefix+id))
     && (!options.theme || guide.theme===options.theme)
     && (!options.group || guide.group===options.group)
     && (!scene || (scene.guides as readonly string[]).includes(guide.id))
+    && (!retrieval || retrieval.guides.has(guide.id) || guide.sourceIds.some(id=>candidates.some(q=>q.id===importPrefix+id)))
     && (!search || `${guide.title} ${guide.summary} ${guide.aliases}`.toLocaleLowerCase().includes(search)
       || guide.sourceIds.some(id=>candidates.some(q=>q.id===importPrefix+id)))
     && (options.status==='all' || guide.sourceIds.some(id=>candidates.some(q=>q.id===importPrefix+id)))
   ).map(guide=>({id:guide.id,title:guide.title,theme:guide.theme,group:guide.group,summary:guide.summary,steps:guide.steps,
-    sources:guide.sourceIds.map(id=>{const q=visibleById.get(importPrefix+id)!;return {id:q.id,title:q.content,href:q.href};})}));
+    sources:guide.sourceIds.map(id=>{const q=visibleById.get(importPrefix+id)!;return {id:q.id,title:q.content,href:q.href};}),
+    latestSourceAt:guide.sourceIds.flatMap(id=>{const q=visibleById.get(importPrefix+id)!;return [q.updatedAt || q.createdAt,...q.replies.map(r=>r.updatedAt || r.createdAt)];}).sort().at(-1),
+  }));
+  if (retrieval) guides.sort((a,b)=>(retrieval.guides.get(b.id) ?? 0)-(retrieval.guides.get(a.id) ?? 0));
   const directory={
     themes:QA_CURATION.themes.map(row=>({...row,count:candidates.filter(q=>q.classification?.theme===row.id).length})),
     groups:QA_CURATION.groups.map(row=>({...row,count:candidates.filter(q=>q.classification?.group===row.id).length})),
