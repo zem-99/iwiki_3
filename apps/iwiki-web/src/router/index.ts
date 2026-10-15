@@ -22,6 +22,20 @@ const router = createRouter({
   history: createWebHistory(getAppBasePath()),
   routes: [
     {
+      path: '/bluehub',
+      component: () => import('@/features/bluehub/BlueHubLayout.vue'),
+      meta: { public: true },
+      children: [
+        { path: '', name: 'bluehub-home', component: () => import('@/features/bluehub/BlueHubHome.vue') },
+        { path: 'people/:memberId', name: 'bluehub-person', component: () => import('@/features/bluehub/BlueHubPerson.vue') },
+        { path: 'people/:memberId/report', name: 'bluehub-report', component: () => import('@/features/bluehub/BlueHubReport.vue') },
+        { path: 'atlas', name: 'bluehub-atlas', component: () => import('@/features/bluehub/BlueHubAtlas.vue') },
+        { path: 'library', name: 'bluehub-library', component: () => import('@/features/bluehub/BlueHubLibrary.vue') },
+        { path: 'library/:documentId', name: 'bluehub-document', component: () => import('@/features/bluehub/BlueHubDocument.vue') },
+        { path: ':pathMatch(.*)*', redirect: { name: 'bluehub-home' } },
+      ],
+    },
+    {
       path: '/ai',
       name: 'ai-chat',
       component: () => import('@/views/AiChatView.vue'),
@@ -65,7 +79,7 @@ const router = createRouter({
         { path: 'research', name: 'research', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'research' } },
         { path: 'research/recruitments/:id', redirect: to => ({ path: '/research', hash: `#/projects?recruitment=${encodeURIComponent(String(to.params.id))}` }) },
         { path: 'research/projects/:id', redirect: to => ({ path: '/research', hash: `#/projects?project=${encodeURIComponent(String(to.params.id))}` }) },
-        { path: 'student-work', name: 'student-work', component: () => import('@/views/organization-work/OrganizationWorkView.vue') },
+        { path: 'student-work', name: 'student-work', redirect: { name: 'bluehub-home' } },
         { path: 'growth', name: 'growth', component: () => import('@/views/GrowthView.vue') },
         { path: 'growth/postgraduate', name: 'postgraduate', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'postgraduate' } },
         { path: 'growth/career', name: 'career', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'career' } },
