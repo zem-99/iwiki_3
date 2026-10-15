@@ -1274,6 +1274,7 @@ export function resetDatabase() {
     'organization_files',
     'organization_blobs',
     'organization_leaders',
+    'organization_access_requests',
     'organization_members',
     'audit_logs',
     'research_meetings',

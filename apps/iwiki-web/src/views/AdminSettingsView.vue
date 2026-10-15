@@ -135,7 +135,7 @@ const navGroups: { label: string; items: { key: SectionKey; label: string }[] }[
     items: [
       { key: 'users', label: '已登录用户' },
       { key: 'admins', label: '平台管理员' },
-      { key: 'organization-members', label: '组织工作成员认证' },
+      { key: 'organization-members', label: '组织库申请与成员' },
     ],
   },
   {
