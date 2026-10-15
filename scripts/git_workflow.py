@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Opt-in, repository-local Git checks; never edits a developer's identity."""
 import argparse
+import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -29,11 +31,31 @@ def identity(repo: Path) -> tuple[str,str]:
 
 def configure(repo: Path) -> None:
     identity(repo)
+    common=Path(git(repo,'rev-parse','--git-common-dir'))
+    if not common.is_absolute():common=(repo/common).resolve()
+    hooks=common/'iwiki-hooks'
     existing=subprocess.run(['git','config','--get','core.hooksPath'],cwd=repo,text=True,capture_output=True)
-    if existing.stdout.strip() not in ('','.githooks'):
+    if existing.stdout.strip() not in ('',str(hooks)):
         raise WorkflowError('已有自定义 hooksPath，请人工整合钩子后再安装，避免覆盖现有检查')
-    for key,value in {'core.hooksPath':'.githooks','pull.ff':'only','fetch.prune':'true',
-                      'push.default':'simple','user.useConfigOnly':'true'}.items():
+    defaults=common/'hooks'
+    if not existing.stdout.strip() and defaults.is_dir() and any(path.is_file() and not path.name.endswith('.sample') for path in defaults.iterdir()):
+        raise WorkflowError('Git 默认钩子目录已有自定义检查，请先人工整合，避免静默停用')
+    marker=hooks/'MANAGED_BY_IWIKI'
+    if hooks.exists() and not marker.is_file():
+        raise WorkflowError('钩子安装目录已存在且不属于本工具，请先人工核对')
+    hooks.mkdir(exist_ok=True)
+    settings={'core.hooksPath':str(hooks),'pull.ff':'only','fetch.prune':'true',
+              'push.default':'simple','user.useConfigOnly':'true'}
+    backup=hooks/'config-before.json'
+    if not backup.exists():
+        previous={key:subprocess.run(['git','config','--local','--get',key],cwd=repo,text=True,capture_output=True).stdout.strip() or None for key in settings}
+        backup.write_text(json.dumps(previous,ensure_ascii=False,indent=2)+'\n')
+    source=Path(__file__).resolve()
+    shutil.copyfile(source,hooks/'git_workflow.py')
+    shutil.copyfile(source.parent.parent/'.githooks/pre-push',hooks/'pre-push')
+    (hooks/'pre-push').chmod(0o755)
+    marker.write_text('Installed from scripts/git_workflow.py; rerun setup after updates.\n')
+    for key,value in settings.items():
         git(repo,'config','--local',key,value)
 
 

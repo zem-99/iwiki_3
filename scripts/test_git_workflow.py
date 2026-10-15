@@ -33,7 +33,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.git('config','user.email'),'local@example.invalid')
         self.assertEqual(self.git('config','pull.ff'),'only')
         self.assertEqual(self.git('config','user.useConfigOnly'),'true')
-        self.assertEqual(self.git('config','core.hooksPath'),'.githooks')
+        hooks=Path(self.git('config','core.hooksPath'))
+        self.assertTrue(hooks.is_absolute())
+        self.assertTrue((hooks/'git_workflow.py').is_file())
+        self.assertTrue((hooks/'pre-push').is_file())
 
     def test_direct_master_push_is_rejected(self):
         with self.assertRaisesRegex(w.WorkflowError,'PR'):w.check_push(self.repo,self.update('refs/heads/master'))
@@ -65,5 +68,30 @@ class WorkflowTests(unittest.TestCase):
         self.git('config','core.hooksPath','custom-hooks')
         with self.assertRaises(w.WorkflowError):w.configure(self.repo)
         self.assertEqual(self.git('config','core.hooksPath'),'custom-hooks')
+
+    def test_installed_hook_also_protects_an_old_worktree_without_source_script(self):
+        w.configure(self.repo)
+        old=self.repo/'old-worktree'
+        self.git('worktree','add','--detach',str(old),self.base)
+        remote=self.repo/'target.git'
+        self.git('init','--bare',str(remote))
+        result=subprocess.run(['git','push',str(remote),'HEAD:refs/heads/master'],cwd=old,text=True,capture_output=True)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('PR',result.stderr)
+
+    def test_reinstalling_managed_hook_is_idempotent(self):
+        w.configure(self.repo);first=self.git('config','core.hooksPath')
+        w.configure(self.repo)
+        self.assertEqual(self.git('config','core.hooksPath'),first)
+
+    def test_existing_relative_hook_configuration_is_preserved(self):
+        self.git('config','core.hooksPath','.githooks')
+        with self.assertRaises(w.WorkflowError):w.configure(self.repo)
+        self.assertEqual(self.git('config','core.hooksPath'),'.githooks')
+
+    def test_default_custom_hook_is_not_silently_disabled(self):
+        hook=self.repo/'.git/hooks/pre-commit'
+        hook.write_text('#!/bin/sh\nexit 0\n');hook.chmod(0o755)
+        with self.assertRaises(w.WorkflowError):w.configure(self.repo)
 
 if __name__=='__main__':unittest.main()

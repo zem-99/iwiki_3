@@ -42,6 +42,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -255,6 +256,8 @@ def artifact_hashes(rel: str) -> dict[str, str]:
     for path in sorted(root.rglob("*")):
         if path.is_symlink():
             die(f"发布包包含符号链接：{path.relative_to(root)}")
+        if not (stat.S_ISREG(path.stat().st_mode) or path.is_dir()):
+            die(f"发布包包含特殊文件：{path.relative_to(root)}")
         if path.is_file() and path != root / "SHA256SUMS.json":
             result[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
     return result
@@ -280,6 +283,7 @@ def verify_release(rel: str, *, require_manifest: bool = False) -> None:
     for label, path in required.items():
         if not path.is_file():
             die(f"release {rel} 的{label}缺失：{path}")
+    actual = artifact_hashes(rel)
     if not re.fullmatch(r"[0-9a-f]{40}", meta_field(rel, "commit")):
         die(f"release {rel} 缺少有效的源码 commit（META）")
     if meta_field(rel, "release") != rel:
@@ -293,7 +297,7 @@ def verify_release(rel: str, *, require_manifest: bool = False) -> None:
         expected = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         die(f"release {rel} 的校验清单无效")
-    if not expected or expected != artifact_hashes(rel):
+    if not expected or expected != actual:
         die(f"release {rel} 的文件校验失败，禁止部署被修改的发布包")
 
 
@@ -805,7 +809,10 @@ def cmd_prod(release: str | None = None, skip_guard: bool = False, *, rollback: 
     rel = resolve_release(release)
     verify_release(rel, require_manifest=not rollback)
     commit = meta_field(rel, "commit")
-    require_pushed_commit(commit)
+    if not rollback:
+        require_pushed_commit(commit)
+    elif not run_ok(["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=REPO):
+        die("恢复包记录的源码提交在本地仓库不存在，请先从备份恢复源码记录")
     current = read_marker(ROOT / ".deployed-release")
     if not rollback:
         if not run_ok(["git", "merge-base", "--is-ancestor", commit, "origin/master"], cwd=REPO):
@@ -864,10 +871,11 @@ def cmd_prod(release: str | None = None, skip_guard: bool = False, *, rollback: 
         f"backup={backup_path}\n",
         encoding="utf-8",
     )
-    with (ROOT / "deployment-history.jsonl").open("a", encoding="utf-8") as history:
-        history.write(json.dumps({"release":rel,"previous":current,"commit":commit,
-                                  "deployed_at":datetime.now().astimezone().isoformat(timespec="seconds"),
-                                  "backup":str(backup_path),"rollback":rollback},ensure_ascii=False)+"\n")
+    if current != rel:
+        with (ROOT / "deployment-history.jsonl").open("a", encoding="utf-8") as history:
+            history.write(json.dumps({"release":rel,"previous":current,"commit":commit,
+                                      "deployed_at":datetime.now().astimezone().isoformat(timespec="seconds"),
+                                      "backup":str(backup_path),"rollback":rollback},ensure_ascii=False)+"\n")
     log(f"正式站部署完成：{rel}")
 
 
@@ -882,7 +890,7 @@ def select_rollback_release(current: str) -> str | None:
         except (OSError, ValueError):
             die("发布历史损坏，请核对记录后选择明确的恢复版本")
         for record in reversed(records):
-            if record.get("release") == current and record.get("previous"):
+            if record.get("release") == current and record.get("previous") and record["previous"] != current:
                 previous = record["previous"]
                 try:
                     verify_release(previous)

@@ -72,6 +72,18 @@ class ReleaseTests(unittest.TestCase):
         (target/'api/secret').symlink_to(outside)
         with self.assertRaises(p.IWikiError): p.seal_release(target.name)
 
+    def test_legacy_package_also_rejects_external_symlinks(self):
+        target=self.release('20260101-a')
+        outside=self.root/'outside';outside.write_text('external')
+        artifact=target/'api/dist/index.js';artifact.unlink();artifact.symlink_to(outside)
+        with self.assertRaises(p.IWikiError):p.verify_release(target.name)
+
+    def test_special_files_are_not_ignored_by_manifest(self):
+        import os
+        target=self.release('20260101-a')
+        os.mkfifo(target/'api/fifo')
+        with self.assertRaises(p.IWikiError):p.seal_release(target.name)
+
     def test_release_name_cannot_escape_release_directory(self):
         with self.assertRaises(p.IWikiError): p.verify_release('../outside')
 
@@ -102,6 +114,20 @@ class ReleaseTests(unittest.TestCase):
         current=self.release('20260103-c').name
         (self.root/'deployment-history.jsonl').write_text(json.dumps({'release':current,'previous':older})+'\n')
         self.assertEqual(p.select_rollback_release(current),older)
+
+    def test_redeploying_current_release_keeps_the_real_rollback_target(self):
+        older=self.release('20260101-a').name
+        current=self.release('20260103-c').name
+        journal=[{'release':current,'previous':older},{'release':current,'previous':current}]
+        (self.root/'deployment-history.jsonl').write_text(''.join(json.dumps(x)+'\n' for x in journal))
+        self.assertEqual(p.select_rollback_release(current),older)
+
+    def test_emergency_rollback_does_not_require_network(self):
+        target=self.release('20260101-a')
+        class Completed(Exception):pass
+        with patch.object(p,'check_deps'),patch.object(p,'run_ok',return_value=True),patch.object(p,'require_pushed_commit',side_effect=p.IWikiError('offline')) as remote,patch.object(p,'backup_prod',side_effect=Completed):
+            with self.assertRaises(Completed):p.cmd_prod(target.name,skip_guard=True,rollback=True)
+        remote.assert_not_called()
 
     def test_rollback_skips_newer_and_incomplete_releases(self):
         older=self.release('20260101-a').name
