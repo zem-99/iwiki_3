@@ -42,12 +42,15 @@ test('library deep links filter real shared documents, search tags, and toggle l
     hub.setRole('visitor'); await flush(); assert.equal([...page.container.querySelectorAll('button')].some(item => item.textContent?.includes('上传资料')), false);
   } finally { page.close(); }
 });
-test('atlas years reveal actual roster without fabricated role and projects honor shared IDs', async () => {
+test('atlas year tabs filter members by cohort and projects honor shared IDs', async () => {
   const { Atlas, useBlueHub } = await load(); const hub = useBlueHub(); const page = await mount(Atlas, '/bluehub/atlas');
   try {
-    click(page.container, '2026'); await flush(); const reference = hub.state.members.find((member: any) => !member.fictional); assert.ok(reference);
-    search(page.container, reference.name); await flush(); const node = page.container.querySelector('.member-node') as HTMLButtonElement; assert.ok(node); assert.match(node.textContent!, new RegExp(reference.name)); node.click(); await flush();
-    const inspector = page.container.querySelector('.graph-inspector')!; assert.match(inspector.textContent!, new RegExp(reference.college)); assert.doesNotMatch(inspector.textContent!, /参与的项目|个人足迹/); assert.ok(inspector.querySelector('.inspector-cta'));
+    click(page.container, '2026'); await flush(); const veteran = hub.state.members.find((member: any) => member.years.includes(2026)); assert.ok(veteran);
+    search(page.container, veteran.name); await flush(); const node = [...page.container.querySelectorAll('.member-node')].find(item => item.textContent?.includes(veteran.name)) as HTMLButtonElement; assert.ok(node); node.click(); await flush();
+    const inspector = page.container.querySelector('.graph-inspector')!; assert.match(inspector.textContent!, new RegExp(veteran.college)); assert.ok(inspector.textContent!.includes('参与的项目')); assert.ok(inspector.querySelector('.inspector-cta'));
+    const newcomer = hub.state.members.find((member: any) => member.id.startsWith('partner-')); assert.ok(newcomer);
+    search(page.container, newcomer.name); await flush(); assert.equal(page.container.querySelectorAll('.member-node').length, 0, 'partners who joined in 2028 must not appear in the 2026 cohort');
+    click(page.container, '2028'); await flush(); search(page.container, newcomer.name); await flush(); assert.ok(page.container.querySelector('.member-node'));
     click(page.container, '项目生态'); await flush(); const project = hub.state.projects[1]; const nodes = [...page.container.querySelectorAll('.project-node')] as HTMLButtonElement[]; nodes.find(item => item.textContent?.includes(project.name))!.click(); await flush(); assert.match(page.container.querySelector('.graph-inspector')!.textContent!, new RegExp(project.name)); assert.ok(page.container.querySelector(`a[href*="project=${project.id}"]`));
     const world = page.container.querySelector('.graph-world') as HTMLElement; const before = world.style.transform; const canvas = page.container.querySelector('.graph-canvas')!; canvas.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }) as unknown as Event); await flush(); assert.notEqual(world.style.transform, before);
   } finally { page.close(); }
