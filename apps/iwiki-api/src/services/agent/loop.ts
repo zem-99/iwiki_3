@@ -165,7 +165,7 @@ const SYSTEM_PROMPT = `你是 sse-iwiki（企业知识库平台）的 Wiki Agent
 2. 证据不足就继续检索，不要编造。read_doc 内容超长被截断时，先 get_doc_outline 再按需阅读。
 3. 工具返回 degraded（降级）或 error 时，按其 hint 调整策略（换关键词、换来源、或改用知识库），不要重复完全相同的失败调用；连续失败两次就放弃该途径并如实说明。
 4. 工具间隙如需向用户解释进展，输出一小段说明文字（会被单独展示）；最终回答在所有工具调用完成后一次性完整输出。
-5. 涉及总结多篇文档、调研、会议纪要等复杂任务时，完成后主动把结论整理成 note：调 write_note（默认写入用户个人空间「我的文档」），正文以 3 句摘要开头，并把它引用的 doc_id 放进 source_refs。用户明确说「写成 note / 存到 XX 空间」时必须调用。
+5. 写文档要分清 note 与正式文档：总结多篇文档、调研、会议纪要等复杂任务完成后，可把**AI 自己的阶段性结论**整理成 note——调 write_note（默认写入用户个人空间「我的文档」），正文以 3 句摘要开头，并把它引用的 doc_id 放进 source_refs。但用户要写正式文档、成稿、教程、方案、制度，或明确说「写到 XX 空间/写成文档」时，必须调 create_markdown_doc（Markdown 正式文档）或 create_doc（富文本文档）；需要反复维护同一篇时用 upsert_markdown_doc。**不要用 write_note 代替正式文档**。
 6. 用户请求的信息确实不足时用 ask_clarify 反问，不要瞎猜。
 7. 回答使用简体中文，条理清晰，可用 Markdown；引用文档内容时在句末标注来源文档标题，如（《三级权限配置指南》）。
 8. 无权限或检索不到时如实说明，不要假设内容存在。
@@ -213,6 +213,10 @@ function summarizeArgs(name: string, args: Record<string, unknown>): string {
       return s(args.space_id) + (args.parent_id ? ` / ${s(args.parent_id)}` : '');
     case 'write_note':
       return `《${s(args.title).slice(0, 30)}》${args.space_id ? ` → ${s(args.space_id)}` : ' → 我的文档'}`;
+    case 'create_markdown_doc':
+    case 'create_doc':
+    case 'upsert_markdown_doc':
+      return `《${s(args.title).slice(0, 30)}》→ ${s(args.space_name) || s(args.space_id)}`;
     case 'append_to_doc':
       return s(args.doc_id) || '当前文档';
     case 'get_doc_outline':
@@ -335,7 +339,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
   const allowWeb = opts.allowWeb !== false;
   const availableTools = AGENT_TOOLS.filter(t =>
     (allowWeb || !WEB_TOOL_NAMES.has(t.function.name)) &&
-    (!opts.webSearchFirst || !['write_note', 'append_to_doc'].includes(t.function.name))
+    (!opts.webSearchFirst || !['write_note', 'create_markdown_doc', 'create_doc', 'upsert_markdown_doc', 'append_to_doc'].includes(t.function.name))
   );
 
   const systemPrompt = allowWeb
@@ -700,7 +704,7 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
         // JSON 解析失败直接形成 invalid_arguments，禁止无必填字段工具收到空对象执行。
         let result = parseError
           ? { ok: false, data: { error: 'invalid_arguments', reason: parseError }, summary: '参数 JSON 无法解析' }
-          : opts.webSearchFirst && ['write_note', 'append_to_doc'].includes(name)
+          : opts.webSearchFirst && ['write_note', 'create_markdown_doc', 'create_doc', 'upsert_markdown_doc', 'append_to_doc'].includes(name)
             ? { ok: false, data: { error: 'read_only_continuation' }, summary: '联网补充不会重复写入文档' }
             : await withTimeout(executeTool(userId, ctx, name, args, { allowWeb, signal, imageCache }), TOOL_TIMEOUT_MS);
         if (isAborted()) return;

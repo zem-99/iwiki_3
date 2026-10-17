@@ -26,7 +26,8 @@ iWiki 发布流水线：拉代码 → 部署测试 → 部署正式
   - 构建只在 pull 阶段做一次，test 与 prod 提升的是同一份产物，保证「测试过什么就上什么」
   - 测试/正式完全隔离：独立容器、端口、SQLite 库、上传目录、OAuth 密钥、域名证书
   - .env / docker-compose.yml / data / upload 属于环境私有，永不被覆盖
-  - 正式部署前自动备份 SQLite（VACUUM INTO 一致性快照）与前端产物
+  - 正式部署前自动备份 SQLite（VACUUM INTO 一致性快照）；前端产物以 release 快照为准，不重复备份
+  - 部署前备份只保留最近 2 份，更早版本自动清理
   - 证书缺失时自动签发（统一邮箱 ssemarket@163.com）
   - prod 前校验该 release 已在测试站验过，防止未经测试直接上线
 =============================================================================
@@ -57,6 +58,8 @@ REPO = ROOT / "code" / "iwiki"
 RELEASES = ROOT / "releases"
 BACKUPS = ROOT / "backups"
 KEEP_RELEASES = 5
+# 部署前备份只保留最近 N 份（当前 + 上一版本）；更早的整目录删除。
+KEEP_PROD_BACKUPS = 2
 
 TEST_DIR = Path("/root/SSE_Market/iWiki-test")
 TEST_API = TEST_DIR / "api"
@@ -455,7 +458,12 @@ def http_code(url: str) -> str:
 # 备份（正式站）
 # ---------------------------------------------------------------------------
 def backup_prod(stamp: str) -> Path:
-    """备份正式站 SQLite（一致性快照）与前端产物，返回备份目录。"""
+    """备份正式站 SQLite（一致性快照），返回备份目录。
+
+    前端产物不在备份里重复拷贝：每次部署都来自不可变的 release 快照，
+    需要恢复前端时直接从对应 release 的 web/html 同步即可。此前每次
+    prod 都 copytree 一份 web，导致备份目录随部署次数线性膨胀。
+    """
     bk = BACKUPS / f"{stamp}-prod-predeploy"
     bk.mkdir(parents=True, exist_ok=True)
     log(f"备份正式站数据 → {bk}")
@@ -483,11 +491,28 @@ def backup_prod(stamp: str) -> Path:
             warn("SQLite 备份失败（容器内 VACUUM INTO 报错），继续部署但请人工确认")
     else:
         warn("正式 API 容器未运行，跳过 SQLite 备份")
-
-    if PROD_WEB.is_dir():
-        shutil.copytree(PROD_WEB, bk / "web", symlinks=True, dirs_exist_ok=True)
-        info("前端产物已备份")
     return bk
+
+
+def list_prod_backups() -> list[str]:
+    """部署前 SQLite 备份目录名，最新的在前（目录名以时间戳开头，字典序即时间序）。"""
+    if not BACKUPS.is_dir():
+        return []
+    return sorted(
+        (p.name for p in BACKUPS.iterdir()
+         if p.is_dir() and p.name.endswith("-prod-predeploy")),
+        reverse=True,
+    )
+
+
+def prune_backups(keep: int = KEEP_PROD_BACKUPS) -> None:
+    """只保留最近 keep 份部署前备份，更早的整目录删除。
+
+    只清理 *-prod-predeploy，不碰人工保留的其他备份（如迁移前快照）。
+    """
+    for old in list_prod_backups()[keep:]:
+        info(f"清理旧备份：{old}")
+        shutil.rmtree(BACKUPS / old, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -863,6 +888,9 @@ def cmd_prod(release: str | None = None, skip_guard: bool = False, *, rollback: 
     log(f"正式站入口 https://{PROD_DOMAIN}/ → HTTP {code_sub}")
     if code_wiki != "200" or code_sub != "200":
         warn("入口返回非 200，请人工确认（可 iwiki rollback prod 回滚）")
+
+    # 部署成功后才清理：失败时保留旧备份用于回滚/排查。
+    prune_backups()
 
     write_marker(ROOT / ".deployed-release", rel)
     (ROOT / ".last-prod-deploy").write_text(

@@ -14,6 +14,8 @@ import { getAccessiblePages, retrieveForQuestion } from '../ai-rag.js';
 import { ensurePersonalSpace, personalSpaceId } from '../personal-space.js';
 import { savePageWithMerge } from '../collab/collab-service.js';
 import { getLatestRevNo } from '../collab/revision-loader.js';
+import { ensureInitialRevision } from '../collab/revision-writer.js';
+import { createPage } from '../page-create.js';
 import { setPublished } from '../page-state.js';
 import { setAllowedUsers } from '../permission.js';
 import { assertSpaceQuota } from '../space-quota.js';
@@ -117,6 +119,9 @@ export type AgentToolName =
   | 'get_doc_outline'
   | 'list_recent_docs'
   | 'write_note'
+  | 'create_markdown_doc'
+  | 'create_doc'
+  | 'upsert_markdown_doc'
   | 'append_to_doc'
   | 'edit_doc'
   | 'get_page_config'
@@ -284,7 +289,7 @@ export const AGENT_TOOLS: ChatToolDefinition[] = [
     function: {
       name: 'write_note',
       description:
-        '把结论落成一篇 note 文档（Markdown）。默认写到用户个人空间「我的文档」，也可指定 space_id。结构建议：3 句摘要 + 正文 + 来源列表。source_refs 传引用的 doc_id 列表（自动生成来源链接与「基于 N 篇文档」标注）。用户说「写成 note / 存到 XX 空间」时调用。',
+        '把 AI 自己的阶段性总结/速记落成一篇 note（带「> 🤖 由 AI Agent 生成」头部，默认写入个人空间「我的文档」且仅创建者可见）。**note 只用于 AI 自行总结，不是正式文档**；用户要写正式文档/成稿/教程/方案/制度时，必须改用 create_markdown_doc / create_doc（反复维护同一篇用 upsert_markdown_doc）。结构建议：3 句摘要 + 正文 + 来源列表；source_refs 传引用的 doc_id 列表。',
       parameters: {
         type: 'object',
         properties: {
@@ -296,6 +301,63 @@ export const AGENT_TOOLS: ChatToolDefinition[] = [
             items: { type: 'string' },
             description: '引用来源 doc_id 列表（可选）',
           },
+        },
+        required: ['title', 'content'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'create_markdown_doc',
+      description:
+        '在知识库中创建一篇正式的 Markdown 文档（不是 AI note），用于把成稿、方案、教程、制度、会议纪要等正式内容写进空间，供用户长期阅读与协作；正文按 Markdown 原样保存。**写文档用这个接口，不要用 write_note（note 一般用于 AI 自行总结）**。目标空间必须用 space_id 或 space_name 指定（先用 list_spaces 查询）；可选 parent_id 放到某个目录文档下。写入即发布并保留修订记录，权限与网页端新建文档一致（默认继承空间/父文档；公开空间新建默认仅自己可见，可在网页端调整）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: '文档标题（≤200 字符）' },
+          content: { type: 'string', description: '完整 Markdown 正文（整篇，不是补丁）' },
+          space_id: { type: 'string', description: '目标空间 id（与 space_name 二选一）' },
+          space_name: { type: 'string', description: '目标空间名称（与 space_id 二选一，精确匹配）' },
+          parent_id: { type: 'string', description: '父文档 id（可选，作为该文档的子文档创建）' },
+        },
+        required: ['title', 'content'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'create_doc',
+      description:
+        '在知识库中创建一篇正式的富文本文档（doc，块编辑器），用于把正式成稿、方案、说明书、会议纪要等写进空间；content 用 Markdown 编写，平台会按富文档渲染并保留结构。**写文档用这个接口，不要用 write_note（note 一般用于 AI 自行总结）**。目标空间必须用 space_id 或 space_name 指定（先用 list_spaces 查询）；可选 parent_id 放到某个目录文档下。写入即发布并保留修订记录，权限与网页端新建文档一致（默认继承空间/父文档；公开空间新建默认仅自己可见，可在网页端调整）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: '文档标题（≤200 字符）' },
+          content: { type: 'string', description: '完整 Markdown 正文（整篇，不是补丁）' },
+          space_id: { type: 'string', description: '目标空间 id（与 space_name 二选一）' },
+          space_name: { type: 'string', description: '目标空间名称（与 space_id 二选一，精确匹配）' },
+          parent_id: { type: 'string', description: '父文档 id（可选，作为该文档的子文档创建）' },
+        },
+        required: ['title', 'content'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'upsert_markdown_doc',
+      description:
+        '按「目标空间 + 标题（+ 可选 parent_id）」写入一篇正式 Markdown 文档：不存在则创建，已存在则整篇更新（走三路合并与版本链，并发冲突会如实报错，不静默覆盖）。适合 AI 反复维护同一篇正式文档。**写文档用这个接口；note 一般用于 AI 自行总结，请用 write_note**。目标空间用 space_id 或 space_name 指定（先用 list_spaces 查询）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: '文档标题（≤200 字符；用于定位已有文档或新建）' },
+          content: { type: 'string', description: '完整 Markdown 正文（整篇，不是补丁）' },
+          space_id: { type: 'string', description: '目标空间 id（与 space_name 二选一）' },
+          space_name: { type: 'string', description: '目标空间名称（与 space_id 二选一，精确匹配）' },
+          parent_id: { type: 'string', description: '父文档 id（可选；限定在同级目录下查找/创建）' },
         },
         required: ['title', 'content'],
       },
@@ -577,6 +639,18 @@ export function validateToolArgs(name: string, args: Record<string, unknown>): s
       if (!s(args.title)?.trim()) return '缺少必填参数 title';
       if (!s(args.content)?.trim()) return '缺少必填参数 content';
       return null;
+    case 'create_markdown_doc':
+    case 'create_doc':
+    case 'upsert_markdown_doc': {
+      const title = s(args.title)?.trim();
+      if (!title) return '缺少必填参数 title';
+      if (title.length > 200) return 'title 过长（上限 200 字符）';
+      if (!s(args.content)?.trim()) return '缺少必填参数 content（正式文档正文不能为空）';
+      if (!s(args.space_id)?.trim() && !s(args.space_name)?.trim()) {
+        return '请传 space_id 或 space_name 指定目标空间（可用 list_spaces 查询）';
+      }
+      return null;
+    }
     case 'append_to_doc':
       if (!s(args.content)?.trim()) return '缺少必填参数 content';
       return null;
@@ -672,6 +746,32 @@ export async function executeTool(
           content: String(args.content ?? ''),
           spaceId: args.space_id ? String(args.space_id) : undefined,
           sourceRefs: Array.isArray(args.source_refs) ? args.source_refs.map(String) : [],
+        });
+      case 'create_markdown_doc':
+        return createFormalDoc(userId, {
+          title: String(args.title ?? ''),
+          content: String(args.content ?? ''),
+          spaceId: args.space_id ? String(args.space_id) : undefined,
+          spaceName: args.space_name ? String(args.space_name) : undefined,
+          parentId: args.parent_id ? String(args.parent_id) : undefined,
+          format: 'markdown',
+        });
+      case 'create_doc':
+        return createFormalDoc(userId, {
+          title: String(args.title ?? ''),
+          content: String(args.content ?? ''),
+          spaceId: args.space_id ? String(args.space_id) : undefined,
+          spaceName: args.space_name ? String(args.space_name) : undefined,
+          parentId: args.parent_id ? String(args.parent_id) : undefined,
+          format: 'doc',
+        });
+      case 'upsert_markdown_doc':
+        return await upsertMarkdownDoc(userId, {
+          title: String(args.title ?? ''),
+          content: String(args.content ?? ''),
+          spaceId: args.space_id ? String(args.space_id) : undefined,
+          spaceName: args.space_name ? String(args.space_name) : undefined,
+          parentId: args.parent_id ? String(args.parent_id) : undefined,
         });
       case 'append_to_doc':
         return appendToDoc(userId, ctx, args.doc_id ? String(args.doc_id) : undefined, String(args.content ?? ''));
@@ -1135,6 +1235,180 @@ async function writeNote(
     summary: `已创建 note：${opts.title.trim()} → ${target.name}`,
     noteRef: { pageId: id, spaceId: target.id, spaceName: target.name, title: opts.title.trim() },
   };
+}
+
+/** 正式文档写工具的目标空间解析：space_id 优先；space_name 精确匹配，重名报候选。 */
+function resolveTargetSpace(
+  userId: string,
+  spaceId?: string,
+  spaceName?: string
+): { space?: Space; error?: string } {
+  const id = spaceId?.trim();
+  if (id) {
+    const space = spaceById(id);
+    if (!space) return { error: '空间不存在（可用 list_spaces 查询）' };
+    if (!canViewSpace(space, userId)) return { error: '无权访问该空间' };
+    return { space };
+  }
+  const name = spaceName?.trim();
+  if (!name) return { error: '缺少目标空间：请传 space_id 或 space_name（可用 list_spaces 查询）' };
+  const rows = db.prepare('SELECT * FROM spaces WHERE name = ?').all(name) as Parameters<typeof mapSpace>[0][];
+  const spaces = rows.map(mapSpace).filter((s) => canViewSpace(s, userId));
+  if (!spaces.length) return { error: `找不到名为「${name}」的可访问空间（可用 list_spaces 查询确切名称）` };
+  if (spaces.length > 1) {
+    return { error: `存在 ${spaces.length} 个同名空间，请改用 space_id：${spaces.map((s) => `${s.name}(${s.id})`).join('、')}` };
+  }
+  return { space: spaces[0]! };
+}
+
+function formalDocRef(page: Page, space: Space): AgentNoteRef {
+  return { pageId: page.id, spaceId: space.id, spaceName: space.name, title: page.title };
+}
+
+/**
+ * 创建正式文档（create_markdown_doc / create_doc）。
+ * 与 write_note 的差异：无 AI 生成头部、不做 note 的私有白名单默认值，
+ * 走 createPage 的完整建页闸门（权限/父文档/配额/发布/索引/目录广播），
+ * 权限与网页端新建文档一致（继承空间/父文档）。
+ */
+function createFormalDoc(
+  userId: string,
+  opts: {
+    title: string;
+    content: string;
+    spaceId?: string;
+    spaceName?: string;
+    parentId?: string;
+    format: 'markdown' | 'doc';
+  }
+): AgentToolResult {
+  const title = opts.title.trim();
+  if (!title) return err('缺少文档标题');
+  if (!opts.content.trim()) return err('正式文档正文不能为空');
+
+  const target = resolveTargetSpace(userId, opts.spaceId, opts.spaceName);
+  if (!target.space) return err(target.error ?? '目标空间无效');
+  const space = target.space;
+  if (!canCreateInSpace(space, userId)) {
+    return err(`无权在空间「${space.name}」创建文档（请换一个有编辑权限的空间）`);
+  }
+
+  try {
+    const page = createPage({
+      actorUserId: userId,
+      spaceId: space.id,
+      title: title.slice(0, 200),
+      content: opts.content,
+      parentId: opts.parentId?.trim() || null,
+      editorMode: opts.format === 'markdown' ? 'markdown' : 'rich',
+      pageType: opts.format === 'markdown' ? 'md' : 'doc',
+      collabMode: 'collab',
+      published: true,
+    });
+    const label = opts.format === 'markdown' ? 'Markdown 文档' : '富文档';
+    return {
+      ok: true,
+      data: {
+        kind: 'formal_doc',
+        doc_id: page.id,
+        space_id: space.id,
+        space_name: space.name,
+        title: page.title,
+        page_type: page.pageType,
+        editor_mode: page.editorMode,
+        url: `/space/${space.id}/page/${page.id}`,
+        hint: '已作为正式文档写入知识库（不是 AI note，没有 AI 生成头部）。',
+      },
+      summary: `已创建正式${label}：${page.title} → ${space.name}`,
+      noteRef: formalDocRef(page, space),
+    };
+  } catch (e) {
+    return err(e instanceof Error ? e.message : '创建文档失败');
+  }
+}
+
+/**
+ * 按「空间 + 标题（+ parent_id）」写入正式 Markdown 文档：
+ * 不存在则创建，已存在则整篇更新。更新复用三路合并与版本链；
+ * 同名文档多于 1 篇时拒绝猜测，要求改用 edit_doc + doc_id。
+ */
+async function upsertMarkdownDoc(
+  userId: string,
+  opts: { title: string; content: string; spaceId?: string; spaceName?: string; parentId?: string }
+): Promise<AgentToolResult> {
+  const title = opts.title.trim();
+  if (!title) return err('缺少文档标题');
+  if (!opts.content.trim()) return err('正式文档正文不能为空');
+
+  const target = resolveTargetSpace(userId, opts.spaceId, opts.spaceName);
+  if (!target.space) return err(target.error ?? '目标空间无效');
+  const space = target.space;
+  const parentId = opts.parentId?.trim() || null;
+
+  const rows = db
+    .prepare(
+      `SELECT id FROM pages
+       WHERE space_id = ? AND title = ? AND deleted_at IS NULL AND parent_id IS ?`
+    )
+    .all(space.id, title, parentId) as { id: string }[];
+  if (!rows.length) {
+    return createFormalDoc(userId, {
+      title,
+      content: opts.content,
+      spaceId: space.id,
+      parentId: parentId ?? undefined,
+      format: 'markdown',
+    });
+  }
+
+  const visible = accessiblePages(userId);
+  const candidates = rows
+    .map((row) => visible.find((p) => p.id === row.id))
+    .filter((p): p is Page => Boolean(p));
+  if (!candidates.length) {
+    return err(`空间「${space.name}」下已存在同名文档「${title}」，但你无权访问；请换标题或联系管理员授权`);
+  }
+  if (candidates.length > 1) {
+    return err(
+      `空间「${space.name}」下存在 ${candidates.length} 篇同名文档「${title}」，请改用 edit_doc + doc_id 更新：${candidates.map((p) => p.id).join('、')}`
+    );
+  }
+
+  const page = candidates[0]!;
+  if (!canEditPage(page, space, userId)) return err('无权编辑该文档');
+
+  try {
+    const draftContent = normalizeMarkdownContent(opts.content);
+    // 新建页面可能还没有初始版本；先补版本链再取基线，避免 baseRevNo=0 被判成「基线不可知」
+    ensureInitialRevision(page.id, userId);
+    const result = await savePageWithMerge({
+      pageId: page.id,
+      userId,
+      baseRevNo: getLatestRevNo(page.id),
+      draftContent,
+    });
+    if (result.code === 409) {
+      return err(`更新遇到并发冲突（他人正在编辑）：${result.msg}；可稍后重试`);
+    }
+    emitRagEvent('page', page.id);
+    return {
+      ok: true,
+      data: {
+        kind: 'formal_doc',
+        doc_id: page.id,
+        space_id: space.id,
+        space_name: space.name,
+        title,
+        created: false,
+        new_rev_no: result.newRevNo,
+        url: `/space/${space.id}/page/${page.id}`,
+      },
+      summary: `已更新正式 Markdown 文档：${title} → ${space.name}`,
+      noteRef: formalDocRef(page, space),
+    };
+  } catch (e) {
+    return err(e instanceof Error ? e.message : '更新文档失败');
+  }
 }
 
 async function appendToDoc(

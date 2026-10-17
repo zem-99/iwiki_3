@@ -31,7 +31,8 @@ import { isPlatformAdmin } from '../services/platform-admin.js';
 /**
  * iWiki MCP Server（与网页端 Agent 共用 services/agent/tools.ts，零新业务逻辑）。
  *
- * - Tools：与 Agent 同名的 11 个工具 + ai_ask（检索 + 一次性回答）+ M5 专属工具
+ * - Tools：与 Agent 同名的工具 + 正式文档写入（create_markdown_doc / create_doc /
+ *   upsert_markdown_doc）+ ai_ask（检索 + 一次性回答）+ M5 专属工具
  *   （lookup_glossary / publish_note / upload_attachment / export_doc，Obsidian 工作流）；
  *   所有读/写都按传入的 userId（Bearer 会话 token 或 iwk_ API Token 解析出的用户）做权限过滤。
  * - scope（MCP 安全模型 L0-L3，服务器端强制）：read 只暴露读工具；read-write/full 全量。
@@ -44,6 +45,9 @@ import { isPlatformAdmin } from '../services/platform-admin.js';
 /** 写工具（scope=read 时不注册——工具列表层面就不可见） */
 const WRITE_TOOLS = new Set<string>([
   'write_note',
+  'create_markdown_doc',
+  'create_doc',
+  'upsert_markdown_doc',
   'append_to_doc',
   'edit_doc',
   'edit_page_config',
@@ -191,7 +195,12 @@ export function buildMcpServer(
 ): McpServer {
   const server = new McpServer(
     { name: 'iwiki-mcp', version: '1.0.0' },
-    { instructions: 'sse-iwiki 企业知识库。所有工具均按当前授权用户的权限过滤；写操作与网页端一致（写入后直接发布，并保留修订记录）。' }
+    {
+      instructions:
+        'sse-iwiki 企业知识库。所有工具均按当前授权用户的权限过滤；写操作与网页端一致（写入后直接发布，并保留修订记录）。' +
+        '写正式文档（Markdown / 富文本文档）请用 create_markdown_doc、create_doc；反复维护同一篇文档用 upsert_markdown_doc。' +
+        'write_note 仅用于 AI 自己的阶段性总结与速记，不要用它代替正式文档。',
+    }
   );
 
   const run = (name: AgentToolName, args: Record<string, unknown>) =>
@@ -259,7 +268,7 @@ export function buildMcpServer(
       'publish_note',
       {
         description:
-          '把一篇带 frontmatter 的 Markdown 文档发布到知识库（Obsidian 笔记的一键开源）。内容含 iwiki-id/iwiki-rev 头时对齐已有文档走三路合并更新（冲突如实报告，不静默覆盖）；[[双链]] 原生支持。目标空间用 space_id 或 space_name（精确名称，如「公共知识库」）二选一。',
+          '把一篇带 frontmatter 的 Markdown 文档发布到知识库（适合从 Obsidian 等外部笔记库导入/同步，保留 iwiki-id/iwiki-rev 凭证）。日常让 AI 直接写正式文档请优先用 create_markdown_doc / create_doc / upsert_markdown_doc；write_note 仅用于 AI 自行总结。内容含 iwiki-id/iwiki-rev 头时对齐已有文档走三路合并更新（冲突如实报告，不静默覆盖）；[[双链]] 原生支持。目标空间用 space_id 或 space_name（精确名称，如「公共知识库」）二选一。',
         inputSchema: {
           title: z.string().describe('文档标题'),
           content: z.string().describe('Markdown 正文（可含 --- frontmatter --- 头，支持 Obsidian 的 tags 列表）'),

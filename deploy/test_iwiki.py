@@ -150,6 +150,19 @@ class ReleaseTests(unittest.TestCase):
         p.prune_releases()
         for name in (older,current,test):self.assertTrue((self.releases/name).is_dir(),name)
 
+    def test_prod_backups_keep_only_the_latest_two_versions(self):
+        backups=self.root/'backups';backups.mkdir()
+        for name in ('20260101-010000-prod-predeploy','20260102-010000-prod-predeploy','20260103-010000-prod-predeploy'):
+            target=backups/name;target.mkdir();(target/'iwiki.db').write_text('snapshot')
+        # 人工保留的其他快照不能被自动清理误删
+        (backups/'manual-migration-snapshot').mkdir()
+        with patch.object(p,'BACKUPS',backups):
+            p.prune_backups()
+        self.assertFalse((backups/'20260101-010000-prod-predeploy').exists())
+        self.assertTrue((backups/'20260102-010000-prod-predeploy').is_dir())
+        self.assertTrue((backups/'20260103-010000-prod-predeploy').is_dir())
+        self.assertTrue((backups/'manual-migration-snapshot').is_dir())
+
 
 class GitTests(unittest.TestCase):
     def setUp(self):
