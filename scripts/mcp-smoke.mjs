@@ -100,7 +100,7 @@ async function docIdByTitle(token, spaceId, title) {
   return docs.find((d) => d.title === title)?.doc_id;
 }
 
-const WRITE_TOOL_NAMES = ['write_note', 'append_to_doc', 'edit_doc', 'edit_page_config', 'publish_note', 'upload_attachment', 'remember_user'];
+const WRITE_TOOL_NAMES = ['write_note', 'create_markdown_doc', 'create_doc', 'upsert_markdown_doc', 'append_to_doc', 'edit_doc', 'edit_page_config', 'publish_note', 'upload_attachment', 'remember_user'];
 
 async function main() {
   // 第二个用户：无平台管理员角色的普通人（open_edit 编辑权验证用）。
@@ -122,6 +122,8 @@ async function main() {
   const rwList = await rpc(rwA.token, 'tools/list', {}, 2);
   const rwNames = (rwList.result?.tools ?? []).map((t) => t.name);
   check('read-write token 含 publish_note / upload_attachment', rwNames.includes('publish_note') && rwNames.includes('upload_attachment'), `共 ${rwNames.length} 个`);
+  const formalTools = ['create_markdown_doc', 'create_doc', 'upsert_markdown_doc'];
+  check('read-write token 含正式文档写工具', formalTools.every((t) => rwNames.includes(t)), formalTools.join(','));
 
   /* ---- 2. 空间介绍透出 ---- */
   const spacesRes = await rpc(rwA.token, 'tools/call', { name: 'list_spaces', arguments: {} }, 3);
@@ -225,6 +227,47 @@ async function main() {
     }, 16);
     check('含图笔记发布成功', JSON.parse(imgNote.result?.content?.[0]?.text ?? '{}').ok === true);
   }
+
+  /* ---- 7.5 正式文档：create_markdown_doc / create_doc / upsert_markdown_doc ---- */
+  const mdTitle = `MCP正式Markdown-${Date.now().toString(36)}`;
+  const mdCreate = parseCall(await rpc(rwA.token, 'tools/call', {
+    name: 'create_markdown_doc',
+    arguments: { title: mdTitle, content: '# 正式文档\n\n第一版正文', space_id: mySpace.id },
+  }, 20));
+  const mdId = await docIdByTitle(rwA.token, mySpace.id, mdTitle);
+  const mdFm = parseFm(parseCall(await rpc(rwA.token, 'tools/call', { name: 'export_doc', arguments: { doc_id: mdId } }, 21)).doc);
+  check(
+    'create_markdown_doc 创建正式 Markdown 文档（type=md）',
+    mdCreate.ok === true && Boolean(mdId) && mdFm.type === 'md',
+    JSON.stringify(mdCreate.error ?? mdCreate.data ?? {}).slice(0, 100)
+  );
+  const mdBody = parseCall(await rpc(rwA.token, 'tools/call', { name: 'read_doc', arguments: { doc_id: mdId } }, 22));
+  check('正式文档不带 AI note 头部', !String(mdBody.data?.content ?? '').startsWith('> 🤖'), String(mdBody.data?.content ?? '').slice(0, 30));
+
+  const mdUpsert = parseCall(await rpc(rwA.token, 'tools/call', {
+    name: 'upsert_markdown_doc',
+    arguments: { title: mdTitle, content: '# 正式文档\n\n第二版正文（已在原文档上更新）', space_id: mySpace.id },
+  }, 23));
+  const mdId2 = await docIdByTitle(rwA.token, mySpace.id, mdTitle);
+  const mdBody2 = parseCall(await rpc(rwA.token, 'tools/call', { name: 'read_doc', arguments: { doc_id: mdId2 } }, 24));
+  check(
+    'upsert_markdown_doc 命中同名文档并更新（不新建）',
+    mdUpsert.ok === true && mdId2 === mdId && String(mdBody2.data?.content ?? '').includes('第二版'),
+    JSON.stringify(mdUpsert.data ?? mdUpsert.error ?? {}).slice(0, 100)
+  );
+
+  const docTitle = `MCP正式富文档-${Date.now().toString(36)}`;
+  const docCreate = parseCall(await rpc(rwA.token, 'tools/call', {
+    name: 'create_doc',
+    arguments: { title: docTitle, content: '# 富文档\n\n正式内容', space_id: mySpace.id },
+  }, 25));
+  const docId = await docIdByTitle(rwA.token, mySpace.id, docTitle);
+  const docFm = parseFm(parseCall(await rpc(rwA.token, 'tools/call', { name: 'export_doc', arguments: { doc_id: docId } }, 26)).doc);
+  check(
+    'create_doc 创建正式富文本文档（type=doc）',
+    docCreate.ok === true && Boolean(docId) && docFm.type === 'doc',
+    JSON.stringify(docCreate.error ?? docCreate.data ?? {}).slice(0, 100)
+  );
 
   /* ---- 8. search_kb / prompts / ai_ask ---- */
   const search = await rpc(rwA.token, 'tools/call', { name: 'search_kb', arguments: { query: '冒烟', scope: 'my_all' } }, 17);

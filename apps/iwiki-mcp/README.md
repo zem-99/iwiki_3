@@ -14,7 +14,10 @@
 | `search_web` | 全网搜索（需管理员在平台管理配置搜索 API） |
 | `get_doc_outline` | 文档标题层级大纲（H1–H3） |
 | `list_recent_docs` | 当前用户最近阅读的文档 |
-| `write_note` | 创建 AI 笔记（默认写入个人空间「我的文档」，直接发布） |
+| `write_note` | **仅用于 AI 自行总结**：创建带 AI 头部的 note（默认个人空间「我的文档」，仅创建者可见） |
+| `create_markdown_doc` | **写正式 Markdown 文档**：指定 space_id / space_name 创建，正文按 Markdown 保存，写入即发布 |
+| `create_doc` | **写正式富文本文档**：指定空间创建 doc（块编辑器），content 用 Markdown 编写 |
+| `upsert_markdown_doc` | 按「空间 + 标题」写入正式 Markdown 文档：不存在则建、已存在则整篇更新（三路合并，冲突如实报错） |
 | `append_to_doc` | 追加内容到指定文档末尾（走三路合并，保留修订） |
 | `edit_doc` | 整体替换富文档 / Markdown 正文（可选改标题）；全量覆盖写，需编辑权限，走三路合并、可回滚 |
 | `get_page_config` | 读取简历 / PPT / 表格 / 画布 / 流程图的完整配置 JSON（edit_page_config 前必调） |
@@ -84,8 +87,9 @@
 ## 权限与写语义
 
 - 所有读工具按令牌所属用户的三级权限（平台/空间/页面）过滤，无权内容不会出现在结果里。
-- `write_note` / `append_to_doc` / `edit_doc` / `edit_page_config` 与网页端写操作同语义：写入即发布，保留修订记录，可被三路合并与审计追溯。
-- AI 笔记头部带 `> 🤖 由 AI Agent 生成于 …` 标记，文档列表按此识别并显示 AI 徽标。
+- **写文档优先用 `create_markdown_doc` / `create_doc` / `upsert_markdown_doc`**：它们创建的是正式文档，权限与网页端新建文档一致（默认继承空间/父文档；公开空间新建默认仅自己可见，可在网页端调整），写入即发布并保留修订记录。
+- `write_note` **只用于 AI 自己的阶段性总结/速记**（默认个人空间、仅创建者可见、带 AI 生成头部），不要用它代替正式文档。
+- `append_to_doc` / `edit_doc` / `edit_page_config` 与网页端写操作同语义：保留修订记录，可被三路合并与审计追溯。
 
 ## 自测
 
