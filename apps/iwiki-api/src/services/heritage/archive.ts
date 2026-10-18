@@ -1,0 +1,357 @@
+import {
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  closeSync,
+  fstatSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+  unlinkSync,
+} from 'node:fs';
+import { createHash } from 'node:crypto';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { HeritageAccess } from './access.js';
+import { choice, fail, id, nullable, object, text, version, now } from './contracts.js';
+
+export const MAX_ARCHIVE_ORIGINAL = 50 * 1024 * 1024;
+export const ARCHIVE_FILE_KINDS = ['docx','doc','pdf','txt','md','other'] as const;
+
+/** People and their evidence have stable identities, with an optional login-account link. */
+export class HeritageArchive {
+  private originalRoot?: string;
+  constructor(private access: HeritageAccess, originalRoot?: string) {
+    if (originalRoot) {
+      this.originalRoot = resolve(originalRoot);
+      mkdirSync(this.originalRoot, { recursive: true, mode: 0o700 });
+      this.checkOriginalRoot();
+    }
+  }
+  /** 原件目录沿用附件目录的防护：禁符号链接、禁公开目录。 */
+  private checkOriginalRoot() {
+    let current = this.originalRoot!;
+    while (true) {
+      if (existsSync(current) && lstatSync(current).isSymbolicLink())
+        throw new Error('策划案原件目录不能包含符号链接');
+      const parent = dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+    if (realpathSync(this.originalRoot!) !== this.originalRoot)
+      throw new Error('策划案原件目录路径异常');
+  }
+  get db() { return this.access.db; }
+  private person(personId: string) {
+    const p = this.db.prepare(`SELECT p.id,p.name,p.organizationId,p.departmentId,p.contextLabel,
+      p.roleTitle,p.termLabel,p.linkedUserId,p.version,u.name linkedUserName
+      FROM heritage_archived_people p LEFT JOIN users u ON u.id=p.linkedUserId WHERE p.id=?`).get(personId) as any;
+    if (!p) fail(404,'成员档案不存在');
+    return p;
+  }
+  private canRead(user: string, person: any) {
+    return person.linkedUserId === user || this.access.teacher(user) || this.access.isAdmin(user)
+      || this.access.leads(user, person.organizationId, person.departmentId);
+  }
+  private canBind(user: string, person: any) {
+    return this.access.teacher(user) || this.access.isAdmin(user) || this.access.orgLeader(user,person.organizationId);
+  }
+  list(user: string, organizationId: string) {
+    this.access.user(user);
+    this.access.organization(organizationId);
+    const linked = this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=?').get(organizationId,user);
+    if (!this.access.teacher(user) && !this.access.isAdmin(user) && !this.access.member(user,organizationId) && !linked)
+      fail(403,'加入组织后可查看组织成员');
+    // Basic roster is visible to organization members; full timelines remain independently scoped.
+    return (this.db.prepare(`SELECT p.id,p.name,p.organizationId,p.departmentId,p.contextLabel,
+      p.roleTitle,p.termLabel,p.linkedUserId,p.version,u.name linkedUserName,count(e.id) recordCount
+      FROM heritage_archived_people p LEFT JOIN users u ON u.id=p.linkedUserId
+      LEFT JOIN heritage_archived_entries e ON e.personId=p.id
+      WHERE p.organizationId=? GROUP BY p.id ORDER BY p.name,p.id`).all(organizationId) as any[])
+      .map(p => ({...p,canViewTimeline:this.canRead(user,p),canBind:this.canBind(user,p)}));
+  }
+  detail(user: string, personId: string) {
+    this.access.user(user);
+    const person = this.person(personId);
+    if (!this.canRead(user,person)) fail(404,'档案不存在或无权查看');
+    const entries = (this.db.prepare(`SELECT id,personId,title,date,dateLabel,evidenceKind,content,sources,createdAt
+      FROM heritage_archived_entries WHERE personId=? ORDER BY date IS NULL,date DESC,id`).all(personId) as any[])
+      .map(e => ({...e,sources:JSON.parse(e.sources)}));
+    // 来源若已承载为「策划案文稿」，附带 documentId 供前端直接跳转。
+    const digests = [...new Set(entries.flatMap((e:any) => (e.sources as any[]).map(s => s.sha256)))];
+    const docBySha = new Map<string,string>();
+    for (let i = 0; i < digests.length; i += 100) {
+      const chunk = digests.slice(i, i + 100);
+      for (const row of this.db.prepare(
+        `SELECT sha256,id FROM heritage_archive_documents WHERE sha256 IN (${chunk.map(() => '?').join(',')})`,
+      ).all(...chunk) as any[]) docBySha.set(row.sha256, row.id);
+    }
+    for (const entry of entries) for (const source of entry.sources as any[])
+      source.documentId = docBySha.get(source.sha256) ?? null;
+    return {person:{...person,canViewTimeline:true,canBind:this.canBind(user,person)},entries};
+  }
+  bindingCandidates(user: string, personId: string, input: unknown) {
+    this.access.user(user);
+    const person=this.person(personId);
+    if (!this.canBind(user,person)) fail(403,'需要教师、平台管理员或本组织负责人权限');
+    const q=text(object(input,['q']).q,100);
+    if (q.length<2) fail(400,'请输入至少两个字的昵称或账号ID');
+    return this.db.prepare('SELECT id,name FROM users WHERE instr(name,?)>0 OR instr(id,?)>0 ORDER BY name,id LIMIT 20').all(q,q);
+  }
+  bind(user: string, personId: string, input: unknown) {
+    this.access.user(user);
+    const b=object(input,['userId','expectedVersion']);
+    const userId=text(b.userId), expected=version(b.expectedVersion);
+    return this.db.transaction(() => {
+      const p=this.person(personId);
+      if (!this.canBind(user,p)) fail(403,'需要教师、平台管理员或本组织负责人权限');
+      if (p.version!==expected) fail(409,'成员状态已变化，请刷新后重试');
+      if (p.linkedUserId) fail(409,'该成员已经绑定账号，请先核实身份');
+      this.access.targetUser(userId);
+      if (this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=?').get(p.organizationId,userId))
+        fail(409,'该账号已经关联本组织的另一份成员档案');
+      this.db.prepare('UPDATE heritage_archived_people SET linkedUserId=?,version=version+1 WHERE id=?').run(userId,personId);
+      return {...this.person(personId),canViewTimeline:true,canBind:true};
+    })();
+  }
+  /** Maintenance import only: no public write route, no account creation, no role grants. */
+  importBatch(user: string, input: unknown) {
+    this.access.user(user);
+    if (!this.access.isAdmin(user)) fail(403,'需要平台管理员权限');
+    const b = object(input,['batchId','people','entries']);
+    const batchId = text(b.batchId,100);
+    if (!Array.isArray(b.people) || b.people.length > 1000 || !Array.isArray(b.entries) || b.entries.length > 10000)
+      fail(400,'导入档案数量无效');
+    const safeId = (value: unknown) => {
+      const id = text(value,100);
+      if (!/^[a-zA-Z0-9_-]+$/.test(id)) fail(400,'档案编号无效');
+      return id;
+    };
+    const people = b.people.map(value => {
+      const p = object(value,['id','name','organizationId','departmentId','contextLabel']);
+      const organizationId=text(p.organizationId),departmentId=nullable(p.departmentId);
+      this.access.scope(organizationId,departmentId);
+      return {id:safeId(p.id),organizationId,departmentId,name:text(p.name,50),contextLabel:text(p.contextLabel,200)};
+    });
+    const entries = b.entries.map(value => {
+      const e=object(value,['id','personId','title','date','dateLabel','evidenceKind','content','sources']);
+      const date=nullable(e.date);
+      if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date))
+        fail(400,'日期必须是有效的年月日；不确定时留空');
+      if (!Array.isArray(e.sources) || e.sources.length===0 || e.sources.length>20) fail(400,'需要文件来源');
+      const sources=e.sources.map(value => {
+        const s=object(value,['file','sha256','locator']);
+        const sha256=text(s.sha256,64);
+        if (!/^[a-f0-9]{64}$/.test(sha256)) fail(400,'来源校验值无效');
+        return {file:text(s.file,300),sha256,locator:text(s.locator,300)};
+      });
+      return {id:safeId(e.id),personId:safeId(e.personId),title:text(e.title,200),date,dateLabel:text(e.dateLabel,100),
+        evidenceKind:choice(e.evidenceKind,['planned','reported','authored']),content:text(e.content,20000),sources:JSON.stringify(sources)};
+    });
+    return this.db.transaction(() => {
+      let peopleInserted=0,entriesInserted=0;
+      const createdAt=new Date().toISOString();
+      const add=(table:string,row:Record<string,unknown>) => {
+        const old=this.db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(row.id) as any;
+        if (old) {
+          if (Object.entries(row).some(([key,value])=>old[key]!==value)) fail(409,'导入内容与已有档案冲突，请人工复核');
+          return 0;
+        }
+        const keys=[...Object.keys(row),'importedBy','batchId','createdAt'];
+        this.db.prepare(`INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(()=>'?').join(',')})`)
+          .run(...Object.values(row),user,batchId,createdAt);
+        return 1;
+      };
+      for (const p of people) peopleInserted+=add('heritage_archived_people',p);
+      for (const e of entries) {
+        if (!this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE id=?').get(e.personId)) fail(400,'记录对应的成员档案不存在');
+        entriesInserted+=add('heritage_archived_entries',e);
+      }
+      return {peopleInserted,entriesInserted};
+    })();
+  }
+
+  /** ===== 策划案文稿：原件承载为可读文档，来源一键跳转 ===== */
+
+  private documentRow(docId: string) {
+    const doc = this.db.prepare('SELECT * FROM heritage_archive_documents WHERE id=?').get(docId) as any;
+    if (!doc) fail(404,'文稿不存在');
+    return doc;
+  }
+  /** 与档案名录同一道门：本组织成员、教师、平台管理员或本组织已绑定档案本人。 */
+  private requireDocumentReader(user: string, doc: any) {
+    const linked = this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=?')
+      .get(doc.organizationId,user);
+    if (!this.access.teacher(user) && !this.access.isAdmin(user) && !this.access.member(user,doc.organizationId) && !linked)
+      fail(403,'加入组织后可查看组织资料');
+  }
+  /** 引用扫描：sources 为 JSON 文本，数量级为百条，直接在内存里匹配 sha256。 */
+  private citationsFor(doc: any) {
+    const rows = this.db.prepare(`SELECT e.id,e.title,e.date,e.dateLabel,e.sources,p.id personId,p.name personName
+      FROM heritage_archived_entries e JOIN heritage_archived_people p ON p.id=e.personId
+      WHERE p.organizationId=?`).all(doc.organizationId) as any[];
+    const citations: any[] = [];
+    for (const e of rows) for (const s of JSON.parse(e.sources) as any[])
+      if (s.sha256 === doc.sha256)
+        citations.push({entryId:e.id,title:e.title,date:e.date,dateLabel:e.dateLabel,personId:e.personId,personName:e.personName,locator:s.locator});
+    return citations;
+  }
+  documentsList(user: string, organizationId: string) {
+    this.access.user(user);
+    this.access.organization(organizationId);
+    const linked = this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=?').get(organizationId,user);
+    if (!this.access.teacher(user) && !this.access.isAdmin(user) && !this.access.member(user,organizationId) && !linked)
+      fail(403,'加入组织后可查看组织资料');
+    const docs = this.db.prepare(`SELECT id,organizationId,departmentId,title,fileKind,fileName,sha256,sizeBytes,note,createdAt,version
+      FROM heritage_archive_documents WHERE organizationId=? ORDER BY departmentId IS NULL,departmentId,title,id`).all(organizationId) as any[];
+    const counts = new Map<string,number>();
+    const rows = this.db.prepare(`SELECT e.sources FROM heritage_archived_entries e
+      JOIN heritage_archived_people p ON p.id=e.personId WHERE p.organizationId=?`).all(organizationId) as any[];
+    for (const row of rows) for (const s of JSON.parse(row.sources) as any[])
+      counts.set(s.sha256,(counts.get(s.sha256) ?? 0) + 1);
+    return docs.map(doc => ({...doc,citedEntries:counts.get(doc.sha256) ?? 0}));
+  }
+  documentDetail(user: string, docId: string) {
+    this.access.user(user);
+    const doc = this.documentRow(docId);
+    this.requireDocumentReader(user,doc);
+    return {...doc,citations:this.citationsFor(doc)};
+  }
+  /** 管理员维护导入：sha256 幂等，重复且内容一致零新增，冲突整批回滚。 */
+  importDocuments(user: string, input: unknown) {
+    this.access.user(user);
+    if (!this.access.isAdmin(user)) fail(403,'需要平台管理员权限');
+    const b = object(input,['batchId','documents']);
+    const batchId = text(b.batchId,100);
+    if (!Array.isArray(b.documents) || b.documents.length === 0 || b.documents.length > 200)
+      fail(400,'文稿数量无效');
+    const documents = b.documents.map((value: unknown) => {
+      const d = object(value,['organizationId','departmentId','title','content','fileKind','fileName','sha256','sizeBytes','note']);
+      const organizationId = text(d.organizationId,100), departmentId = nullable(d.departmentId);
+      this.access.scope(organizationId,departmentId);
+      const sha256 = text(d.sha256,64);
+      if (!/^[a-f0-9]{64}$/.test(sha256)) fail(400,'原件校验值无效');
+      const sizeBytes = d.sizeBytes;
+      if (!Number.isSafeInteger(sizeBytes) || (sizeBytes as number) < 1 || (sizeBytes as number) > MAX_ARCHIVE_ORIGINAL)
+        fail(400,'原件大小无效');
+      return {organizationId,departmentId,title:text(d.title,200),content:text(d.content,300000),
+        fileKind:choice(d.fileKind,ARCHIVE_FILE_KINDS),fileName:text(d.fileName,300),sha256,
+        sizeBytes:sizeBytes as number,note:text(d.note,300,true)};
+    });
+    return this.db.transaction(() => {
+      let documentsInserted = 0;
+      const createdAt = new Date().toISOString();
+      for (const doc of documents) {
+        const old = this.db.prepare('SELECT * FROM heritage_archive_documents WHERE sha256=?').get(doc.sha256) as any;
+        if (old) {
+          if (Object.entries(doc).some(([key,value]) => old[key] !== value))
+            fail(409,'导入文稿与已有内容冲突，请人工复核');
+          continue;
+        }
+        this.db.prepare(`INSERT INTO heritage_archive_documents
+          (id,organizationId,departmentId,title,content,fileKind,fileName,sha256,sizeBytes,note,createdBy,createdAt,version)
+          VALUES (${Array.from({length:13},() => '?').join(',')})`)
+          .run(id(),doc.organizationId,doc.departmentId,doc.title,doc.content,doc.fileKind,doc.fileName,doc.sha256,doc.sizeBytes,doc.note,user,createdAt,1);
+        documentsInserted += 1;
+      }
+      return {documentsInserted};
+    })();
+  }
+  /** 上传原件字节：校验值必须与登记一致，以 sha256 落盘实现天然幂等。 */
+  saveDocumentOriginal(user: string, docId: string, bytes: unknown) {
+    this.access.user(user);
+    if (!this.access.isAdmin(user)) fail(403,'需要平台管理员权限');
+    const doc = this.documentRow(docId);
+    if (!Buffer.isBuffer(bytes) || bytes.length === 0) fail(400,'请上传非空原文件');
+    if (bytes.length > MAX_ARCHIVE_ORIGINAL) fail(413,'原文件超过 50MB 上限');
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    if (digest !== doc.sha256) fail(400,'原文件校验值与登记不符');
+    if (bytes.length !== doc.sizeBytes) fail(400,'原文件大小与登记不符');
+    if (!this.originalRoot) fail(500,'原件目录未配置');
+    this.checkOriginalRoot();
+    const path = join(this.originalRoot,doc.sha256);
+    if (!existsSync(path)) {
+      const fd = openSync(path,constants.O_CREAT|constants.O_EXCL|constants.O_WRONLY|constants.O_NOFOLLOW,0o600);
+      try { writeFileSync(fd,bytes); } catch (e) { unlinkSync(path); throw e; } finally { closeSync(fd); }
+    }
+    return {saved:true,sizeBytes:bytes.length};
+  }
+  readDocumentOriginal(user: string, docId: string) {
+    this.access.user(user);
+    const doc = this.documentRow(docId);
+    this.requireDocumentReader(user,doc);
+    if (!this.originalRoot) fail(500,'原件目录未配置');
+    this.checkOriginalRoot();
+    let fd: number;
+    try {
+      fd = openSync(join(this.originalRoot,doc.sha256),constants.O_RDONLY|constants.O_NOFOLLOW);
+    } catch {
+      fail(404,'原件暂未上传，请稍后重试');
+    }
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile() || stat.size !== doc.sizeBytes) fail(404,'原件暂不可用');
+      return {fileName:doc.fileName,fileKind:doc.fileKind,bytes:readFileSync(fd)};
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  /** ===== 历史档案人物评级：仅指导教师可评，可读时间轴者可见结果 ===== */
+
+  evaluationState(user: string, personId: string) {
+    this.access.user(user);
+    const person = this.person(personId);
+    if (!this.canRead(user,person)) fail(404,'档案不存在或无权查看');
+    const evaluations = (this.db.prepare(`SELECT e.rating,e.comment,e.teacherId,e.updatedAt,u.name teacherName
+      FROM heritage_archived_evaluations e LEFT JOIN users u ON u.id=e.teacherId
+      WHERE e.personId=? ORDER BY e.updatedAt DESC`).all(personId) as any[]);
+    return {
+      canRate:this.access.teacher(user),
+      mine:evaluations.find(e => e.teacherId===user) ?? null,
+      evaluations:evaluations.map(e => ({rating:e.rating,comment:e.comment,teacherId:e.teacherId,teacherName:e.teacherName,updatedAt:e.updatedAt})),
+    };
+  }
+  /** 评级幂等：同一教师对同一份档案重复评价即覆盖更新。 */
+  ratePerson(user: string, personId: string, input: unknown) {
+    this.access.user(user);
+    this.person(personId);
+    if (!this.access.teacher(user)) fail(403,'仅指导教师可以评级');
+    const rating = choice(object(input,['rating']).rating,['优秀','称职','不称职'] as const);
+    const timestamp = now();
+    this.db.prepare(`INSERT INTO heritage_archived_evaluations(id,personId,teacherId,rating,comment,createdAt,updatedAt)
+      VALUES (?,?,?,?,'',?,?)
+      ON CONFLICT(personId,teacherId) DO UPDATE SET rating=excluded.rating,updatedAt=excluded.updatedAt`)
+      .run(id(),personId,user,rating,timestamp,timestamp);
+    return this.evaluationState(user,personId);
+  }
+
+  /** 评测记录页批量读取：名录级门禁与列表一致，逐人评级仍只对可读时间轴者可见。 */
+  ratingSummaries(user: string, organizationId: string) {
+    this.access.user(user);
+    this.access.organization(organizationId);
+    const linked = this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=?').get(organizationId,user);
+    if (!this.access.teacher(user) && !this.access.isAdmin(user) && !this.access.member(user,organizationId) && !linked)
+      fail(403,'加入组织后可查看组织成员');
+    const people = (this.db.prepare('SELECT id,organizationId,departmentId,linkedUserId FROM heritage_archived_people WHERE organizationId=?').all(organizationId) as any[]);
+    const rows = (this.db.prepare(`SELECT e.personId,e.rating,e.comment,e.teacherId,e.updatedAt,u.name teacherName
+      FROM heritage_archived_evaluations e LEFT JOIN users u ON u.id=e.teacherId
+      JOIN heritage_archived_people p ON p.id=e.personId AND p.organizationId=?
+      ORDER BY e.updatedAt DESC`).all(organizationId) as any[]);
+    const byPerson = new Map<string, any[]>();
+    for (const row of rows) {
+      const item = {rating:row.rating,comment:row.comment,teacherId:row.teacherId,teacherName:row.teacherName,updatedAt:row.updatedAt};
+      const list = byPerson.get(row.personId);
+      if (list) list.push(item); else byPerson.set(row.personId,[item]);
+    }
+    return {
+      canRate:this.access.teacher(user),
+      ratings:people.filter(p => this.canRead(user,p)).map(p => ({
+        personId:p.id,
+        mine:byPerson.get(p.id)?.find(e => e.teacherId===user) ?? null,
+        evaluations:byPerson.get(p.id) ?? [],
+      })),
+    };
+  }
+}

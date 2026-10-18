@@ -1,0 +1,879 @@
+// 学生组织传承库（/bluehub）真实流程集成测试：
+// 用 esbuild 打包真实 SFC，happy-dom 挂载，fetch 指向测试内路由表。
+// 锁定的行为：按角色着陆与导航、书房无上传入口与同源检索、
+// 文档页“接着读一读”与认证附件下载、图谱 canViewTimeline 门槛与负责人工具、
+// 个人时间轴（任职×活动强关联、三档可见性、撤回）、申请级联校验、教师评价。
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { build } from 'esbuild';
+import { Window } from 'happy-dom';
+
+const dom = new Window();
+for (const name of ['window', 'document', 'localStorage', 'Node', 'Document', 'Element', 'HTMLElement', 'SVGElement', 'ShadowRoot', 'Event', 'KeyboardEvent', 'location', 'navigator', 'history']) {
+  Object.defineProperty(globalThis, name, { configurable: true, value: name === 'window' ? dom : dom[name] });
+}
+const objectUrls = [];
+globalThis.URL.createObjectURL = (blob) => { objectUrls.push(blob); return `blob:stub-${objectUrls.length}`; };
+globalThis.URL.revokeObjectURL = () => {};
+globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 16);
+globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+
+dom.localStorage.setItem('iwiki-token', 'isolated-front-test');
+
+const { createApp, nextTick, h } = await import('vue');
+const { createRouter, createMemoryHistory, RouterView } = await import('vue-router');
+const { compileScript, parse } = await import('@vue/compiler-sfc');
+
+// ---- 固定数据：五个平级组织 ----
+const ORGS = [
+  { id: 'org-turing', name: '图灵科竞协会', description: '学科竞赛与技术创新', version: 1 },
+  { id: 'org-su', name: '院学生会', description: '学生自我管理与服务', version: 1 },
+  { id: 'org-sports', name: '院体育队', description: '阳光体育与竞赛', version: 1 },
+  { id: 'org-classes', name: '行政班', description: '年级班级共同体', version: 1 },
+  { id: 'org-bluehub', name: 'Blue Hub', description: '创新实践共同体', version: 1 },
+];
+const DEPTS = [
+  { id: 'dept-blue-tech', organizationId: 'org-bluehub', parentId: null, name: '技术部', version: 1 },
+  { id: 'dept-blue-op', organizationId: 'org-bluehub', parentId: null, name: '运营部', version: 1 },
+  { id: 'dept-su-outreach', organizationId: 'org-su', parentId: null, name: '外联部', version: 1 },
+];
+const mem = (id, role, departmentId, userId = 'u-self') => ({
+  id, displayName: '张三', userId, organizationId: 'org-bluehub', departmentId, role,
+  startedAt: '2026-09-01T00:00:00.000Z', endedAt: null,
+});
+const TEACHER_BOOT = { user: { id: 'u-teacher', name: '林老师' }, permissions: { isTeacher: true, isPlatformAdmin: false }, organizations: ORGS, departments: DEPTS, memberships: [], applications: [] };
+const MEMBER_BOOT = { user: { id: 'u-self', name: '张三' }, permissions: { isTeacher: false, isPlatformAdmin: false }, organizations: ORGS, departments: DEPTS, memberships: [mem('mem-1', 'member', 'dept-blue-tech')], applications: [] };
+const LEADER_BOOT = { ...MEMBER_BOOT, memberships: [mem('mem-org', 'organization_leader', null)] };
+const GUEST_BOOT = { user: { id: 'u-self', name: '张三' }, permissions: { isTeacher: false, isPlatformAdmin: false }, organizations: ORGS, departments: DEPTS, memberships: [], applications: [] };
+
+// ---- fetch 路由表 ----
+let handlers = [];
+const calls = [];
+function on(match, reply) { handlers.push({ match, reply }); }
+globalThis.fetch = async (url, options = {}) => {
+  const text = String(url);
+  calls.push({ url: text, options });
+  for (const handler of handlers) {
+    if (handler.match(text, options)) {
+      const result = await handler.reply(text, options);
+      const { status = 200, body = {}, headers = {} } = result;
+      return {
+        ok: status < 400,
+        status,
+        json: async () => body,
+        blob: async () => (body instanceof Blob ? body : new Blob([JSON.stringify(body)], { type: 'application/json' })),
+        headers: { get: (name) => headers[name.toLowerCase()] ?? null },
+      };
+    }
+  }
+  // 默认兜底：可审批申请列表按契约返回空数组，其余未匹配视为 404。
+  if (text.includes('/heritage/applications') && options.method !== 'POST' && !text.includes('/decision')) return json([]);
+  return { ok: false, status: 404, json: async () => ({ error: `测试未覆盖的请求：${text}` }), blob: async () => new Blob([]), headers: { get: () => null } };
+};
+const json = (body, status = 200, headers = {}) => ({ status, body, headers });
+const bearer = (options) => options.headers?.Authorization;
+/** 每个测试开始时调用：清空路由表与请求记录，并把模块级会话单例重置回首屏状态。 */
+function fresh() {
+  handlers = []; calls.length = 0;
+  const s = component.useHeritageSession().state;
+  Object.assign(s, {
+    loaded: false, loading: false, error: '', user: { id: '', name: '' },
+    isTeacher: false, isPlatformAdmin: false, testAccount: false,
+    organizations: [], departments: [], memberships: [], applications: [], linkedProfiles: [],
+    currentOrganizationId: '',
+  });
+}
+
+function bootstrapHandler(payload) {
+  let count = 0;
+  on((url) => url.includes('/heritage/bootstrap'), () => {
+    count += 1;
+    return json(typeof payload === 'function' ? payload(count) : payload);
+  });
+  return () => count;
+}
+
+// ---- 打包真实组件 ----
+const bundle = await build({
+  stdin: {
+    contents: [
+      "export { default as Layout } from './features/bluehub/BlueHubLayout.vue';",
+      "export { default as Landing } from './features/bluehub/BlueHubLanding.vue';",
+      "export { default as Library } from './features/bluehub/BlueHubLibrary.vue';",
+      "export { default as Document } from './features/bluehub/BlueHubDocument.vue';",
+      "export { default as Organizations } from './features/bluehub/BlueHubOrganizations.vue';",
+      "export { default as Atlas } from './features/bluehub/BlueHubAtlas.vue';",
+      "export { default as Person } from './features/bluehub/BlueHubPerson.vue';",
+      "export { default as ArchivePerson } from './features/bluehub/BlueHubArchivePerson.vue';",
+      "export { default as ArchiveDoc } from './features/bluehub/BlueHubArchiveDoc.vue';",
+      "export { default as Join } from './features/bluehub/BlueHubJoin.vue';",
+      "export { default as Evaluations } from './features/bluehub/BlueHubEvaluations.vue';",
+      "export { useHeritageSession } from './features/bluehub/store.ts';",
+    ].join('\n'),
+    resolveDir: resolve('apps/iwiki-web/src'),
+  },
+  bundle: true, write: false, platform: 'node', format: 'esm',
+  alias: { '@': resolve('apps/iwiki-web/src'), '@sse/ui': resolve('apps/iwiki-web/tests/fixtures/heritage-md-stub.ts') },
+  define: { 'import.meta.env': '{}' },
+  plugins: [{
+    name: 'sfc',
+    setup(builder) {
+      builder.onResolve({ filter: /^(vue|vue-router)$/ }, args => ({ path: import.meta.resolve(args.path), external: true }));
+      // node 平台打包：样式只参与构建产物，不影响行为测试
+      builder.onLoad({ filter: /\.css$/ }, () => ({ contents: '', loader: 'js' }));
+      builder.onLoad({ filter: /\.vue$/ }, args => {
+        const { descriptor } = parse(readFileSync(args.path, 'utf8'), { filename: args.path });
+        return { contents: compileScript(descriptor, { id: args.path, inlineTemplate: true }).content, loader: 'ts', resolveDir: dirname(args.path) };
+      });
+    },
+  }],
+});
+const component = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+
+async function settle() { await new Promise(r => setTimeout(r, 0)); await nextTick(); }
+async function waitFor(check, label) {
+  for (let i = 0; i < 150; i += 1) {
+    if (check()) return;
+    await new Promise(r => setTimeout(r, 20));
+    await nextTick();
+  }
+  throw new Error(`等待超时：${label}`);
+}
+async function mount(path) {
+  const router = createRouter({ history: createMemoryHistory(), routes });
+  await router.push(path);
+  const host = dom.document.createElement('div');
+  dom.document.body.append(host);
+  const app = createApp({ render: () => h(RouterView) }); // 生产环境 Layout 由 RouterView 挂载一次，测试同样只挂一层
+  app.use(router);
+  app.mount(host);
+  await settle();
+  return {
+    host, router,
+    text: () => host.textContent,
+    button: label => [...host.querySelectorAll('button')].find(el => el.textContent.trim() === label),
+    links: () => [...host.querySelectorAll('a')].map(a => ({ text: a.textContent.trim(), href: a.getAttribute('href') })),
+    async stop() { app.unmount(); host.remove(); await settle(); },
+  };
+}
+const routes = [
+  { path: '/login', component: { render: () => null } },
+  {
+    path: '/bluehub', component: component.Layout,
+    children: [
+      { path: '', name: 'bluehub-home', component: component.Landing },
+      { path: 'organizations', name: 'bluehub-organizations', component: component.Organizations },
+      { path: 'atlas/:orgId?', name: 'bluehub-atlas', component: component.Atlas },
+      { path: 'archives/:personId', name: 'bluehub-archive-person', component: component.ArchivePerson },
+      { path: 'archives/documents/:docId', name: 'bluehub-archive-doc', component: component.ArchiveDoc },
+      { path: 'library', name: 'bluehub-library', component: component.Library },
+      { path: 'library/:recordId', name: 'bluehub-document', component: component.Document },
+      { path: 'activities/:activityId', name: 'bluehub-activity', component: { render: () => null } },
+      { path: 'people/:userId', name: 'bluehub-person', component: component.Person },
+      { path: 'join', name: 'bluehub-join', component: component.Join },
+      { path: 'evaluations', name: 'bluehub-evaluations', component: component.Evaluations },
+      { path: 'admin/roles', name: 'bluehub-admin-roles', component: { render: () => null } },
+    ],
+  },
+];
+const setInput = (el, value) => { el.value = value; el.dispatchEvent(new dom.Event('input', { bubbles: true })); };
+const setSelect = (el, value) => { el.value = value; el.dispatchEvent(new dom.Event('change', { bubbles: true })); };
+
+test('教师登录默认落在“所有组织”，导航含评测与角色引导', async () => {
+  fresh();  bootstrapHandler(TEACHER_BOOT);
+  const page = await mount('/bluehub');
+  try {
+    await waitFor(() => page.router.currentRoute.value.path === '/bluehub/organizations', '教师着陆到所有组织');
+    const nav = [...page.host.querySelectorAll('.bh-rail a')].map(a => a.textContent.trim());
+    assert.deepEqual(nav, ['所有组织', '传承书房', '评测记录']);
+    assert.ok(calls.some(call => call.url.includes('/heritage/bootstrap') && bearer(call.options) === 'Bearer isolated-front-test'));
+  } finally { await page.stop(); }
+});
+
+test('普通成员默认落在传承书房：无上传入口、组织/部门/标签/检索都走服务端', async () => {
+  fresh();  bootstrapHandler(MEMBER_BOOT);
+  const libraryRecords = [
+    { tags: ['招新'], id: 'rec-a', userId: 'u-self', membershipId: 'mem-1', activityId: 'act-1', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', title: '摊位搭建记录', content: '', reflection: '', visibility: 'public', createdAt: '2026-10-01T10:00:00.000Z', updatedAt: '2026-10-02T10:00:00.000Z', deletedAt: null, version: 1, authorName: '张三', activityTitle: '纳新宣讲', canManage: true, files: [] },
+    { tags: ['值班'], id: 'rec-b', userId: 'u-peer', membershipId: 'mem-9', activityId: 'act-1', organizationId: 'org-bluehub', departmentId: null, title: '值班安排总结', content: '', reflection: '排班经验', visibility: 'public', createdAt: '2026-10-03T10:00:00.000Z', updatedAt: '2026-10-03T10:00:00.000Z', deletedAt: null, version: 1, authorName: '李四', activityTitle: '纳新宣讲', canManage: false, files: [] },
+  ];
+  const libraryCalls = [];
+  on(url => url.includes('/heritage/library'), (url) => { libraryCalls.push(url); return json(libraryRecords); });
+  const page = await mount('/bluehub/library');
+  try {
+    await waitFor(() => page.host.querySelectorAll('.document-card').length === 2, '书房两张卡片');
+    assert.equal(page.router.currentRoute.value.path, '/bluehub/library');
+    // PRD：书房不提供任何上传入口，资料只来自时间轴。
+    assert.ok(!page.button('上传'), '书房不得出现上传按钮');
+    assert.ok(!/上传/.test(page.text()), '书房页面不应出现上传文案');
+    // 五个平级组织 tab 齐全
+    const orgTabs = [...page.host.querySelectorAll('.category-tabs button')].map(b => b.textContent.trim());
+    for (const name of ['全部组织', '图灵科竞协会', '院学生会', '院体育队', '行政班', 'Blue Hub']) assert.ok(orgTabs.some(t => t.startsWith(name)), `缺少组织 tab：${name}`);
+    // 标签云来自已载入记录，点击即按该标签向服务端筛选
+    const tagButton = [...page.host.querySelectorAll('.tag-cloud button')].find(b => b.textContent.trim() === '招新');
+    assert.ok(tagButton, '标签云应包含记录标签');
+    tagButton.click();
+    await waitFor(() => calls.some(c => c.url.includes('/heritage/library') && c.url.includes('tag=')), '标签筛选请求');
+    assert.ok(calls.some(c => c.url.includes('/heritage/library') && c.url.includes(encodeURIComponent('招新'))));
+    // 检索防抖后携带 search 参数（服务端筛选）
+    const searchInput = page.host.querySelector('.library-search input');
+    setInput(searchInput, '摊位');
+    await new Promise(r => setTimeout(r, 500));
+    await nextTick();
+    assert.ok(libraryCalls.some(url => url.includes('search=') && url.includes(encodeURIComponent('摊位'))), '检索应透传 search 参数');
+  } finally { await page.stop(); }
+});
+
+test('文档页：元信息、全文、附件认证下载，右侧栏只有“接着读一读”', async () => {
+  fresh();  bootstrapHandler(MEMBER_BOOT);
+  const record = {
+    tags: ['迎新'], id: 'rec-1', userId: 'u-self', membershipId: 'mem-1', activityId: 'act-1', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech',
+    title: '迎新技术支持复盘', content: '正文第一段：现场联调。', reflection: '沉淀了值班表模板', visibility: 'public',
+    createdAt: '2026-10-01T10:00:00.000Z', updatedAt: '2026-10-02T10:00:00.000Z', deletedAt: null, version: 2, authorName: '张三', activityTitle: '迎新周', canManage: true,
+    files: [
+      { id: 'file-1', recordId: 'rec-1', name: '封面.png', sizeBytes: 12345, createdAt: '2026-10-01T10:00:00.000Z' },
+      { id: 'file-2', recordId: 'rec-1', name: '值班表.pdf', sizeBytes: 54321, createdAt: '2026-10-01T10:00:00.000Z' },
+    ],
+  };
+  const related = [
+    { ...record, id: 'rec-2', title: '另一篇迎新记录', files: [] },
+    { ...record, id: 'rec-3', title: '第三篇', files: [] },
+  ];
+  on(url => url.includes('/heritage/records/rec-1'), () => json(record));
+  on(url => url.includes('/heritage/library'), () => json(related));
+  // 服务端恒以 octet-stream 返回附件；首图靠文件头魔数识别，桩数据同样不带 image/* 类型。
+  const fileBlobs = {
+    'file-1': new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])], { type: 'application/octet-stream' }),
+    'file-2': new Blob(['%PDF-1.7'], { type: 'application/octet-stream' }),
+  };
+  on(url => /\/heritage\/files\/file-\d/.test(url), (url) => json(
+    fileBlobs[url.endsWith('file-1') ? 'file-1' : 'file-2'], 200,
+    { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(url.endsWith('file-1') ? '封面.png' : '值班表.pdf')}` },
+  ));
+  const page = await mount('/bluehub/library/rec-1');
+  try {
+    await waitFor(() => page.text().includes('迎新技术支持复盘'), '文档标题');
+    assert.ok(page.text().includes('正文第一段：现场联调。'), '安全 Markdown 渲染正文');
+    assert.ok(page.text().includes('复盘成果'), '复盘成果独立小节');
+    // 右侧栏：只允许预览 + 接着读一读，没有旧版右栏
+    const aside = page.host.querySelector('.reading-aside');
+    const sections = [...aside.querySelectorAll(':scope > section')].map(s => s.className);
+    assert.ok(sections.every(name => name.includes('related-reading')), `右侧栏只能有相关阅读区块，实际：${sections.join(',')}`);
+    assert.ok(page.text().includes('接着读一读'));
+    assert.equal(page.host.querySelectorAll('.related-reading a').length >= 2, true, '接着读一读至少两条');
+    // 图片附件：认证 fetch → Blob URL 预览
+    await waitFor(() => objectUrls.length >= 1 && page.host.querySelector('.preview-box img'), '首图预览');
+    const fileCalls = calls.filter(c => /\/heritage\/files\/file-1/.test(c.url));
+    assert.ok(fileCalls.length && bearer(fileCalls[0].options) === 'Bearer isolated-front-test', '附件必须携带认证');
+    // 其余附件：认证下载按钮
+    const pdfRow = [...page.host.querySelectorAll('.file-row')].find(b => b.textContent.includes('值班表.pdf'));
+    pdfRow.click();
+    await new Promise(r => setTimeout(r, 30));
+    await nextTick();
+    assert.ok(calls.some(c => /\/heritage\/files\/file-2/.test(c.url) && bearer(c.options) === 'Bearer isolated-front-test'), '第二个附件经认证下载');
+    assert.ok(objectUrls.length >= 2, '下载走 Blob URL');
+  } finally { await page.stop(); }
+});
+
+test('所有组织总览也计入账号为空的人员', async () => {
+  fresh();bootstrapHandler(TEACHER_BOOT);
+  for(const org of ORGS) on(url=>url.endsWith('/heritage/organizations/'+org.id),()=>json({organization:org,departments:[],members:[],rosterCount:org.id==='org-turing'?4:0}));
+  const page=await mount('/bluehub/organizations');
+  try {
+    await waitFor(()=>page.host.querySelector('.orgs-card'),'组织概览');
+    const card=[...page.host.querySelectorAll('.orgs-card')].find(c=>c.textContent.includes('图灵科竞协会'));
+    assert.equal(card.querySelector('dd').textContent,'4');
+  } finally{await page.stop();}
+});
+
+test('未绑定人员直接进入部门架构，点击显示岗位并进入原时间轴', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({ organization: ORGS[4], departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'), members: [] }));
+  on(url => url.includes('/heritage/archives?'), () => json([{id:'archive-1',name:'历史张同学',organizationId:'org-bluehub',departmentId:'dept-blue-tech',contextLabel:'文体部负责人（推定）',roleTitle:'文体部负责人（推定）',termLabel:'2024—2025学年',linkedUserId:null,canViewTimeline:true,canBind:true,version:1,recordCount:2}]));
+  const page = await mount('/bluehub/atlas/org-bluehub');
+  try {
+    await waitFor(() => page.text().includes('历史张同学'), '历史档案加载');
+    assert.doesNotMatch(page.text(), /推定/);
+    assert.match(page.text(), /1 位成员/);
+    const chip = page.host.querySelector('.atlas-branch .member-chip');
+    assert.ok(chip?.textContent.includes('历史张同学'), '名字直接位于部门节点');
+    chip.click(); await nextTick();
+    assert.match(page.host.querySelector('.graph-inspector').textContent, /文体部负责人/);
+    assert.match(page.host.querySelector('.graph-inspector').textContent, /2024—2025学年/);
+    assert.ok(page.links().some(l=>l.href.includes('/archives/archive-1')), '使用既有档案，不新建时间轴');
+    const search=page.host.querySelector('input[type=search]');
+    setInput(search,'历史张同学'); await nextTick();
+    assert.ok(page.host.querySelector('.atlas-branch .member-chip'), '搜索保留父部门及人员');
+    setInput(search,'2024—2025学年'); await nextTick();
+    assert.ok(page.host.querySelector('.atlas-branch .member-chip'), '任期文字搜索也保留父节点');
+    assert.ok(!calls.some(c => c.options.method === 'POST'));
+  } finally { await page.stop(); }
+});
+
+test('树形图将子部门嵌套在父部门下，支持折叠、搜索及原有结构操作', async () => {
+  fresh(); bootstrapHandler(LEADER_BOOT);
+  const departments=[
+    {id:'presidium',organizationId:'org-bluehub',parentId:null,name:'主席团',version:1},
+    {id:'tech',organizationId:'org-bluehub',parentId:'presidium',name:'技术部',version:1},
+    {id:'op',organizationId:'org-bluehub',parentId:'presidium',name:'运营部',version:1},
+    {id:'dev',organizationId:'org-bluehub',parentId:'tech',name:'开发组',version:1},
+  ];
+  on(url=>url.includes('/heritage/organizations/org-bluehub'),()=>json({organization:ORGS[4],departments,members:[{...mem('dev-member','member','dev'),name:'开发同学',canViewTimeline:true}]}));
+  on(url=>url.includes('/heritage/archives?'),()=>json([]));
+  const page=await mount('/bluehub/atlas/org-bluehub');
+  try {
+    await waitFor(()=>page.text().includes('开发同学'),'树成员');
+    const root=page.host.querySelector('[data-department-id="presidium"]');
+    assert.ok(root,'树包含主席团节点');
+    assert.ok(root.querySelector('[data-department-id="tech"] [data-department-id="dev"] .member-chip'),'真实嵌套父子节点');
+    assert.ok(root.querySelector('[data-department-id="op"]'),'同级部门并列');
+    assert.ok(page.host.querySelector('button[aria-label="重命名 技术部"]'),'保留结构管理操作');
+    page.host.querySelector('button[aria-label="主席团 折叠/展开"]').click(); await nextTick();
+    assert.ok(!root.querySelector('[data-department-id="tech"]'),'折叠隐藏整个子树');
+    setInput(page.host.querySelector('input[type=search]'),'开发同学'); await nextTick();
+    assert.ok(root.querySelector('[data-department-id="dev"] .member-chip'),'搜索自动展示匹配者及祖先');
+    page.host.querySelector('.member-chip').click(); await nextTick();
+    assert.match(page.host.querySelector('.graph-inspector').textContent,/开发同学/);
+  } finally {await page.stop();}
+});
+
+test('绑定账号保留成员节点和时间轴，已绑定任职不重复计数', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  const profile={id:'profile-1',name:'待绑定同学',organizationId:'org-bluehub',departmentId:'dept-blue-tech',roleTitle:'技术部负责人',termLabel:'2024—2025学年',contextLabel:'技术负责人',linkedUserId:null,canViewTimeline:true,canBind:true,version:1,recordCount:3};
+  on(url=>url.includes('/heritage/organizations/org-bluehub'),()=>json({organization:ORGS[4],departments:DEPTS.filter(d=>d.organizationId==='org-bluehub'),members:[{...mem('existing','department_leader','dept-blue-tech','bound-user'),name:'账号昵称',canViewTimeline:true}]}));
+  on(url=>url.includes('/heritage/archives?'),()=>json([profile]));
+  on(url=>url.includes('/archives/profile-1/accounts'),()=>json([{id:'bound-user',name:'账号昵称'}]));
+  const posted=[];
+  on((url,opts)=>url.endsWith('/archives/profile-1/binding')&&opts.method==='POST',(url,opts)=>{posted.push(JSON.parse(opts.body));return json({...profile,linkedUserId:'bound-user',linkedUserName:'账号昵称',version:2});});
+  const page=await mount('/bluehub/atlas/org-bluehub');
+  try {
+    await waitFor(()=>page.host.querySelectorAll('.member-chip').length===2,'账号和待绑定档案');
+    [...page.host.querySelectorAll('.member-chip')].find(c=>c.textContent.includes('待绑定同学')).click(); await nextTick();
+    page.button('绑定账号').click(); await nextTick();
+    setInput(page.host.querySelector('.profile-binding input'),'账号'); await nextTick();
+    page.button('搜索账号').click();
+    await waitFor(()=>page.host.querySelector('.binding-accounts button'),'候选账号');
+    page.host.querySelector('.binding-accounts button').click(); await nextTick();
+    page.button('确认绑定').click();
+    await waitFor(()=>page.host.querySelectorAll('.member-chip').length===1,'绑定后合并同部门成员节点');
+    assert.deepEqual(posted,[{userId:'bound-user',expectedVersion:1}]);
+    assert.match(page.host.querySelector('.graph-inspector').textContent,/账号昵称/);
+    assert.ok(page.links().some(l=>l.href.includes('/archives/profile-1')),'保留原时间轴入口');
+    assert.ok(page.links().some(l=>l.href.includes('/people/bound-user')),'同时保留已接入账号的新工作记录');
+    assert.ok(!calls.some(c=>c.url.includes('/admin/grants')),'绑定不授予岗位权限');
+  } finally {await page.stop();}
+});
+
+test('图谱对非成员返回 403：给出申请加入出口，不展示任何成员', async () => {
+  fresh();  bootstrapHandler(GUEST_BOOT);
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({ error: '仅本组织成员、指导教师与平台管理员可以查看' }, 403));
+  const page = await mount('/bluehub/atlas/org-bluehub');
+  try {
+    await waitFor(() => page.text().includes('这份图谱暂不对你开放'), '403 提示');
+    assert.ok(page.links().some(link => link.href.includes('/bluehub/join')), '提供申请加入出口');
+    assert.equal(page.host.querySelectorAll('.member-chip').length, 0, '不得渲染任何成员');
+  } finally { await page.stop(); }
+});
+
+test('成员足迹仅展示工作内容和日期，清除推断及未完成说明，保留来源', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  on(url => url.includes('/heritage/archives/archive-1'), () => json({
+    person:{id:'archive-1',name:'历史张同学',organizationId:'org-bluehub',departmentId:null,contextLabel:'文体部负责人（推定）｜2024—2025学年（任期推定）'},
+    entries:[{id:'entry-1',date:null,dateLabel:'2024年秋（推定）',evidenceKind:'planned',title:'筹备计划（推定）',content:'负责海报。\n这是策划安排，未据此确认已经执行或完成。\n\n任期判断：根据同届材料推定。',sources:[{file:'策划.docx',sha256:'a'.repeat(64),locator:'第2节分工表'}]}],
+  }));
+  const page=await mount('/bluehub/archives/archive-1');
+  try {
+    await waitFor(()=>page.text().includes('历史张同学的时间轴'),'未绑定时间轴');
+    assert.doesNotMatch(page.text(),/推定|未据此|未确认|待确认|任期判断/);
+    assert.match(page.text(),/负责海报/);
+    assert.match(page.text(),/2024年秋/);
+    assert.match(page.text(),/第2节分工表/);
+    assert.ok(!page.host.querySelector('time'));
+    assert.ok(!page.host.querySelector('input,textarea,form'));
+    assert.ok(!calls.some(c=>c.options.method==='POST'));
+  } finally {await page.stop();}
+});
+
+test('档案来源一键跳转策划案文稿：正文、出处与认证原件下载', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  on(url => url.includes('/heritage/archives/archive-1'), () => json({
+    person:{id:'archive-1',name:'历史张同学',organizationId:'org-bluehub',departmentId:null,contextLabel:'文体部负责人'},
+    entries:[{id:'entry-1',date:null,dateLabel:'2024年秋',evidenceKind:'planned',title:'筹备计划',content:'负责海报。',sources:[{file:'文体部/院运会策划.docx',sha256:'a'.repeat(64),locator:'第2节分工表',documentId:'doc-1'}]}],
+  }));
+  on(url => url.includes('/heritage/archives/documents/doc-1/original'), () => json(
+    new Blob([new Uint8Array([1,2,3])], { type: 'application/octet-stream' }), 200,
+    { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent('院运会策划.docx')}` },
+  ));
+  on(url => url.includes('/heritage/archives/documents/doc-1'), () => json({
+    id:'doc-1',organizationId:'org-bluehub',departmentId:null,title:'2024院运会策划书',content:'# 流程\n\n开幕后按项目推进。',fileKind:'docx',fileName:'文体部/院运会策划.docx',sha256:'a'.repeat(64),sizeBytes:3,note:'整理自原件',createdAt:'2026-10-18T08:00:00.000Z',citedEntries:1,
+    citations:[{entryId:'entry-1',title:'筹备计划',date:null,dateLabel:'2024年秋',personId:'archive-1',personName:'历史张同学',locator:'第2节分工表'}],
+  }));
+  const page=await mount('/bluehub/archives/archive-1');
+  try {
+    await waitFor(()=>page.text().includes('历史张同学的时间轴'),'时间轴');
+    const jump=page.links().find(l=>l.text.includes('打开策划案文稿'));
+    assert.ok(jump,'有文稿跳转链接');
+    assert.match(jump.href,/\/bluehub\/archives\/documents\/doc-1$/);
+    await page.router.push(jump.href);
+    await settle();
+    await waitFor(()=>page.text().includes('2024院运会策划书'),'文稿页');
+    assert.match(page.text(),/开幕后按项目推进/);
+    assert.match(page.text(),/整理自原件/);
+    assert.match(page.text(),/见於成员时间轴/);
+    assert.ok(page.links().some(l=>l.href.includes('/bluehub/archives/archive-1')),'出处回链到成员时间轴');
+    const dl=[...page.host.querySelectorAll('button')].find(b=>b.textContent.includes('下载原文件'));
+    dl.click();
+    await waitFor(()=>calls.some(c=>c.url.includes('/archives/documents/doc-1/original') && bearer(c.options)==='Bearer isolated-front-test'),'原件认证下载');
+  } finally { await page.stop(); }
+});
+
+test('档案评级：教师右上角一键评级，成员只读查看结果', async () => {
+  const timeline = () => json({
+    person:{id:'archive-1',name:'历史张同学',organizationId:'org-bluehub',departmentId:null,contextLabel:'文体部负责人'},
+    entries:[{id:'entry-1',date:null,dateLabel:'2024年秋',evidenceKind:'planned',title:'筹备计划',content:'负责海报。',sources:[{file:'文体部/院运会策划.docx',sha256:'a'.repeat(64),locator:'第2节分工表'}]}],
+  });
+  // 教师流程：先空态，评级后回显（评价 stub 须先于时间轴注册，避免子串误匹配）。
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  on((url,opts) => url.includes('/heritage/archives/archive-1/evaluation') && opts.method === 'GET', () => json({ canRate: true, mine: null, evaluations: [] }));
+  on((url,opts) => url.includes('/heritage/archives/archive-1/evaluation') && opts.method === 'POST', (url,opts) => {
+    const { rating } = JSON.parse(opts.body);
+    const mine = { rating, comment: '', teacherId: 'u-teacher', teacherName: '林老师', updatedAt: '2026-10-18T00:00:00.000Z' };
+    return json({ canRate: true, mine, evaluations: [mine] });
+  });
+  on(url => url.includes('/heritage/archives/archive-1'), timeline);
+  const page = await mount('/bluehub/archives/archive-1');
+  try {
+    await waitFor(() => page.text().includes('历史张同学的时间轴'), '时间轴');
+    const menu = page.host.querySelector('.rate-menu');
+    assert.ok(menu, '教师看到评级入口');
+    menu.open = true; await settle();
+    assert.ok(page.button('优秀') && page.button('称职') && page.button('不称职'), '三档评级齐全');
+    page.button('称职').click();
+    await waitFor(() => page.text().includes('我的评级：称职'), '评级回显');
+    assert.match(page.text(), /教师评级/);
+    const rated = calls.find(c => c.url.includes('/evaluation') && c.options.method === 'POST');
+    assert.equal(JSON.parse(rated.options.body).rating, '称职');
+    assert.equal(bearer(rated.options), 'Bearer isolated-front-test');
+  } finally { await page.stop(); }
+  // 成员流程：只读展示教师评级，没有评级入口，也不产生 POST。
+  fresh(); bootstrapHandler(MEMBER_BOOT);
+  on((url,opts) => url.includes('/heritage/archives/archive-1/evaluation') && opts.method === 'GET', () => json({ canRate: false, mine: null, evaluations: [{ rating: '优秀', comment: '', teacherId: 'u-teacher', teacherName: '林老师', updatedAt: '2026-10-18T00:00:00.000Z' }] }));
+  on(url => url.includes('/heritage/archives/archive-1'), timeline);
+  const viewer = await mount('/bluehub/archives/archive-1');
+  try {
+    await waitFor(() => viewer.text().includes('教师评级'), '成员看到评级结果');
+    assert.match(viewer.text(), /优秀 · 林老师/);
+    assert.ok(!viewer.host.querySelector('.rate-menu'), '非教师无评级入口');
+    assert.ok(!calls.some(c => c.options.method === 'POST'), '查看评级不产生写入');
+  } finally { await viewer.stop(); }
+});
+
+test('图谱普通成员：可见简介，但无权者不出现“查看个人足迹”按钮', async () => {
+  fresh();  bootstrapHandler(MEMBER_BOOT);
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({
+    organization: ORGS[4],
+    departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'),
+    members: [
+      { ...MEMBER_BOOT.memberships[0], name: '张三', canViewTimeline: false },
+      { ...mem('mem-9', 'member', 'dept-blue-op', 'u-peer'), name: '李四', canViewTimeline: true },
+    ],
+  }));
+  const page = await mount('/bluehub/atlas/org-bluehub');
+  try {
+    await waitFor(() => page.host.querySelectorAll('.member-chip').length === 2, '图谱成员节点');
+    const own = [...page.host.querySelectorAll('.member-chip')].find(el => el.textContent.includes('张三'));
+    own.click();
+    await nextTick();
+    await waitFor(() => page.text().includes('普通成员仅能浏览组织共享的资料'), '无权提示');
+    assert.ok(!page.button('查看个人足迹'), 'canViewTimeline=false 不得出现足迹按钮');
+    const peer = [...page.host.querySelectorAll('.member-chip')].find(el => el.textContent.includes('李四'));
+    peer.click();
+    await nextTick();
+    await waitFor(() => page.host.textContent.includes('查看个人足迹'), '有权者出现足迹按钮');
+    assert.ok(page.links().some(link => link.href.includes('/bluehub/people/u-peer')), '足迹按钮指向真实成员页');
+    assert.equal(page.host.querySelectorAll('.approval-inbox').length, 0, '普通成员看不到审批台');
+  } finally { await page.stop(); }
+});
+
+test('组织负责人：结构维护工具与审批台，通过申请走决策接口', async () => {
+  fresh();  bootstrapHandler(LEADER_BOOT);
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({
+    organization: ORGS[4],
+    departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'),
+    members: [{ ...LEADER_BOOT.memberships[0], name: '王组织', canViewTimeline: true }],
+  }));
+  const decisions = [];
+  on((url, options) => url.includes('/heritage/applications') && options.method === 'GET', () => json([
+    { applicantName: '赵新', id: 'app-1', userId: 'u-new', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', role: 'member', status: 'pending', createdAt: '2026-10-10T08:00:00.000Z', decidedBy: null, version: 3 },
+  ]));
+  on((url, options) => url.includes('/applications/app-1/decision'), (url, options) => {
+    decisions.push(JSON.parse(options.body));
+    return json({ status: 'approved' });
+  });
+  const page = await mount('/bluehub/atlas/org-bluehub');
+  try {
+    await waitFor(() => page.host.querySelectorAll('.member-chip').length === 1, '图谱渲染');
+    // 负责人结构维护工具
+    assert.ok(page.button('＋ 新增根部门'), '负责人可新增根部门');
+    assert.ok([...page.host.querySelectorAll('.dept-tools button')].some(b => b.textContent.includes('子部门')), '可新增子部门');
+    for (const tool of ['改名', '移动', '删除']) {
+      assert.ok([...page.host.querySelectorAll('.dept-tools button')].some(b => b.textContent.trim() === tool), `缺少工具：${tool}`);
+    }
+    // 审批台
+    await waitFor(() => page.text().includes('审批台'), '审批台出现');
+    assert.ok(page.text().includes('赵新'));
+    const approve = page.button('通过');
+    approve.click();
+    await waitFor(() => page.text().includes('已通过'), '审批反馈');
+    assert.deepEqual(decisions, [{ decision: 'approved', expectedVersion: 3 }]);
+  } finally { await page.stop(); }
+});
+
+test('个人时间轴：三档可见性、任职×活动强关联、撤回为私密', async () => {
+  fresh();  bootstrapHandler(MEMBER_BOOT);
+  const recPublic = {
+    tags: ['招新'], id: 'rec-p1', userId: 'u-self', membershipId: 'mem-1', activityId: 'act-1', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech',
+    title: '摊位搭建记录', content: '上午搭台，下午联调音响。', reflection: '', visibility: 'public',
+    createdAt: '2026-09-20T09:00:00.000Z', updatedAt: '2026-09-21T09:00:00.000Z', deletedAt: null, version: 4, authorName: '张三', activityTitle: '纳新宣讲', canManage: true,
+    files: [{ id: 'file-p1', recordId: 'rec-p1', name: '现场.jpg', sizeBytes: 2048, createdAt: '2026-09-20T09:00:00.000Z' }],
+  };
+  const recPrivate = { ...recPublic, id: 'rec-p2', title: '仅自己可见的草稿', visibility: 'private', files: [], activityId: 'act-1', activityTitle: '纳新宣讲' };
+  on(url => url.includes('/heritage/members/u-self/timeline'), () => json([recPublic, recPrivate]));
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({
+    organization: ORGS[4], departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'),
+    members: [{ ...MEMBER_BOOT.memberships[0], name: '张三', canViewTimeline: true }],
+  }));
+  const ACTIVITIES = [
+    { id: 'act-1', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', title: '纳新宣讲', content: '', date: '2026-09-20', createdBy: 'u-self', version: 1, canManage: true },
+    { id: 'act-2', organizationId: 'org-bluehub', departmentId: null, title: '全组织大会', content: '', date: '2026-09-25', createdBy: 'u-self', version: 1, canManage: true },
+    { id: 'act-3', organizationId: 'org-bluehub', departmentId: 'dept-blue-op', title: '运营部例会', content: '', date: '2026-09-26', createdBy: 'u-peer', version: 1, canManage: false },
+  ];
+  on(url => url.includes('/heritage/activities'), () => json(ACTIVITIES));
+  const posts = [];
+  on((url, options) => url.endsWith('/heritage/records') && options.method === 'POST', (url, options) => {
+    posts.push(JSON.parse(options.body));
+    return json({ ...recPublic, id: 'rec-new', title: posts[0].title, visibility: posts[0].visibility, tags: posts[0].tags }, 201);
+  });
+  const puts = [];
+  on((url, options) => url.includes('/heritage/records/rec-p1') && options.method === 'PUT', (url, options) => {
+    puts.push(JSON.parse(options.body));
+    return json({ ...recPublic, visibility: 'private', version: 5 });
+  });
+  const page = await mount('/bluehub/people/u-self?org=org-bluehub');
+  try {
+    await waitFor(() => page.host.querySelectorAll('.timeline-item').length === 2, '时间轴两条记录');
+    // 撤回：public → private（复用原文案），期待版本号并发提交
+    const expand = page.host.querySelector('.timeline-item .timeline-title');
+    expand.click();
+    await nextTick();
+    const withdraw = page.button('撤回为私密');
+    assert.ok(withdraw, '本人公开记录应可撤回');
+    withdraw.click();
+    await waitFor(() => puts.length === 1, '撤回请求');
+    assert.equal(puts[0].visibility, 'private');
+    assert.equal(puts[0].expectedVersion, 4);
+    await waitFor(() => page.text().includes('已从书房与组织内撤回'), '撤回反馈');
+    // 新建记录：编辑器打开后任职/活动/可见性联动
+    await waitFor(() => page.button('＋ 记录一段工作'), '新建入口');
+    const create = page.button('＋ 记录一段工作');    create.click();
+    await nextTick();
+    const dialog = page.host.querySelector('dialog[open]');
+    assert.ok(dialog, '记录编辑器打开');
+    const selects = [...dialog.querySelectorAll('select')];
+    const membershipSelect = selects[0];
+    const activitySelect = selects[1];
+    assert.equal(membershipSelect.value, 'mem-1', '默认第一条有效任职');
+    const activityOptions = [...activitySelect.options].map(o => o.value).filter(Boolean);
+    assert.deepEqual(activityOptions, ['act-1', 'act-2'], '活动只含本部门与组织级，排除其他部门');
+    assert.equal(dialog.querySelectorAll('input[name="heritage-visibility"]').length, 3, '三种可见范围');
+    setSelect(activitySelect, 'act-1'); // 编辑器不替用户预选活动：任职×活动必须显式归属
+    await nextTick();
+    const titleInput = [...dialog.querySelectorAll('input.bh-input')].find(el => el.type !== 'file');
+    setInput(titleInput, '联调记录');
+    const textareas = [...dialog.querySelectorAll('textarea')];
+    setInput(textareas[0], '正文内容');
+    const tagInput = dialog.querySelector('.tag-input');
+    setInput(tagInput, '迎新');
+    tagInput.dispatchEvent(new dom.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await nextTick();
+    assert.ok(dialog.textContent.includes('迎新'), '标签已添加');
+    page.button('保存记录').click();
+    await waitFor(() => posts.length === 1, '创建请求');
+    assert.deepEqual(
+      { membershipId: posts[0].membershipId, activityId: posts[0].activityId, visibility: posts[0].visibility, tags: posts[0].tags },
+      { membershipId: 'mem-1', activityId: 'act-1', visibility: 'public', tags: ['迎新'] },
+    );
+    assert.ok(posts[0].title === '联调记录' && posts[0].content === '正文内容');
+    await waitFor(() => !page.host.querySelector('dialog[open]'), '保存后关闭编辑器');
+  } finally { await page.stop(); }
+});
+
+test('申请页：组织→部门级联、部门负责人必须选部门、真实姓名随申请提交', async () => {
+  fresh();  const newApp = { applicantName: '李四', id: 'app-new', userId: 'u-self', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', role: 'department_leader', status: 'pending', createdAt: '2026-10-11T08:00:00.000Z', decidedBy: null, version: 1 };
+  const bootCount = bootstrapHandler(count => count > 1
+    ? { ...GUEST_BOOT, applications: [newApp] }
+    : GUEST_BOOT);
+  const posts = [];
+  on((url, options) => url.endsWith('/heritage/applications') && options.method === 'POST', (url, options) => {
+    posts.push(JSON.parse(options.body));
+    return json(newApp, 201);
+  });
+  const page = await mount('/bluehub/join');
+  try {
+    await waitFor(() => page.host.querySelectorAll('.join-form select').length >= 2, '申请表单渲染');
+    const [orgSelect, roleSelect] = page.host.querySelectorAll('.join-form select');
+    assert.equal(orgSelect.options.length, 6, '五个平级组织 + 占位');
+    setSelect(orgSelect, 'org-bluehub');
+    await nextTick();
+    // 成员申请：部门可选（组织级）
+    const deptSelect = page.host.querySelectorAll('.join-form select')[2];
+    assert.ok([...deptSelect.options].some(o => o.textContent.includes('组织级（不分部门）')), '成员可选组织级');
+    // 切换为部门负责人：必须选部门
+    setSelect(roleSelect, 'department_leader');
+    await nextTick();
+    page.button('提交申请').click();
+    await nextTick();
+    assert.ok(page.text().includes('申请部门负责人必须选择具体部门'), '未选部门被拦截');
+    assert.equal(posts.length, 0, '未发请求');
+    setSelect(page.host.querySelectorAll('.join-form select')[2], 'dept-blue-tech');
+    setInput(page.host.querySelector('.join-form input.bh-input'), '李四');
+    page.button('提交申请').click();
+    await waitFor(() => posts.length === 1, '申请提交');
+    assert.deepEqual(posts[0], { organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', role: 'department_leader', applicantName: '李四' });
+    await waitFor(() => page.text().includes('申请已提交'), '提交反馈');
+    await waitFor(() => bootCount() >= 2, '提交后刷新会话');
+    await waitFor(() => page.text().includes('待审批'), '申请状态列表');
+    assert.ok(page.text().includes('李四'));
+  } finally { await page.stop(); }
+});
+
+test('教师时间轴评价：绑定任职与期间，三档评级提交', async () => {
+  fresh();  bootstrapHandler(TEACHER_BOOT);
+  on(url => url.includes('/heritage/members/u-member/timeline'), () => json([]));
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({
+    organization: ORGS[4], departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'),
+    members: [{ ...mem('mem-m1', 'department_leader', 'dept-blue-tech', 'u-member'), name: '陈部长', canViewTimeline: true }],
+  }));
+  on(url => url.includes('/heritage/activities'), () => json([]));
+  const evalPosts = [];
+  on((url, options) => url.endsWith('/heritage/evaluations') && options.method === 'POST', (url, options) => {
+    evalPosts.push(JSON.parse(options.body));
+    return json({ id: 'eval-1', membershipId: 'mem-m1', teacherId: 'u-teacher', periodStart: '2026-09-01', periodEnd: '2026-12-31', rating: '优秀', comment: '组织有力', updatedAt: '2026-10-18T00:00:00.000Z', version: 1 }, 201);
+  });
+  on(url => url.includes('/heritage/evaluations'), () => json([]));
+  const page = await mount('/bluehub/people/u-member?org=org-bluehub');
+  try {
+    await waitFor(() => page.button('教师评价'), '教师评价入口');
+    page.button('教师评价').click();
+    await nextTick();
+    const panel = page.host.querySelector('.teacher-panel');
+    assert.ok(panel, '评价面板打开');
+    const membershipOptions = [...panel.querySelectorAll('select')[0].options].map(o => o.textContent.trim()).join('|');
+    assert.ok(membershipOptions.includes('部门负责人'), '评价绑定被评人任职');
+    const dates = [...panel.querySelectorAll('input[type="date"]')];
+    setInput(dates[0], '2026-09-01');
+    setInput(dates[1], '2026-12-31');
+    const excellent = [...panel.querySelectorAll('input[name="heritage-rating"]')].find(el => el.value === '优秀');
+    excellent.click();
+    await nextTick();
+    setInput(panel.querySelector('textarea'), '组织有力，协作顺畅。');
+    page.button('保存评价').click();
+    await waitFor(() => evalPosts.length === 1, '评价提交');
+    assert.deepEqual(
+      { membershipId: evalPosts[0].membershipId, rating: evalPosts[0].rating, periodStart: evalPosts[0].periodStart, periodEnd: evalPosts[0].periodEnd },
+      { membershipId: 'mem-m1', rating: '优秀', periodStart: '2026-09-01', periodEnd: '2026-12-31' },
+    );
+    await waitFor(() => page.text().includes('评价已保存'), '评价反馈');
+  } finally { await page.stop(); }
+});
+
+test('测试账号从头像菜单切换身份：教师→Blue Hub 负责人，落到对应图谱', async () => {
+  fresh();
+  const testPerms = { isTeacher: true, isPlatformAdmin: false, testAccount: true };
+  const boots = [
+    { ...TEACHER_BOOT, permissions: testPerms },
+  ];
+  bootstrapHandler(() => boots[boots.length - 1]);
+  on(url => url.includes('/heritage/test/roles') && (!calls.at(-1)?.options.method || calls.at(-1).options.method === 'GET'), () =>
+    json({ current: 'clear', organizations: ORGS.map(o => ({ id: o.id, name: o.name })) }));
+  on(url => url.includes('/heritage/test/roles'), (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.target, 'leader:org-bluehub');
+    if (body.target === 'leader:org-bluehub') boots.push({ ...LEADER_BOOT, user: { id: 'u-teacher', name: '林老师' }, permissions: { isTeacher: false, isPlatformAdmin: false, testAccount: true } });
+    return json({ current: body.target, organizations: ORGS.map(o => ({ id: o.id, name: o.name })) });
+  });
+  const page = await mount('/bluehub');
+  try {
+    await waitFor(() => page.router.currentRoute.value.path === '/bluehub/organizations', '教师着陆');
+    const trigger = page.host.querySelector('button[aria-haspopup="menu"]');
+    assert.ok(trigger, '测试账号头像变为可点按钮');
+    assert.match(trigger.textContent, /林老师/);
+    trigger.click(); await nextTick();
+    await waitFor(() => page.text().includes('测试身份切换'), '菜单打开并载入身份列表');
+    const options = [...page.host.querySelectorAll('[role="menuitemradio"]')];
+    assert.equal(options.length, 12, '教师 + 5 组织×2 + 恢复真实身份');
+    assert.ok(options.find(o => o.getAttribute('aria-checked') === 'true')?.textContent.includes('指导教师'), '当前身份高亮');
+    options.find(o => o.textContent.includes('Blue Hub · 组织负责人')).click();
+    await waitFor(() => page.router.currentRoute.value.path === '/bluehub/atlas/org-bluehub', '落到目标组织图谱');
+    assert.ok(calls.some(c => c.url.includes('/heritage/test/roles') && c.options.method === 'POST'), '切换走服务端真实变更');
+    // 切换后菜单随新 bootstrap 显示负责人视图
+    await waitFor(() => page.text().includes('组织图谱') || page.host.querySelector('.bh-identity')?.textContent.includes('组织负责人'), '身份标签更新');
+  } finally { await page.stop(); }
+});
+
+test('非测试账号头像不可点，无切换菜单', async () => {
+  fresh();  bootstrapHandler(TEACHER_BOOT);
+  const page = await mount('/bluehub');
+  try {
+    await waitFor(() => page.router.currentRoute.value.path === '/bluehub/organizations', '教师着陆');
+    assert.ok(!page.host.querySelector('button[aria-haspopup="menu"]'), '普通账号无菜单触发器');
+    assert.ok(page.host.querySelector('.bh-avatar'), '头像原样展示');
+  } finally { await page.stop(); }
+});
+
+test('评测记录页右上角有一键导出表格占位按钮，点击不发出请求', async () => {
+  fresh();  bootstrapHandler(TEACHER_BOOT);
+  on(url => url.includes('/heritage/evaluations'), () => json([]));
+  const page = await mount('/bluehub/evaluations');
+  try {
+    await waitFor(() => page.text().includes('评测记录'), '评测记录页');
+    const tools = page.host.querySelector('.evals-tools');
+    assert.ok(tools, '头部工具区存在');
+    const button = [...tools.querySelectorAll('button')].find(b => b.textContent.trim() === '一键导出表格');
+    assert.ok(button, '导出占位按钮在筛选器旁');
+    const before = calls.length;
+    button.click(); await nextTick(); await settle();
+    assert.equal(calls.length, before, '占位按钮不发出任何请求');
+  } finally { await page.stop(); }
+});
+
+test('评测记录按部门展示全体学生：未评价也在列，可就地评价并跳转时间轴', async () => {
+  fresh();  bootstrapHandler(TEACHER_BOOT);
+  // 只提供 org-bluehub 的花名册；其余组织拿不到花名册时整组织跳过，不影响其余展示。
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({
+    organization: ORGS[4],
+    departments: [DEPTS.find(d => d.id === 'dept-blue-tech'), { id: 'dept-blue-hr', organizationId: 'org-bluehub', parentId: null, name: '人力部', version: 1 }],
+    members: [
+      { ...mem('mem-leader', 'department_leader', 'dept-blue-tech', 'u-leader'), name: '陈部长', canViewTimeline: true },
+      { ...mem('mem-new', 'member', 'dept-blue-tech', 'u-new'), name: '新同学', canViewTimeline: true },
+      { ...mem('mem-org', 'organization_leader', null, 'u-org'), name: '王组织', canViewTimeline: true },
+    ],
+  }));
+  const evals = [{
+    id: 'eval-1', membershipId: 'mem-leader', teacherId: 'u-teacher', periodStart: '2026-09-01', periodEnd: '2026-10-01',
+    rating: '称职', comment: '部门运转稳定。', updatedAt: '2026-10-01T00:00:00.000Z', version: 1,
+    userId: 'u-leader', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', role: 'department_leader', memberName: '陈部长',
+  }];
+  const evalPosts = [];
+  on(url => url.includes('/heritage/evaluations'), (url, options) => {
+    if (options.method === 'POST') {
+      const body = JSON.parse(options.body);
+      evalPosts.push(body);
+      const created = { id: `eval-${evals.length + 1}`, membershipId: body.membershipId, teacherId: 'u-teacher', periodStart: body.periodStart, periodEnd: body.periodEnd, rating: body.rating, comment: body.comment, updatedAt: '2026-10-18T00:00:00.000Z', version: 1, userId: 'u-new', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', role: 'member', memberName: '新同学' };
+      evals.push(created);
+      return json(created, 201);
+    }
+    return url.includes('organizationId=org-bluehub') ? json(evals) : json([]);
+  });
+  const page = await mount('/bluehub/evaluations');
+  try {
+    await waitFor(() => page.text().includes('新同学'), '花名册渲染');
+    assert.ok(page.text().includes('未评价'), '未评价学生也列出');
+    assert.ok(page.text().includes('3 名学生'), '组织花名册人数');
+    const sections = [...page.host.querySelectorAll('.evals-dept h3')];
+    assert.ok(sections[0].textContent.includes('组织级'), '组织级排最前');
+    assert.deepEqual(sections.slice(1).map(h => h.textContent.trim().slice(0, 3)), ['技术部'], '按部门依次展示，无成员部门不出现');
+    assert.equal(page.host.querySelectorAll('.evals-timeline').length, 3, '每人都可跳转时间轴评价');
+    const leaderRow = [...page.host.querySelectorAll('.evals-row')].find(r => r.textContent.includes('陈部长'));
+    assert.ok(leaderRow.querySelector('.evals-rating'), '已有评价显示评级徽章');
+    assert.ok([...leaderRow.querySelectorAll('button')].find(b => b.textContent.trim() === '继续评价'), '已有评价可继续评价');
+    // 就地评价：展开表单 → 默认期间（任职起点 ~ 今天）→ 评级 + 评语 → 保存
+    const row = [...page.host.querySelectorAll('.evals-row')].find(r => r.textContent.includes('新同学'));
+    [...row.querySelectorAll('button')].find(b => b.textContent.trim() === '评价').click();
+    await nextTick();
+    const form = row.querySelector('.evals-form');
+    assert.ok(form, '就地评价表单展开');
+    const dates = [...form.querySelectorAll('input[type="date"]')];
+    assert.equal(dates[0].value, '2026-09-01', '期间开始默认任职起点');
+    assert.ok(dates[1].value, '期间结束默认今天');
+    [...form.querySelectorAll('input[type="radio"]')].find(el => el.value === '优秀').click();
+    await nextTick();
+    setInput(form.querySelector('textarea'), '纳新工作主动担当。');
+    [...row.querySelectorAll('button')].find(b => b.textContent.includes('保存评价')).click();
+    await waitFor(() => evalPosts.length === 1, '就地评价提交');
+    assert.deepEqual(
+      { membershipId: evalPosts[0].membershipId, rating: evalPosts[0].rating, periodStart: evalPosts[0].periodStart },
+      { membershipId: 'mem-new', rating: '优秀', periodStart: '2026-09-01' },
+    );
+    await waitFor(() => page.text().includes('评价已保存'), '保存反馈');
+    await waitFor(() => row.querySelector('.evals-rating')?.textContent === '优秀', '保存后徽章即时更新');
+    await waitFor(() => page.text().includes('已评价 2'), '已评价计数更新');
+  } finally { await page.stop(); }
+});
+
+test('评测记录普通成员：看到部门名单但无评价入口，仅显示自己的评价', async () => {
+  fresh();  bootstrapHandler(MEMBER_BOOT);
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({
+    organization: ORGS[4], departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'),
+    members: [
+      { ...MEMBER_BOOT.memberships[0], name: '张三', canViewTimeline: true },
+      { ...mem('mem-9', 'member', 'dept-blue-op', 'u-peer'), name: '李四', canViewTimeline: false },
+    ],
+  }));
+  // 服务端只把本人评价返回给普通成员；他人评价不得出现「未评价」这类教师视角标记。
+  on(url => url.includes('/heritage/evaluations'), (url) => {
+    if (!url.includes('organizationId=org-bluehub')) return json([]);
+    return json([{ id: 'eval-me', membershipId: 'mem-1', teacherId: 'u-teacher', periodStart: '2026-09-01', periodEnd: '2026-10-01', rating: '优秀', comment: '表现突出。', updatedAt: '2026-10-01T00:00:00.000Z', version: 1, userId: 'u-self', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', role: 'member', memberName: '张三' }]);
+  });
+  const page = await mount('/bluehub/evaluations');
+  try {
+    await waitFor(() => page.text().includes('李四'), '花名册渲染');
+    assert.equal(page.host.querySelectorAll('.evals-row').length, 2, '全体成员按部门列出');
+    assert.ok(!page.text().includes('未评价'), '成员视角没有未评价标记');
+    assert.ok(![...page.host.querySelectorAll('button')].some(b => b.textContent.trim() === '评价'), '成员无就地评价按钮');
+    assert.equal(page.host.querySelectorAll('.evals-form').length, 0, '成员无评价表单');
+    const ownRow = [...page.host.querySelectorAll('.evals-row')].find(r => r.textContent.includes('张三'));
+    assert.ok(ownRow.querySelector('.evals-rating'), '自己的评价显示评级徽章');
+    assert.equal(page.host.querySelectorAll('.evals-timeline').length, 1, '时间轴链接按 canViewTimeline 呈现');
+  } finally { await page.stop(); }
+});
+
+test('评测记录含历届档案：未评级也列出，一键评级即时更新并跳档案时间轴', async () => {
+  fresh();  bootstrapHandler(TEACHER_BOOT);
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({
+    organization: ORGS[4], departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'),
+    members: [{ ...MEMBER_BOOT.memberships[0], name: '张三', canViewTimeline: true }],
+  }));
+  on(url => url.includes('/heritage/archives?organizationId=org-bluehub'), () => json([
+    { id: 'arch-1', name: '历史学姐', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', contextLabel: '技术部负责人（推定）', roleTitle: '技术部负责人（推定）', termLabel: '2024—2025学年', linkedUserId: null, canViewTimeline: true, recordCount: 2, version: 1 },
+  ]));
+  on(url => url.includes('/heritage/archives/ratings?organizationId=org-bluehub'), () => ({ status: 200, body: { canRate: true, ratings: [] } }));
+  const ratePosts = [];
+  on((url, options) => url.endsWith('/heritage/archives/arch-1/evaluation') && options.method === 'POST', (url, options) => {
+    const body = JSON.parse(options.body);
+    ratePosts.push(body);
+    const mine = { rating: body.rating, comment: '', teacherId: 'u-teacher', teacherName: '林老师', updatedAt: '2026-10-18T00:00:00.000Z' };
+    return json({ canRate: true, mine, evaluations: [mine] });
+  });
+  const page = await mount('/bluehub/evaluations');
+  try {
+    await waitFor(() => page.text().includes('历史学姐'), '档案学生渲染');
+    assert.ok(page.text().includes('2 名学生'), '在册与档案合并计数');
+    const rows = [...page.host.querySelectorAll('.evals-row')];
+    assert.equal(rows.length, 2, '在册学生与历届档案同卡展示');
+    assert.ok(rows[0].textContent.includes('历史学姐'), '负责人档案排在部门首位');
+    assert.ok(page.text().includes('未评级'), '未评级档案有标记');
+    const archiveRow = rows[0];
+    assert.ok(archiveRow.querySelector('.rate-seg'), '教师有一键评级按钮组');
+    [...archiveRow.querySelectorAll('.rate-seg button')].find(b => b.textContent.trim() === '称职').click();
+    await waitFor(() => ratePosts.length === 1, '评级提交');
+    assert.deepEqual(ratePosts[0], { rating: '称职' });
+    await waitFor(() => page.text().includes('已为 历史学姐 记录评级：称职'), '评级反馈');
+    await waitFor(() => archiveRow.querySelector('.evals-rating')?.textContent === '称职', '评级徽章即时更新');
+    assert.ok([...archiveRow.querySelectorAll('.rate-seg button')].find(b => b.classList.contains('active'))?.textContent.trim() === '称职', '当前评级高亮');
+    const links = page.links();
+    assert.ok(links.find(l => l.text.includes('时间轴') && l.href.includes('/bluehub/archives/arch-1')), '档案行跳档案时间轴');
+    assert.ok(links.find(l => l.text.includes('时间轴') && l.href.includes('/bluehub/people/u-self')), '在册行跳个人时间轴');
+  } finally { await page.stop(); }
+});
