@@ -181,6 +181,24 @@ try {
   const ctx = await call(`/records/${rec.id}/reflection-context`, 'chen', 'POST', {});
   const ctxBody = await body(ctx);
   step('复盘背景可取且来源如实（original 或 ai）', ctx.status === 200 && (ctxBody.source === 'original' || ctxBody.source === 'ai'), `source=${ctxBody?.source}`);
+
+  // 11. 测试账号身份切换：真实角色行增删，恢复身份原样写回。
+  db.prepare("INSERT INTO heritage_test_accounts(userId,note,createdAt) VALUES ('stranger','acceptance',datetime('now'))").run();
+  db.prepare("INSERT INTO heritage_teachers(userId,grantedBy) VALUES ('stranger','admin')").run();
+  const flagged = await body(await call('/bootstrap', 'stranger'));
+  step('名单内账号 bootstrap 携带 testAccount', flagged.permissions.testAccount === true && flagged.permissions.isTeacher === true);
+  const denied = await call('/test/roles', 'chen', 'POST', { target: 'teacher' });
+  step('名单外账号切换被拒（403）', denied.status === 403, `实际 ${denied.status}`);
+  const asMember = await body(await call('/test/roles', 'stranger', 'POST', { target: 'member:blue-hub' }));
+  const strangerBoot = await body(await call('/bootstrap', 'stranger'));
+  step('切换为成员后教师视图被摘除', asMember.current === 'member:blue-hub' && strangerBoot.permissions.isTeacher === false
+    && strangerBoot.memberships.some((m: any) => m.organizationId === 'blue-hub' && m.role === 'member' && !m.endedAt));
+  const restored = await body(await call('/test/roles', 'stranger', 'POST', { target: 'clear' }));
+  const naturalBoot = await body(await call('/bootstrap', 'stranger'));
+  const teacherRow = db.prepare("SELECT grantedBy FROM heritage_teachers WHERE userId='stranger'").get() as any;
+  step('恢复真实身份后教师行原样写回', restored.current === 'clear' && naturalBoot.permissions.isTeacher === true
+    && naturalBoot.memberships.length === 0 && teacherRow?.grantedBy === 'admin');
+  step('身份台账全部闭合', db.prepare("SELECT COUNT(*) AS c FROM heritage_test_role_log WHERE userId='stranger' AND active=1").get().c === 0);
 } finally {
   server.closeAllConnections();
   await new Promise<void>((r) => server.close(() => r()));

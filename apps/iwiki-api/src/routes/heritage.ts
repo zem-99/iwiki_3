@@ -16,6 +16,7 @@ import { HeritageMembership } from "../services/heritage/membership.js";
 import { initHeritageSchema } from "../services/heritage/schema.js";
 import { HeritageReflections } from "../services/heritage/reflections.js";
 import { HeritageStructure } from "../services/heritage/structure.js";
+import { HeritageTestRoles } from "../services/heritage/test-roles.js";
 export function createHeritageRouter(options: {
   db: Database.Database;
   privateRoot: string;
@@ -28,6 +29,7 @@ export function createHeritageRouter(options: {
   const membership = new HeritageMembership(access);
   const archive = new HeritageArchive(access);
   const structure = new HeritageStructure(access);
+  const testRoles = new HeritageTestRoles(access);
   const documents = new HeritageDocuments(access);
   const evaluations = new HeritageEvaluations(access);
   const reflections = new HeritageReflections(access);
@@ -155,6 +157,15 @@ export function createHeritageRouter(options: {
   router.post(
     "/admin/grants",
     run((req, res) => res.json(membership.grant(actor(req), req.body))),
+  );
+  // 测试账号身份切换（仅 heritage_test_accounts 名单内的账号可用）。
+  router.get(
+    "/test/roles",
+    run((req, res) => res.json(testRoles.state(actor(req)))),
+  );
+  router.post(
+    "/test/roles",
+    run((req, res) => res.json(testRoles.switch(actor(req), req.body))),
   );
   router.get(
     "/applications",

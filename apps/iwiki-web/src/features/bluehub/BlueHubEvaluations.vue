@@ -54,13 +54,17 @@ const grouped = computed(() => {
         <h1 class="bh-heading">评测记录</h1>
         <p class="bh-lead">你给出的每条评价都精确绑定一条任职与考核期间；个人足迹页可对同一期间再次保存进行更新。</p>
       </div>
-      <label class="evals-filter">
-        <span class="bh-sr-only">按组织筛选</span>
-        <select v-model="orgFilter" class="bh-input" @change="load">
-          <option value="">全部组织</option>
-          <option v-for="org in session.state.organizations" :key="org.id" :value="org.id">{{ org.name }}</option>
-        </select>
-      </label>
+      <!-- 导出实现后续补充：先占位，不做任何请求。 -->
+      <div class="evals-tools">
+        <label class="evals-filter">
+          <span class="bh-sr-only">按组织筛选</span>
+          <select v-model="orgFilter" class="bh-input" @change="load">
+            <option value="">全部组织</option>
+            <option v-for="org in session.state.organizations" :key="org.id" :value="org.id">{{ org.name }}</option>
+          </select>
+        </label>
+        <button class="bh-button" type="button" title="导出功能即将上线">一键导出表格</button>
+      </div>
     </header>
 
     <div v-if="loading" class="bh-empty" role="status"><h2>正在载入评测记录…</h2></div>
@@ -90,6 +94,7 @@ const grouped = computed(() => {
 </template>
 
 <style scoped>
+.evals-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .evals-filter select{min-width:180px}
 .evals-group{margin-bottom:34px}
 .evals-group h2{font-size:20px;margin-bottom:14px}

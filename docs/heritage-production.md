@@ -17,6 +17,14 @@
 3. 审批通过即在同一事务内创建任职并进入组织图谱；`organization_leader` 申请由平台管理员处理，所有人不能自审。
 4. 撤销教师/负责人授权即时生效（下一次请求即 403），历史任职与评价保留。
 
+## 测试账号（身份切换）
+
+运营/验收需要一个能自由切换视角的账号时：
+
+1. 打标：`IWIKI_DATA_DIR=<数据目录> node --import tsx apps/iwiki-api/scripts/heritage-test-account.mts mark <userId> "说明"`（`list` 查看、`unmark` 关闭）。
+2. 该账号登录后右上角头像出现「测试身份切换」菜单：指导教师 / 每个组织×{组织负责人, 成员} / 恢复真实身份。切换调用 `POST /api/heritage/test/roles`，是**真实角色行变更**，界面与真实角色完全一致；负责人/成员切换后直接落到对应组织图谱。
+3. 原理与边界：被置换的原始行（含教师的 `grantedBy`）记入 `heritage_test_role_log`，每次切换先归还原行；「恢复真实身份」即精确还原。测试期间以成员/负责人身份产生的业务数据是真实数据，不会随恢复而删除；名单外账号调用一律 403。接口契约见 `docs/heritage-api.md`。
+
 ## 数据与权限边界
 
 - 可见性三档：`private` 仅作者；`organization` 同组织当前成员或教师；`public` 所有已登录用户。书房（`/library`）与复盘成果池（`/reflections`）只呈现 public 记录，且全部实时读取唯一源记录，不复制内容。

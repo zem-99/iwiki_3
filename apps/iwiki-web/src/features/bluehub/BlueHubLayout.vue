@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
-import { currentSemester } from './api';
+import { useRoute, useRouter } from 'vue-router';
+import { currentSemester, heritageApi } from './api';
 import { useHeritageSession } from './store';
 import BlueHubIcon from './BlueHubIcon.vue';
 import ModuleReturnBar from '@/components/ModuleReturnBar.vue';
 import '@/styles/course-topic.css';
 import '@/styles/topic-navigation.css';
 import './bluehub.css';
+import type { TestRolesState } from './types';
 
 const session = useHeritageSession();
 const route = useRoute();
+const router = useRouter();
 const main = ref<HTMLElement>();
 const active = computed(() => String(route.name || ''));
 
@@ -61,6 +63,62 @@ const roleLabel = computed(() => {
   return session.state.isPlatformAdmin ? '平台管理员' : '未加入组织';
 });
 
+// ---- 测试身份切换（仅测试账号显示）：切换是服务端真实角色行变更，界面与真实角色完全一致。 ----
+const testMenuOpen = ref(false);
+const testState = ref<TestRolesState>();
+const testBusy = ref('');
+const testError = ref('');
+const testOptions = computed(() => {
+  const orgs = testState.value?.organizations ?? session.state.organizations;
+  return [
+    { key: 'teacher', label: '指导教师（全部组织）' },
+    ...orgs.flatMap(org => [
+      { key: `leader:${org.id}`, label: `${org.name} · 组织负责人` },
+      { key: `member:${org.id}`, label: `${org.name} · 成员` },
+    ]),
+    { key: 'clear', label: '恢复真实身份' },
+  ];
+});
+const testActiveKey = computed(() => {
+  const current = testState.value?.current ?? 'clear';
+  if (current === 'clear') return session.state.isTeacher ? 'teacher' : 'clear';
+  return current;
+});
+async function toggleTestMenu() {
+  testMenuOpen.value = !testMenuOpen.value;
+  if (!testMenuOpen.value) return;
+  testError.value = '';
+  try {
+    testState.value = await heritageApi.testRoles();
+  } catch (cause) {
+    testError.value = cause instanceof Error ? cause.message : '身份列表载入失败，请重试。';
+  }
+}
+async function pickTestRole(key: string) {
+  if (testBusy.value) return;
+  testBusy.value = key;
+  testError.value = '';
+  try {
+    testState.value = await heritageApi.switchTestRole(key);
+    await session.loadSession();
+    testMenuOpen.value = false;
+    if (key.startsWith('leader:') || key.startsWith('member:')) {
+      // 测试负责人/成员直接落到对应组织的图谱，方便查看该角色视图。
+      void router.push({ name: 'bluehub-atlas', params: { orgId: key.slice(key.indexOf(':') + 1) } });
+    } else if (session.state.isTeacher) {
+      void router.push({ name: 'bluehub-organizations' });
+    } else if (session.state.memberships.some(item => !item.endedAt)) {
+      void router.push({ name: 'bluehub-atlas' });
+    } else {
+      void router.push({ name: 'bluehub-join' });
+    }
+  } catch (cause) {
+    testError.value = cause instanceof Error ? cause.message : '切换失败，请重试。';
+  } finally {
+    testBusy.value = '';
+  }
+}
+
 watch(() => route.path, async () => {
   await nextTick();
   main.value?.focus({ preventScroll: true });
@@ -85,8 +143,28 @@ onMounted(() => {
             <option v-for="org in session.state.organizations" :key="org.id" :value="org.id">{{ org.name }}</option>
           </select>
         </label>
-        <span class="bh-avatar bh-avatar--small">{{ session.state.user.name.slice(-2, -1) || '同' }}</span>
-        <span class="bh-identity"><strong>{{ session.state.user.name }}</strong><small>{{ roleLabel }}</small></span>
+        <template v-if="session.state.testAccount">
+          <button class="bh-test-trigger" :aria-expanded="testMenuOpen" aria-haspopup="menu" @click="toggleTestMenu" @keydown.escape="testMenuOpen = false">
+            <span class="bh-avatar bh-avatar--small">{{ session.state.user.name.slice(-2, -1) || '同' }}</span>
+            <span class="bh-identity"><strong>{{ session.state.user.name }}</strong><small>{{ roleLabel }}</small></span>
+            <span aria-hidden="true">▾</span>
+          </button>
+          <div v-if="testMenuOpen" class="bh-test-layer" @click.self="testMenuOpen = false" @keydown.escape="testMenuOpen = false">
+            <div class="bh-test-menu" role="menu" aria-label="测试身份切换">
+              <p class="bh-test-heading">测试身份切换 · 切换为真实角色数据</p>
+              <p v-if="testError" class="bh-test-note is-error" role="alert">{{ testError }}</p>
+              <p v-else-if="!testState" class="bh-test-note" role="status">正在载入身份列表…</p>
+              <button v-for="option in testOptions" :key="option.key" role="menuitemradio" :aria-checked="option.key === testActiveKey"
+                class="bh-test-option" :class="{ 'is-active': option.key === testActiveKey }" :disabled="Boolean(testBusy)" @click="pickTestRole(option.key)">
+                <span aria-hidden="true">{{ option.key === testActiveKey ? '✓' : '' }}</span>{{ option.label }}
+              </button>
+            </div>
+          </div>
+        </template>
+        <template v-else>
+          <span class="bh-avatar bh-avatar--small">{{ session.state.user.name.slice(-2, -1) || '同' }}</span>
+          <span class="bh-identity"><strong>{{ session.state.user.name }}</strong><small>{{ roleLabel }}</small></span>
+        </template>
       </div>
     </header>
     <ModuleReturnBar />

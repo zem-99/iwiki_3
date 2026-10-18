@@ -1058,6 +1058,83 @@ test('historical archive HTTP requires real sessions and scoped access without c
     await new Promise<void>(r=>server.close(()=>r()));
   }
 });
+test("test-account switching swaps real role rows and restores originals exactly", async () => {
+  assert.ok(routes, "Heritage router implementation is required");
+  // 专属测试账号：自然身份=教师（grantedBy=admin），无任职；名单内才可切换。
+  db.prepare("INSERT INTO users(id,name,oauth_id) VALUES ('switcher','switcher','switcher-oauth')").run();
+  const switcherToken = createSession("switcher");
+  db.prepare("INSERT INTO heritage_teachers(userId,grantedBy) VALUES ('switcher','admin')").run();
+  db.prepare("INSERT INTO heritage_test_accounts(userId,note,createdAt) VALUES ('switcher','ui e2e',?)").run(new Date().toISOString());
+  const app = express();
+  app.use(
+    "/api/heritage",
+    routes.createHeritageRouter({
+      db,
+      privateRoot: join(directory, "private"),
+      authMiddleware,
+      isAdmin: isPlatformAdmin,
+    }),
+  );
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((r) => server.once("listening", r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/heritage`;
+  const call = (path: string, actor: string, method = "GET", body?: unknown) =>
+    fetch(base + path, {
+      method,
+      headers: {
+        Authorization: `Bearer ${actor === "switcher" ? switcherToken : (tokens[actor] ?? actor)}`,
+        "Content-Type": "application/json",
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  try {
+    // bootstrap 只给名单内账号 testAccount 标记。
+    const boot = await (await call("/bootstrap", "switcher")).json();
+    assert.equal(boot.permissions.testAccount, true);
+    assert.equal(boot.permissions.isTeacher, true);
+    const other = await (await call("/bootstrap", "peer")).json();
+    assert.equal(other.permissions.testAccount, false);
+    // 名单外一律 403，读和写都不行。
+    assert.equal((await call("/test/roles", "peer")).status, 403);
+    assert.equal((await call("/test/roles", "peer", "POST", { target: "teacher" })).status, 403);
+    assert.equal((await call("/test/roles", "admin")).status, 403);
+    // 切换为图灵科竞协会负责人：真实任职行生效，教师行被托管摘除。
+    const leader = await (await call("/test/roles", "switcher", "POST", { target: "leader:turing" })).json();
+    assert.equal(leader.current, "leader:turing");
+    const asLeader = await (await call("/bootstrap", "switcher")).json();
+    assert.equal(asLeader.permissions.isTeacher, false);
+    assert.ok(asLeader.memberships.some((m: any) => m.organizationId === "turing" && m.role === "organization_leader" && !m.endedAt));
+    // 负责人视图真实可用：组织详情 200，能看到审批台数据契约。
+    assert.equal((await call("/organizations/turing", "switcher")).status, 200);
+    assert.equal((await call("/organizations/student-union", "switcher")).status, 403);
+    // 切为体育队成员：负责人行归还，教师保持摘除，成员行生效。
+    const member = await (await call("/test/roles", "switcher", "POST", { target: "member:sports" })).json();
+    assert.equal(member.current, "member:sports");
+    const asMember = await (await call("/bootstrap", "switcher")).json();
+    assert.ok(!asMember.memberships.some((m: any) => m.organizationId === "turing"));
+    assert.ok(asMember.memberships.some((m: any) => m.organizationId === "sports" && m.role === "member" && !m.endedAt));
+    // 未知组织 / 未知目标 400/404，不产生半状态。
+    assert.equal((await call("/test/roles", "switcher", "POST", { target: "leader:ghost-org" })).status, 404);
+    assert.equal((await call("/test/roles", "switcher", "POST", { target: "wizard:mode" })).status, 400);
+    // 恢复真实身份：教师行原样写回（grantedBy=admin），任职行清空，台账全部闭合。
+    const restored = await (await call("/test/roles", "switcher", "POST", { target: "clear" })).json();
+    assert.equal(restored.current, "clear");
+    const natural = await (await call("/bootstrap", "switcher")).json();
+    assert.equal(natural.permissions.isTeacher, true);
+    assert.equal(natural.memberships.length, 0);
+    const teacherRow = db.prepare("SELECT userId,grantedBy FROM heritage_teachers WHERE userId='switcher'").get() as any;
+    assert.deepEqual(teacherRow, { userId: "switcher", grantedBy: "admin" });
+    assert.equal((db.prepare("SELECT COUNT(*) AS c FROM heritage_test_role_log WHERE userId='switcher' AND active=1").get() as any).c, 0);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+    db.prepare("DELETE FROM heritage_test_role_log WHERE userId='switcher'").run();
+    db.prepare("DELETE FROM heritage_test_accounts WHERE userId='switcher'").run();
+    db.prepare("DELETE FROM heritage_teachers WHERE userId='switcher'").run();
+    db.prepare("DELETE FROM heritage_memberships WHERE userId='switcher'").run();
+    db.prepare("DELETE FROM users WHERE id='switcher'").run();
+  }
+});
 test.after(() => {
   db.close();
   rmSync(directory, { recursive: true, force: true });

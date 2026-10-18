@@ -21,6 +21,9 @@ export class HeritageMembership {
       permissions: {
         isTeacher: this.access.teacher(user),
         isPlatformAdmin: this.access.isAdmin(user),
+        testAccount: !!this.db
+          .prepare("SELECT 1 FROM heritage_test_accounts WHERE userId=?")
+          .get(user),
       },
       organizations: this.db
         .prepare("SELECT * FROM heritage_organizations ORDER BY name")

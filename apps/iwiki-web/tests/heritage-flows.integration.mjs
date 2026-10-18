@@ -74,8 +74,17 @@ globalThis.fetch = async (url, options = {}) => {
 };
 const json = (body, status = 200, headers = {}) => ({ status, body, headers });
 const bearer = (options) => options.headers?.Authorization;
-/** 每个测试开始时调用：清空路由表与请求记录。 */
-function fresh() { handlers = []; calls.length = 0; }
+/** 每个测试开始时调用：清空路由表与请求记录，并把模块级会话单例重置回首屏状态。 */
+function fresh() {
+  handlers = []; calls.length = 0;
+  const s = component.useHeritageSession().state;
+  Object.assign(s, {
+    loaded: false, loading: false, error: '', user: { id: '', name: '' },
+    isTeacher: false, isPlatformAdmin: false, testAccount: false,
+    organizations: [], departments: [], memberships: [], applications: [], linkedProfiles: [],
+    currentOrganizationId: '',
+  });
+}
 
 function bootstrapHandler(payload) {
   let count = 0;
@@ -99,6 +108,8 @@ const bundle = await build({
       "export { default as Person } from './features/bluehub/BlueHubPerson.vue';",
       "export { default as ArchivePerson } from './features/bluehub/BlueHubArchivePerson.vue';",
       "export { default as Join } from './features/bluehub/BlueHubJoin.vue';",
+      "export { default as Evaluations } from './features/bluehub/BlueHubEvaluations.vue';",
+      "export { useHeritageSession } from './features/bluehub/store.ts';",
     ].join('\n'),
     resolveDir: resolve('apps/iwiki-web/src'),
   },
@@ -160,7 +171,7 @@ const routes = [
       { path: 'activities/:activityId', name: 'bluehub-activity', component: { render: () => null } },
       { path: 'people/:userId', name: 'bluehub-person', component: component.Person },
       { path: 'join', name: 'bluehub-join', component: component.Join },
-      { path: 'evaluations', name: 'bluehub-evaluations', component: { render: () => null } },
+      { path: 'evaluations', name: 'bluehub-evaluations', component: component.Evaluations },
       { path: 'admin/roles', name: 'bluehub-admin-roles', component: { render: () => null } },
     ],
   },
@@ -598,5 +609,65 @@ test('教师时间轴评价：绑定任职与期间，三档评级提交', async
       { membershipId: 'mem-m1', rating: '优秀', periodStart: '2026-09-01', periodEnd: '2026-12-31' },
     );
     await waitFor(() => page.text().includes('评价已保存'), '评价反馈');
+  } finally { await page.stop(); }
+});
+
+test('测试账号从头像菜单切换身份：教师→Blue Hub 负责人，落到对应图谱', async () => {
+  fresh();
+  const testPerms = { isTeacher: true, isPlatformAdmin: false, testAccount: true };
+  const boots = [
+    { ...TEACHER_BOOT, permissions: testPerms },
+  ];
+  bootstrapHandler(() => boots[boots.length - 1]);
+  on(url => url.includes('/heritage/test/roles') && (!calls.at(-1)?.options.method || calls.at(-1).options.method === 'GET'), () =>
+    json({ current: 'clear', organizations: ORGS.map(o => ({ id: o.id, name: o.name })) }));
+  on(url => url.includes('/heritage/test/roles'), (_url, options) => {
+    const body = JSON.parse(options.body);
+    assert.equal(body.target, 'leader:org-bluehub');
+    if (body.target === 'leader:org-bluehub') boots.push({ ...LEADER_BOOT, user: { id: 'u-teacher', name: '林老师' }, permissions: { isTeacher: false, isPlatformAdmin: false, testAccount: true } });
+    return json({ current: body.target, organizations: ORGS.map(o => ({ id: o.id, name: o.name })) });
+  });
+  const page = await mount('/bluehub');
+  try {
+    await waitFor(() => page.router.currentRoute.value.path === '/bluehub/organizations', '教师着陆');
+    const trigger = page.host.querySelector('button[aria-haspopup="menu"]');
+    assert.ok(trigger, '测试账号头像变为可点按钮');
+    assert.match(trigger.textContent, /林老师/);
+    trigger.click(); await nextTick();
+    await waitFor(() => page.text().includes('测试身份切换'), '菜单打开并载入身份列表');
+    const options = [...page.host.querySelectorAll('[role="menuitemradio"]')];
+    assert.equal(options.length, 12, '教师 + 5 组织×2 + 恢复真实身份');
+    assert.ok(options.find(o => o.getAttribute('aria-checked') === 'true')?.textContent.includes('指导教师'), '当前身份高亮');
+    options.find(o => o.textContent.includes('Blue Hub · 组织负责人')).click();
+    await waitFor(() => page.router.currentRoute.value.path === '/bluehub/atlas/org-bluehub', '落到目标组织图谱');
+    assert.ok(calls.some(c => c.url.includes('/heritage/test/roles') && c.options.method === 'POST'), '切换走服务端真实变更');
+    // 切换后菜单随新 bootstrap 显示负责人视图
+    await waitFor(() => page.text().includes('组织图谱') || page.host.querySelector('.bh-identity')?.textContent.includes('组织负责人'), '身份标签更新');
+  } finally { await page.stop(); }
+});
+
+test('非测试账号头像不可点，无切换菜单', async () => {
+  fresh();  bootstrapHandler(TEACHER_BOOT);
+  const page = await mount('/bluehub');
+  try {
+    await waitFor(() => page.router.currentRoute.value.path === '/bluehub/organizations', '教师着陆');
+    assert.ok(!page.host.querySelector('button[aria-haspopup="menu"]'), '普通账号无菜单触发器');
+    assert.ok(page.host.querySelector('.bh-avatar'), '头像原样展示');
+  } finally { await page.stop(); }
+});
+
+test('评测记录页右上角有一键导出表格占位按钮，点击不发出请求', async () => {
+  fresh();  bootstrapHandler(TEACHER_BOOT);
+  on(url => url.includes('/heritage/evaluations'), () => json([]));
+  const page = await mount('/bluehub/evaluations');
+  try {
+    await waitFor(() => page.text().includes('评测记录'), '评测记录页');
+    const tools = page.host.querySelector('.evals-tools');
+    assert.ok(tools, '头部工具区存在');
+    const button = [...tools.querySelectorAll('button')].find(b => b.textContent.trim() === '一键导出表格');
+    assert.ok(button, '导出占位按钮在筛选器旁');
+    const before = calls.length;
+    button.click(); await nextTick(); await settle();
+    assert.equal(calls.length, before, '占位按钮不发出任何请求');
   } finally { await page.stop(); }
 });

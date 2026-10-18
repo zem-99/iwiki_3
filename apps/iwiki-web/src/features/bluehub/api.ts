@@ -17,6 +17,7 @@ import type {
   RecordQuery,
   Rating,
   Role,
+  TestRolesState,
   WorkRecord,
 } from './types';
 
@@ -72,6 +73,8 @@ export const heritageApi = {
   bindProfile: (personId: string, userId: string, expectedVersion: number) => request<ArchivedPerson>(`/archives/${id(personId)}/binding`, { method: 'POST', body: JSON.stringify({userId,expectedVersion}) }),
   // ---- 登录与组织 ----
   bootstrap: () => request<BootstrapPayload>('/bootstrap'),
+  testRoles: () => request<TestRolesState>('/test/roles'),
+  switchTestRole: (target: string) => request<TestRolesState>('/test/roles', { method: 'POST', body: JSON.stringify({ target }) }),
   getOrganization: (organizationId: string) => request<OrganizationDetail>(`/organizations/${id(organizationId)}`),
   updateOrganization: (organizationId: string, body: { name: string; description: string; expectedVersion: number }) =>
     request<{ organization: Organization }>(`/organizations/${id(organizationId)}`, { method: 'PUT', body: JSON.stringify(body) }),

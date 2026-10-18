@@ -89,6 +89,23 @@ export function initHeritageSchema(db: Database.Database) {
       version INTEGER NOT NULL DEFAULT 1,
       UNIQUE(membershipId,periodStart,periodEnd)
     );
+    CREATE TABLE IF NOT EXISTS heritage_test_accounts(
+      userId TEXT PRIMARY KEY REFERENCES users(id),
+      note TEXT NOT NULL DEFAULT '',
+      createdAt TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS heritage_test_role_log(
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL REFERENCES users(id),
+      target TEXT NOT NULL,
+      refTable TEXT NOT NULL,
+      refId TEXT NOT NULL,
+      original TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      createdAt TEXT NOT NULL,
+      removedAt TEXT
+    );
+    CREATE INDEX IF NOT EXISTS heritage_test_role_log_user ON heritage_test_role_log(userId,active);
     CREATE TABLE IF NOT EXISTS heritage_meta(
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL

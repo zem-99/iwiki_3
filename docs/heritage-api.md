@@ -159,3 +159,13 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 ## 先建成员档案再绑定账号
 
 未绑定成员直接参与图谱构建；基本名录、时间轴权限及账号绑定契约见 [成员档案与账号绑定](./heritage-archives.md)。绑定不创建当前任职，保留同一人员和全部来源记录。
+
+## 测试身份切换（仅测试账号）
+
+名单内账号（`heritage_test_accounts`，由 `scripts/heritage-test-account.mts` 维护）可在真实角色之间自由切换，用于从教师/负责人/成员三种视角验收界面。切换是**服务端真实角色行增删**：被置换的原始行记入 `heritage_test_role_log`，每次切换先归还原托管行再写入目标身份，全程单事务。
+
+- bootstrap 的 `permissions` 增加 `testAccount: boolean`，仅名单内账号为 true；前端据此显示头像菜单。
+- `GET /test/roles` → `{current, organizations}`。`current` 为当前生效身份：`clear`（真实身份）、`teacher`、`leader:<orgId>`、`member:<orgId>`。
+- `POST /test/roles` `{target}` → 同上。目标校验：未知格式 400，未知组织 404；名单外读写一律 403。
+- 切到负责人/成员时会同时摘除教师行（教师可见全部组织，会掩盖目标视图）；切回 `teacher` 或 `clear` 时按台账原样写回（含原 `grantedBy`）。
+- 台账只托管切换器自己创建/置换的行；审批台、图谱、书房等界面在切换后与真实角色行为完全一致。测试期间产生的业务数据（记录/活动/评价）是真实数据，不会随「恢复真实身份」删除。

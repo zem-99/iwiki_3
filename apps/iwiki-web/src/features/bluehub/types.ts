@@ -113,12 +113,18 @@ export interface EvaluationView extends Evaluation {
 
 export interface BootstrapPayload {
   user: { id: string; name: string };
-  permissions: { isTeacher: boolean; isPlatformAdmin: boolean };
+  permissions: { isTeacher: boolean; isPlatformAdmin: boolean; testAccount?: boolean };
   organizations: Organization[];
   departments: Department[];
   memberships: Membership[];
   applications: Application[];
   linkedProfiles?: ArchivedPerson[];
+}
+
+/** 测试身份切换（仅测试账号）：current 为 clear 时表示真实身份。 */
+export interface TestRolesState {
+  current: string;
+  organizations: Pick<Organization, 'id' | 'name'>[];
 }
 
 export interface OrganizationMember extends Membership {
