@@ -838,3 +838,42 @@ test('评测记录普通成员：看到部门名单但无评价入口，仅显�
     assert.equal(page.host.querySelectorAll('.evals-timeline').length, 1, '时间轴链接按 canViewTimeline 呈现');
   } finally { await page.stop(); }
 });
+
+test('评测记录含历届档案：未评级也列出，一键评级即时更新并跳档案时间轴', async () => {
+  fresh();  bootstrapHandler(TEACHER_BOOT);
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({
+    organization: ORGS[4], departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'),
+    members: [{ ...MEMBER_BOOT.memberships[0], name: '张三', canViewTimeline: true }],
+  }));
+  on(url => url.includes('/heritage/archives?organizationId=org-bluehub'), () => json([
+    { id: 'arch-1', name: '历史学姐', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', contextLabel: '技术部负责人（推定）', roleTitle: '技术部负责人（推定）', termLabel: '2024—2025学年', linkedUserId: null, canViewTimeline: true, recordCount: 2, version: 1 },
+  ]));
+  on(url => url.includes('/heritage/archives/ratings?organizationId=org-bluehub'), () => ({ status: 200, body: { canRate: true, ratings: [] } }));
+  const ratePosts = [];
+  on((url, options) => url.endsWith('/heritage/archives/arch-1/evaluation') && options.method === 'POST', (url, options) => {
+    const body = JSON.parse(options.body);
+    ratePosts.push(body);
+    const mine = { rating: body.rating, comment: '', teacherId: 'u-teacher', teacherName: '林老师', updatedAt: '2026-10-18T00:00:00.000Z' };
+    return json({ canRate: true, mine, evaluations: [mine] });
+  });
+  const page = await mount('/bluehub/evaluations');
+  try {
+    await waitFor(() => page.text().includes('历史学姐'), '档案学生渲染');
+    assert.ok(page.text().includes('2 名学生'), '在册与档案合并计数');
+    const rows = [...page.host.querySelectorAll('.evals-row')];
+    assert.equal(rows.length, 2, '在册学生与历届档案同卡展示');
+    assert.ok(rows[0].textContent.includes('历史学姐'), '负责人档案排在部门首位');
+    assert.ok(page.text().includes('未评级'), '未评级档案有标记');
+    const archiveRow = rows[0];
+    assert.ok(archiveRow.querySelector('.rate-seg'), '教师有一键评级按钮组');
+    [...archiveRow.querySelectorAll('.rate-seg button')].find(b => b.textContent.trim() === '称职').click();
+    await waitFor(() => ratePosts.length === 1, '评级提交');
+    assert.deepEqual(ratePosts[0], { rating: '称职' });
+    await waitFor(() => page.text().includes('已为 历史学姐 记录评级：称职'), '评级反馈');
+    await waitFor(() => archiveRow.querySelector('.evals-rating')?.textContent === '称职', '评级徽章即时更新');
+    assert.ok([...archiveRow.querySelectorAll('.rate-seg button')].find(b => b.classList.contains('active'))?.textContent.trim() === '称职', '当前评级高亮');
+    const links = page.links();
+    assert.ok(links.find(l => l.text.includes('时间轴') && l.href.includes('/bluehub/archives/arch-1')), '档案行跳档案时间轴');
+    assert.ok(links.find(l => l.text.includes('时间轴') && l.href.includes('/bluehub/people/u-self')), '在册行跳个人时间轴');
+  } finally { await page.stop(); }
+});

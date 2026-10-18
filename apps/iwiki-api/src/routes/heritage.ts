@@ -149,6 +149,12 @@ export function createHeritageRouter(options: {
   }));
   router.post('/admin/archive-documents',run((req,res) => res.status(201).json(archive.importDocuments(actor(req),req.body))));
   // 历史档案人物评级：3 段路径与 /archives/:id 不冲突，紧随文档路由便于阅读。
+  // /archives/ratings 是静态段，必须先于 /archives/:id 注册，避免被参数路由吞掉。
+  router.get('/archives/ratings',run((req,res) => {
+    const q=object(req.query,['organizationId']);
+    if(typeof q.organizationId!=='string') fail(400,'需要组织范围');
+    res.json(archive.ratingSummaries(actor(req),q.organizationId));
+  }));
   router.get('/archives/:id/evaluation',run((req,res) => res.json(archive.evaluationState(actor(req),req.params.id))));
   router.post('/archives/:id/evaluation',run((req,res) => res.json(archive.ratePerson(actor(req),req.params.id,req.body))));
   router.get('/archives/:id',run((req,res) => res.json(archive.detail(actor(req),req.params.id))));

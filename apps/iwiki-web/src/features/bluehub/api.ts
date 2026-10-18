@@ -8,6 +8,7 @@ import type {
   ArchivedEvaluationState,
   ArchiveDocDetail,
   ArchiveDocSummary,
+  ArchiveRatingsState,
   ActivityDetail,
   Application,
   Attachment,
@@ -71,6 +72,7 @@ const id = encodeURIComponent;
 
 export const heritageApi = {
   archivedPeople: (organizationId: string) => request<ArchivedPerson[]>(`/archives${query({ organizationId })}`),
+  archiveRatings: (organizationId: string) => request<ArchiveRatingsState>(`/archives/ratings${query({ organizationId })}`),
   archivedTimeline: (personId: string) => request<{person: ArchivedPerson; entries: ArchivedEntry[]}>(`/archives/${id(personId)}`),
   archiveEvaluation: (personId: string) => request<ArchivedEvaluationState>(`/archives/${id(personId)}/evaluation`),
   rateArchivePerson: (personId: string, rating: Rating) =>

@@ -326,4 +326,32 @@ export class HeritageArchive {
       .run(id(),personId,user,rating,timestamp,timestamp);
     return this.evaluationState(user,personId);
   }
+
+  /** 评测记录页批量读取：名录级门禁与列表一致，逐人评级仍只对可读时间轴者可见。 */
+  ratingSummaries(user: string, organizationId: string) {
+    this.access.user(user);
+    this.access.organization(organizationId);
+    const linked = this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=?').get(organizationId,user);
+    if (!this.access.teacher(user) && !this.access.isAdmin(user) && !this.access.member(user,organizationId) && !linked)
+      fail(403,'加入组织后可查看组织成员');
+    const people = (this.db.prepare('SELECT id,organizationId,departmentId,linkedUserId FROM heritage_archived_people WHERE organizationId=?').all(organizationId) as any[]);
+    const rows = (this.db.prepare(`SELECT e.personId,e.rating,e.comment,e.teacherId,e.updatedAt,u.name teacherName
+      FROM heritage_archived_evaluations e LEFT JOIN users u ON u.id=e.teacherId
+      JOIN heritage_archived_people p ON p.id=e.personId AND p.organizationId=?
+      ORDER BY e.updatedAt DESC`).all(organizationId) as any[]);
+    const byPerson = new Map<string, any[]>();
+    for (const row of rows) {
+      const item = {rating:row.rating,comment:row.comment,teacherId:row.teacherId,teacherName:row.teacherName,updatedAt:row.updatedAt};
+      const list = byPerson.get(row.personId);
+      if (list) list.push(item); else byPerson.set(row.personId,[item]);
+    }
+    return {
+      canRate:this.access.teacher(user),
+      ratings:people.filter(p => this.canRead(user,p)).map(p => ({
+        personId:p.id,
+        mine:byPerson.get(p.id)?.find(e => e.teacherId===user) ?? null,
+        evaluations:byPerson.get(p.id) ?? [],
+      })),
+    };
+  }
 }

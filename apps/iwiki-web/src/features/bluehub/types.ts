@@ -207,6 +207,16 @@ export interface ArchivedEvaluationState {
   mine: ArchivedEvaluation | null;
   evaluations: ArchivedEvaluation[];
 }
+/** 评测记录页批量读取：全组织档案评级一次取回，逐人仍按时间轴可读性过滤。 */
+export interface ArchiveRatingSummary {
+  personId: string;
+  mine: ArchivedEvaluation | null;
+  evaluations: ArchivedEvaluation[];
+}
+export interface ArchiveRatingsState {
+  canRate: boolean;
+  ratings: ArchiveRatingSummary[];
+}
 
 /** 当前登录者在本组织、本部门范围内的可见角色：仅用于界面呈现，判权以服务端为准。 */
 export type ViewerRole = 'teacher' | 'organization_leader' | 'department_leader' | 'member' | 'guest';

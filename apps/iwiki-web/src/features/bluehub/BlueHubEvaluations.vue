@@ -1,14 +1,37 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import { HeritageApiError, heritageApi, formatDate, nameColor } from './api';
+import { archiveLabel } from './archive-display';
 import { useHeritageSession } from './store';
 import { ROLE_LABEL } from './types';
-import type { EvaluationView, OrganizationDetail, OrganizationMember, Rating, Role } from './types';
+import type { ArchiveRatingSummary, ArchivedPerson, EvaluationView, OrganizationDetail, OrganizationMember, Rating, Role } from './types';
 
 const session = useHeritageSession();
 
-const rosters = ref<Record<string, OrganizationDetail>>({});
-const evaluationsByOrg = ref<Record<string, EvaluationView[]>>({});
+interface OrgState {
+  detail: OrganizationDetail;
+  people: ArchivedPerson[];
+  ratings: Record<string, ArchiveRatingSummary>;
+  evals: EvaluationView[];
+}
+interface EvalsRow {
+  key: string;
+  kind: 'live' | 'archive';
+  name: string;
+  sub: string;
+  leader: boolean;
+  member?: OrganizationMember;
+  person?: ArchivedPerson;
+}
+interface EvalsGroup {
+  organizationId: string;
+  name: string;
+  sections: Array<{ departmentId: string; name: string; rows: EvalsRow[] }>;
+  total: number;
+  evaluated: number;
+}
+
+const orgStates = ref<Record<string, OrgState>>({});
 const loading = ref(true);
 const error = ref('');
 const orgFilter = ref('');
@@ -17,19 +40,28 @@ const notice = ref('');
 const RATINGS: Rating[] = ['优秀', '称职', '不称职'];
 const ROLE_ORDER: Record<Role, number> = { organization_leader: 0, department_leader: 1, member: 2 };
 
-/** 花名册与评价分开取：花名册拿不到的组织自动跳过，评价仍然完整展示。 */
+/** 花名册、档案名录、评级与评价分开取：任一接口失败只影响对应板块，不整页报错。 */
 async function load() {
   loading.value = true;
   error.value = '';
   try {
     if (!session.state.loaded) await session.loadSession();
     const orgIds = session.state.organizations.map(org => org.id);
-    const [rosterEntries, evaluationEntries] = await Promise.all([
-      Promise.all(orgIds.map(async orgId => [orgId, await heritageApi.getOrganization(orgId).catch(() => undefined)] as const)),
-      Promise.all(orgIds.map(async orgId => [orgId, await heritageApi.listEvaluations({ organizationId: orgId }).catch(() => [] as EvaluationView[])] as const)),
-    ]);
-    rosters.value = Object.fromEntries(rosterEntries.filter((entry): entry is readonly [string, OrganizationDetail] => Boolean(entry[1])));
-    evaluationsByOrg.value = Object.fromEntries(evaluationEntries);
+    const entries = await Promise.all(orgIds.map(async orgId => {
+      const [detail, people, ratingsState, evals] = await Promise.all([
+        heritageApi.getOrganization(orgId).catch(() => undefined),
+        heritageApi.archivedPeople(orgId).catch(() => [] as ArchivedPerson[]),
+        heritageApi.archiveRatings(orgId).catch(() => undefined),
+        heritageApi.listEvaluations({ organizationId: orgId }).catch(() => [] as EvaluationView[]),
+      ]);
+      return [orgId, detail ? {
+        detail,
+        people,
+        ratings: Object.fromEntries((ratingsState?.ratings ?? []).map(item => [item.personId, item])),
+        evals,
+      } : undefined] as const;
+    }));
+    orgStates.value = Object.fromEntries(entries.filter((entry): entry is readonly [string, OrgState] => Boolean(entry[1])));
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '评测记录载入失败，请稍后重试。';
   } finally {
@@ -38,7 +70,7 @@ async function load() {
 }
 onMounted(load);
 
-const allEvaluations = computed(() => Object.values(evaluationsByOrg.value).flat());
+const allEvaluations = computed(() => Object.values(orgStates.value).flatMap(state => state.evals));
 const evalsByMembership = computed(() => {
   const map = new Map<string, EvaluationView[]>();
   for (const item of allEvaluations.value) {
@@ -49,41 +81,58 @@ const evalsByMembership = computed(() => {
   return map;
 });
 
-const sortMembers = (list: OrganizationMember[]) =>
-  [...list].sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.name.localeCompare(b.name, 'zh-CN'));
+const ratingsOf = (organizationId: string, personId: string) => orgStates.value[organizationId]?.ratings[personId];
+const archiveSub = (person: ArchivedPerson) =>
+  [archiveLabel(person.roleTitle || person.contextLabel), archiveLabel(person.termLabel || '')].filter(Boolean).join(' · ');
 
-/** 按部门依次展示全体学生：组织级在最前，其余保持服务端部门顺序；没有花名册的组织不出现。 */
-const groups = computed(() => session.state.organizations
+/** 按部门依次展示全体学生：在册任职与历届档案合并去重（同部门同账号只留一条）。 */
+const groups = computed<EvalsGroup[]>(() => session.state.organizations
   .filter(org => !orgFilter.value || org.id === orgFilter.value)
-  .map(org => {
-    const detail = rosters.value[org.id];
-    if (!detail) return null;
-    const names = new Map(detail.departments.map(dept => [dept.id, dept.name]));
-    const byDept = new Map<string, OrganizationMember[]>();
-    for (const member of detail.members) {
-      const key = member.departmentId ?? '';
-      const list = byDept.get(key);
-      if (list) list.push(member);
-      else byDept.set(key, [member]);
+  .flatMap(org => {
+    const state = orgStates.value[org.id];
+    if (!state) return [];
+    const names = new Map(state.detail.departments.map(dept => [dept.id, dept.name]));
+    const order = new Map(state.detail.departments.map((dept, index) => [dept.id, index]));
+    const sections = new Map<string, EvalsRow[]>();
+    const push = (departmentId: string, row: EvalsRow) => {
+      const list = sections.get(departmentId);
+      if (list) list.push(row);
+      else sections.set(departmentId, [row]);
+    };
+    for (const member of [...state.detail.members].sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.name.localeCompare(b.name, 'zh-CN'))) {
+      push(member.departmentId ?? '', {
+        key: `m-${member.id}`, kind: 'live', name: member.name,
+        sub: ROLE_LABEL[member.role], leader: member.role !== 'member', member,
+      });
     }
-    const sections = [...byDept.entries()]
-      .map(([departmentId, list]) => ({
+    const liveKeys = new Set(state.detail.members.map(member => `${member.userId}|${member.departmentId ?? ''}`));
+    for (const person of state.people) {
+      if (person.linkedUserId && liveKeys.has(`${person.linkedUserId}|${person.departmentId ?? ''}`)) continue;
+      push(person.departmentId ?? '', {
+        key: `p-${person.id}`, kind: 'archive', name: person.name,
+        sub: archiveSub(person), leader: /主席|负责人|部长|队长/.test(archiveSub(person)), person,
+      });
+    }
+    const built = [...sections.entries()]
+      .map(([departmentId, rows]) => ({
         departmentId,
         name: departmentId ? names.get(departmentId) ?? '原部门已删除' : '组织级',
-        list: sortMembers(list),
+        rows: [...rows].sort((a, b) => Number(b.leader) - Number(a.leader) || a.name.localeCompare(b.name, 'zh-CN')),
       }))
-      .sort((a, b) => (a.departmentId ? 1 : 0) - (b.departmentId ? 1 : 0));
-    return { organizationId: org.id, name: org.name, sections, total: detail.members.length };
-  })
-  .filter((group): group is NonNullable<typeof group> => Boolean(group)));
+      .sort((a, b) => (a.departmentId ? order.get(a.departmentId) ?? 999 : -1) - (b.departmentId ? order.get(b.departmentId) ?? 999 : -1));
+    const total = built.reduce((sum, section) => sum + section.rows.length, 0);
+    if (!total) return [];
+    const evaluated = built.reduce((sum, section) => sum + section.rows.filter(row =>
+      row.kind === 'live'
+        ? evalsByMembership.value.get(row.member!.id)?.length
+        : ratingsOf(org.id, row.person!.id)?.evaluations.length).length, 0);
+    return [{ organizationId: org.id, name: org.name, sections: built, total, evaluated }];
+  }));
 
-const evaluatedCount = (group: { sections: Array<{ list: OrganizationMember[] }> }) =>
-  group.sections.reduce((sum, section) =>
-    sum + section.list.filter(member => evalsByMembership.value.get(member.id)?.length).length, 0);
-
-/** 花名册缺失期间产生的评价（如接口暂时不可用）按组织兜底列出，保证每条评价都可见。 */
+/** 花名册缺失期间产生的评价（接口暂时不可用等）按组织兜底列出，保证每条评价都可见。 */
 const leftover = computed(() => {
-  const covered = new Set(groups.value.flatMap(group => group.sections.flatMap(section => section.list.map(member => member.id))));
+  const covered = new Set(groups.value.flatMap(group => group.sections.flatMap(section =>
+    section.rows.map(row => row.kind === 'live' ? row.member!.id : ''))));
   const map = new Map<string, EvaluationView[]>();
   for (const item of allEvaluations.value) {
     if (covered.has(item.membershipId)) continue;
@@ -101,7 +150,7 @@ const leftover = computed(() => {
 const departmentLabel = (evaluation: EvaluationView) =>
   evaluation.departmentId ? session.departmentName(evaluation.departmentId) || '' : '组织级';
 
-// ---- 就地评价：同一时刻只展开一名学生，期间默认任职起点到今天 ----
+// ---- 在册学生就地评价：同一时刻只展开一名学生，期间默认任职起点到今天 ----
 const form = reactive({
   membershipId: '',
   organizationId: '',
@@ -135,10 +184,9 @@ const formExisting = computed(() => allEvaluations.value.find(item =>
   && item.periodEnd === form.periodEnd));
 
 async function refreshOrgEvaluations(organizationId: string) {
-  evaluationsByOrg.value = {
-    ...evaluationsByOrg.value,
-    [organizationId]: await heritageApi.listEvaluations({ organizationId }),
-  };
+  const state = orgStates.value[organizationId];
+  const evals = await heritageApi.listEvaluations({ organizationId });
+  if (state) orgStates.value = { ...orgStates.value, [organizationId]: { ...state, evals } };
 }
 
 async function submitForm() {
@@ -177,6 +225,25 @@ async function submitForm() {
     form.busy = false;
   }
 }
+
+// ---- 历届档案一键评级：与档案时间轴右上角同一接口，重复评级即覆盖 ----
+const ratingBusy = ref('');
+const ratingError = ref('');
+async function rateArchive(person: ArchivedPerson, rating: Rating) {
+  if (ratingBusy.value) return;
+  ratingBusy.value = person.id;
+  ratingError.value = '';
+  try {
+    const state = await heritageApi.rateArchivePerson(person.id, rating);
+    const org = orgStates.value[person.organizationId];
+    if (org) org.ratings = { ...org.ratings, [person.id]: { personId: person.id, mine: state.mine, evaluations: state.evaluations } };
+    notice.value = `已为 ${person.name} 记录评级：${rating}。`;
+  } catch (cause) {
+    ratingError.value = cause instanceof Error ? cause.message : '评级失败，请稍后重试。';
+  } finally {
+    ratingBusy.value = '';
+  }
+}
 </script>
 
 <template>
@@ -185,7 +252,7 @@ async function submitForm() {
       <div>
         <p class="bh-eyebrow">Teacher Evaluations</p>
         <h1 class="bh-heading">评测记录</h1>
-        <p class="bh-lead">全体学生按部门依次展示，包括还没有评价的：可在本页直接评价，或点「时间轴」进入个人足迹页评价。每条评价都精确绑定一条任职与考核期间。</p>
+        <p class="bh-lead">全体学生按部门依次展示，包括还没有评价的：在册学生在本页填写考核期间评价，历届档案一键评级；也可点「时间轴」进入个人足迹页评价。每条在册评价都精确绑定任职与考核期间。</p>
       </div>
       <!-- 导出实现后续补充：先占位，不做任何请求。 -->
       <div class="evals-tools">
@@ -201,39 +268,53 @@ async function submitForm() {
     </header>
 
     <p v-if="notice" class="bh-toast" role="status">{{ notice }}</p>
+    <p v-if="ratingError" class="bh-error" role="alert">{{ ratingError }}</p>
     <div v-if="loading" class="bh-empty" role="status"><h2>正在载入评测记录…</h2></div>
     <p v-else-if="error" class="bh-error" role="alert">{{ error }} <button class="bh-button is-soft" @click="load">重试</button></p>
     <template v-else>
       <section v-for="group in groups" :key="group.organizationId" class="evals-group">
-        <h2>{{ group.name }}<span>{{ group.total }} 名学生<template v-if="session.state.isTeacher"> · 已评价 {{ evaluatedCount(group) }}</template></span></h2>
+        <h2>{{ group.name }}<span>{{ group.total }} 名学生<template v-if="session.state.isTeacher"> · 已评价 {{ group.evaluated }}</template></span></h2>
         <div v-for="section in group.sections" :key="section.departmentId || '__org__'" class="evals-dept">
-          <h3>{{ section.name }}<span>{{ section.list.length }} 人</span></h3>
-          <article v-for="member in section.list" :key="member.id" class="evals-row" :class="{ open: form.membershipId === member.id }">
+          <h3>{{ section.name }}<span>{{ section.rows.length }} 人</span></h3>
+          <article v-for="row in section.rows" :key="row.key" class="evals-row" :class="{ open: form.membershipId === row.member?.id }">
             <div class="evals-row-main">
-              <span class="evals-avatar" :style="{ background: nameColor(member.name) }" aria-hidden="true">{{ member.name.slice(-2) }}</span>
+              <span class="evals-avatar" :style="{ background: nameColor(row.name) }" aria-hidden="true">{{ row.name.slice(-2) }}</span>
               <div class="evals-who">
-                <strong>{{ member.name }}</strong>
-                <small>{{ ROLE_LABEL[member.role] }}</small>
+                <strong>{{ row.name }}</strong>
+                <small>{{ row.sub }}</small>
               </div>
               <div class="evals-state">
-                <strong v-for="item in evalsByMembership.get(member.id) ?? []" :key="item.id" class="evals-rating" :data-rating="item.rating" :title="`${item.periodStart} ~ ${item.periodEnd}`">{{ item.rating }}</strong>
-                <span v-if="session.state.isTeacher && !evalsByMembership.get(member.id)?.length" class="evals-pending">未评价</span>
+                <template v-if="row.kind === 'live'">
+                  <strong v-for="item in evalsByMembership.get(row.member!.id) ?? []" :key="item.id" class="evals-rating" :data-rating="item.rating" :title="`${item.periodStart} ~ ${item.periodEnd}`">{{ item.rating }}</strong>
+                  <span v-if="session.state.isTeacher && !evalsByMembership.get(row.member!.id)?.length" class="evals-pending">未评价</span>
+                </template>
+                <template v-else>
+                  <strong v-for="item in ratingsOf(group.organizationId, row.person!.id)?.evaluations ?? []" :key="item.teacherId" class="evals-rating" :data-rating="item.rating" :title="item.teacherName ?? ''">{{ item.rating }}</strong>
+                  <span v-if="session.state.isTeacher && !ratingsOf(group.organizationId, row.person!.id)?.evaluations.length" class="evals-pending">未评级</span>
+                </template>
               </div>
               <div class="evals-actions">
-                <button v-if="session.state.isTeacher" class="bh-button is-soft" @click="openForm(member, group.organizationId)">
-                  {{ form.membershipId === member.id ? '收起' : (evalsByMembership.get(member.id)?.length ? '继续评价' : '评价') }}
+                <div v-if="row.kind === 'archive' && session.state.isTeacher" class="rate-seg" role="group" :aria-label="`给 ${row.name} 评级`">
+                  <button v-for="rating in RATINGS" :key="rating" type="button"
+                    :class="{ active: ratingsOf(group.organizationId, row.person!.id)?.mine?.rating === rating }"
+                    :disabled="ratingBusy === row.person!.id"
+                    @click="rateArchive(row.person!, rating)">{{ rating }}</button>
+                </div>
+                <button v-if="row.kind === 'live' && session.state.isTeacher" class="bh-button is-soft" @click="openForm(row.member!, group.organizationId)">
+                  {{ form.membershipId === row.member!.id ? '收起' : (evalsByMembership.get(row.member!.id)?.length ? '继续评价' : '评价') }}
                 </button>
-                <RouterLink v-if="member.canViewTimeline" class="evals-timeline" :to="{ name: 'bluehub-person', params: { userId: member.userId }, query: { org: group.organizationId } }">时间轴 ↗</RouterLink>
+                <RouterLink v-if="row.kind === 'live' && row.member!.canViewTimeline" class="evals-timeline" :to="{ name: 'bluehub-person', params: { userId: row.member!.userId }, query: { org: group.organizationId } }">时间轴 ↗</RouterLink>
+                <RouterLink v-else-if="row.kind === 'archive' && row.person!.canViewTimeline" class="evals-timeline" :to="{ name: 'bluehub-archive-person', params: { personId: row.person!.id } }">时间轴 ↗</RouterLink>
               </div>
             </div>
-            <form v-if="session.state.isTeacher && form.membershipId === member.id" class="evals-form" @submit.prevent="submitForm">
+            <form v-if="row.kind === 'live' && session.state.isTeacher && form.membershipId === row.member!.id" class="evals-form" @submit.prevent="submitForm">
               <div class="evals-period">
                 <label>期间开始<input v-model="form.periodStart" type="date" class="bh-input" required></label>
                 <label>期间结束<input v-model="form.periodEnd" type="date" class="bh-input" required></label>
                 <fieldset class="rating-group">
                   <legend>评级</legend>
                   <label v-for="rating in RATINGS" :key="rating" class="rating-option">
-                    <input v-model="form.rating" type="radio" :name="`rating-${member.id}`" :value="rating">{{ rating }}
+                    <input v-model="form.rating" type="radio" :name="`rating-${row.member!.id}`" :value="rating">{{ rating }}
                   </label>
                 </fieldset>
               </div>
@@ -265,7 +346,7 @@ async function submitForm() {
 
       <div v-if="!groups.length && !leftover.length" class="bh-empty">
         <h2>还没有可展示的学生</h2>
-        <p>评测按组织花名册展示；你当前可见的组织里还没有在读成员，也暂无评价记录。</p>
+        <p>评测按组织花名册与历届档案展示；你当前可见的组织里还没有学生，也暂无评价记录。</p>
       </div>
     </template>
   </div>
@@ -286,12 +367,18 @@ async function submitForm() {
 .evals-avatar{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:#fff;font-size:10px;flex-shrink:0}
 .evals-who{display:grid;gap:1px;min-width:0;flex:1}
 .evals-who strong{font-size:13px;font-weight:600}
-.evals-who small{font-size:10px;color:var(--bh-muted)}
+.evals-who small{font-size:10px;color:var(--bh-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .evals-state{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .evals-rating{flex-shrink:0;min-width:52px;height:26px;display:grid;place-items:center;border-radius:7px;font-size:12px;background:#eef4fb;color:var(--bh-blue);padding:0 8px}
 .evals-rating[data-rating='优秀']{background:#e8f4ee;color:#1c6951}
 .evals-rating[data-rating='不称职']{background:#fff0ed;color:#9e3a30}
 .evals-pending{font-size:10px;color:#92a1af;border:1px dashed #c9d5e3;border-radius:7px;padding:3px 8px}
+.rate-seg{display:flex;flex-shrink:0;border:1px solid var(--bh-line);border-radius:8px;overflow:hidden}
+.rate-seg button{border:0;background:#fff;padding:6px 11px;font-size:12px;color:var(--bh-muted);cursor:pointer;border-left:1px solid var(--bh-line)}
+.rate-seg button:first-child{border-left:0}
+.rate-seg button:hover{background:#f2f7ff;color:var(--bh-blue)}
+.rate-seg button.active{background:var(--bh-blue);color:#fff;font-weight:600}
+.rate-seg button:disabled{opacity:0.6;cursor:default}
 .evals-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .evals-actions .bh-button{min-height:32px;padding:5px 12px;font-size:12px}
 .evals-timeline{font-size:12px;color:var(--bh-blue);text-decoration:none;white-space:nowrap}

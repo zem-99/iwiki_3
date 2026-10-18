@@ -1172,6 +1172,24 @@ test('archived person evaluation: teachers rate, upsert is idempotent, viewers r
     const rows=db.prepare('SELECT rating FROM heritage_archived_evaluations WHERE personId=?').all('archived-http-person') as any[];
     assert.equal(rows.length,1);
     assert.equal(rows[0].rating,'称职');
+    // 批量评级（评测记录页）：名录级门禁，评级仅对可读时间轴者可见。
+    assert.equal((await call('/archives/ratings','teacher')).status,400);
+    assert.equal((await call('/archives/ratings?organizationId=student-union','outsider')).status,403);
+    const bulkTeacher=await call('/archives/ratings?organizationId=student-union','teacher');
+    assert.equal(bulkTeacher.status,200);
+    const bulkTeacherBody=await bulkTeacher.json();
+    assert.equal(bulkTeacherBody.canRate,true);
+    const teacherRow=bulkTeacherBody.ratings.find((r:any)=>r.personId==='archived-http-person');
+    assert.ok(teacherRow,'教师看到全组织档案评级');
+    assert.equal(teacherRow.mine.rating,'称职');
+    assert.equal(teacherRow.evaluations.length,1);
+    const bulkMember=await call('/archives/ratings?organizationId=student-union','member');
+    assert.equal(bulkMember.status,200);
+    const bulkMemberBody=await bulkMember.json();
+    assert.equal(bulkMemberBody.canRate,false);
+    // member 已绑定 archived-http-person：只看到自己这份，未绑定档案不出现在列表里。
+    assert.deepEqual(bulkMemberBody.ratings.map((r:any)=>r.personId),['archived-http-person']);
+    assert.equal(bulkMemberBody.ratings[0].evaluations[0].rating,'称职');
   } finally {
     db.prepare("DELETE FROM heritage_teachers WHERE userId='teacher'").run();
     db.prepare("DELETE FROM heritage_archived_evaluations WHERE personId='archived-http-person'").run();

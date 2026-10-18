@@ -164,6 +164,7 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 
 - `GET /archives/:id/evaluation` → `{canRate,mine,evaluations}`。可读时间轴者可见全部教师评级（含教师显示名）；`canRate` 仅服务器授予的教师为 true。
 - `POST /archives/:id/evaluation` `{rating:'优秀'|'称职'|'不称职'}` → 同上。非教师 403；评级即覆盖更新，不可代评、无评论字段（沿用档案只读原则）。
+- `GET /archives/ratings?organizationId=...` → `{canRate,ratings:Array<{personId,mine,evaluations}>}`。评测记录页一次取回全组织档案评级；门禁同档案名录，逐人评级仍只对可读时间轴者可见（普通成员最多看到自己绑定档案的评级）。缺 `organizationId` 400，未知查询字段拒绝。
 
 ## 运维与边界
 
