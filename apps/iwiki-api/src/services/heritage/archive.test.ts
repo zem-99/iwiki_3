@@ -56,6 +56,7 @@ test('roster profiles appear before binding, binding preserves identity and evid
   const person = {id:'roster-1',name:'张同学',organizationId:'student-union',departmentId:'union-3',contextLabel:'文体部负责人｜2024—2025学年'};
   archive.importBatch('admin',{batchId:'roster-test',people:[person,{...person,id:'roster-2',name:'李同学'}],entries:[{id:'e1',personId:person.id,title:'筹备活动',date:null,dateLabel:'2024年',evidenceKind:'reported',content:'活动分工',sources:[{file:'方案.docx',sha256:'a'.repeat(64),locator:'分工'}]}]});
   try {
+    assert.equal(new HeritageMembership(access).organization('teacher','student-union').rosterCount,3);
     const roster = archive.list('peer','student-union');
     assert.equal(roster.length,2);
     assert.equal(roster[0].linkedUserId,null);

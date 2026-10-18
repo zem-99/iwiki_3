@@ -94,6 +94,7 @@ const bundle = await build({
       "export { default as Landing } from './features/bluehub/BlueHubLanding.vue';",
       "export { default as Library } from './features/bluehub/BlueHubLibrary.vue';",
       "export { default as Document } from './features/bluehub/BlueHubDocument.vue';",
+      "export { default as Organizations } from './features/bluehub/BlueHubOrganizations.vue';",
       "export { default as Atlas } from './features/bluehub/BlueHubAtlas.vue';",
       "export { default as Person } from './features/bluehub/BlueHubPerson.vue';",
       "export { default as ArchivePerson } from './features/bluehub/BlueHubArchivePerson.vue';",
@@ -151,7 +152,7 @@ const routes = [
     path: '/bluehub', component: component.Layout,
     children: [
       { path: '', name: 'bluehub-home', component: component.Landing },
-      { path: 'organizations', name: 'bluehub-organizations', component: { render: () => null } },
+      { path: 'organizations', name: 'bluehub-organizations', component: component.Organizations },
       { path: 'atlas/:orgId?', name: 'bluehub-atlas', component: component.Atlas },
       { path: 'archives/:personId', name: 'bluehub-archive-person', component: component.ArchivePerson },
       { path: 'library', name: 'bluehub-library', component: component.Library },
@@ -260,6 +261,17 @@ test('文档页：元信息、全文、附件认证下载，右侧栏只有“�
     assert.ok(calls.some(c => /\/heritage\/files\/file-2/.test(c.url) && bearer(c.options) === 'Bearer isolated-front-test'), '第二个附件经认证下载');
     assert.ok(objectUrls.length >= 2, '下载走 Blob URL');
   } finally { await page.stop(); }
+});
+
+test('所有组织总览也计入账号为空的人员', async () => {
+  fresh();bootstrapHandler(TEACHER_BOOT);
+  for(const org of ORGS) on(url=>url.endsWith('/heritage/organizations/'+org.id),()=>json({organization:org,departments:[],members:[],rosterCount:org.id==='org-turing'?4:0}));
+  const page=await mount('/bluehub/organizations');
+  try {
+    await waitFor(()=>page.host.querySelector('.orgs-card'),'组织概览');
+    const card=[...page.host.querySelectorAll('.orgs-card')].find(c=>c.textContent.includes('图灵科竞协会'));
+    assert.equal(card.querySelector('dd').textContent,'4');
+  } finally{await page.stop();}
 });
 
 test('未绑定人员直接进入部门架构，点击显示岗位并进入原时间轴', async () => {

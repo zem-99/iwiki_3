@@ -51,7 +51,9 @@ export class HeritageMembership {
         `SELECT m.*,COALESCE(NULLIF(m.displayName,''),u.name) AS name FROM heritage_memberships m JOIN users u ON u.id=m.userId WHERE organizationId=? AND endedAt IS NULL ORDER BY u.name,m.id LIMIT 1000`,
       )
       .all(org) as any[];
+    const profiles = this.db.prepare('SELECT linkedUserId,departmentId FROM heritage_archived_people WHERE organizationId=?').all(org) as any[];
     return {
+      rosterCount: profiles.length + memberships.filter(m => !profiles.some(p => p.linkedUserId===m.userId && p.departmentId===m.departmentId)).length,
       organization,
       departments: this.db
         .prepare(

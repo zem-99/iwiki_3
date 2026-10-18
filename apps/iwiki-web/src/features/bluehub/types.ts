@@ -127,6 +127,7 @@ export interface OrganizationMember extends Membership {
 }
 
 export interface OrganizationDetail {
+  rosterCount?: number;
   organization: Organization;
   departments: Department[];
   members: OrganizationMember[];

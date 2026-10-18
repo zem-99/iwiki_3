@@ -30,7 +30,7 @@ onMounted(async () => {
       const base: OrgSummary = { id: org.id, name: org.name, description: org.description, memberCount: null, departmentCount: null, pendingCount: null, error: '' };
       try {
         const detail = await heritageApi.getOrganization(org.id);
-        base.memberCount = detail.members.length;
+        base.memberCount = detail.rosterCount ?? detail.members.length;
         base.departmentCount = detail.departments.length;
       } catch (cause) {
         base.error = cause instanceof Error ? cause.message : '暂时无法载入该组织。';
