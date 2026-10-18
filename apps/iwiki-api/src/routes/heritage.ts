@@ -2,6 +2,7 @@ import express from "express";
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import type Database from "better-sqlite3";
 import { HeritageAccess } from "../services/heritage/access.js";
+import { HeritageArchive } from "../services/heritage/archive.js";
 import {
   HeritageError,
   fail,
@@ -25,6 +26,7 @@ export function createHeritageRouter(options: {
   initHeritageSchema(options.db);
   const access = new HeritageAccess(options.db, options.isAdmin);
   const membership = new HeritageMembership(access);
+  const archive = new HeritageArchive(access);
   const structure = new HeritageStructure(access);
   const documents = new HeritageDocuments(access);
   const evaluations = new HeritageEvaluations(access);
@@ -100,6 +102,12 @@ export function createHeritageRouter(options: {
     }),
   );
   router.use(express.json({ limit: "256kb" }));
+  router.get('/archives', run((req,res) => {
+    const q=object(req.query,['organizationId']);
+    if(typeof q.organizationId!=='string') fail(400,'需要组织范围');
+    res.json(archive.list(actor(req),q.organizationId));
+  }));
+  router.get('/archives/:id',run((req,res) => res.json(archive.detail(actor(req),req.params.id))));
   router.get(
     "/bootstrap",
     run((req, res) => res.json(membership.bootstrap(actor(req)))),

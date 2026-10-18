@@ -93,6 +93,30 @@ export function initHeritageSchema(db: Database.Database) {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS heritage_archived_people(
+      id TEXT PRIMARY KEY,
+      organizationId TEXT NOT NULL REFERENCES heritage_organizations(id),
+      departmentId TEXT REFERENCES heritage_departments(id),
+      name TEXT NOT NULL,
+      contextLabel TEXT NOT NULL,
+      importedBy TEXT NOT NULL REFERENCES users(id),
+      batchId TEXT NOT NULL,
+      createdAt TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS heritage_archived_entries(
+      id TEXT PRIMARY KEY,
+      personId TEXT NOT NULL REFERENCES heritage_archived_people(id),
+      title TEXT NOT NULL,
+      date TEXT,
+      dateLabel TEXT NOT NULL,
+      evidenceKind TEXT NOT NULL CHECK(evidenceKind IN ('planned','reported','authored')),
+      content TEXT NOT NULL,
+      sources TEXT NOT NULL,
+      importedBy TEXT NOT NULL REFERENCES users(id),
+      batchId TEXT NOT NULL,
+      createdAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS heritage_archived_entries_person ON heritage_archived_entries(personId,date);
  `);
   db.transaction(() => {
     if (db.prepare("SELECT 1 FROM heritage_meta WHERE key='seed-v1'").get())

@@ -75,6 +75,7 @@ export class HeritageStructure {
       ["heritage_applications", "departmentId"],
       ["heritage_activities", "departmentId"],
       ["heritage_records", "departmentId"],
+      ["heritage_archived_people", "departmentId"],
     ]) {
       if (
         this.db

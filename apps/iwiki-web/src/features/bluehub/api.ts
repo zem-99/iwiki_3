@@ -3,6 +3,8 @@ import { apiUrl } from '@/config/api-base';
 import { getToken, notifySessionExpired } from '@/services/auth-token';
 import type {
   Activity,
+  ArchivedEntry,
+  ArchivedPerson,
   ActivityDetail,
   Application,
   Attachment,
@@ -64,6 +66,8 @@ function query(params: Record<string, string | number | undefined>): string {
 const id = encodeURIComponent;
 
 export const heritageApi = {
+  archivedPeople: (organizationId: string) => request<ArchivedPerson[]>(`/archives${query({ organizationId })}`),
+  archivedTimeline: (personId: string) => request<{person: ArchivedPerson; entries: ArchivedEntry[]}>(`/archives/${id(personId)}`),
   // ---- 登录与组织 ----
   bootstrap: () => request<BootstrapPayload>('/bootstrap'),
   getOrganization: (organizationId: string) => request<OrganizationDetail>(`/organizations/${id(organizationId)}`),

@@ -131,6 +131,26 @@ export interface OrganizationDetail {
   members: OrganizationMember[];
 }
 
+export interface ArchivedPerson {
+  id: string;
+  name: string;
+  organizationId: string;
+  departmentId: string | null;
+  contextLabel: string;
+  recordCount?: number;
+}
+export interface ArchivedEntry {
+  id: string;
+  personId: string;
+  title: string;
+  date: string | null;
+  dateLabel: string;
+  evidenceKind: 'planned' | 'reported' | 'authored';
+  content: string;
+  sources: Array<{ file: string; sha256: string; locator: string }>;
+  createdAt: string;
+}
+
 /** 当前登录者在本组织、本部门范围内的可见角色：仅用于界面呈现，判权以服务端为准。 */
 export type ViewerRole = 'teacher' | 'organization_leader' | 'department_leader' | 'member' | 'guest';
 

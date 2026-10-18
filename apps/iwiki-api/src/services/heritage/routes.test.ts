@@ -1013,6 +1013,39 @@ test("auth failures are no-store, granting a missing user is 404", async () => {
     await new Promise<void>((r) => server.close(() => r()));
   }
 });
+test('historical archive HTTP requires real sessions and scoped access without creating accounts', async () => {
+  const {HeritageArchive}=await import('./archive.js');
+  const {HeritageAccess}=await import('./access.js');
+  const archive=new HeritageArchive(new HeritageAccess(db,isPlatformAdmin));
+  archive.importBatch('admin',{
+    batchId:'archive-http',
+    people:[{id:'archived-http-person',name:'历史同学',organizationId:'student-union',departmentId:'union-3',contextLabel:'文件分工'}],
+    entries:[{id:'archived-http-entry',personId:'archived-http-person',title:'历史分工',date:null,dateLabel:'日期未注明',evidenceKind:'planned',content:'计划工作，尚待确认',sources:[{file:'策划.docx',sha256:'a'.repeat(64),locator:'分工表'}]}],
+  });
+  const app=express();
+  app.use('/api/heritage',routes!.createHeritageRouter({db,privateRoot:join(directory,'private'),authMiddleware,isAdmin:isPlatformAdmin}));
+  const server=app.listen(0,'127.0.0.1');
+  await new Promise<void>(r=>server.once('listening',r));
+  const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/heritage`;
+  const call=(path:string,actor?:string)=>fetch(base+path,{headers:actor?{Authorization:`Bearer ${tokens[actor]}`}:undefined});
+  try {
+    for(const path of ['/archives?organizationId=student-union','/archives/archived-http-person']) {
+      const anonymous=await call(path);
+      assert.equal(anonymous.status,401);
+      assert.equal(anonymous.headers.get('cache-control'),'private, no-store');
+    }
+    const list=await call('/archives?organizationId=student-union','admin');
+    assert.equal(list.status,200);
+    assert.equal((await list.json())[0].name,'历史同学');
+    assert.equal((await (await call('/archives?organizationId=student-union','outsider')).json()).length,0);
+    assert.equal((await call('/archives/archived-http-person','outsider')).status,404);
+    assert.equal((await call('/archives?organizationId=student-union&unknown=x','admin')).status,400);
+    assert.equal(db.prepare("SELECT 1 FROM users WHERE id='archived-http-person'").get(),undefined);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(r=>server.close(()=>r()));
+  }
+});
 test.after(() => {
   db.close();
   rmSync(directory, { recursive: true, force: true });

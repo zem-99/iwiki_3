@@ -96,6 +96,7 @@ const bundle = await build({
       "export { default as Document } from './features/bluehub/BlueHubDocument.vue';",
       "export { default as Atlas } from './features/bluehub/BlueHubAtlas.vue';",
       "export { default as Person } from './features/bluehub/BlueHubPerson.vue';",
+      "export { default as ArchivePerson } from './features/bluehub/BlueHubArchivePerson.vue';",
       "export { default as Join } from './features/bluehub/BlueHubJoin.vue';",
     ].join('\n'),
     resolveDir: resolve('apps/iwiki-web/src'),
@@ -152,6 +153,7 @@ const routes = [
       { path: '', name: 'bluehub-home', component: component.Landing },
       { path: 'organizations', name: 'bluehub-organizations', component: { render: () => null } },
       { path: 'atlas/:orgId?', name: 'bluehub-atlas', component: component.Atlas },
+      { path: 'archives/:personId', name: 'bluehub-archive-person', component: component.ArchivePerson },
       { path: 'library', name: 'bluehub-library', component: component.Library },
       { path: 'library/:recordId', name: 'bluehub-document', component: component.Document },
       { path: 'activities/:activityId', name: 'bluehub-activity', component: { render: () => null } },
@@ -260,6 +262,19 @@ test('文档页：元信息、全文、附件认证下载，右侧栏只有“�
   } finally { await page.stop(); }
 });
 
+test('历史档案单列待绑定账号，不冒充正式成员或创建账号', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({ organization: ORGS[4], departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'), members: [] }));
+  on(url => url.includes('/heritage/archives?'), () => json([{id:'archive-1',name:'历史张同学',organizationId:'org-bluehub',departmentId:'dept-blue-tech',contextLabel:'策划组（文件记载）',recordCount:2}]));
+  const page = await mount('/bluehub/atlas/org-bluehub');
+  try {
+    await waitFor(() => page.text().includes('历史张同学'), '历史档案加载');
+    assert.match(page.text(), /待绑定账号/);
+    assert.match(page.text(), /0 位成员/);
+    assert.ok(!calls.some(c => c.options.method === 'POST'));
+  } finally { await page.stop(); }
+});
+
 test('图谱对非成员返回 403：给出申请加入出口，不展示任何成员', async () => {
   fresh();  bootstrapHandler(GUEST_BOOT);
   on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({ error: '仅本组织成员、指导教师与平台管理员可以查看' }, 403));
@@ -269,6 +284,24 @@ test('图谱对非成员返回 403：给出申请加入出口，不展示任何�
     assert.ok(page.links().some(link => link.href.includes('/bluehub/join')), '提供申请加入出口');
     assert.equal(page.host.querySelectorAll('.member-chip').length, 0, '不得渲染任何成员');
   } finally { await page.stop(); }
+});
+
+test('未绑定档案显示原文来源和计划标记，未知日期不伪造时间，不提供账号或评价操作', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  on(url => url.includes('/heritage/archives/archive-1'), () => json({
+    person:{id:'archive-1',name:'历史张同学',organizationId:'org-bluehub',departmentId:null,contextLabel:'署名记录'},
+    entries:[{id:'entry-1',date:null,dateLabel:'日期未注明',evidenceKind:'planned',title:'筹备计划',content:'计划负责海报，未确认完成',sources:[{file:'策划.docx',sha256:'a'.repeat(64),locator:'第2节分工表'}]}],
+  }));
+  const page=await mount('/bluehub/archives/archive-1');
+  try {
+    await waitFor(()=>page.text().includes('历史张同学的时间轴'),'未绑定时间轴');
+    assert.match(page.text(),/计划分工 · 待确认完成情况/);
+    assert.match(page.text(),/日期未注明/);
+    assert.match(page.text(),/第2节分工表/);
+    assert.ok(!page.host.querySelector('time'));
+    assert.ok(!page.host.querySelector('input,textarea,form'));
+    assert.ok(!calls.some(c=>c.options.method==='POST'));
+  } finally {await page.stop();}
 });
 
 test('图谱普通成员：可见简介，但无权者不出现“查看个人足迹”按钮', async () => {

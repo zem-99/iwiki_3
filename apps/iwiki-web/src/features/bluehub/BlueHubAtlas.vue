@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { HeritageApiError, heritageApi, formatDate, nameColor } from './api';
 import { useHeritageSession } from './store';
 import { ROLE_LABEL } from './types';
-import type { Application, Department, OrganizationDetail, OrganizationMember } from './types';
+import type { Application, ArchivedPerson, Department, OrganizationDetail, OrganizationMember } from './types';
 
 const session = useHeritageSession();
 const route = useRoute();
@@ -25,6 +25,10 @@ const loading = ref(false);
 const error = ref('');
 const errorStatus = ref(0);
 const search = ref('');
+const archivedPeople = ref<ArchivedPerson[]>([]);
+const archiveError = ref('');
+const filteredArchives = computed(() => archivedPeople.value.filter(person =>
+  !search.value.trim() || `${person.name} ${person.contextLabel} ${departmentName(person.departmentId)}`.includes(search.value.trim())));
 const selectedMember = ref<OrganizationMember>();
 
 const applications = ref<Application[]>([]);
@@ -127,11 +131,19 @@ async function load() {
   error.value = '';
   errorStatus.value = 0;
   detail.value = undefined;
+  archivedPeople.value = [];
+  archiveError.value = '';
   selectedMember.value = undefined;
   collapsedIds.value = [];
   // 保留审批成功的提示：只由 decide() 在新动作开始时清除，避免刷新即吞掉反馈。
   try {
     detail.value = await heritageApi.getOrganization(id);
+    try {
+      const people = await heritageApi.archivedPeople(id);
+      if (orgId.value === id) archivedPeople.value = people;
+    } catch {
+      if (orgId.value === id) archiveError.value = '历史档案暂时无法载入，可重试。';
+    }
     void loadApplications();
   } catch (cause) {
     errorStatus.value = cause instanceof HeritageApiError ? cause.status : 0;
@@ -386,6 +398,19 @@ const memberChipTitle = (member: OrganizationMember) =>
         </aside>
       </div>
 
+      <section v-if="archivedPeople.length || archiveError" class="archive-directory bh-card" aria-label="历史成员档案">
+        <h2>历史档案 <small>待绑定账号</small></h2>
+        <p>从活动文件整理的个人足迹；不代表当前任职，尚未绑定登录账号。计划分工与已记载成果分别标明。</p>
+        <p v-if="archiveError" class="bh-error" role="alert">{{ archiveError }} <button class="bh-button" @click="load">重试</button></p>
+        <div class="archive-grid">
+          <RouterLink v-for="person in filteredArchives" :key="person.id" class="archive-person"
+            :to="{ name: 'bluehub-archive-person', params: { personId: person.id } }">
+            <strong>{{ person.name }}</strong><span>{{ person.contextLabel }}</span><small>{{ person.recordCount }} 条记录 · 查看时间轴 →</small>
+          </RouterLink>
+        </div>
+        <p v-if="!filteredArchives.length && !archiveError">没有匹配的历史档案。</p>
+      </section>
+
       <section v-if="canSeeInbox" class="approval-inbox" aria-label="待我审批的申请">
         <header class="inbox-head">
           <h2>审批台</h2>
@@ -516,5 +541,6 @@ const memberChipTitle = (member: OrganizationMember) =>
 button:focus-visible,a:focus-visible{outline:3px solid #2864df77;outline-offset:3px}
 @media(max-width:1100px){.atlas-layout{grid-template-columns:minmax(0,1fr) 260px}.graph-inspector{padding:24px 20px}.graph-caption small{display:none}}
 @media(max-width:760px){.atlas-heading{align-items:start;flex-direction:column;gap:16px}.atlas-toolbar{flex-wrap:wrap;gap:10px}.atlas-search{max-width:none;min-width:180px}.graph-legend{font-size:10px}.atlas-layout{grid-template-columns:minmax(0,1fr)}.graph-inspector{min-height:0}.tree-scroll{padding:14px 12px 18px}.tree-row{padding-left:calc(var(--depth,0) * 16px)}.tree-row::before{left:calc(var(--depth,0) * 16px - 10px)}.dept-tools{margin-left:0;width:100%}.inbox-list li{align-items:start}.inbox-actions{width:100%}.inbox-actions .bh-button{flex:1}}
+.archive-directory{padding:26px;margin-top:24px}.archive-directory h2{font-size:21px}.archive-directory h2 small{font-size:12px;color:var(--bh-muted);margin-left:12px}.archive-directory>p{color:var(--bh-muted);line-height:1.8;font-size:13px}.archive-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:20px}.archive-person{display:grid;gap:8px;padding:18px;border:1px solid var(--bh-line,#dce5f3);border-radius:12px;text-decoration:none;color:inherit}.archive-person:hover{border-color:#4679df;background:#f5f8ff}.archive-person span,.archive-person small{color:var(--bh-muted);font-size:12px;line-height:1.6}
 @media(prefers-reduced-motion:reduce){.member-chip,.graph-caption{transition:none}}
 </style>
