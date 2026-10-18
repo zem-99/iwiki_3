@@ -30,6 +30,7 @@ import codeWikiRoutes from './routes/code-wiki.js';
 import uploadsRoutes from './routes/uploads.js';
 import { authMiddleware } from './middleware/auth.js';
 import { createCourseResourcesRouter } from './routes/course-resources.js';
+import { createHeritageRouter } from './routes/heritage.js';
 import { createOrganizationWorkRouter } from './routes/organization-work.js';
 import { createMilitaryResourcesRouter } from './routes/military-resources.js';
 import { CourseHostAdapter } from './services/course-resources/host-adapter.js';
@@ -156,7 +157,7 @@ const hostJsonParser = express.json({ limit: '2mb' });
 app.use((req, res, next) => {
   // Private module requests keep concurrency/audit protection below, then use their
   // authenticated parser/error boundaries. Ordinary routes retain the host parser.
-  if (/^\/api\/(?:course-resources|organization-work|military-resources)(?:\/|$)/i.test(req.path)) next();
+  if (/^\/api\/(?:course-resources|organization-work|military-resources|heritage)(?:\/|$)/i.test(req.path)) next();
   else hostJsonParser(req, res, next);
 });
 
@@ -202,6 +203,7 @@ app.use('/api/tokens', tokensRoutes);
 app.use('/api/code-wiki', codeWikiRoutes);
 app.use('/api/uploads', uploadsRoutes);
 app.use('/api/course-resources', createCourseResourcesRouter({ query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, uploadHandler: courseAttachments?.uploadHandler ?? ((_req, _res, next) => { void unavailableAttachment().catch(next); }), fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler }));
+app.use('/api/heritage', createHeritageRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'heritage-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/organization-work', createOrganizationWorkRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'organization-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/military-resources', createMilitaryResourcesRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'military-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/notifications', notificationsRoutes);
