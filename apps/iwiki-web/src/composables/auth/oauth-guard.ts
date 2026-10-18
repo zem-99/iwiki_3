@@ -15,9 +15,9 @@ export function isOAuthPending() {
 }
 
 export function isPublicPath(path: string) {
-  // The future-scenario frontend has its own local data; it never authenticates
-  // against iWiki. Keep the segment boundary so other routes remain protected.
-  return path.startsWith('/oauth/callback') || path === '/login' || /^(?:\/iwiki)?\/bluehub(?:\/|$)/.test(path);
+  // 学生组织传承库（/bluehub）已接入真实账号体系：不再作为公开演示路径，
+  // 与其他业务路由一样要求登录。Keep the segment boundary so other routes remain protected.
+  return path.startsWith('/oauth/callback') || path === '/login';
 }
 
 export function hasOAuthCallbackParams(search = location.search) {

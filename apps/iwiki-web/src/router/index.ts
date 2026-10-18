@@ -22,16 +22,22 @@ const router = createRouter({
   history: createWebHistory(getAppBasePath()),
   routes: [
     {
+      // 学生组织传承库：五个平级组织（图灵科竞协会/院学生会/院体育队/行政班/Blue Hub），
+      // 全部走真实 iWiki 登录（不再 meta.public），权限由后端 /api/heritage 判定。
       path: '/bluehub',
       component: () => import('@/features/bluehub/BlueHubLayout.vue'),
-      meta: { public: true },
       children: [
-        { path: '', name: 'bluehub-home', redirect: { name: 'bluehub-person', params: { memberId: 'lin' } } },
-        { path: 'people/:memberId', name: 'bluehub-person', component: () => import('@/features/bluehub/BlueHubPerson.vue') },
-        { path: 'people/:memberId/report', name: 'bluehub-report', component: () => import('@/features/bluehub/BlueHubReport.vue') },
-        { path: 'atlas', name: 'bluehub-atlas', component: () => import('@/features/bluehub/BlueHubAtlas.vue') },
+        // 落地路由：BlueHubLayout 在 bootstrap 完成后按角色 replace 到 landingPath()。
+        { path: '', name: 'bluehub-home', component: () => import('@/features/bluehub/BlueHubLanding.vue') },
+        { path: 'organizations', name: 'bluehub-organizations', component: () => import('@/features/bluehub/BlueHubOrganizations.vue') },
+        { path: 'atlas/:orgId?', name: 'bluehub-atlas', component: () => import('@/features/bluehub/BlueHubAtlas.vue') },
         { path: 'library', name: 'bluehub-library', component: () => import('@/features/bluehub/BlueHubLibrary.vue') },
-        { path: 'library/:documentId', name: 'bluehub-document', component: () => import('@/features/bluehub/BlueHubDocument.vue') },
+        { path: 'library/:recordId', name: 'bluehub-document', component: () => import('@/features/bluehub/BlueHubDocument.vue') },
+        { path: 'activities/:activityId', name: 'bluehub-activity', component: () => import('@/features/bluehub/BlueHubActivity.vue') },
+        { path: 'people/:userId', name: 'bluehub-person', component: () => import('@/features/bluehub/BlueHubPerson.vue') },
+        { path: 'join', name: 'bluehub-join', component: () => import('@/features/bluehub/BlueHubJoin.vue') },
+        { path: 'evaluations', name: 'bluehub-evaluations', component: () => import('@/features/bluehub/BlueHubEvaluations.vue') },
+        { path: 'admin/roles', name: 'bluehub-admin-roles', component: () => import('@/features/bluehub/BlueHubAdminRoles.vue') },
         { path: ':pathMatch(.*)*', redirect: { name: 'bluehub-home' } },
       ],
     },

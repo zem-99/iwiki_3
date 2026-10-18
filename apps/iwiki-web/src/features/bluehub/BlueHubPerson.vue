@@ -1,91 +1,680 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
-import { useBlueHub } from './store';
-import { putLocalFile, deleteLocalFile } from './files';
-import type { Experience, HeritageDocument, Visibility } from './types';
-const route=useRoute(),hub=useBlueHub();
-const member=computed(()=>hub.member(String(route.params.memberId||'')));
-const owner=computed(()=>hub.state.role==='student'&&member.value?.id===hub.state.currentMemberId&&member.value.fictional);
-const teacher=computed(()=>hub.state.role==='teacher'&&member.value?.fictional);
-const records=computed(()=>member.value?hub.experiencesFor(member.value.id).slice().sort((a,b)=>b.date.localeCompare(a.date)):[]);
-const stats=computed(()=>member.value?hub.statsFor(member.value.id):undefined);
-const department=computed(()=>hub.state.departments.find(x=>x.id===member.value?.departmentId));
-const selectedKind=ref('全部'),expanded=ref<string[]>([]),showAdd=ref(false),busy=ref(false),error=ref(''),notice=ref('');
-const kinds=computed(()=>['全部',...new Set(records.value.map(x=>x.kind))]);
-const filtered=computed(()=>records.value.filter(x=>selectedKind.value==='全部'||x.kind===selectedKind.value));
-const form=reactive({title:'',date:'2028-10-15',kind:'项目实践',role:'',location:'',content:'',result:'',reflection:'',visibility:'public' as Visibility,projectId:''});
-const attachments=ref<File[]>([]);
-const dimensions=['工作投入','工作成果','责任与协作','创新与成长','经验沉淀'];
-const period=ref('2028年秋季学期'),scores=ref<(number|'')[]>(['','','','','']),comment=ref(''),evaluationMode=ref(false);
-const evaluations=computed(()=>member.value?.fictional&&hub.state.role!=='visitor'?hub.state.evaluations.filter(x=>x.memberId===member.value!.id).slice().sort((a,b)=>b.date.localeCompare(a.date)):[]);
-const currentEvaluation=computed(()=>evaluations.value.find(x=>x.period===period.value));
-const total=computed(()=>scores.value.every(x=>typeof x==='number'&&Number.isFinite(x))?scores.value.reduce<number>((sum,x)=>sum+Number(x),0):null);
-watch([()=>route.params.memberId,()=>hub.state.role,()=>hub.state.currentMemberId],()=>{showAdd.value=false;evaluationMode.value=false;error.value='';notice.value='';selectedKind.value='全部';expanded.value=[];attachments.value=[];scores.value=['','','','',''];comment.value='';},{immediate:true});
-watch([()=>route.query.experience,()=>records.value.map(x=>x.id).join(',')],()=>{const id=String(route.query.experience||'');if(records.value.some(x=>x.id===id))expanded.value=[id];},{immediate:true});
-watch([period,()=>route.params.memberId],()=>{scores.value=['','','','',''];comment.value='';error.value='';});
-function toggle(id:string){expanded.value=expanded.value.includes(id)?expanded.value.filter(x=>x!==id):[...expanded.value,id];}
-function linkedDocuments(record:Experience):HeritageDocument[]{return hub.state.documents.filter(doc=>record.documentIds.includes(doc.id)&&hub.canReadDocument(doc));}
-function projectName(id:string){return hub.state.projects.find(x=>x.id===id)?.name;}
-function fileChange(event:Event){attachments.value=Array.from((event.target as HTMLInputElement).files||[]);}
-async function saveExperience(){
- if(!owner.value||!member.value||busy.value)return;
- error.value='';notice.value='';if(!form.title.trim()||!form.content.trim()||!form.date){error.value='请填写经历标题、日期和工作内容。';return;}
- busy.value=true;const input={...form},files=[...attachments.value],memberId=member.value.id;let saved:Experience|undefined;
- try{
-  const savedExperience=hub.addExperience({memberId,title:input.title.trim(),date:input.date,kind:input.kind,role:input.role.trim()||member.value.title,location:input.location.trim()||undefined,content:input.content.trim(),result:input.result.trim(),reflection:input.reflection.trim(),visibility:input.visibility,documentIds:[],projectId:input.projectId||undefined});
-  saved=savedExperience;expanded.value=[savedExperience.id];
-  for(const file of files){
-   let fileKey='';
-   try{
-    const local=await putLocalFile(file);fileKey=local.fileKey;
-    if(!owner.value||member.value?.id!==memberId)throw Error('身份已切换，未保存的附件已取消。');
-    hub.addDocument({title:file.name,categoryId:hub.state.categories[0]?.id||'',format:file.name.split('.').pop()?.toUpperCase()||'FILE',summary:input.title.trim(),authorId:memberId,date:input.date,experienceId:savedExperience.id,projectId:input.projectId||undefined,tags:['工作成果'],content:[],shared:input.visibility==='public',accent:'#2864df',fileKey:local.fileKey,fileName:local.name,mimeType:local.type,size:local.size});
-   }catch(reason){if(fileKey)await deleteLocalFile(fileKey).catch(()=>undefined);throw Error(`附件「${file.name}」未保存：${reason instanceof Error?reason.message:'请重试。'}`);}
+import { useRoute, useRouter } from 'vue-router';
+import { HeritageApiError, heritageApi, formatDate, formatBytes, nameColor, tagColor } from './api';
+import { useHeritageSession } from './store';
+import { ROLE_LABEL, VISIBILITY_LABEL } from './types';
+import type { Activity, EvaluationView, OrganizationDetail, OrganizationMember, Rating, Visibility, WorkRecord } from './types';
+
+const session = useHeritageSession();
+const route = useRoute();
+const router = useRouter();
+
+const userId = computed(() => String(route.params.userId || ''));
+/** 时间轴必须绑定组织（organizationId 必填）：优先 query.org，其次当前组织。 */
+const orgId = computed(() => {
+  const query = typeof route.query.org === 'string' ? route.query.org : '';
+  return query
+    || session.state.currentOrganizationId
+    || session.state.memberships.find(item => !item.endedAt)?.organizationId
+    || session.state.organizations[0]?.id
+    || '';
+});
+
+const isSelf = computed(() => session.state.user.id === userId.value);
+const timeline = ref<WorkRecord[]>([]);
+const orgDetail = ref<OrganizationDetail>();
+const activities = ref<Activity[]>([]);
+const evaluations = ref<EvaluationView[]>([]);
+const loading = ref(false);
+const error = ref('');
+const errorStatus = ref(0);
+const notice = ref('');
+const visibilityFilter = ref<'all' | Visibility>('all');
+const expanded = ref<string[]>([]);
+
+const memberInfo = computed<OrganizationMember | undefined>(() =>
+  orgDetail.value?.members.find(item => item.userId === userId.value));
+const displayName = computed(() =>
+  memberInfo.value?.name || timeline.value[0]?.authorName || (isSelf.value ? session.state.user.name : '这位成员'));
+const membershipsInOrg = computed(() =>
+  session.state.memberships.filter(item => item.organizationId === orgId.value && !item.endedAt));
+const memberRoleLabel = computed(() => {
+  const roles = memberInfo.value
+    ? [ROLE_LABEL[memberInfo.value.role]]
+    : membershipsInOrg.value.map(item => ROLE_LABEL[item.role]);
+  return [...new Set(roles)].join(' · ');
+});
+const departmentLabel = computed(() => {
+  const ids = new Set(
+    (memberInfo.value ? [memberInfo.value] : []).concat().map(item => item.departmentId)
+      .concat(membershipsInOrg.value.map(item => item.departmentId))
+      .filter((item): item is string => Boolean(item)),
+  );
+  return [...ids].map(id => session.departmentName(id) || orgDetail.value?.departments.find(dept => dept.id === id)?.name || '').filter(Boolean).join(' · ');
+});
+
+const filteredTimeline = computed(() => timeline.value
+  .filter(item => visibilityFilter.value === 'all' || item.visibility === visibilityFilter.value));
+const visibilityCounts = computed(() => ({
+  all: timeline.value.length,
+  public: timeline.value.filter(item => item.visibility === 'public').length,
+  organization: timeline.value.filter(item => item.visibility === 'organization').length,
+  private: timeline.value.filter(item => item.visibility === 'private').length,
+}));
+const stats = computed(() => ({
+  records: timeline.value.length,
+  shared: timeline.value.filter(item => item.visibility !== 'private').length,
+  reflections: timeline.value.filter(item => item.reflection).length,
+  files: timeline.value.reduce((sum, item) => sum + item.files.length, 0),
+}));
+
+async function load() {
+  const id = orgId.value;
+  const person = userId.value;
+  if (!id || !person) return;
+  loading.value = true;
+  error.value = '';
+  errorStatus.value = 0;
+  // 保留操作成功提示：notice 只由各动作函数在开始时清除，load() 刷新不吞提示。
+  expanded.value = [];
+  try {
+    timeline.value = await heritageApi.memberTimeline(person, { organizationId: id });
+    // 头部信息、活动下拉、评价列表都允许失败：时间轴本身是页面主体。
+    orgDetail.value = await heritageApi.getOrganization(id).catch(() => undefined);
+    activities.value = await heritageApi.listActivities(id).catch(() => []);
+    evaluations.value = session.state.isTeacher
+      ? await heritageApi.listEvaluations({ organizationId: id }).catch(() => []).then(list => list.filter(item => item.userId === person))
+      : [];
+  } catch (cause) {
+    errorStatus.value = cause instanceof HeritageApiError ? cause.status : 0;
+    error.value = cause instanceof Error ? cause.message : '时间轴载入失败。';
+  } finally {
+    loading.value = false;
   }
-  notice.value='经历已保存，成果资料已关联到时间轴。';
- }catch(reason){error.value=(saved?'经历已保存；部分附件未保存，可在书房重新上传。':'')+(reason instanceof Error?reason.message:'保存失败，请重试。');}
- finally{
-  if(saved){showAdd.value=false;Object.assign(form,{title:'',content:'',result:'',reflection:'',role:'',location:'',projectId:'',visibility:'public'});attachments.value=[];}
-  busy.value=false;
- }
 }
-function submitEvaluation(){
- if(!teacher.value||!member.value)return;error.value='';notice.value='';
- if(scores.value.length!==5||scores.value.some(x=>typeof x!=='number'||!Number.isFinite(x)||x<0||x>20)){error.value='请为五个维度分别填写 0–20 分。';return;}
- if(!comment.value.trim()){error.value='请结合工作与成果填写评语。';return;}
- try{hub.saveEvaluation({memberId:member.value.id,period:period.value,scores:scores.value.map(Number),comment:comment.value.trim(),teacher:'指导教师'});notice.value=`${period.value}评价已保存。`;evaluationMode.value=false;}catch(reason){error.value=reason instanceof Error?reason.message:'评价保存失败，请重试。';}
+watch([orgId, userId], load, { immediate: true });
+
+function switchOrg(id: string) {
+  if (id === orgId.value) return;
+  void router.replace({ name: 'bluehub-person', params: { userId: userId.value }, query: { org: id } });
+}
+
+// ---- 记录编辑器：任职 + 活动强关联（PRD：工作记录必须属于某个活动） ----
+const editor = reactive({
+  open: false,
+  recordId: '',
+  membershipId: '',
+  activityId: '',
+  title: '',
+  content: '',
+  reflection: '',
+  visibility: 'public' as Visibility,
+  tags: [] as string[],
+  tagDraft: '',
+  files: [] as File[],
+  busy: false,
+  error: '',
+  aiBusy: false,
+  aiError: '',
+  aiSource: '' as '' | 'ai' | 'original',
+  aiContext: '',
+});
+const editingRecord = computed(() => timeline.value.find(item => item.id === editor.recordId));
+/** 编辑时任职与活动不可换绑（服务端约束），下拉禁用。 */
+const editorActivities = computed(() => {
+  const membership = session.state.memberships.find(item => item.id === editor.membershipId);
+  if (!membership) return [];
+  return activities.value.filter(item => item.departmentId === null || item.departmentId === membership.departmentId);
+});
+
+function openCreate() {
+  editor.open = true;
+  editor.recordId = '';
+  editor.membershipId = membershipsInOrg.value[0]?.id ?? '';
+  editor.activityId = '';
+  editor.title = '';
+  editor.content = '';
+  editor.reflection = '';
+  editor.visibility = 'public';
+  editor.tags = [];
+  editor.tagDraft = '';
+  editor.files = [];
+  editor.error = '';
+  editor.aiError = '';
+  editor.aiContext = '';
+  editor.aiSource = '';
+}
+function openEdit(record: WorkRecord) {
+  editor.open = true;
+  editor.recordId = record.id;
+  editor.membershipId = record.membershipId;
+  editor.activityId = record.activityId;
+  editor.title = record.title;
+  editor.content = record.content;
+  editor.reflection = record.reflection;
+  editor.visibility = record.visibility;
+  editor.tags = [...record.tags];
+  editor.tagDraft = '';
+  editor.files = [];
+  editor.error = '';
+  editor.aiError = '';
+  editor.aiContext = '';
+  editor.aiSource = '';
+}
+function closeEditor() {
+  if (editor.busy) return;
+  editor.open = false;
+}
+function addTag() {
+  const tag = editor.tagDraft.trim().slice(0, 30);
+  if (tag && !editor.tags.includes(tag) && editor.tags.length < 8) editor.tags.push(tag);
+  editor.tagDraft = '';
+}
+function onTagKeydown(event: KeyboardEvent) {
+  if (event.key === 'Enter' || event.key === ',') {
+    event.preventDefault();
+    addTag();
+  }
+}
+function removeTag(tag: string) {
+  editor.tags = editor.tags.filter(item => item !== tag);
+}
+function onFileChange(event: Event) {
+  // 服务端拒绝空文件（契约：非空二进制），这里直接过滤并提示。
+  const picked = Array.from((event.target as HTMLInputElement).files ?? []);
+  const usable = picked.filter(file => file.size > 0);
+  if (usable.length < picked.length) {
+    window.alert('已忽略空文件：附件内容不能为空。');
+  }
+  editor.files = usable;
+}
+
+async function generateContext() {
+  if (!editingRecord.value || editor.aiBusy) return;
+  editor.aiBusy = true;
+  editor.aiError = '';
+  try {
+    const result = await heritageApi.reflectionContext(editor.recordId);
+    editor.aiSource = result.source;
+    editor.aiContext = result.context;
+  } catch (cause) {
+    editor.aiError = cause instanceof Error ? cause.message : '生成失败，请稍后重试。';
+  } finally {
+    editor.aiBusy = false;
+  }
+}
+function applyContext() {
+  if (!editor.aiContext) return;
+  editor.reflection = editor.reflection ? `${editor.reflection}\n\n${editor.aiContext}` : editor.aiContext;
+}
+
+async function submitEditor() {
+  if (editor.busy) return;
+  editor.error = '';
+  if (!editor.membershipId || !editor.activityId) {
+    editor.error = '请选择任职与所属活动：工作记录必须归属于一个活动。';
+    return;
+  }
+  if (!editor.title.trim() || !editor.content.trim()) {
+    editor.error = '请填写记录标题与工作内容。';
+    return;
+  }
+  editor.busy = true;
+  try {
+    if (editor.recordId) {
+      const record = editingRecord.value;
+      await heritageApi.updateRecord(editor.recordId, {
+        title: editor.title.trim(),
+        content: editor.content,
+        reflection: editor.reflection.trim(),
+        visibility: editor.visibility,
+        tags: editor.tags,
+        expectedVersion: record?.version ?? 0,
+      });
+      notice.value = '记录已更新。';
+    } else {
+      const created = await heritageApi.createRecord({
+        membershipId: editor.membershipId,
+        activityId: editor.activityId,
+        title: editor.title.trim(),
+        content: editor.content,
+        reflection: editor.reflection.trim(),
+        visibility: editor.visibility,
+        tags: editor.tags,
+      });
+      let failed = 0;
+      for (const file of editor.files) {
+        try {
+          await heritageApi.uploadFile(created.id, file);
+        } catch {
+          failed += 1;
+        }
+      }
+      notice.value = failed
+        ? `记录已保存；${failed} 个附件上传失败，可稍后在编辑中重试。`
+        : '记录已保存' + (editor.files.length ? `，${editor.files.length} 个附件已上传。` : '。');
+    }
+    editor.open = false;
+    await load();
+  } catch (cause) {
+    if (cause instanceof HeritageApiError && cause.status === 409) {
+      editor.error = '这条记录刚被修改过，已为你刷新最新内容，请确认后重试。';
+      await load();
+    } else {
+      editor.error = cause instanceof Error ? cause.message : '保存失败，请重试。';
+    }
+  } finally {
+    editor.busy = false;
+  }
+}
+
+async function withdraw(record: WorkRecord) {
+  notice.value = '';
+  error.value = '';
+  try {
+    await heritageApi.updateRecord(record.id, {
+      title: record.title,
+      content: record.content,
+      reflection: record.reflection,
+      visibility: 'private',
+      tags: record.tags,
+      expectedVersion: record.version,
+    });
+    notice.value = `「${record.title}」已从书房与组织内撤回，仅自己可见。`;
+    await load();
+  } catch (cause) {
+    if (cause instanceof HeritageApiError && cause.status === 409) {
+      error.value = '记录刚被修改，已刷新，请重新操作。';
+      await load();
+    } else {
+      error.value = cause instanceof Error ? cause.message : '撤回失败，请重试。';
+    }
+  }
+}
+
+async function removeRecord(record: WorkRecord) {
+  if (!window.confirm(`确定删除「${record.title}」吗？删除后书房、活动贡献与个人时间轴都会立即隐藏。`)) return;
+  notice.value = '';
+  error.value = '';
+  try {
+    await heritageApi.deleteRecord(record.id, record.version);
+    notice.value = '记录已删除。';
+    await load();
+  } catch (cause) {
+    if (cause instanceof HeritageApiError && cause.status === 409) {
+      error.value = '记录刚被修改，已刷新，请重新操作。';
+      await load();
+    } else {
+      error.value = cause instanceof Error ? cause.message : '删除失败，请重试。';
+    }
+  }
+}
+
+// ---- 教师评价：优秀 / 称职 / 不称职，绑定任职与考核期间 ----
+const evaluation = reactive({
+  open: false,
+  membershipId: '',
+  periodStart: '',
+  periodEnd: '',
+  rating: '称职' as Rating,
+  comment: '',
+  busy: false,
+  error: '',
+});
+const RATINGS: Rating[] = ['优秀', '称职', '不称职'];
+/** 被评人的任职候选（本组织内）：来自组织成员图。 */
+const evaluatedMemberships = computed(() => {
+  const memberships = orgDetail.value?.members.filter(item => item.userId === userId.value) ?? [];
+  return memberships.length ? memberships : [];
+});
+const existingEvaluation = computed(() => evaluations.value.find(item =>
+  item.membershipId === evaluation.membershipId
+  && item.periodStart === evaluation.periodStart
+  && item.periodEnd === evaluation.periodEnd));
+
+function openEvaluation() {
+  evaluation.open = !evaluation.open;
+  evaluation.error = '';
+  evaluation.membershipId = evaluation.membershipId || evaluatedMemberships.value[0]?.id || '';
+}
+async function submitEvaluation() {
+  if (evaluation.busy) return;
+  evaluation.error = '';
+  if (!evaluation.membershipId || !evaluation.periodStart || !evaluation.periodEnd) {
+    evaluation.error = '请选择任职并填写完整的考核期间。';
+    return;
+  }
+  if (evaluation.periodEnd < evaluation.periodStart) {
+    evaluation.error = '考核结束时间不能早于开始时间。';
+    return;
+  }
+  evaluation.busy = true;
+  try {
+    await heritageApi.createEvaluation({
+      membershipId: evaluation.membershipId,
+      periodStart: evaluation.periodStart,
+      periodEnd: evaluation.periodEnd,
+      rating: evaluation.rating,
+      comment: evaluation.comment.trim(),
+      expectedVersion: existingEvaluation.value?.version,
+    });
+    notice.value = existingEvaluation.value ? '评价已更新。' : '评价已保存。';
+    evaluation.open = false;
+    evaluation.comment = '';
+    await load();
+  } catch (cause) {
+    if (cause instanceof HeritageApiError && cause.status === 409) {
+      evaluation.error = '该期间的评价已存在且刚被修改，已刷新，请重新确认。';
+      await load();
+    } else {
+      evaluation.error = cause instanceof Error ? cause.message : '评价保存失败，请重试。';
+    }
+  } finally {
+    evaluation.busy = false;
+  }
 }
 </script>
 
 <template>
- <section v-if="!member" class="bh-empty"><h1>没有找到这位成员</h1><p>从组织图谱重新选择一位成员，继续查看足迹。</p><RouterLink class="bh-button" :to="{name:'bluehub-atlas'}">返回组织图谱</RouterLink></section>
- <div v-else class="bh-person">
-  <RouterLink class="person-back" :to="{name:'bluehub-atlas'}">← 组织图谱</RouterLink>
-  <header class="person-hero">
-   <div class="person-identity"><div class="person-portrait" :style="{'--portrait':member.avatarColor}"><span>{{ member.name.slice(-2) }}</span></div><div><h1 class="person-name">{{member.name}}<span>{{member.title}}</span></h1><p class="person-meta">{{department?.name}} · {{member.college}} · {{member.campus}}<span v-if="member.fictional"> · {{member.joined.slice(0,7)}} 加入</span></p><p class="person-bio">{{member.bio}}</p><div v-if="member.fictional&&member.projectIds.length" class="person-projects"><RouterLink v-for="projectId in member.projectIds" :key="projectId" :to="{name:'bluehub-atlas',query:{project:projectId}}">↗ {{projectName(projectId)}}</RouterLink></div></div></div>
-   <div v-if="member.fictional" class="person-actions"><button v-if="owner" class="bh-button is-primary" @click="showAdd=!showAdd">＋ 记录新经历</button><RouterLink class="bh-button" :to="{name:'bluehub-report',params:{memberId:member.id}}">生成述职报告 ↗</RouterLink><button v-if="teacher" class="bh-button is-soft" @click="evaluationMode=!evaluationMode">{{evaluationMode?'收起评价面板':'开启评价模式'}}</button></div>
-  </header>
-  <template v-if="member.fictional">
-   <div class="person-numbers"><div><strong>{{stats?.experiences}}</strong><span>成长记录</span></div><div><strong>{{stats?.projects}}</strong><span>共创项目</span></div><div><strong>{{stats?.documents}}</strong><span>成果资料</span></div><div><strong>{{stats?.reflections}}</strong><span>实践反思</span></div></div>
-   <div v-if="member.history.length" class="person-roles"><span class="roles-label">历年任职</span><span v-for="item in member.history" :key="`${item.year}-${item.title}`"><small>{{item.year}}</small>{{item.title}}</span></div>
-   <p v-if="notice" class="bh-toast" role="status">{{notice}}</p><p v-if="error" class="bh-error" role="alert">{{error}}</p>
-   <section v-if="showAdd&&owner" class="bh-card person-add"><div class="bh-section-head"><div><h2>记录新经历</h2></div><button class="bh-button" :disabled="busy" @click="showAdd=false">关闭</button></div><form @submit.prevent="saveExperience"><div class="person-form-grid"><label class="bh-field">经历标题<input v-model="form.title" class="bh-input" required maxlength="100" placeholder="例如：新学期成员例会" /></label><label class="bh-field">发生日期<input v-model="form.date" class="bh-input" type="date" required /></label><label class="bh-field">活动地点<input v-model="form.location" class="bh-input" maxlength="100" placeholder="例如：珠海校区学生活动中心 201 会议室" /></label></div><label class="bh-field">工作内容<textarea v-model="form.content" class="bh-input" required rows="4" placeholder="你做了什么，和谁一起完成，解决了什么问题？"></textarea></label><label class="bh-field">可见范围<select v-model="form.visibility" class="bh-input"><option value="public">公开 · 进入传承书房</option><option value="teacher">本人及教师可见</option><option value="private">仅自己可见</option></select></label><details class="person-optional"><summary>补充类型、分工、成果与附件 <span>选填</span></summary><div class="person-optional-fields"><div class="person-form-grid"><label class="bh-field">经历类型<select v-model="form.kind" class="bh-input"><option>项目实践</option><option>组织活动</option><option>工作成果</option><option>学习成长</option></select></label><label class="bh-field">承担分工<input v-model="form.role" class="bh-input" :placeholder="member.title" /></label></div><label class="bh-field">关联项目<select v-model="form.projectId" class="bh-input"><option value="">不关联项目</option><option v-for="project in hub.state.projects" :key="project.id" :value="project.id">{{project.name}}</option></select></label><label class="bh-field">实际成果<textarea v-model="form.result" class="bh-input" rows="2" placeholder="记录已经完成的成果"></textarea></label><label class="bh-field">个人反思<textarea v-model="form.reflection" class="bh-input" rows="2" placeholder="这次实践带来了什么改变？"></textarea></label><label class="bh-field">成果附件<input type="file" multiple class="bh-input" @change="fileChange" /><small>附件保存在当前浏览器；重要资料请另行备份。</small></label></div></details><button class="bh-button is-primary" :disabled="busy">{{busy?'正在保存…':'保存经历'}}</button></form></section>
-   <div class="person-workspace" :class="{'has-evaluation':teacher&&evaluationMode}">
-    <section class="person-timeline"><div class="bh-section-head"><div><h2>实践记录<span class="person-count">共 {{records.length}} 条</span></h2></div><label class="person-filter">按类型筛选<select v-model="selectedKind" class="bh-input"><option v-for="kind in kinds" :key="kind">{{kind}}</option></select></label></div>
-     <div v-if="!filtered.length" class="bh-empty">这里还没有这类经历。{{owner?'记录第一段实践，开始整理你的成长。':'可以切换类型继续浏览。'}}</div>
-     <article v-for="record in filtered" :id="`experience-${record.id}`" :key="record.id" class="timeline-item"><div class="timeline-date"><span>{{record.date.slice(0,4)}}</span><strong>{{record.date.slice(5).replace('-','.')}}</strong><i></i></div><div class="timeline-content"><div class="timeline-kicker"><span class="bh-tag">{{record.kind}}</span><span v-if="record.visibility!=='public'" class="timeline-visibility">{{record.visibility==='private'?'仅自己可见':'教师可见'}}</span></div><button class="timeline-title" :aria-expanded="expanded.includes(record.id)" @click="toggle(record.id)"><span>{{record.title}}</span><span aria-hidden="true">{{expanded.includes(record.id)?'−':'＋'}}</span></button><dl class="record-fields"><div><dt>时间</dt><dd>{{record.date}}</dd></div><div><dt>活动地点</dt><dd>{{record.location||'—'}}</dd></div><div><dt>分工</dt><dd>{{record.role}}</dd></div><div v-if="record.projectId"><dt>关联项目</dt><dd>{{projectName(record.projectId)||'—'}}</dd></div></dl><div class="record-section"><h4>工作内容</h4><p>{{record.content}}</p></div><div v-if="record.result" class="record-section"><h4>实际成果</h4><p>{{record.result}}</p></div><div v-if="expanded.includes(record.id)" class="timeline-detail"><div v-if="record.reflection" class="timeline-reflection"><h3>个人反思</h3><p>{{record.reflection}}</p></div><div v-if="linkedDocuments(record).length" class="timeline-files"><h3>成果与证明材料</h3><RouterLink v-for="doc in linkedDocuments(record)" :key="doc.id" :to="{name:'bluehub-document',params:{documentId:doc.id}}"><span class="file-format">{{doc.format}}</span><span>{{doc.title}}</span><b>↗</b></RouterLink></div></div><button class="timeline-expand" @click="toggle(record.id)">{{expanded.includes(record.id)?'收起记录':'阅读完整记录与成果'}} <span>{{expanded.includes(record.id)?'↑':'↓'}}</span></button></div></article>
+  <div class="person-page">
+    <nav class="person-topbar" aria-label="页面路径">
+      <RouterLink :to="{ name: 'bluehub-atlas', params: { orgId } }">← 组织图谱</RouterLink>
+      <label v-if="session.state.organizations.length > 1 && (isSelf || session.state.isTeacher)" class="person-org-switch">
+        <span class="bh-sr-only">切换组织时间轴</span>
+        <select :value="orgId" @change="switchOrg((($event.target) as HTMLSelectElement).value)">
+          <option v-for="org in session.state.organizations" :key="org.id" :value="org.id">{{ org.name }}</option>
+        </select>
+      </label>
+    </nav>
+
+    <div v-if="loading" class="bh-empty" role="status"><h2>正在载入时间轴…</h2></div>
+    <section v-else-if="error" class="bh-empty">
+      <h2>{{ errorStatus === 403 ? '这条时间轴暂不对你开放' : '时间轴暂时无法载入' }}</h2>
+      <p>{{ errorStatus === 403 ? '完整时间轴仅对本人、相应范围的负责人与教师开放；普通成员可以在组织图谱与书房浏览共享资料。' : error }}</p>
+      <RouterLink class="bh-button is-primary" :to="{ name: 'bluehub-library' }">去传承书房</RouterLink>
     </section>
-    <aside v-if="teacher&&evaluationMode" class="teacher-panel bh-card"><h2>教师评价</h2><p class="teacher-intro">结合左侧工作记录与证明材料，独立填写各维度评分。</p><label class="bh-field">考核周期<select v-model="period" class="bh-input"><option>2028年秋季学期</option><option>2028年春季学期</option></select></label><p v-if="currentEvaluation" class="teacher-existing">本周期已评价：{{currentEvaluation.scores.reduce((a,b)=>a+b,0)}} / 100。再次保存将更新本周期。</p><form @submit.prevent="submitEvaluation"><label v-for="(dimension,index) in dimensions" :key="dimension" class="teacher-score"><span>{{dimension}}</span><div><input v-model.number="scores[index]" type="number" min="0" max="20" step="1" required :aria-label="`${dimension}评分`" /><span>/ 20</span></div></label><div class="teacher-total"><span>综合评分</span><strong>{{total===null?'—':total}}<small> / 100</small></strong></div><label class="bh-field">教师评语<textarea v-model="comment" class="bh-input" rows="5" required placeholder="结合具体贡献、协作表现和改进方向填写评语。"></textarea></label><button class="bh-button is-primary teacher-submit">保存本周期评价</button></form></aside>
-   </div>
-   <section v-if="evaluations.length" class="person-history"><div class="bh-section-head"><div><h2>教师评价记录</h2></div></div><article v-for="evaluation in evaluations" :key="evaluation.id" class="history-entry"><div class="history-score"><strong>{{evaluation.scores.reduce((a,b)=>a+b,0)}}</strong><span>/ 100</span></div><div><h3>{{evaluation.period}} <span>{{evaluation.teacher}}</span></h3><p>{{evaluation.comment}}</p><div class="history-dimensions"><span v-for="(score,index) in evaluation.scores" :key="index">{{dimensions[index]}} {{score}}/20</span></div></div></article></section>
-  </template>
- </div>
+
+    <template v-else>
+      <header class="person-hero">
+        <div class="person-identity">
+          <div class="person-portrait" :style="{ '--portrait': nameColor(displayName) }"><span>{{ displayName.slice(-2) }}</span></div>
+          <div>
+            <h1 class="person-name">{{ displayName }}<span>{{ isSelf ? '我的组织足迹' : '个人足迹' }}</span></h1>
+            <p class="person-meta">
+              {{ session.organizationName(orgId) }}<template v-if="memberRoleLabel"> · {{ memberRoleLabel }}</template><template v-if="departmentLabel"> · {{ departmentLabel }}</template>
+              <template v-if="memberInfo"> · {{ formatDate(memberInfo.startedAt) }} 加入</template>
+            </p>
+            <p class="person-note">时间轴只存一份记录：这里、书房、活动页看到的是同一份。{{ isSelf ? '' : '私密记录不会出现在你的视野里。' }}</p>
+          </div>
+        </div>
+        <div class="person-actions">
+          <button v-if="isSelf && membershipsInOrg.length" class="bh-button is-primary" @click="openCreate">＋ 记录一段工作</button>
+          <button v-if="isSelf && !membershipsInOrg.length" class="bh-button" disabled title="加入组织后即可记录">加入组织后可记录</button>
+          <button v-if="session.state.isTeacher && !isSelf" class="bh-button is-soft" @click="openEvaluation">{{ evaluation.open ? '收起评价面板' : '教师评价' }}</button>
+        </div>
+      </header>
+
+      <p v-if="notice" class="bh-toast" role="status">{{ notice }}</p>
+
+      <div class="person-numbers" aria-label="足迹统计">
+        <div><strong>{{ stats.records }}</strong><span>时间轴记录</span></div>
+        <div><strong>{{ stats.shared }}</strong><span>共享可见</span></div>
+        <div><strong>{{ stats.reflections }}</strong><span>含复盘成果</span></div>
+        <div><strong>{{ stats.files }}</strong><span>附件</span></div>
+      </div>
+
+      <div class="person-workspace" :class="{ 'has-evaluation': evaluation.open }">
+        <section class="person-timeline" aria-label="时间轴">
+          <div class="bh-section-head">
+            <div><h2>工作时间轴<span class="person-count">共 {{ filteredTimeline.length }} 条</span></h2></div>
+            <div class="visibility-tabs" role="group" aria-label="按可见范围筛选">
+              <button :class="{ active: visibilityFilter === 'all' }" @click="visibilityFilter = 'all'">全部 {{ visibilityCounts.all }}</button>
+              <button :class="{ active: visibilityFilter === 'public' }" @click="visibilityFilter = 'public'">公开 {{ visibilityCounts.public }}</button>
+              <button :class="{ active: visibilityFilter === 'organization' }" @click="visibilityFilter = 'organization'">组织内 {{ visibilityCounts.organization }}</button>
+              <button :class="{ active: visibilityFilter === 'private' }" @click="visibilityFilter = 'private'">仅自己 {{ visibilityCounts.private }}</button>
+            </div>
+          </div>
+
+          <div v-if="!filteredTimeline.length" class="bh-empty">
+            <h2>{{ timeline.length ? '这个可见范围下暂无记录' : '时间轴还是空的' }}</h2>
+            <p>{{ isSelf ? '记录第一段工作，选择它属于哪个活动，再决定谁能看到。' : '这位成员还没有你可浏览的记录。' }}</p>
+          </div>
+
+          <article v-for="record in filteredTimeline" :key="record.id" class="timeline-item">
+            <div class="timeline-date"><span>{{ record.createdAt.slice(0, 4) }}</span><strong>{{ record.createdAt.slice(5, 7) }}.{{ record.createdAt.slice(8, 10) }}</strong><i></i></div>
+            <div class="timeline-content">
+              <div class="timeline-kicker">
+                <RouterLink class="bh-tag" :to="{ name: 'bluehub-activity', params: { activityId: record.activityId } }">{{ record.activityTitle }} ↗</RouterLink>
+                <span v-if="record.visibility !== 'public'" class="timeline-visibility">{{ record.visibility === 'private' ? '仅自己可见' : '仅组织内可见' }}</span>
+                <span v-for="tag in record.tags" :key="tag" class="timeline-tag" :style="{ color: tagColor(tag) }">{{ tag }}</span>
+              </div>
+              <button class="timeline-title" :aria-expanded="expanded.includes(record.id)" @click="expanded = expanded.includes(record.id) ? expanded.filter(item => item !== record.id) : [...expanded, record.id]">
+                <span>{{ record.title }}</span>
+                <span aria-hidden="true">{{ expanded.includes(record.id) ? '−' : '＋' }}</span>
+              </button>
+              <dl class="record-fields">
+                <div><dt>作者</dt><dd>{{ record.authorName }}</dd></div>
+                <div><dt>更新于</dt><dd>{{ formatDate(record.updatedAt) }}</dd></div>
+                <div><dt>附件</dt><dd>{{ record.files.length ? `${record.files.length} 个（共 ${formatBytes(record.files.reduce((sum, file) => sum + file.sizeBytes, 0))}）` : '—' }}</dd></div>
+                <div><dt>复盘成果</dt><dd>{{ record.reflection ? '已有' : '—' }}</dd></div>
+              </dl>
+              <div class="timeline-detail" v-if="expanded.includes(record.id)">
+                <div class="record-section"><h4>工作内容摘要</h4><p>{{ record.content.slice(0, 400) }}{{ record.content.length > 400 ? '…' : '' }}</p></div>
+                <div v-if="record.reflection" class="record-section"><h4>复盘成果</h4><p>{{ record.reflection.slice(0, 200) }}{{ record.reflection.length > 200 ? '…' : '' }}</p></div>
+                <div class="timeline-links">
+                  <RouterLink class="bh-button is-soft" :to="{ name: 'bluehub-document', params: { recordId: record.id } }">阅读全文</RouterLink>
+                  <template v-if="record.canManage">
+                    <button class="bh-button" @click="openEdit(record)">编辑</button>
+                    <button v-if="record.visibility !== 'private'" class="bh-button" @click="withdraw(record)">撤回为私密</button>
+                    <button class="bh-button is-danger" @click="removeRecord(record)">删除</button>
+                  </template>
+                </div>
+              </div>
+            </div>
+          </article>
+        </section>
+
+        <aside v-if="evaluation.open" class="teacher-panel bh-card" aria-label="教师评价">
+          <h2>教师评价</h2>
+          <p class="teacher-intro">评价精确绑定一条任职：选择任职与考核期间，给出 优秀 / 称职 / 不称职 三档结论。同一任职同一期间只能有一条，可再次保存进行更新。</p>
+          <form @submit.prevent="submitEvaluation">
+            <label class="bh-field">
+              被评任职
+              <select v-model="evaluation.membershipId" class="bh-input" required>
+                <option v-for="item in evaluatedMemberships" :key="item.id" :value="item.id">
+                  {{ ROLE_LABEL[item.role] }}{{ item.departmentId ? ` · ${orgDetail?.departments.find(dept => dept.id === item.departmentId)?.name ?? ''}` : '' }}（{{ formatDate(item.startedAt) }} 起）
+                </option>
+              </select>
+            </label>
+            <div class="teacher-period">
+              <label class="bh-field">期间开始<input v-model="evaluation.periodStart" type="date" class="bh-input" required></label>
+              <label class="bh-field">期间结束<input v-model="evaluation.periodEnd" type="date" class="bh-input" required></label>
+            </div>
+            <fieldset class="rating-group">
+              <legend>评级</legend>
+              <label v-for="rating in RATINGS" :key="rating" class="rating-option">
+                <input v-model="evaluation.rating" type="radio" name="heritage-rating" :value="rating">{{ rating }}
+              </label>
+            </fieldset>
+            <p v-if="existingEvaluation" class="teacher-existing">该期间已有评价：{{ existingEvaluation.rating }}。再次保存将更新它。</p>
+            <label class="bh-field">评语<textarea v-model="evaluation.comment" class="bh-input" rows="4" maxlength="5000" required placeholder="结合具体贡献、协作表现与改进方向。"></textarea></label>
+            <p v-if="evaluation.error" class="bh-error" role="alert">{{ evaluation.error }}</p>
+            <button class="bh-button is-primary teacher-submit" :disabled="evaluation.busy">{{ evaluation.busy ? '正在保存…' : (existingEvaluation ? '更新本期间评价' : '保存评价') }}</button>
+          </form>
+          <div v-if="evaluations.length" class="teacher-history">
+            <h3>历史评价</h3>
+            <article v-for="item in evaluations" :key="item.id" class="history-entry">
+              <strong class="history-rating" :data-rating="item.rating">{{ item.rating }}</strong>
+              <div>
+                <h4>{{ item.periodStart }} ~ {{ item.periodEnd }}</h4>
+                <p>{{ item.comment }}</p>
+              </div>
+            </article>
+          </div>
+        </aside>
+      </div>
+
+      <section v-if="evaluations.length && !evaluation.open" class="person-history" aria-label="评价记录">
+        <h2>教师评价记录</h2>
+        <article v-for="item in evaluations" :key="item.id" class="history-entry">
+          <strong class="history-rating" :data-rating="item.rating">{{ item.rating }}</strong>
+          <div>
+            <h3>{{ item.periodStart }} ~ {{ item.periodEnd }}<span>{{ item.memberName }}</span></h3>
+            <p>{{ item.comment }}</p>
+          </div>
+        </article>
+      </section>
+    </template>
+
+    <dialog :open="editor.open" aria-label="编辑工作记录">
+      <form v-if="editor.open" class="editor-form" @submit.prevent="submitEditor">
+        <h2>{{ editor.recordId ? '编辑记录' : '记录一段工作' }}</h2>
+        <p class="editor-hint">记录必须归属于你的一个任职与一个已有活动；可见范围决定它出现在书房、组织内还是仅自己可见。</p>
+        <div class="editor-grid">
+          <label class="bh-field">
+            我的任职
+            <select v-model="editor.membershipId" class="bh-input" required :disabled="Boolean(editor.recordId)">
+              <option v-for="item in membershipsInOrg" :key="item.id" :value="item.id">
+                {{ ROLE_LABEL[item.role] }}{{ item.departmentId ? ` · ${session.departmentName(item.departmentId)}` : ' · 组织级' }}
+              </option>
+            </select>
+          </label>
+          <label class="bh-field">
+            所属活动
+            <select v-model="editor.activityId" class="bh-input" required :disabled="Boolean(editor.recordId)">
+              <option value="" disabled>选择活动</option>
+              <option v-for="activity in editorActivities" :key="activity.id" :value="activity.id">{{ activity.title }}（{{ activity.date }}）</option>
+            </select>
+          </label>
+        </div>
+        <p v-if="editor.recordId" class="editor-hint">任职与活动不可更换；如需归属其他活动，请新建记录。</p>
+        <label class="bh-field">记录标题<input v-model="editor.title" class="bh-input" required maxlength="200" placeholder="例如：迎新季技术支持复盘"></label>
+        <label class="bh-field">工作内容（Markdown）<textarea v-model="editor.content" class="bh-input" rows="7" required placeholder="做了什么、和谁一起、解决了什么问题？"></textarea></label>
+        <label class="bh-field">
+          复盘成果（选填，公开后进入复盘成果池）
+          <textarea v-model="editor.reflection" class="bh-input" rows="4" placeholder="这次工作沉淀了什么可复用的经验？"></textarea>
+        </label>
+        <div v-if="editor.recordId" class="ai-box">
+          <div class="ai-head">
+            <button type="button" class="bh-button is-soft" :disabled="editor.aiBusy" @click="generateContext">{{ editor.aiBusy ? '正在生成…' : '生成复盘背景概述' }}</button>
+            <small v-if="editor.aiSource">来源：{{ editor.aiSource === 'ai' ? 'AI 背景概述' : '原始工作上下文' }}</small>
+          </div>
+          <p v-if="editor.aiError" class="bh-error" role="alert">{{ editor.aiError }}</p>
+          <template v-if="editor.aiContext">
+            <p class="ai-context">{{ editor.aiContext }}</p>
+            <button type="button" class="bh-button is-soft" @click="applyContext">并入复盘成果</button>
+          </template>
+        </div>
+        <fieldset class="visibility-group">
+          <legend>可见范围</legend>
+          <label v-for="(label, value) in VISIBILITY_LABEL" :key="value" class="rating-option">
+            <input v-model="editor.visibility" type="radio" name="heritage-visibility" :value="value">{{ label }}
+          </label>
+        </fieldset>
+        <div class="bh-field">
+          标签（最多 8 个）
+          <div class="tag-editor">
+            <span v-for="tag in editor.tags" :key="tag" class="tag-chip" :style="{ color: tagColor(tag) }">{{ tag }}<button type="button" :aria-label="`移除标签 ${tag}`" @click="removeTag(tag)">×</button></span>
+            <input v-model="editor.tagDraft" class="bh-input tag-input" maxlength="30" placeholder="输入后按回车添加" @keydown="onTagKeydown" @blur="addTag">
+          </div>
+        </div>
+        <label v-if="!editor.recordId" class="bh-field">
+          附件（单个不超过 20 MB，共 50 个 / 200 MB）
+          <input type="file" multiple class="bh-input" @change="onFileChange">
+        </label>
+        <p v-else class="editor-hint">已有 {{ editingRecord?.files.length ?? 0 }} 个附件；如需补充，保存后再次编辑上传。</p>
+        <p v-if="editor.error" class="bh-error" role="alert">{{ editor.error }}</p>
+        <div class="dialog-actions">
+          <button type="button" class="bh-button" :disabled="editor.busy" @click="closeEditor">取消</button>
+          <button type="submit" class="bh-button is-primary" :disabled="editor.busy">{{ editor.busy ? '正在保存…' : (editor.recordId ? '保存修改' : '保存记录') }}</button>
+        </div>
+      </form>
+    </dialog>
+  </div>
 </template>
 
 <style scoped>
-.person-projects{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px}.person-projects a{font-size:10px;color:var(--bh-teal)}.person-roles{display:flex;gap:24px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--bh-line);border-bottom:1px solid var(--bh-line);padding:18px 0;margin-bottom:36px;font-size:12px}.person-roles small{font-family:Georgia,serif;color:var(--bh-muted);font-size:12px;margin-right:10px}.roles-label{font-size:10px;color:var(--bh-blue)}.person-optional{border-top:1px solid var(--bh-line);padding-top:16px}.person-optional summary{font-size:12px;cursor:pointer;color:var(--bh-blue)}.person-optional summary span{color:var(--bh-muted);font-size:10px;margin-left:10px}.person-optional-fields{display:grid;gap:18px;padding-top:20px}.person-back{font-size:13px;color:var(--bh-muted);text-decoration:none}.person-hero{margin:30px 0 0;padding-bottom:32px;border-bottom:1px solid var(--bh-line)}.person-identity{display:flex;align-items:center;gap:30px}.person-portrait{width:128px;height:150px;background:var(--portrait);border-radius:10px;color:white;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0;position:relative;overflow:hidden}.person-portrait span{font-family:Georgia,'Songti SC',serif;font-size:38px;font-weight:600}.person-name{font-size:34px;margin:0 0 10px;color:var(--bh-ink);font-weight:600}.person-name span{font-size:13px;font-weight:500;display:inline-block;margin-left:16px;color:var(--bh-blue)}.person-meta{font-size:12px;color:var(--bh-muted)}.person-bio{font-size:14px;max-width:680px;line-height:1.9;margin-top:14px}.person-actions{display:flex;gap:10px;margin:24px 0 0 158px;flex-wrap:wrap}.person-numbers{display:grid;grid-template-columns:repeat(4,1fr);align-items:center;gap:12px;padding:30px 0;border-bottom:1px solid var(--bh-line)}.person-numbers div{border-left:1px solid var(--bh-line);padding-left:20px}.person-numbers strong{font-size:32px;line-height:1.4;font-family:Georgia,serif;font-weight:400}.person-numbers span{display:block;font-size:11px;color:var(--bh-muted)}.person-workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:28px}.person-workspace.has-evaluation{grid-template-columns:minmax(0,7fr) minmax(280px,3fr)}.person-timeline{min-width:0}.person-timeline h2,.person-history h2,.person-add h2{font-size:22px;margin:8px 0}.person-count{font-size:11px;color:var(--bh-muted);font-weight:400;margin-left:14px}.person-filter{display:flex;gap:10px;align-items:center;font-size:11px;white-space:nowrap}.person-filter select{width:130px}.timeline-item{display:grid;grid-template-columns:94px minmax(0,1fr);position:relative}.timeline-date{padding-top:24px;position:relative;color:var(--bh-muted);font-size:10px}.timeline-date strong{display:block;font-family:Georgia,serif;color:var(--bh-ink);font-size:18px;margin-top:6px;font-weight:400}.timeline-date:after{content:'';position:absolute;top:0;bottom:0;right:18px;width:1px;background:var(--bh-line)}.timeline-date i{width:8px;height:8px;border:2px solid var(--bh-blue);background:var(--bh-bg);border-radius:50%;position:absolute;top:31px;right:14px;z-index:1}.timeline-content{background:var(--bh-paper);border:1px solid var(--bh-line);border-radius:12px;margin:0 0 16px;padding:22px 26px;overflow-wrap:anywhere}.timeline-kicker{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.timeline-visibility{font-size:10px;color:var(--bh-muted)}.timeline-title{display:flex;align-items:center;justify-content:space-between;text-align:left;gap:20px;background:none;border:0;width:100%;font-size:19px;font-weight:600;line-height:1.5;color:var(--bh-ink);margin:12px 0 14px;padding:0;cursor:pointer}.timeline-title>span:last-child{font-family:Inter,sans-serif;color:var(--bh-blue);font-size:18px}.record-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 30px;border:1px solid var(--bh-line);border-radius:9px;background:var(--bh-bg);padding:12px 18px;margin:0 0 16px}.record-fields div{display:flex;gap:12px;padding:6px 0;font-size:12px;min-width:0}.record-fields dt{color:var(--bh-muted);flex-shrink:0}.record-fields dd{margin:0;color:var(--bh-ink);overflow-wrap:anywhere}.record-section h4{font-size:12px;color:var(--bh-muted);margin:0 0 7px;font-weight:600}.record-section p{font-size:13px;line-height:1.95;color:#3c4f63;white-space:pre-wrap;margin:0 0 14px}.timeline-detail{border-top:1px solid var(--bh-line);padding-top:14px;margin-top:6px}.timeline-detail h3{font-size:12px;margin:4px 0 8px}.timeline-reflection p{font-size:13px;line-height:1.9;color:var(--bh-muted);white-space:pre-wrap;margin:0 0 14px}.timeline-files{margin-top:8px}.timeline-files a{display:flex;align-items:center;gap:10px;color:var(--bh-ink);font-size:12px;text-decoration:none;padding:12px 0;border-top:1px solid var(--bh-line)}.file-format{font-size:9px;letter-spacing:.5px;background:#e9f1fc;padding:6px;border-radius:3px;color:var(--bh-blue)}.timeline-files b{margin-left:auto;font-weight:400}.timeline-expand{background:none;border:0;color:var(--bh-blue);font-size:11px;padding:8px 0 0;cursor:pointer}.timeline-expand span{margin-left:12px}.person-add{margin-bottom:30px;padding:28px}.person-add form{display:grid;gap:18px}.person-form-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px}.person-add small{font-size:10px;color:var(--bh-muted);line-height:1.6}.teacher-panel{align-self:start;position:sticky;top:90px;padding:24px}.teacher-panel h2{font-size:22px;line-height:1.6;margin:10px 0}.teacher-intro{font-size:12px;line-height:1.8;color:var(--bh-muted);margin-bottom:24px}.teacher-score{display:flex;align-items:center;justify-content:space-between;font-size:12px;padding:14px 0;border-bottom:1px solid var(--bh-line)}.teacher-score>div{display:flex;align-items:center;gap:7px;color:var(--bh-muted);font-size:10px}.teacher-score input{width:54px;min-height:35px;border:1px solid var(--bh-line);border-radius:5px;text-align:center;color:var(--bh-blue);background:var(--bh-bg);font-size:16px}.teacher-total{display:flex;align-items:center;justify-content:space-between;margin:24px 0;font-size:12px}.teacher-total strong{font-size:30px;color:var(--bh-blue);font-weight:500}.teacher-total small{font-size:11px;color:var(--bh-muted);font-weight:400}.teacher-submit{width:100%;margin-top:16px}.teacher-existing{font-size:11px;line-height:1.8;color:var(--bh-teal)}.person-history{margin:36px 0 20px}.history-entry{display:grid;grid-template-columns:80px 1fr;gap:24px;padding:28px 0;border-top:1px solid var(--bh-line)}.history-score strong{font-family:Georgia,serif;font-size:43px;color:var(--bh-teal);font-weight:400}.history-score span{font-size:11px;color:var(--bh-muted);display:block}.history-entry h3{font-size:15px;margin:0 0 12px}.history-entry h3 span{font-size:10px;font-weight:400;color:var(--bh-muted);margin-left:14px}.history-entry p{font-size:13px;line-height:2;color:#506274;margin:0}.history-dimensions{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:10px;color:var(--bh-muted);margin-top:14px}button:focus-visible,a:focus-visible{outline:3px solid #93b4ef;outline-offset:4px}input,textarea,select{max-width:100%;box-sizing:border-box}textarea{resize:vertical}.bh-field{min-width:0}.person-timeline .bh-section-head{margin-bottom:25px}
-@media(min-width:1150px){.person-workspace:not(.has-evaluation) .person-timeline{max-width:920px}.person-workspace:not(.has-evaluation){grid-template-columns:minmax(0,1fr)}}
-@media(max-width:900px){.person-workspace.has-evaluation{grid-template-columns:1fr}.teacher-panel{position:static}.person-numbers{gap:10px;padding:24px 0}.person-numbers div:first-child{border-left:0;padding-left:0}.person-identity{gap:22px}.person-name{font-size:30px}.person-actions{margin-left:0}}
-@media(max-width:560px){.person-hero{margin-top:24px}.person-identity{align-items:flex-start;gap:16px}.person-portrait{width:80px;height:96px;border-radius:8px}.person-portrait span{font-size:26px}.person-name{font-size:26px;margin:0 0 8px}.person-name span{display:block;margin:7px 0 0;font-size:11px}.person-meta{font-size:10px;line-height:1.8}.person-bio{font-size:12px}.person-actions .bh-button{font-size:11px;padding:10px 12px}.person-numbers{grid-template-columns:repeat(2,1fr);row-gap:18px}.person-numbers div{padding-left:14px}.person-numbers strong{font-size:27px}.person-numbers span{font-size:10px}.timeline-item{grid-template-columns:56px minmax(0,1fr)}.timeline-date strong{font-size:13px}.timeline-date:after{right:8px}.timeline-date i{right:4px;width:6px;height:6px}.timeline-content{padding:18px 16px}.timeline-title{font-size:17px;gap:10px}.record-fields{grid-template-columns:1fr;padding:10px 14px}.person-filter{font-size:0}.person-filter select{width:110px;font-size:11px}.person-count{display:block;margin:8px 0 0;font-size:10px}.person-form-grid{grid-template-columns:1fr}.person-add{padding:18px}.history-entry{grid-template-columns:52px 1fr;gap:16px}.history-score strong{font-size:34px}}
+.person-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px}
+.person-topbar a{font-size:13px;color:var(--bh-muted);text-decoration:none}
+.person-org-switch select{border:1px solid var(--bh-line);background:#fff;border-radius:7px;padding:8px 10px;font-size:12px;cursor:pointer}
+.person-hero{padding-bottom:30px;border-bottom:1px solid var(--bh-line)}
+.person-identity{display:flex;align-items:center;gap:28px}
+.person-portrait{width:110px;height:130px;background:var(--portrait);border-radius:10px;color:#fff;display:grid;place-items:center;flex-shrink:0}
+.person-portrait span{font-family:Georgia,'Songti SC',serif;font-size:34px;font-weight:600}
+.person-name{font-size:32px;font-weight:600;margin-bottom:10px}
+.person-name span{font-size:12px;font-weight:500;margin-left:14px;color:var(--bh-blue)}
+.person-meta{font-size:12px;color:var(--bh-muted);line-height:1.9}
+.person-note{font-size:12px;color:var(--bh-muted);line-height:1.9;margin-top:10px;max-width:640px}
+.person-actions{display:flex;gap:10px;margin:22px 0 0 138px;flex-wrap:wrap}
+.person-numbers{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:26px 0;border-bottom:1px solid var(--bh-line)}
+.person-numbers div{border-left:1px solid var(--bh-line);padding-left:18px}
+.person-numbers strong{font-size:30px;font-family:Georgia,serif;font-weight:400}
+.person-numbers span{display:block;font-size:11px;color:var(--bh-muted)}
+.person-workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:28px}
+.person-workspace.has-evaluation{grid-template-columns:minmax(0,7fr) minmax(300px,3fr)}
+.person-timeline{min-width:0}
+.person-count{font-size:11px;color:var(--bh-muted);font-weight:400;margin-left:14px}
+.visibility-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.visibility-tabs button{border:1px solid var(--bh-line);background:#fff;border-radius:16px;padding:6px 12px;font-size:11px;color:var(--bh-muted);cursor:pointer}
+.visibility-tabs button.active{background:var(--bh-soft);border-color:transparent;color:var(--bh-blue);font-weight:600}
+.timeline-item{display:grid;grid-template-columns:88px minmax(0,1fr)}
+.timeline-date{padding-top:24px;position:relative;color:var(--bh-muted);font-size:10px}
+.timeline-date strong{display:block;font-family:Georgia,serif;color:var(--bh-ink);font-size:17px;margin-top:6px;font-weight:400}
+.timeline-date::after{content:'';position:absolute;top:0;bottom:0;right:16px;width:1px;background:var(--bh-line)}
+.timeline-date i{width:8px;height:8px;border:2px solid var(--bh-blue);background:var(--bh-bg);border-radius:50%;position:absolute;top:30px;right:12px;z-index:1}
+.timeline-content{background:#fff;border:1px solid var(--bh-line);border-radius:12px;margin:0 0 16px;padding:20px 24px;overflow-wrap:anywhere}
+.timeline-kicker{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.timeline-visibility{font-size:10px;color:var(--bh-muted)}
+.timeline-tag{font-size:10px;font-weight:600}
+.timeline-title{display:flex;justify-content:space-between;gap:18px;width:100%;text-align:left;background:none;border:0;font-size:18px;font-weight:600;line-height:1.5;color:var(--bh-ink);margin:12px 0 12px;padding:0;cursor:pointer}
+.timeline-title>span:last-child{color:var(--bh-blue)}
+.record-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;border:1px solid var(--bh-line);border-radius:9px;background:var(--bh-bg);padding:10px 16px;margin:0}
+.record-fields div{display:flex;gap:12px;padding:5px 0;font-size:12px}
+.record-fields dt{color:var(--bh-muted);flex-shrink:0}
+.record-fields dd{margin:0}
+.timeline-detail{border-top:1px solid var(--bh-line);margin-top:14px;padding-top:14px}
+.record-section h4{font-size:12px;color:var(--bh-muted);margin:0 0 7px}
+.record-section p{font-size:13px;line-height:1.95;color:#3c4f63;white-space:pre-wrap;margin:0 0 12px}
+.timeline-links{display:flex;gap:8px;flex-wrap:wrap}
+.timeline-links .bh-button{min-height:38px;padding:8px 13px;font-size:12px}
+.is-danger{color:#9e3a30;border-color:#e8c4bc}
+.is-danger:hover{background:#fff0ed;border-color:#dba396}
+.teacher-panel{align-self:start;position:sticky;top:90px}
+.teacher-panel h2{font-size:21px;margin-bottom:10px}
+.teacher-intro{font-size:12px;line-height:1.8;color:var(--bh-muted);margin-bottom:18px}
+.teacher-period{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.rating-group,.visibility-group{border:1px solid var(--bh-line);border-radius:9px;padding:12px 14px;margin:0 0 14px;display:flex;gap:14px;flex-wrap:wrap}
+.rating-group legend,.visibility-group legend{font-size:12px;color:var(--bh-muted);padding:0 6px}
+.rating-option{display:inline-flex;align-items:center;gap:7px;font-size:13px}
+.teacher-existing{font-size:11px;line-height:1.8;color:var(--bh-teal);margin-bottom:10px}
+.teacher-submit{width:100%;margin-top:6px}
+.teacher-history{margin-top:24px;border-top:1px solid var(--bh-line);padding-top:16px}
+.teacher-history h3{font-size:13px;margin-bottom:12px}
+.person-history{margin:34px 0 20px}
+.person-history h2{font-size:21px;margin-bottom:16px}
+.history-entry{display:flex;gap:18px;padding:18px 0;border-top:1px solid var(--bh-line)}
+.history-rating{flex-shrink:0;width:64px;height:34px;display:grid;place-items:center;border-radius:8px;font-size:13px;background:#eef4fb;color:var(--bh-blue)}
+.history-rating[data-rating='优秀']{background:#e8f4ee;color:#1c6951}
+.history-rating[data-rating='不称职']{background:#fff0ed;color:#9e3a30}
+.history-entry h3,.history-entry h4{font-size:14px;margin:0 0 8px}
+.history-entry h3 span{font-size:10px;font-weight:400;color:var(--bh-muted);margin-left:12px}
+.history-entry p{font-size:12px;line-height:1.9;color:#506274;margin:0}
+.editor-form{display:grid;gap:14px;min-width:min(560px,86vw);max-width:640px;max-height:82vh;overflow:auto;padding:10px}
+.editor-form h2{font-size:19px;margin:0}
+.editor-hint{font-size:12px;color:var(--bh-muted);line-height:1.8}
+.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ai-box{border:1px solid var(--bh-line);border-radius:10px;padding:14px;display:grid;gap:10px;background:var(--bh-bg)}
+.ai-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ai-head small{font-size:11px;color:var(--bh-teal)}
+.ai-context{font-size:12px;line-height:1.9;color:#3c4f63;background:#fff;border:1px solid var(--bh-line);border-radius:8px;padding:12px;max-height:160px;overflow:auto;white-space:pre-wrap;margin:0}
+.tag-editor{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.tag-chip{display:inline-flex;align-items:center;gap:5px;background:#fff;border:1px solid var(--bh-line);border-radius:14px;padding:4px 10px;font-size:12px;font-weight:600}
+.tag-chip button{border:0;background:none;color:inherit;cursor:pointer;font-size:13px;padding:0}
+.tag-input{width:170px;min-height:36px}
+.dialog-actions{display:flex;justify-content:end;gap:10px}
+button:focus-visible,a:focus-visible{outline:3px solid #2864df77;outline-offset:3px}
+@media(max-width:900px){.person-workspace.has-evaluation{grid-template-columns:1fr}.teacher-panel{position:static}.person-numbers{grid-template-columns:repeat(2,1fr);row-gap:16px}.person-numbers div:first-child{border-left:0;padding-left:0}.person-identity{gap:18px}.person-portrait{width:80px;height:96px}.person-portrait span{font-size:26px}.person-name{font-size:27px}.person-actions{margin-left:0}}
+@media(max-width:600px){.timeline-item{grid-template-columns:52px minmax(0,1fr)}.timeline-date strong{font-size:13px}.timeline-date::after{right:8px}.timeline-date i{right:4px;width:6px;height:6px}.timeline-content{padding:16px}.record-fields{grid-template-columns:1fr}.editor-grid{grid-template-columns:1fr}.visibility-tabs{width:100%}.person-actions .bh-button{flex:1}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>

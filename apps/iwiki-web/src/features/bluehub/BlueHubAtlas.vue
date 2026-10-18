@@ -1,116 +1,518 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { RouterLink, useRoute } from 'vue-router';
-import { useBlueHub } from './store';
-import type { Member } from './types';
-import { isPanGesture } from './library-utils';
-const hub = useBlueHub();
+import { computed, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { HeritageApiError, heritageApi, formatDate, nameColor } from './api';
+import { useHeritageSession } from './store';
+import { ROLE_LABEL } from './types';
+import type { Application, Department, OrganizationDetail, OrganizationMember } from './types';
+
+const session = useHeritageSession();
 const route = useRoute();
-const canvas = ref<HTMLElement>();
-const mode = ref<'organization' | 'projects'>(typeof route.query.project === 'string' ? 'projects' : 'organization');
-const year = ref(2028);
-const query = ref('');
-const selectedMemberId = ref('lin');
-const selectedProjectId = ref(typeof route.query.project === 'string' ? route.query.project : hub.state.projects[0]?.id ?? '');
-const collapsed = ref<string[]>([]);
-const hovered = ref('');
-const view = reactive({ x: 0, y: 0, scale: 1 });
-const dragging = ref(false);
-let pointer: { id: number; x: number; y: number; originX: number; originY: number } | undefined;
-const members = computed(() => hub.state.members.filter(member => member.years.includes(year.value)));
-const shownMembers = computed(() => members.value.filter(member => [member.name, member.college, member.campus].join(' ').includes(query.value.trim())));
-const departments = computed(() => hub.state.departments.filter(department => members.value.some(member => member.departmentId === department.id)));
-const member = computed(() => members.value.find(item => item.id === selectedMemberId.value));
-const project = computed(() => hub.state.projects.find(item => item.id === selectedProjectId.value));
-const memberProjects = computed(() => hub.state.projects.filter(item => member.value?.projectIds.includes(item.id)));
-const projectDocs = computed(() => hub.state.documents.filter(doc => project.value?.documentIds.includes(doc.id) && hub.canReadDocument(doc)));
-const worldHeight = computed(() => mode.value === 'projects' ? 720 : Math.max(650, 330 + Math.max(0, ...departments.value.map(dept => shownMembers.value.filter(item => item.departmentId === dept.id).length)) * 76));
-const departmentX = (index: number) => departments.value.length === 1 ? 550 : 105 + index * (890 / Math.max(1, departments.value.length - 1));
-const projectPosition = (index: number) => ({ x: 195 + (index % 3) * 355, y: 240 + Math.floor(index / 3) * 230 });
-const memberTitle = (person: Member) => person.history.find(item => item.year === year.value)?.title ?? person.title;
-const departmentMembers = (id: string) => shownMembers.value.filter(item => item.departmentId === id);
-const nodeDimmed = (id: string) => Boolean(hovered.value && hovered.value !== id && !departmentMembers(hovered.value).some(item => item.id === id));
-function toggleDepartment(id: string) { collapsed.value = collapsed.value.includes(id) ? collapsed.value.filter(item => item !== id) : [...collapsed.value, id]; }
-function reset() { const width = canvas.value?.clientWidth ?? 800; view.scale = Math.min(1, Math.max(0.55, width / 1140)); view.x = (width - 1100 * view.scale) / 2; view.y = 8; }
-function zoom(delta: number) { view.scale = Math.min(1.6, Math.max(0.55, +(view.scale + delta).toFixed(2))); }
-function startPan(event: PointerEvent) {
-  if (event.button !== 0 || (event.target as Element).closest('button,a')) return;
-  pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, originX: view.x, originY: view.y };
+const router = useRouter();
+
+/** 图谱查看的组织：优先路由参数，其次当前组织上下文。 */
+const orgId = computed(() => {
+  const param = typeof route.params.orgId === 'string' ? route.params.orgId : '';
+  if (param) return param;
+  return session.state.currentOrganizationId
+    || session.state.memberships.find(item => !item.endedAt)?.organizationId
+    || session.state.organizations[0]?.id
+    || '';
+});
+
+const detail = ref<OrganizationDetail>();
+const loading = ref(false);
+const error = ref('');
+const errorStatus = ref(0);
+const search = ref('');
+const selectedMember = ref<OrganizationMember>();
+
+const applications = ref<Application[]>([]);
+const inboxError = ref('');
+const decisionBusy = ref('');
+const inboxMessage = ref('');
+
+interface DialogState {
+  mode: '' | 'org-desc' | 'add-root' | 'add-child' | 'rename' | 'move' | 'delete';
+  departmentId: string;
+  parentId: string;
+  name: string;
+  description: string;
+  targetId: string;
+  busy: boolean;
+  error: string;
 }
-function pan(event: PointerEvent) {
-  if (!pointer || pointer.id !== event.pointerId) return;
-  const dx = event.clientX - pointer.x; const dy = event.clientY - pointer.y;
-  if (!dragging.value && !isPanGesture(dx, dy)) return;
-  if (!dragging.value) (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-  dragging.value = true; view.x = pointer.originX + dx; view.y = pointer.originY + dy;
+const dialog = reactive<DialogState>({ mode: '', departmentId: '', parentId: '', name: '', description: '', targetId: '', busy: false, error: '' });
+const dialogEl = ref<HTMLDialogElement>();
+
+const departments = computed(() => detail.value?.departments ?? []);
+const members = computed(() => detail.value?.members ?? []);
+const departmentName = (departmentId: string | null) =>
+  departmentId ? departments.value.find(item => item.id === departmentId)?.name ?? '原部门已删除' : '组织级';
+
+const activeMembershipsInOrg = computed(() =>
+  session.state.memberships.filter(item => item.organizationId === orgId.value && !item.endedAt));
+const isOrgLeader = computed(() => activeMembershipsInOrg.value.some(item => item.role === 'organization_leader'));
+/** 服务端判权：组织负责人管全局结构，部门负责人只能在自己部门内动作。 */
+const canEditOrg = computed(() => isOrgLeader.value);
+const canRenameDept = (department: Department) =>
+  isOrgLeader.value || activeMembershipsInOrg.value.some(item => item.role === 'department_leader' && item.departmentId === department.id);
+const canAddChild = canRenameDept;
+const canDeleteDept = canRenameDept;
+const canMoveDept = () => isOrgLeader.value;
+
+function childrenOf(departmentId: string): Department[] {
+  return departments.value.filter(item => item.parentId === departmentId);
 }
-function stopPan() { pointer = undefined; dragging.value = false; }
-function keyboardPan(event: KeyboardEvent) {
-  if ((event.target as Element).closest('button,a,input')) return;
-  const directions: Record<string, [number, number]> = { ArrowLeft: [35, 0], ArrowRight: [-35, 0], ArrowUp: [0, 35], ArrowDown: [0, -35] };
-  if (directions[event.key]) { event.preventDefault(); view.x += directions[event.key][0]; view.y += directions[event.key][1]; }
-  if (event.key === '+' || event.key === '=') { event.preventDefault(); zoom(0.1); }
-  if (event.key === '-') { event.preventDefault(); zoom(-0.1); }
-  if (event.key === '0') reset();
+const rootDepartments = computed(() => departments.value.filter(item => !item.parentId));
+function deptMembers(departmentId: string): OrganizationMember[] {
+  const keyword = search.value.trim();
+  const list = members.value.filter(item => item.departmentId === departmentId);
+  if (!keyword) return list;
+  return list.filter(item => item.name.includes(keyword));
 }
-onMounted(reset);
-watch(() => route.query.project, value => { if (typeof value === 'string') { mode.value = 'projects'; selectedProjectId.value = value; } });
-watch(year, () => { selectedMemberId.value = members.value[0]?.id ?? ''; collapsed.value = []; reset(); });
-watch(mode, () => { selectedProjectId.value ||= hub.state.projects[0]?.id ?? ''; reset(); });
+const unassignedMembers = computed(() => {
+  const known = new Set(departments.value.map(item => item.id));
+  const keyword = search.value.trim();
+  return members.value
+    .filter(item => !item.departmentId || !known.has(item.departmentId))
+    .filter(item => !keyword || item.name.includes(keyword));
+});
+
+const collapsedIds = ref<string[]>([]);
+interface TreeRow { department: Department; depth: number; memberList: OrganizationMember[]; hasChildren: boolean }
+const rows = computed<TreeRow[]>(() => {
+  const keyword = search.value.trim();
+  const list: TreeRow[] = [];
+  const subtreeHit = (department: Department): boolean => {
+    const own = [department.name, ...deptMembers(department.id).map(item => item.name)].join(' ');
+    if (keyword && own.includes(keyword)) return true;
+    return childrenOf(department.id).some(subtreeHit);
+  };
+  const walk = (department: Department, depth: number) => {
+    if (keyword && !subtreeHit(department)) return;
+    list.push({ department, depth, memberList: deptMembers(department.id), hasChildren: childrenOf(department.id).length > 0 });
+    if (!collapsedIds.value.includes(department.id)) {
+      for (const child of childrenOf(department.id)) walk(child, depth + 1);
+    }
+  };
+  for (const root of rootDepartments.value) walk(root, 0);
+  return list;
+});
+
+function toggleCollapse(departmentId: string) {
+  collapsedIds.value = collapsedIds.value.includes(departmentId)
+    ? collapsedIds.value.filter(item => item !== departmentId)
+    : [...collapsedIds.value, departmentId];
+}
+
+function switchOrg(id: string) {
+  if (id === orgId.value) return;
+  void router.replace({ name: 'bluehub-atlas', params: { orgId: id } });
+}
+
+async function loadApplications() {
+  inboxError.value = '';
+  try {
+    applications.value = await heritageApi.listApplications(orgId.value);
+  } catch {
+    applications.value = [];
+  }
+}
+
+async function load() {
+  const id = orgId.value;
+  if (!id) return;
+  loading.value = true;
+  error.value = '';
+  errorStatus.value = 0;
+  detail.value = undefined;
+  selectedMember.value = undefined;
+  collapsedIds.value = [];
+  // 保留审批成功的提示：只由 decide() 在新动作开始时清除，避免刷新即吞掉反馈。
+  try {
+    detail.value = await heritageApi.getOrganization(id);
+    void loadApplications();
+  } catch (cause) {
+    errorStatus.value = cause instanceof HeritageApiError ? cause.status : 0;
+    error.value = cause instanceof Error ? cause.message : '组织图谱载入失败。';
+  } finally {
+    loading.value = false;
+  }
+}
+watch(orgId, load, { immediate: true });
+
+/** 服务端会过滤出“我可以审批”的申请；这里只做呈现与提交。 */
+const canSeeInbox = computed(() => isOrgLeader.value || session.state.isTeacher || applications.value.length > 0);
+
+async function decide(application: Application, decision: 'approved' | 'rejected') {
+  if (decisionBusy.value) return;
+  decisionBusy.value = application.id;
+  inboxError.value = '';
+  inboxMessage.value = '';
+  try {
+    await heritageApi.decideApplication(application.id, { decision, expectedVersion: application.version });
+    inboxMessage.value = decision === 'approved' ? `已通过 ${application.applicantName || application.name || '申请人'} 的申请。` : '已驳回该申请。';
+    await Promise.all([load(), session.loadSession()]);
+  } catch (cause) {
+    if (cause instanceof HeritageApiError && cause.status === 409) {
+      inboxError.value = '该申请状态已发生变化，列表已刷新，请重新确认。';
+      await loadApplications();
+    } else {
+      inboxError.value = cause instanceof Error ? cause.message : '审批失败，请重试。';
+    }
+  } finally {
+    decisionBusy.value = '';
+  }
+}
+
+function openDialog(mode: DialogState['mode'], department?: Department) {
+  dialog.mode = mode;
+  dialog.error = '';
+  dialog.departmentId = department?.id ?? '';
+  dialog.parentId = '';
+  dialog.targetId = '';
+  dialog.name = mode === 'rename' ? department?.name ?? '' : '';
+  dialog.description = mode === 'org-desc' ? detail.value?.organization.description ?? '' : '';
+  dialogEl.value?.showModal();
+}
+function closeDialog() {
+  if (dialog.busy) return;
+  dialog.mode = '';
+  dialogEl.value?.close();
+}
+
+/** 移动候选：自身与子树不能成为自己的上级，其余（含根）都可选。 */
+const moveCandidates = computed(() => {
+  if (dialog.mode !== 'move') return [];
+  const forbidden = new Set<string>([dialog.departmentId]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const item of departments.value) {
+      if (item.parentId && forbidden.has(item.parentId) && !forbidden.has(item.id)) {
+        forbidden.add(item.id);
+        grew = true;
+      }
+    }
+  }
+  return [
+    { id: '', name: '提升为根部门' },
+    ...departments.value.filter(item => !forbidden.has(item.id)).map(item => ({ id: item.id, name: item.name })),
+  ];
+});
+
+const deleteSummary = computed(() => {
+  if (dialog.mode !== 'delete') return '';
+  const department = departments.value.find(item => item.id === dialog.departmentId);
+  if (!department) return '';
+  const childCount = childrenOf(department.id).length;
+  const memberCount = members.value.filter(item => item.departmentId === department.id).length;
+  return `「${department.name}」当前有 ${childCount} 个子部门、${memberCount} 名直属成员。有子节点、任职、申请、活动或历史记录的部门无法删除。`;
+});
+
+async function submitDialog() {
+  if (dialog.busy || !detail.value) return;
+  dialog.busy = true;
+  dialog.error = '';
+  try {
+    if (dialog.mode === 'org-desc') {
+      await heritageApi.updateOrganization(orgId.value, {
+        name: detail.value.organization.name,
+        description: dialog.description.trim(),
+        expectedVersion: detail.value.organization.version,
+      });
+    } else if (dialog.mode === 'add-root' || dialog.mode === 'add-child') {
+      await heritageApi.createDepartment({
+        organizationId: orgId.value,
+        parentId: dialog.mode === 'add-child' ? dialog.departmentId : null,
+        name: dialog.name.trim(),
+      });
+    } else if (dialog.mode === 'rename') {
+      const department = departments.value.find(item => item.id === dialog.departmentId);
+      await heritageApi.updateDepartment(dialog.departmentId, {
+        name: dialog.name.trim(),
+        expectedVersion: department?.version ?? 0,
+      });
+    } else if (dialog.mode === 'move') {
+      const department = departments.value.find(item => item.id === dialog.departmentId);
+      await heritageApi.updateDepartment(dialog.departmentId, {
+        parentId: dialog.targetId || null,
+        expectedVersion: department?.version ?? 0,
+      });
+    } else if (dialog.mode === 'delete') {
+      const department = departments.value.find(item => item.id === dialog.departmentId);
+      await heritageApi.deleteDepartment(dialog.departmentId, department?.version ?? 0);
+    }
+    dialog.mode = '';
+    dialogEl.value?.close();
+    await Promise.all([load(), session.loadSession()]);
+  } catch (cause) {
+    if (cause instanceof HeritageApiError && cause.status === 409) {
+      dialog.error = '组织结构已被其他人修改，已为你刷新最新数据，请重试。';
+      await Promise.all([load(), session.loadSession()]);
+      dialog.mode = '';
+      dialogEl.value?.close();
+    } else {
+      dialog.error = cause instanceof Error ? cause.message : '操作失败，请重试。';
+    }
+  } finally {
+    dialog.busy = false;
+  }
+}
+
+const memberChipTitle = (member: OrganizationMember) =>
+  `${member.name} · ${ROLE_LABEL[member.role]} · ${departmentName(member.departmentId)}`;
 </script>
 
 <template>
   <div class="atlas-page">
     <header class="atlas-heading">
-      <div><h1 class="bh-heading">组织图谱</h1></div>
-      <div class="atlas-switch" aria-label="图谱类型"><button :class="{ active: mode === 'organization' }" :aria-pressed="mode === 'organization'" @click="mode = 'organization'">组织架构</button><button :class="{ active: mode === 'projects' }" :aria-pressed="mode === 'projects'" @click="mode = 'projects'">项目生态</button></div>
+      <div>
+        <p class="bh-eyebrow">Organization Atlas</p>
+        <h1 class="bh-heading">组织图谱</h1>
+        <p class="bh-lead">{{ detail?.organization.description || '五个学生组织平级并列：查看架构、认识成员、了解传承脉络。' }}</p>
+      </div>
+      <button v-if="canEditOrg" class="bh-button" @click="openDialog('org-desc')">编辑组织介绍</button>
     </header>
-    <div class="atlas-toolbar">
-      <div v-if="mode === 'organization'" class="year-tabs" aria-label="选择届别"><button v-for="value in [2026, 2027, 2028]" :key="value" :class="{ active: year === value }" :aria-pressed="year === value" @click="year = value">{{ value }} 届</button></div>
-      <span v-else class="project-count">{{ hub.state.projects.length }} 个项目，连接共同的行动</span>
-      <label v-if="mode === 'organization'" class="atlas-search"><span aria-hidden="true">⌕</span><input v-model="query" type="search" aria-label="搜索成员、院系或校区" placeholder="搜索成员、院系或校区"></label>
-      <div class="graph-legend"><i></i>{{ mode === 'organization' ? shownMembers.length + ' 位成员' : '点击项目，探索成果' }}</div>
-    </div>
-    <div class="atlas-layout">
-      <section class="graph-frame" aria-label="关系图">
-        <div class="graph-caption"><span class="live-dot"></span>{{ mode === 'organization' ? `${year} · Blue Hub 组织架构` : 'Blue Hub · 项目协作网络' }}<small>{{ year === 2026 && mode === 'organization' ? '姓名 / 校区 / 院系' : '连接成员与共同成果' }}</small></div>
-        <div ref="canvas" class="graph-canvas" :class="{ dragging }" tabindex="0" role="region" aria-label="可拖动关系图；方向键平移，加减号缩放，0复位" @pointerdown="startPan" @pointermove="pan" @pointerup="stopPan" @pointercancel="stopPan" @lostpointercapture="stopPan" @keydown="keyboardPan">
-          <div class="graph-world" :style="{ height: `${worldHeight}px`, transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }">
-            <svg class="graph-lines" width="1100" :height="worldHeight" aria-hidden="true">
-              <template v-if="mode === 'organization'">
-                <template v-for="(department, index) in departments" :key="department.id">
-                  <path :class="{ highlighted: hovered === department.id }" :d="`M550 96 V142 H${departmentX(index)} V185`" />
-                  <template v-if="!collapsed.includes(department.id)"><path v-for="(person, memberIndex) in departmentMembers(department.id)" :key="person.id" :class="{ highlighted: hovered === department.id || hovered === person.id }" :d="`M${departmentX(index)} 231 V${298 + memberIndex * 76}`" /></template>
-                </template>
-              </template>
-              <template v-else><path v-for="(item, index) in hub.state.projects" :key="item.id" :class="{ highlighted: hovered === item.id || selectedProjectId === item.id }" :d="`M550 96 V155 H${projectPosition(index).x} V${projectPosition(index).y}`" /></template>
-            </svg>
-            <div class="graph-root"><span class="root-mark">B<span>H</span></span><strong>Blue Hub</strong><small>{{ mode === 'organization' ? '组织传承 · ' + year : '让想法成为共同成果' }}</small></div>
-            <template v-if="mode === 'organization'">
-              <template v-for="(department, index) in departments" :key="department.id">
-                <button class="department-node" :style="{ left: `${departmentX(index)}px`, '--node-color': department.color }" :aria-expanded="!collapsed.includes(department.id)" @click="toggleDepartment(department.id)" @mouseenter="hovered = department.id" @mouseleave="hovered = ''" @focus="hovered = department.id" @blur="hovered = ''"><span class="department-dot"></span>{{ department.name }}<small>{{ departmentMembers(department.id).length }}</small><span aria-hidden="true">{{ collapsed.includes(department.id) ? '+' : '−' }}</span></button>
-                <template v-if="!collapsed.includes(department.id)"><button v-for="(person, memberIndex) in departmentMembers(department.id)" :key="person.id" class="member-node" :class="{ selected: member?.id === person.id, dimmed: nodeDimmed(person.id) }" :style="{ left: `${departmentX(index)}px`, top: `${298 + memberIndex * 76}px` }" :aria-pressed="member?.id === person.id" @click="selectedMemberId = person.id" @mouseenter="hovered = person.id" @mouseleave="hovered = ''" @focus="hovered = person.id" @blur="hovered = ''"><span class="member-initial" :style="{ background: person.avatarColor }">{{ person.name.slice(-2) }}</span><span><strong>{{ person.name }}</strong><small>{{ memberTitle(person) }}</small></span><span class="node-arrow" aria-hidden="true">↗</span></button></template>
-              </template>
-              <p v-if="!shownMembers.length" class="graph-no-results">没有找到相关成员，请换个关键词。</p>
-            </template>
-            <button v-for="(item, index) in mode === 'projects' ? hub.state.projects : []" :key="item.id" class="project-node" :class="{ selected: selectedProjectId === item.id }" :style="{ left: `${projectPosition(index).x}px`, top: `${projectPosition(index).y}px`, '--project-accent': item.accent }" :aria-pressed="selectedProjectId === item.id" @click="selectedProjectId = item.id" @mouseenter="hovered = item.id" @mouseleave="hovered = ''"><span class="project-domain">{{ item.domain }}</span><strong>{{ item.name }}</strong><span>{{ item.tagline }}</span><small>{{ item.memberIds.length }} 位协作者 <b>↗</b></small></button>
+
+    <nav class="org-tabs" aria-label="切换组织">
+      <button
+        v-for="org in session.state.organizations" :key="org.id"
+        :class="{ active: org.id === orgId }" :aria-pressed="org.id === orgId"
+        @click="switchOrg(org.id)"
+      >{{ org.name }}</button>
+    </nav>
+
+    <div v-if="loading" class="bh-empty" role="status"><h2>正在绘制图谱…</h2><p>正在取回组织架构与成员简介。</p></div>
+    <section v-else-if="error" class="bh-empty">
+      <h2>{{ errorStatus === 403 ? '这份图谱暂不对你开放' : '图谱暂时无法载入' }}</h2>
+      <p>{{ errorStatus === 403 ? '组织图谱仅对本组织成员、指导教师与平台管理员开放。可以先申请加入组织，或到传承书房浏览公开资料。' : error }}</p>
+      <RouterLink v-if="errorStatus === 403" class="bh-button is-primary" :to="{ name: 'bluehub-join' }">申请加入组织</RouterLink>
+      <button v-else class="bh-button is-soft" @click="load">重试</button>
+    </section>
+
+    <template v-else-if="detail">
+      <div class="atlas-toolbar">
+        <label class="atlas-search">
+          <span aria-hidden="true">⌕</span>
+          <input v-model="search" type="search" aria-label="搜索成员或部门" placeholder="搜索成员或部门">
+        </label>
+        <div class="graph-legend"><i></i>{{ members.length }} 位成员 · {{ departments.length }} 个部门</div>
+      </div>
+
+      <div class="atlas-layout">
+        <section class="graph-frame" aria-label="组织架构树">
+          <div class="graph-caption"><span class="live-dot"></span>{{ detail.organization.name }}<small>点击成员查看简介与足迹入口</small></div>
+          <div class="tree-scroll">
+            <div class="tree-root">
+              <span class="tree-root-mark">传<br>承</span>
+              <strong>{{ detail.organization.name }}</strong>
+              <small>{{ members.length }} 名成员</small>
+            </div>
+            <p v-if="!rows.length && !unassignedMembers.length" class="tree-empty">
+              {{ search ? '没有匹配的成员或部门。' : '这个组织还没有部门结构。' }}
+            </p>
+            <ul class="tree-list" role="tree">
+              <li
+                v-for="row in rows" :key="row.department.id"
+                class="tree-row" :style="{ '--depth': row.depth }"
+                role="treeitem" :aria-expanded="row.hasChildren ? !collapsedIds.includes(row.department.id) : undefined"
+              >
+                <div class="dept-line">
+                  <button v-if="row.hasChildren" class="tree-caret" :aria-label="`${row.department.name} 折叠/展开`" @click="toggleCollapse(row.department.id)">{{ collapsedIds.includes(row.department.id) ? '▸' : '▾' }}</button>
+                  <span v-else class="tree-caret is-leaf" aria-hidden="true"></span>
+                  <span class="department-dot" aria-hidden="true"></span>
+                  <strong>{{ row.department.name }}</strong>
+                  <small class="dept-count">{{ row.memberList.length ? `${row.memberList.length} 人` : '' }}</small>
+                  <span v-if="canEditOrg || canRenameDept(row.department)" class="dept-tools">
+                    <button v-if="canAddChild(row.department)" :aria-label="`在 ${row.department.name} 下新增子部门`" @click="openDialog('add-child', row.department)">＋子部门</button>
+                    <button v-if="canRenameDept(row.department)" :aria-label="`重命名 ${row.department.name}`" @click="openDialog('rename', row.department)">改名</button>
+                    <button v-if="canMoveDept()" :aria-label="`移动 ${row.department.name}`" @click="openDialog('move', row.department)">移动</button>
+                    <button v-if="canDeleteDept(row.department)" class="is-danger" :aria-label="`删除 ${row.department.name}`" @click="openDialog('delete', row.department)">删除</button>
+                  </span>
+                </div>
+                <div v-if="row.memberList.length" class="member-chips">
+                  <button
+                    v-for="member in row.memberList" :key="member.id"
+                    class="member-chip" :class="{ selected: selectedMember?.id === member.id }"
+                    :title="memberChipTitle(member)" :aria-pressed="selectedMember?.id === member.id"
+                    @click="selectedMember = member"
+                  >
+                    <span :style="{ background: nameColor(member.name) }">{{ member.name.slice(-2) }}</span>
+                    <b>{{ member.name }}</b>
+                    <small>{{ ROLE_LABEL[member.role] }}</small>
+                  </button>
+                </div>
+              </li>
+            </ul>
+            <div v-if="unassignedMembers.length" class="tree-row unassigned">
+              <div class="dept-line"><span class="tree-caret is-leaf" aria-hidden="true"></span><span class="department-dot" aria-hidden="true"></span><strong>未分配部门</strong><small class="dept-count">{{ unassignedMembers.length }} 人</small></div>
+              <div class="member-chips">
+                <button
+                  v-for="member in unassignedMembers" :key="member.id"
+                  class="member-chip" :class="{ selected: selectedMember?.id === member.id }"
+                  :title="memberChipTitle(member)" @click="selectedMember = member"
+                ><span :style="{ background: nameColor(member.name) }">{{ member.name.slice(-2) }}</span><b>{{ member.name }}</b><small>{{ ROLE_LABEL[member.role] }}</small></button>
+              </div>
+            </div>
+            <button v-if="isOrgLeader" class="tree-add-root" @click="openDialog('add-root')">＋ 新增根部门</button>
           </div>
-        </div>
-        <div class="graph-footer"><span>拖动空白区域探索 · 点击节点查看详情</span><div class="zoom-tools"><button aria-label="缩小图谱" :disabled="view.scale <= 0.55" @click="zoom(-0.1)">−</button><output aria-label="当前缩放">{{ Math.round(view.scale * 100) }}%</output><button aria-label="放大图谱" :disabled="view.scale >= 1.6" @click="zoom(0.1)">＋</button><button aria-label="复位图谱" @click="reset">复位</button></div></div>
+        </section>
+
+        <aside class="graph-inspector" aria-live="polite">
+          <template v-if="selectedMember">
+            <div class="inspector-avatar" :style="{ background: nameColor(selectedMember.name) }">{{ selectedMember.name.slice(-2) }}</div>
+            <h2>{{ selectedMember.name }}</h2>
+            <p class="inspector-role">{{ ROLE_LABEL[selectedMember.role] }} · {{ departmentName(selectedMember.departmentId) }}</p>
+            <dl class="member-meta">
+              <div><dt>组织</dt><dd>{{ detail.organization.name }}</dd></div>
+              <div><dt>加入时间</dt><dd>{{ formatDate(selectedMember.startedAt) }}</dd></div>
+            </dl>
+            <RouterLink
+              v-if="selectedMember.canViewTimeline"
+              class="bh-button is-primary inspector-cta"
+              :to="{ name: 'bluehub-person', params: { userId: selectedMember.userId }, query: { org: orgId } }"
+            >查看个人足迹 <span aria-hidden="true">→</span></RouterLink>
+            <p v-else class="inspector-note">普通成员仅能浏览组织共享的资料；负责人与教师可以查看这位成员的完整时间轴。</p>
+          </template>
+          <div v-else class="bh-empty inspector-empty">
+            <span aria-hidden="true">↗</span>
+            <h2>从一个成员开始</h2>
+            <p>点击图中的成员，查看任职简介，并按权限进入其个人足迹。</p>
+          </div>
+        </aside>
+      </div>
+
+      <section v-if="canSeeInbox" class="approval-inbox" aria-label="待我审批的申请">
+        <header class="inbox-head">
+          <h2>审批台</h2>
+          <span>{{ applications.length ? `${applications.length} 条待审批` : '暂无待你审批的申请' }}</span>
+        </header>
+        <p v-if="inboxMessage" class="bh-toast" role="status">{{ inboxMessage }}</p>
+        <p v-if="inboxError" class="bh-error" role="alert">{{ inboxError }}</p>
+        <ul v-if="applications.length" class="inbox-list">
+          <li v-for="application in applications" :key="application.id">
+            <div class="inbox-info">
+              <strong>{{ application.applicantName || application.name || '申请人' }}</strong>
+              <span>申请成为「{{ detail.organization.name }} · {{ application.role === 'organization_leader' ? '组织负责人' : departmentName(application.departmentId) }}」的{{ ROLE_LABEL[application.role] }}</span>
+              <small>提交于 {{ formatDate(application.createdAt) }}</small>
+            </div>
+            <div class="inbox-actions">
+              <button class="bh-button is-primary" :disabled="Boolean(decisionBusy)" @click="decide(application, 'approved')">通过</button>
+              <button class="bh-button" :disabled="Boolean(decisionBusy)" @click="decide(application, 'rejected')">驳回</button>
+            </div>
+          </li>
+        </ul>
+        <p class="inbox-note">审批通过后任职立即生效，同一事务内完成；状态过期会提示刷新。</p>
       </section>
-      <aside class="graph-inspector" aria-live="polite">
-        <template v-if="mode === 'organization' && member">
-          <div class="inspector-avatar" :style="{ background: member.avatarColor }">{{ member.name.slice(-2) }}</div><h2>{{ member.name }}</h2><p class="inspector-role">{{ memberTitle(member) }}</p><span class="bh-tag">{{ hub.state.departments.find(item => item.id === member?.departmentId)?.name }}</span>
-          <dl class="member-meta"><div><dt>院系</dt><dd>{{ member.college }}</dd></div><div><dt>校区</dt><dd>{{ member.campus }}</dd></div></dl>
-          <p class="inspector-bio">{{ member.bio }}</p><h3>参与的项目</h3><RouterLink v-for="item in memberProjects" :key="item.id" class="related-project" :to="{ name: 'bluehub-library', query: { project: item.id } }"><span>{{ item.name }}</span><span aria-hidden="true">↗</span></RouterLink><p v-if="!memberProjects.length" class="inspector-bio">从一次活动开始，留下自己的组织足迹。</p><RouterLink class="bh-button is-primary inspector-cta" :to="{ name: 'bluehub-person', params: { memberId: member.id } }">查看个人足迹 <span aria-hidden="true">→</span></RouterLink>
-        </template>
-        <template v-else-if="mode === 'projects' && project"><span class="project-emblem" :style="{ color: project.accent }">↗</span><span class="bh-tag">{{ project.stage }}</span><h2>{{ project.name }}</h2><p class="inspector-bio">{{ project.summary }}</p><h3>一起行动的人</h3><div class="project-people"><RouterLink v-for="id in project.memberIds" :key="id" :to="{ name: 'bluehub-person', params: { memberId: id } }"><span class="small-avatar" :style="{ background: hub.member(id)?.avatarColor }">{{ hub.member(id)?.name.slice(-1) }}</span>{{ hub.member(id)?.name }}</RouterLink></div><h3>项目里程碑</h3><ol class="milestones"><li v-for="milestone in project.milestones" :key="milestone.date + milestone.title"><time>{{ milestone.date }}</time><strong>{{ milestone.title }}</strong><p>{{ milestone.detail }}</p></li></ol><RouterLink class="bh-button is-primary inspector-cta" :to="{ name: 'bluehub-library', query: { project: project.id } }">浏览项目资料 · {{ projectDocs.length }} <span aria-hidden="true">→</span></RouterLink></template>
-        <div v-else class="bh-empty"><span aria-hidden="true">↗</span><h2>从一个连接开始</h2><p>点击图中的成员或项目，查看它们的故事与成果。</p></div>
-      </aside>
-    </div>
+    </template>
+
+    <dialog ref="dialogEl" @cancel.prevent="closeDialog">
+      <form v-if="dialog.mode" class="dialog-form" @submit.prevent="submitDialog">
+        <h2>{{ { 'org-desc': '编辑组织介绍', 'add-root': '新增根部门', 'add-child': '新增子部门', rename: '部门改名', move: '移动部门', delete: '删除部门' }[dialog.mode] }}</h2>
+        <label v-if="dialog.mode === 'org-desc'" class="bh-field">
+          组织介绍
+          <textarea v-model="dialog.description" required maxlength="2000" rows="5" placeholder="用几句话介绍这个组织的定位与传统。"></textarea>
+        </label>
+        <label v-if="dialog.mode === 'add-root' || dialog.mode === 'add-child' || dialog.mode === 'rename'" class="bh-field">
+          部门名称
+          <input v-model="dialog.name" required maxlength="200" class="bh-input" placeholder="例如：技术部">
+        </label>
+        <p v-if="dialog.mode === 'add-child'" class="dialog-hint">将在「{{ departments.find(item => item.id === dialog.departmentId)?.name }}」下创建子部门。</p>
+        <label v-if="dialog.mode === 'move'" class="bh-field">
+          新的上级部门
+          <select v-model="dialog.targetId" class="bh-input">
+            <option v-for="candidate in moveCandidates" :key="candidate.id" :value="candidate.id">{{ candidate.name }}</option>
+          </select>
+        </label>
+        <p v-if="dialog.mode === 'move'" class="dialog-hint">移位仅组织总负责人可操作，系统会自动检查层级循环。</p>
+        <p v-if="dialog.mode === 'delete'" class="dialog-hint is-danger">{{ deleteSummary }}</p>
+        <p v-if="dialog.error" class="bh-error" role="alert">{{ dialog.error }}</p>
+        <div class="dialog-actions">
+          <button type="button" class="bh-button" @click="closeDialog">取消</button>
+          <button type="submit" class="bh-button is-primary" :disabled="dialog.busy || (dialog.mode === 'move' && !moveCandidates.length)">
+            {{ dialog.mode === 'delete' ? '确认删除' : '保存' }}
+          </button>
+        </div>
+      </form>
+    </dialog>
   </div>
 </template>
 
 <style scoped>
-.atlas-heading{display:flex;justify-content:space-between;align-items:end;gap:24px;margin-bottom:30px}.atlas-switch,.year-tabs{display:flex;gap:4px;padding:5px;border:1px solid var(--bh-line);border-radius:12px;background:#fff}.atlas-switch button,.year-tabs button{border:0;background:transparent;color:var(--bh-muted);padding:11px 18px;border-radius:8px;cursor:pointer;font-weight:600;white-space:nowrap}.atlas-switch button.active{background:var(--bh-ink);color:white}.year-tabs{border:0;padding:0;background:transparent}.year-tabs button.active{color:var(--bh-blue);background:#e9f1fc}.atlas-toolbar{display:flex;align-items:center;gap:20px;margin:0 0 18px}.atlas-search{display:flex;align-items:center;gap:10px;max-width:310px;flex:1;border-bottom:1px solid var(--bh-line);padding:9px 2px}.atlas-search>span{font-size:25px;color:var(--bh-muted)}.atlas-search input{background:none;border:0;outline:0;min-width:0;width:100%;color:var(--bh-ink);font:inherit;font-size:13px}.atlas-search:focus-within{border-color:var(--bh-blue)}.graph-legend{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--bh-muted);font-size:12px}.graph-legend i,.live-dot{width:6px;height:6px;border-radius:50%;background:var(--bh-teal);display:inline-block}.atlas-layout{display:grid;grid-template-columns:minmax(0,1fr) 292px;gap:20px;align-items:start}.graph-frame{position:relative;min-width:0;border:1px solid var(--bh-line);border-radius:16px;background:#f4f8fc;overflow:hidden}.graph-caption{display:flex;position:relative;z-index:2;align-items:center;gap:9px;padding:22px 24px 0;font-size:13px;font-weight:600;pointer-events:none}.graph-caption small{margin-left:auto;font-size:10px;font-weight:400;color:var(--bh-muted)}.graph-canvas{height:655px;overflow:hidden;cursor:grab;touch-action:none;background-image:radial-gradient(#bccfe0 1px,transparent 1px);background-size:20px 20px;outline-offset:-4px}.graph-canvas.dragging{cursor:grabbing;touch-action:none}.graph-world{width:1100px;position:relative;transform-origin:0 0}.graph-lines{position:absolute;pointer-events:none;overflow:visible}.graph-lines path{fill:none;stroke:#c5d5e5;stroke-width:1.5;transition:stroke .2s}.graph-lines path.highlighted{stroke:var(--bh-blue);stroke-width:2}.graph-root{position:absolute;top:32px;left:550px;transform:translateX(-50%);width:184px;min-height:80px;padding:12px;display:grid;grid-template-columns:42px 1fr;align-items:center;column-gap:10px;border:1px solid #c6d6e7;border-radius:12px;background:white;box-shadow:0 7px 20px #254f7410}.root-mark{grid-row:span 2;background:var(--bh-blue);color:white;border-radius:9px;height:42px;display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:700;letter-spacing:-3px;padding-right:3px}.root-mark span{transform:translateY(4px);opacity:.75}.graph-root strong{font-size:17px}.graph-root small{font-size:9px;color:var(--bh-muted)}.department-node{position:absolute;top:185px;transform:translateX(-50%);width:202px;min-height:46px;background:white;border:1px solid var(--bh-line);border-radius:9px;display:flex;align-items:center;gap:9px;padding:11px 12px;font:inherit;font-size:13px;cursor:pointer;color:var(--bh-ink)}.department-node small{color:var(--bh-muted);margin-left:auto}.department-node>span:last-child{font-size:18px;color:var(--bh-muted)}.department-dot{width:7px;height:7px;border-radius:50%;background:var(--node-color,var(--bh-blue))}.member-node{position:absolute;transform:translateX(-50%);width:188px;min-height:58px;display:flex;align-items:center;gap:10px;text-align:left;border:1px solid var(--bh-line);border-radius:9px;background:white;padding:10px;font:inherit;cursor:pointer;color:var(--bh-ink);box-shadow:0 3px 8px #254f7405;transition:opacity .18s,border .18s}.member-node.selected{border-color:var(--bh-blue);box-shadow:0 0 0 3px #2864df0e}.member-node.dimmed{opacity:.4}.member-initial{height:32px;width:32px;flex-shrink:0;display:grid;place-items:center;border-radius:8px;color:white;font-size:10px}.member-node strong{font-size:12px;display:block}.member-node small{display:block;font-size:10px;max-width:104px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--bh-muted);margin-top:4px}.node-arrow{font-size:13px;margin-left:auto;color:#91a4b7}.graph-no-results{position:absolute;top:280px;left:390px;color:var(--bh-muted)}.project-node{position:absolute;transform:translateX(-50%);width:244px;display:flex;flex-direction:column;gap:12px;text-align:left;background:white;border:1px solid var(--bh-line);border-top:3px solid var(--project-accent);padding:20px;border-radius:10px;cursor:pointer;color:var(--bh-ink);font:inherit;box-shadow:0 5px 15px #142b4005}.project-node.selected{box-shadow:0 0 0 3px #2864df18;border-color:var(--project-accent)}.project-node strong{font-size:17px}.project-node>span:not(.project-domain){font-size:11px;color:var(--bh-muted);line-height:1.6}.project-domain{font-size:10px;color:var(--project-accent);font-weight:700;letter-spacing:1px}.project-node small{font-size:11px;border-top:1px solid #eef2f6;padding-top:13px;color:var(--bh-muted)}.project-node b{float:right;color:var(--project-accent)}.graph-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-top:1px solid var(--bh-line);background:white}.graph-footer>span{font-size:10px;color:var(--bh-muted)}.zoom-tools{display:flex;align-items:center;gap:5px;flex-shrink:0}.zoom-tools button{background:#f5f8fb;border:1px solid var(--bh-line);border-radius:5px;color:var(--bh-ink);font:inherit;padding:5px 8px;cursor:pointer;font-size:12px}.zoom-tools button:disabled{opacity:.4}.zoom-tools output{font-size:10px;min-width:36px;text-align:center;color:var(--bh-muted)}.graph-inspector{border:1px solid var(--bh-line);background:white;border-radius:16px;padding:26px 24px;min-height:600px}.inspector-avatar{width:74px;height:74px;display:grid;place-items:center;color:white;border-radius:20px;font-size:23px;margin:24px 0 18px}.graph-inspector h2{font-family:var(--bh-display,Georgia,'Songti SC',serif);font-size:27px;line-height:1.4;margin:12px 0 7px}.inspector-role{font-size:12px;color:var(--bh-muted);margin-bottom:16px}.member-meta{display:grid;gap:12px;margin:23px 0;padding:18px 0;border-block:1px solid #eef2f6}.member-meta div{display:flex;font-size:11px;gap:16px;justify-content:space-between}.member-meta dt{color:var(--bh-muted);flex-shrink:0}.member-meta dd{margin:0;text-align:right;line-height:1.6}.inspector-bio,.roster-note{font-size:12px;color:var(--bh-muted);line-height:1.9}.graph-inspector blockquote{margin:20px 0;padding:0 0 0 12px;border-left:2px solid #d8e5f7;font-family:'Songti SC',serif;font-size:14px;line-height:1.8;color:var(--bh-ink)}.graph-inspector h3{font-size:12px;margin-top:28px;margin-bottom:14px}.related-project{display:flex;justify-content:space-between;gap:8px;padding:12px 0;border-bottom:1px solid #eef2f6;color:var(--bh-ink);text-decoration:none;font-size:12px}.related-project span:last-child{color:var(--bh-blue)}.inspector-cta{width:100%;justify-content:space-between;margin-top:26px;font-size:12px}.project-emblem{display:block;font-size:50px;line-height:1.4;margin:16px 0}.project-people{display:flex;flex-wrap:wrap;gap:10px}.project-people a{display:flex;align-items:center;gap:6px;font-size:11px;text-decoration:none;color:var(--bh-ink)}.small-avatar{width:25px;height:25px;display:grid;place-items:center;border-radius:50%;color:white}.milestones{list-style:none;padding-left:13px;margin-left:3px;border-left:1px solid var(--bh-line)}.milestones li{position:relative;padding-bottom:20px}.milestones li::before{content:'';width:5px;height:5px;position:absolute;left:-16px;top:4px;background:var(--bh-blue);border-radius:50%}.milestones time{display:block;font-size:9px;color:var(--bh-muted);margin-bottom:6px}.milestones strong{font-size:11px}.milestones p{font-size:10px;line-height:1.8;color:var(--bh-muted)}.atlas-note{font-family:'Songti SC',serif;text-align:center;font-size:12px;color:var(--bh-muted);margin:30px 0}.project-count{color:var(--bh-muted);font-size:13px}button:focus-visible,a:focus-visible,.graph-canvas:focus-visible{outline:3px solid #2864df77;outline-offset:3px}@media(max-width:1100px){.atlas-layout{grid-template-columns:minmax(0,1fr) 260px}.graph-inspector{padding:24px 20px}.graph-caption small{display:none}}@media(max-width:760px){.atlas-heading{align-items:start;flex-direction:column;gap:20px}.atlas-switch{align-self:stretch}.atlas-switch button{flex:1}.atlas-toolbar{flex-wrap:wrap;gap:10px}.year-tabs{width:100%}.year-tabs button{flex:1}.atlas-search{max-width:none;min-width:180px}.graph-legend{font-size:10px}.atlas-layout{grid-template-columns:minmax(0,1fr)}.graph-canvas{height:490px}.graph-inspector{min-height:0}.graph-footer{align-items:start;padding:12px;gap:10px}.graph-footer>span{max-width:105px;line-height:1.7}.graph-caption{padding:18px 15px 0;font-size:11px}.atlas-note{line-height:1.8;padding:0 15px}}@media(prefers-reduced-motion:reduce){.member-node,.graph-lines path{transition:none}}
+.atlas-heading{display:flex;justify-content:space-between;align-items:end;gap:24px;margin-bottom:24px}
+.org-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.org-tabs button{border:1px solid var(--bh-line);background:#fff;border-radius:20px;padding:9px 16px;font-size:13px;color:var(--bh-muted);cursor:pointer}
+.org-tabs button.active{background:var(--bh-ink);border-color:var(--bh-ink);color:#fff;font-weight:600}
+.atlas-toolbar{display:flex;align-items:center;gap:20px;margin:0 0 18px}
+.atlas-search{display:flex;align-items:center;gap:10px;max-width:310px;flex:1;border-bottom:1px solid var(--bh-line);padding:9px 2px}
+.atlas-search>span{font-size:25px;color:var(--bh-muted)}
+.atlas-search input{background:none;border:0;outline:0;min-width:0;width:100%;color:var(--bh-ink);font:inherit;font-size:13px}
+.atlas-search:focus-within{border-color:var(--bh-blue)}
+.graph-legend{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--bh-muted);font-size:12px}
+.graph-legend i,.live-dot{width:6px;height:6px;border-radius:50%;background:var(--bh-teal);display:inline-block}
+.atlas-layout{display:grid;grid-template-columns:minmax(0,1fr) 292px;gap:20px;align-items:start}
+.graph-frame{position:relative;min-width:0;border:1px solid var(--bh-line);border-radius:16px;background:#f4f8fc;overflow:hidden}
+.graph-caption{display:flex;align-items:center;gap:9px;padding:20px 24px 0;font-size:13px;font-weight:600}
+.graph-caption small{margin-left:auto;font-size:10px;font-weight:400;color:var(--bh-muted)}
+.tree-scroll{padding:18px 20px 24px}
+.tree-root{display:inline-flex;align-items:center;gap:12px;background:#fff;border:1px solid #c6d6e7;border-radius:12px;padding:12px 16px;box-shadow:0 7px 20px #254f7410;margin-bottom:16px}
+.tree-root-mark{background:var(--bh-blue);color:#fff;border-radius:9px;width:44px;height:44px;display:grid;place-items:center;font-size:13px;line-height:1.2;font-weight:700}
+.tree-root strong{font-size:17px;display:block}
+.tree-root small{display:block;font-size:10px;color:var(--bh-muted)}
+.tree-list{list-style:none;margin:0;padding:0}
+.tree-row{position:relative;padding-left:calc(var(--depth, 0) * 26px)}
+.tree-row::before{content:'';position:absolute;left:calc(var(--depth, 0) * 26px - 14px);top:0;bottom:0;width:1px;background:#c5d5e5}
+.dept-line{display:flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--bh-line);border-radius:9px;padding:10px 12px;font-size:13px}
+.tree-caret{width:22px;height:22px;flex-shrink:0;border:0;background:transparent;color:var(--bh-muted);cursor:pointer;font-size:12px;border-radius:5px}
+.tree-caret.is-leaf{width:8px}
+.department-dot{width:7px;height:7px;border-radius:50%;background:var(--bh-blue);flex-shrink:0}
+.dept-count{color:var(--bh-muted);font-size:11px}
+.dept-tools{margin-left:auto;display:flex;gap:5px;flex-wrap:wrap}
+.dept-tools button{border:1px solid var(--bh-line);background:#f8fafc;border-radius:6px;padding:3px 8px;font-size:11px;color:var(--bh-muted);cursor:pointer}
+.dept-tools button:hover{color:var(--bh-blue);border-color:#a8bcd6}
+.dept-tools button.is-danger:hover{color:#9e3a30;border-color:#e0b3aa}
+.member-chips{display:flex;flex-wrap:wrap;gap:7px;padding:9px 0 13px 31px}
+.member-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--bh-line);background:#fff;border-radius:18px;padding:4px 11px 4px 5px;font-size:12px;color:var(--bh-ink);cursor:pointer}
+.member-chip span{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:9px}
+.member-chip small{color:var(--bh-muted);font-size:10px}
+.member-chip.selected{border-color:var(--bh-blue);box-shadow:0 0 0 3px #2864df0e}
+.tree-row.unassigned{margin-top:14px}
+.tree-add-root{margin-top:14px;border:1px dashed #b7c8da;background:#fff;border-radius:9px;padding:10px 14px;font-size:12px;color:var(--bh-muted);cursor:pointer;width:100%}
+.tree-add-root:hover{color:var(--bh-blue);border-color:var(--bh-blue)}
+.tree-empty{color:var(--bh-muted);font-size:13px;padding:10px 2px}
+.graph-inspector{border:1px solid var(--bh-line);background:#fff;border-radius:16px;padding:26px 24px;min-height:420px}
+.inspector-avatar{width:74px;height:74px;display:grid;place-items:center;color:#fff;border-radius:20px;font-size:23px;margin:8px 0 18px}
+.graph-inspector h2{font-family:'Songti SC','STSong',serif;font-size:27px;margin:0 0 7px}
+.inspector-role{font-size:12px;color:var(--bh-muted);margin-bottom:16px}
+.member-meta{display:grid;gap:12px;margin:0 0 23px;padding:18px 0;border-block:1px solid #eef2f6}
+.member-meta div{display:flex;font-size:11px;gap:16px;justify-content:space-between}
+.member-meta dt{color:var(--bh-muted);flex-shrink:0}
+.member-meta dd{margin:0;text-align:right;line-height:1.6}
+.inspector-note{font-size:12px;color:var(--bh-muted);line-height:1.9}
+.inspector-cta{width:100%;justify-content:space-between;font-size:12px}
+.inspector-empty{text-align:center}
+.inspector-empty span{font-size:34px;color:var(--bh-blue)}
+.inspector-empty h2{font-size:20px;font-family:inherit}
+.approval-inbox{margin-top:26px;border:1px solid var(--bh-line);background:#fff;border-radius:16px;padding:24px}
+.inbox-head{display:flex;align-items:baseline;justify-content:space-between;gap:14px;margin-bottom:16px}
+.inbox-head h2{font-size:19px}
+.inbox-head span{font-size:12px;color:var(--bh-muted)}
+.inbox-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.inbox-list li{display:flex;align-items:center;gap:16px;justify-content:space-between;border:1px solid var(--bh-line);border-radius:10px;padding:14px 16px;flex-wrap:wrap}
+.inbox-info{display:grid;gap:4px;font-size:13px}
+.inbox-info span{font-size:12px;color:var(--bh-muted)}
+.inbox-info small{font-size:10px;color:#92a1af}
+.inbox-actions{display:flex;gap:8px;flex-shrink:0}
+.inbox-note{margin:14px 0 0;font-size:11px;color:#92a1af}
+.dialog-form{display:grid;gap:14px;min-width:300px;max-width:460px;padding:8px}
+.dialog-form h2{font-size:18px;margin:0}
+.dialog-hint{font-size:12px;color:var(--bh-muted);line-height:1.8}
+.dialog-hint.is-danger{color:#9e3a30}
+.dialog-actions{display:flex;justify-content:end;gap:10px;margin-top:4px}
+button:focus-visible,a:focus-visible{outline:3px solid #2864df77;outline-offset:3px}
+@media(max-width:1100px){.atlas-layout{grid-template-columns:minmax(0,1fr) 260px}.graph-inspector{padding:24px 20px}.graph-caption small{display:none}}
+@media(max-width:760px){.atlas-heading{align-items:start;flex-direction:column;gap:16px}.atlas-toolbar{flex-wrap:wrap;gap:10px}.atlas-search{max-width:none;min-width:180px}.graph-legend{font-size:10px}.atlas-layout{grid-template-columns:minmax(0,1fr)}.graph-inspector{min-height:0}.tree-scroll{padding:14px 12px 18px}.tree-row{padding-left:calc(var(--depth,0) * 16px)}.tree-row::before{left:calc(var(--depth,0) * 16px - 10px)}.dept-tools{margin-left:0;width:100%}.inbox-list li{align-items:start}.inbox-actions{width:100%}.inbox-actions .bh-button{flex:1}}
+@media(prefers-reduced-motion:reduce){.member-chip,.graph-caption{transition:none}}
 </style>
