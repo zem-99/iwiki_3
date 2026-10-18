@@ -31,6 +31,16 @@ DEPT_BY_SOURCE_DIR = {
 KIND_BY_SUFFIX = {".docx": "docx", ".doc": "doc", ".pdf": "pdf", ".txt": "txt", ".md": "md"}
 MAX_CONTENT = 300000  # 与服务端 importDocuments 的 content 上限一致
 W_TAG = re.compile(r"<[^>]+>")
+# TOC/交叉引用等域指令不是正文；<w:instrText> 里存的是域代码。
+W_INSTR = re.compile(r"<w:instrText[^>]*>.*?</w:instrText>", re.S)
+# 旧版 .doc 二进制里的 OLE 结构名与构建痕迹，按行剔除。
+DOC_JUNK = re.compile(
+    r"^(root entry|.*summaryinformation|worddocument|\d*table|normal\.dot\w*|wpscustomdata"
+    r"|kso\w*|wps office.*|microsoft.*|batchdata.*|custom\s*\w*)$",
+    re.I,
+)
+DOC_GUID = re.compile(r"^[0-9A-Fa-f_\-{}.]{8,}$")
+CJK = re.compile(r"[一-鿿]")
 
 
 def sha256_of(path: Path) -> str:
@@ -44,6 +54,7 @@ def sha256_of(path: Path) -> str:
 def docx_text(path: Path) -> str:
     with zipfile.ZipFile(path) as archive:
         xml = archive.read("word/document.xml").decode("utf-8", "replace")
+    xml = W_INSTR.sub("", xml)
     paragraphs = []
     for raw in xml.split("</w:p>"):
         text = html.unescape(W_TAG.sub("", raw))
@@ -81,8 +92,11 @@ def doc_text(path: Path) -> str:
     for run in runs:
         for line in re.split(r"[\r\n]+", run):
             line = line.strip()
-            if len(line) >= 2:
-                paragraphs.append(line)
+            if len(line) < 2 or DOC_JUNK.match(line) or DOC_GUID.match(line):
+                continue
+            if not CJK.search(line) and len(line) < 40:
+                continue  # OLE 目录与 GUID 碎片多为无中文短行
+            paragraphs.append(line)
     return "\n\n".join(paragraphs)
 
 
@@ -151,7 +165,7 @@ def main() -> int:
         })
         (originals / digest).write_bytes(path.read_bytes())
 
-    batch_id = "archive-documents-" + args.manifest.parent.parent.name
+    batch_id = "archive-documents-" + args.manifest.resolve().parent.parent.name
     (args.out / "batch.json").write_text(
         json.dumps({"batchId": batch_id, "documents": documents}, ensure_ascii=False, indent=2),
         encoding="utf-8",
