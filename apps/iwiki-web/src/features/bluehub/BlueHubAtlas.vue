@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { HeritageApiError, heritageApi, formatDate, nameColor } from './api';
 import { useHeritageSession } from './store';
 import { ROLE_LABEL } from './types';
+import ArchiveAccountBinding from './ArchiveAccountBinding.vue';
 import type { Application, ArchivedPerson, Department, OrganizationDetail, OrganizationMember } from './types';
 
 const session = useHeritageSession();
@@ -27,9 +28,17 @@ const errorStatus = ref(0);
 const search = ref('');
 const archivedPeople = ref<ArchivedPerson[]>([]);
 const archiveError = ref('');
-const filteredArchives = computed(() => archivedPeople.value.filter(person =>
-  !search.value.trim() || `${person.name} ${person.contextLabel} ${departmentName(person.departmentId)}`.includes(search.value.trim())));
-const selectedMember = ref<OrganizationMember>();
+type AtlasMember = OrganizationMember & { profile?: ArchivedPerson; accountMembership?: OrganizationMember };
+const selectedMember = ref<AtlasMember>();
+const term = ref('');
+const terms = computed(() => [...new Set(archivedPeople.value.map(p => p.termLabel).filter((x): x is string => !!x))].sort().reverse());
+function memberRole(member: AtlasMember) { return member.profile?.roleTitle || member.profile?.contextLabel || ROLE_LABEL[member.role]; }
+function memberMatches(member: AtlasMember, keyword: string) { return `${member.name} ${memberRole(member)} ${member.profile?.termLabel || ''}`.includes(keyword); }
+function profileBound(profile: ArchivedPerson) {
+  archivedPeople.value = archivedPeople.value.map(p => p.id===profile.id ? {...p,...profile} : p);
+  selectedMember.value = members.value.find(m => m.profile?.id===profile.id);
+  void session.loadSession();
+}
 
 const applications = ref<Application[]>([]);
 const inboxError = ref('');
@@ -50,7 +59,16 @@ const dialog = reactive<DialogState>({ mode: '', departmentId: '', parentId: '',
 const dialogEl = ref<HTMLDialogElement>();
 
 const departments = computed(() => detail.value?.departments ?? []);
-const members = computed(() => detail.value?.members ?? []);
+const members = computed<AtlasMember[]>(() => {
+  const profiles = archivedPeople.value.filter(p => !term.value || p.termLabel===term.value);
+  const live = (detail.value?.members ?? []).filter(m => !term.value && !profiles.some(p=>p.linkedUserId===m.userId && p.departmentId===m.departmentId));
+  return [...live, ...profiles.map(p => ({
+    id:p.id,userId:p.linkedUserId || '',name:p.name,displayName:p.name,organizationId:p.organizationId,
+    departmentId:p.departmentId,role:'member' as const,startedAt:'',endedAt:null,
+    canViewTimeline:p.canViewTimeline===true,profile:p,
+    accountMembership:(detail.value?.members ?? []).find(m=>m.userId===p.linkedUserId && m.departmentId===p.departmentId),
+  }))].sort((a,b) => Number(!/主席|负责人|部长/.test(memberRole(a)))-Number(!/主席|负责人|部长/.test(memberRole(b))) || a.name.localeCompare(b.name,'zh-CN'));
+});
 const departmentName = (departmentId: string | null) =>
   departmentId ? departments.value.find(item => item.id === departmentId)?.name ?? '原部门已删除' : '组织级';
 
@@ -69,27 +87,27 @@ function childrenOf(departmentId: string): Department[] {
   return departments.value.filter(item => item.parentId === departmentId);
 }
 const rootDepartments = computed(() => departments.value.filter(item => !item.parentId));
-function deptMembers(departmentId: string): OrganizationMember[] {
+function deptMembers(departmentId: string): AtlasMember[] {
   const keyword = search.value.trim();
   const list = members.value.filter(item => item.departmentId === departmentId);
-  if (!keyword) return list;
-  return list.filter(item => item.name.includes(keyword));
+  if (!keyword || departmentName(departmentId).includes(keyword)) return list;
+  return list.filter(item => memberMatches(item,keyword));
 }
 const unassignedMembers = computed(() => {
   const known = new Set(departments.value.map(item => item.id));
   const keyword = search.value.trim();
   return members.value
     .filter(item => !item.departmentId || !known.has(item.departmentId))
-    .filter(item => !keyword || item.name.includes(keyword));
+    .filter(item => !keyword || memberMatches(item,keyword));
 });
 
 const collapsedIds = ref<string[]>([]);
-interface TreeRow { department: Department; depth: number; memberList: OrganizationMember[]; hasChildren: boolean }
+interface TreeRow { department: Department; depth: number; memberList: AtlasMember[]; hasChildren: boolean }
 const rows = computed<TreeRow[]>(() => {
   const keyword = search.value.trim();
   const list: TreeRow[] = [];
   const subtreeHit = (department: Department): boolean => {
-    const own = [department.name, ...deptMembers(department.id).map(item => item.name)].join(' ');
+    const own = [department.name, ...deptMembers(department.id).map(item => `${item.name} ${memberRole(item)} ${item.profile?.termLabel || ""}`)].join(' ');
     if (keyword && own.includes(keyword)) return true;
     return childrenOf(department.id).some(subtreeHit);
   };
@@ -134,10 +152,13 @@ async function load() {
   archivedPeople.value = [];
   archiveError.value = '';
   selectedMember.value = undefined;
+  term.value = '';
   collapsedIds.value = [];
   // 保留审批成功的提示：只由 decide() 在新动作开始时清除，避免刷新即吞掉反馈。
   try {
-    detail.value = await heritageApi.getOrganization(id);
+    const result = await heritageApi.getOrganization(id);
+    if (orgId.value !== id) return;
+    detail.value = result;
     try {
       const people = await heritageApi.archivedPeople(id);
       if (orgId.value === id) archivedPeople.value = people;
@@ -146,10 +167,11 @@ async function load() {
     }
     void loadApplications();
   } catch (cause) {
+    if (orgId.value !== id) return;
     errorStatus.value = cause instanceof HeritageApiError ? cause.status : 0;
     error.value = cause instanceof Error ? cause.message : '组织图谱载入失败。';
   } finally {
-    loading.value = false;
+    if (orgId.value === id) loading.value = false;
   }
 }
 watch(orgId, load, { immediate: true });
@@ -275,8 +297,8 @@ async function submitDialog() {
   }
 }
 
-const memberChipTitle = (member: OrganizationMember) =>
-  `${member.name} · ${ROLE_LABEL[member.role]} · ${departmentName(member.departmentId)}`;
+const memberChipTitle = (member: AtlasMember) =>
+  `${member.name} · ${memberRole(member)} · ${departmentName(member.departmentId)} · ${member.profile?.termLabel || ""}`;
 </script>
 
 <template>
@@ -312,6 +334,7 @@ const memberChipTitle = (member: OrganizationMember) =>
           <span aria-hidden="true">⌕</span>
           <input v-model="search" type="search" aria-label="搜索成员或部门" placeholder="搜索成员或部门">
         </label>
+        <label v-if="terms.length" class="term-filter">任期<select v-model="term" aria-label="筛选任期" @change="selectedMember=undefined"><option value="">全部任期</option><option v-for="value in terms" :key="value" :value="value">{{ value }}</option></select></label>
         <div class="graph-legend"><i></i>{{ members.length }} 位成员 · {{ departments.length }} 个部门</div>
       </div>
 
@@ -355,19 +378,19 @@ const memberChipTitle = (member: OrganizationMember) =>
                   >
                     <span :style="{ background: nameColor(member.name) }">{{ member.name.slice(-2) }}</span>
                     <b>{{ member.name }}</b>
-                    <small>{{ ROLE_LABEL[member.role] }}</small>
+                    <small>{{ memberRole(member) }}</small><small v-if="member.profile?.termLabel" class="member-term">{{ member.profile.termLabel }}</small><em v-if="member.profile && !member.profile.linkedUserId" class="pending-account">待绑定账号</em>
                   </button>
                 </div>
               </li>
             </ul>
             <div v-if="unassignedMembers.length" class="tree-row unassigned">
-              <div class="dept-line"><span class="tree-caret is-leaf" aria-hidden="true"></span><span class="department-dot" aria-hidden="true"></span><strong>未分配部门</strong><small class="dept-count">{{ unassignedMembers.length }} 人</small></div>
+              <div class="dept-line"><span class="tree-caret is-leaf" aria-hidden="true"></span><span class="department-dot" aria-hidden="true"></span><strong>组织及协作成员</strong><small class="dept-count">{{ unassignedMembers.length }} 人</small></div>
               <div class="member-chips">
                 <button
                   v-for="member in unassignedMembers" :key="member.id"
                   class="member-chip" :class="{ selected: selectedMember?.id === member.id }"
                   :title="memberChipTitle(member)" @click="selectedMember = member"
-                ><span :style="{ background: nameColor(member.name) }">{{ member.name.slice(-2) }}</span><b>{{ member.name }}</b><small>{{ ROLE_LABEL[member.role] }}</small></button>
+                ><span :style="{ background: nameColor(member.name) }">{{ member.name.slice(-2) }}</span><b>{{ member.name }}</b><small>{{ memberRole(member) }}</small><small v-if="member.profile?.termLabel" class="member-term">{{ member.profile.termLabel }}</small><em v-if="member.profile && !member.profile.linkedUserId" class="pending-account">待绑定账号</em></button>
               </div>
             </div>
             <button v-if="isOrgLeader" class="tree-add-root" @click="openDialog('add-root')">＋ 新增根部门</button>
@@ -378,17 +401,22 @@ const memberChipTitle = (member: OrganizationMember) =>
           <template v-if="selectedMember">
             <div class="inspector-avatar" :style="{ background: nameColor(selectedMember.name) }">{{ selectedMember.name.slice(-2) }}</div>
             <h2>{{ selectedMember.name }}</h2>
-            <p class="inspector-role">{{ ROLE_LABEL[selectedMember.role] }} · {{ departmentName(selectedMember.departmentId) }}</p>
+            <p class="inspector-role">{{ memberRole(selectedMember) }} · {{ departmentName(selectedMember.departmentId) }}</p>
             <dl class="member-meta">
               <div><dt>组织</dt><dd>{{ detail.organization.name }}</dd></div>
-              <div><dt>加入时间</dt><dd>{{ formatDate(selectedMember.startedAt) }}</dd></div>
+              <div v-if="selectedMember.profile?.termLabel"><dt>任期</dt><dd>{{ selectedMember.profile.termLabel }}</dd></div>
+              <div v-else-if="selectedMember.startedAt"><dt>加入时间</dt><dd>{{ formatDate(selectedMember.startedAt) }}</dd></div>
+              <div v-if="selectedMember.profile"><dt>账号</dt><dd>{{ selectedMember.profile.linkedUserName || '待绑定账号' }}</dd></div>
+              <div v-if="selectedMember.profile"><dt>工作记录</dt><dd>{{ selectedMember.profile.recordCount || 0 }} 条</dd></div>
             </dl>
             <RouterLink
               v-if="selectedMember.canViewTimeline"
               class="bh-button is-primary inspector-cta"
-              :to="{ name: 'bluehub-person', params: { userId: selectedMember.userId }, query: { org: orgId } }"
+              :to="selectedMember.profile ? { name: 'bluehub-archive-person', params: { personId: selectedMember.profile.id } } : { name: 'bluehub-person', params: { userId: selectedMember.userId }, query: { org: orgId } }"
             >查看个人足迹 <span aria-hidden="true">→</span></RouterLink>
-            <p v-else class="inspector-note">普通成员仅能浏览组织共享的资料；负责人与教师可以查看这位成员的完整时间轴。</p>
+            <RouterLink v-if="selectedMember.profile && selectedMember.accountMembership?.canViewTimeline" class="bh-button inspector-cta" :to="{name:'bluehub-person',params:{userId:selectedMember.userId},query:{org:orgId}}">查看账号工作记录 →</RouterLink>
+            <ArchiveAccountBinding v-if="selectedMember.profile" :person="selectedMember.profile" @bound="profileBound" />
+            <p v-if="!selectedMember.canViewTimeline" class="inspector-note">普通成员仅能浏览组织共享的资料；负责人与教师可以查看这位成员的完整时间轴。</p>
           </template>
           <div v-else class="bh-empty inspector-empty">
             <span aria-hidden="true">↗</span>
@@ -398,18 +426,7 @@ const memberChipTitle = (member: OrganizationMember) =>
         </aside>
       </div>
 
-      <section v-if="archivedPeople.length || archiveError" class="archive-directory bh-card" aria-label="历史成员档案">
-        <h2>历史档案 <small>待绑定账号</small></h2>
-        <p>从活动文件整理的个人足迹；不代表当前任职，尚未绑定登录账号。计划分工与已记载成果分别标明。</p>
-        <p v-if="archiveError" class="bh-error" role="alert">{{ archiveError }} <button class="bh-button" @click="load">重试</button></p>
-        <div class="archive-grid">
-          <RouterLink v-for="person in filteredArchives" :key="person.id" class="archive-person"
-            :to="{ name: 'bluehub-archive-person', params: { personId: person.id } }">
-            <strong>{{ person.name }}</strong><span>{{ person.contextLabel }}</span><small>{{ person.recordCount }} 条记录 · 查看时间轴 →</small>
-          </RouterLink>
-        </div>
-        <p v-if="!filteredArchives.length && !archiveError">没有匹配的历史档案。</p>
-      </section>
+      <p v-if="archiveError" class="bh-error" role="alert">{{ archiveError }} <button class="bh-button" @click="load">重试</button></p>
 
       <section v-if="canSeeInbox" class="approval-inbox" aria-label="待我审批的申请">
         <header class="inbox-head">
@@ -468,11 +485,13 @@ const memberChipTitle = (member: OrganizationMember) =>
 </template>
 
 <style scoped>
+.term-filter{font-size:12px;color:var(--bh-muted);display:flex;align-items:center;gap:8px}.term-filter select{font:inherit;color:var(--bh-ink);padding:7px;border:1px solid var(--bh-line);border-radius:7px;background:white}
+
 .atlas-heading{display:flex;justify-content:space-between;align-items:end;gap:24px;margin-bottom:24px}
 .org-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
 .org-tabs button{border:1px solid var(--bh-line);background:#fff;border-radius:20px;padding:9px 16px;font-size:13px;color:var(--bh-muted);cursor:pointer}
 .org-tabs button.active{background:var(--bh-ink);border-color:var(--bh-ink);color:#fff;font-weight:600}
-.atlas-toolbar{display:flex;align-items:center;gap:20px;margin:0 0 18px}
+.atlas-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:20px;margin:0 0 18px}
 .atlas-search{display:flex;align-items:center;gap:10px;max-width:310px;flex:1;border-bottom:1px solid var(--bh-line);padding:9px 2px}
 .atlas-search>span{font-size:25px;color:var(--bh-muted)}
 .atlas-search input{background:none;border:0;outline:0;min-width:0;width:100%;color:var(--bh-ink);font:inherit;font-size:13px}
@@ -500,10 +519,11 @@ const memberChipTitle = (member: OrganizationMember) =>
 .dept-tools button{border:1px solid var(--bh-line);background:#f8fafc;border-radius:6px;padding:3px 8px;font-size:11px;color:var(--bh-muted);cursor:pointer}
 .dept-tools button:hover{color:var(--bh-blue);border-color:#a8bcd6}
 .dept-tools button.is-danger:hover{color:#9e3a30;border-color:#e0b3aa}
-.member-chips{display:flex;flex-wrap:wrap;gap:7px;padding:9px 0 13px 31px}
-.member-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--bh-line);background:#fff;border-radius:18px;padding:4px 11px 4px 5px;font-size:12px;color:var(--bh-ink);cursor:pointer}
+.member-chips{display:flex;flex-wrap:wrap;gap:9px;padding:9px 0 13px 31px}
+.member-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--bh-line);background:#fff;border-radius:9px;padding:10px 12px;min-width:155px;flex-wrap:wrap;max-width:100%;text-align:left;font-size:12px;color:var(--bh-ink);cursor:pointer}
 .member-chip span{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:9px}
-.member-chip small{color:var(--bh-muted);font-size:10px}
+.member-chip small{flex-basis:100%;padding-left:29px;max-width:240px;line-height:1.5;color:var(--bh-muted);font-size:10px}
+.pending-account{font-size:9px;font-style:normal;color:var(--bh-muted);padding-left:29px;flex-basis:100%}
 .member-chip.selected{border-color:var(--bh-blue);box-shadow:0 0 0 3px #2864df0e}
 .tree-row.unassigned{margin-top:14px}
 .tree-add-root{margin-top:14px;border:1px dashed #b7c8da;background:#fff;border-radius:9px;padding:10px 14px;font-size:12px;color:var(--bh-muted);cursor:pointer;width:100%}

@@ -28,7 +28,7 @@ test('historical profiles persist without accounts or grants, imports are atomic
     assert.equal(archive.detail('leader',person.id).entries[0].evidenceKind,'planned');
     assert.equal(archive.detail('dept',person.id).person.name,'张同学');
     assert.throws(() => archive.detail('peer',person.id),/无权/);
-    assert.equal(archive.list('dept','turing').length,0);
+    assert.throws(() => archive.list('dept','turing'),/加入组织/);
     assert.throws(() => archive.importBatch('admin',{...batch,entries:[{...entry,content:'silently overwrite'}]}),/冲突/);
     assert.equal(archive.detail('teacher',person.id).entries[0].content,entry.content);
     assert.throws(() => archive.importBatch('admin',{batchId:'bad',people:[{...person,id:'another'}],entries:[{...entry,id:'bad-entry',personId:'missing'}]}),/档案/);
@@ -37,5 +37,48 @@ test('historical profiles persist without accounts or grants, imports are atomic
     const undated = {...entry,id:'undated',date:null,dateLabel:'日期未注明',evidenceKind:'authored'};
     archive.importBatch('admin',{...batch,entries:[undated]});
     assert.equal(archive.detail('teacher',person.id).entries.at(-1).date,null);
+  } finally { db.close(); }
+});
+
+
+test('roster profiles appear before binding, binding preserves identity and evidence without granting roles', async () => {
+  const { HeritageArchive } = await import('./archive.js');
+  const { HeritageMembership } = await import('./membership.js');
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  db.exec("CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT); INSERT INTO users VALUES ('admin','管理员'),('teacher','教师'),('peer','成员'),('target','新账号'),('outsider','外人');");
+  initHeritageSchema(db);
+  initHeritageSchema(db);
+  db.prepare('INSERT INTO heritage_teachers VALUES (?,?)').run('teacher','admin');
+  db.prepare("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,role,startedAt) VALUES ('peer','peer','student-union','union-3','member','2026-10-01')").run();
+  const access = new HeritageAccess(db,id => id === 'admin');
+  const archive = new HeritageArchive(access);
+  const person = {id:'roster-1',name:'张同学',organizationId:'student-union',departmentId:'union-3',contextLabel:'文体部负责人｜2024—2025学年'};
+  archive.importBatch('admin',{batchId:'roster-test',people:[person,{...person,id:'roster-2',name:'李同学'}],entries:[{id:'e1',personId:person.id,title:'筹备活动',date:null,dateLabel:'2024年',evidenceKind:'reported',content:'活动分工',sources:[{file:'方案.docx',sha256:'a'.repeat(64),locator:'分工'}]}]});
+  try {
+    const roster = archive.list('peer','student-union');
+    assert.equal(roster.length,2);
+    assert.equal(roster[0].linkedUserId,null);
+    assert.equal(roster[0].canViewTimeline,false);
+    assert.equal(roster[0].canBind,false);
+    assert.throws(() => archive.detail('peer',person.id),/无权/);
+    assert.throws(() => archive.list('outsider','student-union'),/加入组织/);
+    assert.equal(archive.list('teacher','student-union')[0].canBind,true);
+    assert.throws(() => archive.bind('peer',person.id,{userId:'target',expectedVersion:1}),/权限/);
+    assert.throws(() => archive.bind('teacher',person.id,{userId:'missing',expectedVersion:1}),/用户不存在/);
+    assert.throws(() => archive.bindingCandidates('peer',person.id,{q:'新账'}),/权限/);
+    assert.deepEqual(archive.bindingCandidates('teacher',person.id,{q:'新账'}),[{id:'target',name:'新账号'}]);
+    const before = db.prepare('SELECT count(*) n FROM heritage_memberships').get();
+    const linked = archive.bind('teacher',person.id,{userId:'target',expectedVersion:1});
+    assert.equal(linked.linkedUserId,'target');
+    assert.equal(linked.id,person.id);
+    assert.equal(linked.version,2);
+    assert.equal(archive.detail('target',person.id).entries[0].id,'e1');
+    assert.equal(new HeritageMembership(access).bootstrap('target').linkedProfiles[0].id,person.id);
+    assert.throws(() => archive.bind('teacher',person.id,{userId:'outsider',expectedVersion:1}),/状态|刷新/);
+    assert.throws(() => archive.bind('teacher','roster-2',{userId:'target',expectedVersion:1}),/已经|关联/);
+    assert.equal(archive.detail('teacher','roster-2').person.linkedUserId,null);
+    assert.deepEqual(db.prepare('SELECT count(*) n FROM heritage_memberships').get(),before);
+    assert.equal((db.prepare('SELECT count(*) n FROM users').get() as any).n,5);
   } finally { db.close(); }
 });

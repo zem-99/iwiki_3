@@ -118,6 +118,17 @@ export function initHeritageSchema(db: Database.Database) {
     );
     CREATE INDEX IF NOT EXISTS heritage_archived_entries_person ON heritage_archived_entries(personId,date);
  `);
+  // Additive migration: a person exists independently of a login account.
+  const profileColumns = new Set((db.prepare('PRAGMA table_info(heritage_archived_people)').all() as any[]).map(c => c.name));
+  for (const [name, definition] of [
+    ['linkedUserId', 'TEXT REFERENCES users(id)'],
+    ['roleTitle', "TEXT NOT NULL DEFAULT ''"],
+    ['termLabel', "TEXT NOT NULL DEFAULT ''"],
+    ['version', 'INTEGER NOT NULL DEFAULT 1'],
+  ]) {
+    if (!profileColumns.has(name)) db.exec(`ALTER TABLE heritage_archived_people ADD COLUMN ${name} ${definition}`);
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS heritage_profile_account ON heritage_archived_people(organizationId,linkedUserId) WHERE linkedUserId IS NOT NULL');
   db.transaction(() => {
     if (db.prepare("SELECT 1 FROM heritage_meta WHERE key='seed-v1'").get())
       return;

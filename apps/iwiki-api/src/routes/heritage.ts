@@ -108,6 +108,8 @@ export function createHeritageRouter(options: {
     res.json(archive.list(actor(req),q.organizationId));
   }));
   router.get('/archives/:id',run((req,res) => res.json(archive.detail(actor(req),req.params.id))));
+  router.get('/archives/:id/accounts',run((req,res) => res.json(archive.bindingCandidates(actor(req),req.params.id,req.query))));
+  router.post('/archives/:id/binding',run((req,res) => res.json(archive.bind(actor(req),req.params.id,req.body))));
   router.get(
     "/bootstrap",
     run((req, res) => res.json(membership.bootstrap(actor(req)))),

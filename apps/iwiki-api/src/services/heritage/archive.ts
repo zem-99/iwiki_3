@@ -1,31 +1,70 @@
 import { HeritageAccess } from './access.js';
-import { choice, fail, nullable, object, text } from './contracts.js';
+import { choice, fail, nullable, object, text, version } from './contracts.js';
 
-/** Source-backed historical profiles are deliberately separate from users and active appointments. */
+/** People and their evidence have stable identities, with an optional login-account link. */
 export class HeritageArchive {
   constructor(private access: HeritageAccess) {}
   get db() { return this.access.db; }
+  private person(personId: string) {
+    const p = this.db.prepare(`SELECT p.id,p.name,p.organizationId,p.departmentId,p.contextLabel,
+      p.roleTitle,p.termLabel,p.linkedUserId,p.version,u.name linkedUserName
+      FROM heritage_archived_people p LEFT JOIN users u ON u.id=p.linkedUserId WHERE p.id=?`).get(personId) as any;
+    if (!p) fail(404,'成员档案不存在');
+    return p;
+  }
   private canRead(user: string, person: any) {
-    return this.access.teacher(user) || this.access.isAdmin(user)
+    return person.linkedUserId === user || this.access.teacher(user) || this.access.isAdmin(user)
       || this.access.leads(user, person.organizationId, person.departmentId);
+  }
+  private canBind(user: string, person: any) {
+    return this.access.teacher(user) || this.access.isAdmin(user) || this.access.orgLeader(user,person.organizationId);
   }
   list(user: string, organizationId: string) {
     this.access.user(user);
     this.access.organization(organizationId);
+    const linked = this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=?').get(organizationId,user);
+    if (!this.access.teacher(user) && !this.access.isAdmin(user) && !this.access.member(user,organizationId) && !linked)
+      fail(403,'加入组织后可查看组织成员');
+    // Basic roster is visible to organization members; full timelines remain independently scoped.
     return (this.db.prepare(`SELECT p.id,p.name,p.organizationId,p.departmentId,p.contextLabel,
-      count(e.id) recordCount FROM heritage_archived_people p
+      p.roleTitle,p.termLabel,p.linkedUserId,p.version,u.name linkedUserName,count(e.id) recordCount
+      FROM heritage_archived_people p LEFT JOIN users u ON u.id=p.linkedUserId
       LEFT JOIN heritage_archived_entries e ON e.personId=p.id
       WHERE p.organizationId=? GROUP BY p.id ORDER BY p.name,p.id`).all(organizationId) as any[])
-      .filter(p => this.canRead(user,p));
+      .map(p => ({...p,canViewTimeline:this.canRead(user,p),canBind:this.canBind(user,p)}));
   }
   detail(user: string, personId: string) {
     this.access.user(user);
-    const person = this.db.prepare('SELECT id,name,organizationId,departmentId,contextLabel FROM heritage_archived_people WHERE id=?').get(personId) as any;
-    if (!person || !this.canRead(user,person)) fail(404,'档案不存在或无权查看');
+    const person = this.person(personId);
+    if (!this.canRead(user,person)) fail(404,'档案不存在或无权查看');
     const entries = (this.db.prepare(`SELECT id,personId,title,date,dateLabel,evidenceKind,content,sources,createdAt
       FROM heritage_archived_entries WHERE personId=? ORDER BY date IS NULL,date DESC,id`).all(personId) as any[])
       .map(e => ({...e,sources:JSON.parse(e.sources)}));
-    return {person,entries};
+    return {person:{...person,canViewTimeline:true,canBind:this.canBind(user,person)},entries};
+  }
+  bindingCandidates(user: string, personId: string, input: unknown) {
+    this.access.user(user);
+    const person=this.person(personId);
+    if (!this.canBind(user,person)) fail(403,'需要教师、平台管理员或本组织负责人权限');
+    const q=text(object(input,['q']).q,100);
+    if (q.length<2) fail(400,'请输入至少两个字的昵称或账号ID');
+    return this.db.prepare('SELECT id,name FROM users WHERE instr(name,?)>0 OR instr(id,?)>0 ORDER BY name,id LIMIT 20').all(q,q);
+  }
+  bind(user: string, personId: string, input: unknown) {
+    this.access.user(user);
+    const b=object(input,['userId','expectedVersion']);
+    const userId=text(b.userId), expected=version(b.expectedVersion);
+    return this.db.transaction(() => {
+      const p=this.person(personId);
+      if (!this.canBind(user,p)) fail(403,'需要教师、平台管理员或本组织负责人权限');
+      if (p.version!==expected) fail(409,'成员状态已变化，请刷新后重试');
+      if (p.linkedUserId) fail(409,'该成员已经绑定账号，请先核实身份');
+      this.access.targetUser(userId);
+      if (this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=?').get(p.organizationId,userId))
+        fail(409,'该账号已经关联本组织的另一份成员档案');
+      this.db.prepare('UPDATE heritage_archived_people SET linkedUserId=?,version=version+1 WHERE id=?').run(userId,personId);
+      return {...this.person(personId),canViewTimeline:true,canBind:true};
+    })();
   }
   /** Maintenance import only: no public write route, no account creation, no role grants. */
   importBatch(user: string, input: unknown) {

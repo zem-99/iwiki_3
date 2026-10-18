@@ -1027,7 +1027,7 @@ test('historical archive HTTP requires real sessions and scoped access without c
   const server=app.listen(0,'127.0.0.1');
   await new Promise<void>(r=>server.once('listening',r));
   const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/heritage`;
-  const call=(path:string,actor?:string)=>fetch(base+path,{headers:actor?{Authorization:`Bearer ${tokens[actor]}`}:undefined});
+  const call=(path:string,actor?:string,method='GET',body?:unknown)=>fetch(base+path,{method,headers:{...(actor?{Authorization:`Bearer ${tokens[actor]}`}:{ }),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   try {
     for(const path of ['/archives?organizationId=student-union','/archives/archived-http-person']) {
       const anonymous=await call(path);
@@ -1037,10 +1037,22 @@ test('historical archive HTTP requires real sessions and scoped access without c
     const list=await call('/archives?organizationId=student-union','admin');
     assert.equal(list.status,200);
     assert.equal((await list.json())[0].name,'历史同学');
-    assert.equal((await (await call('/archives?organizationId=student-union','outsider')).json()).length,0);
+    assert.equal((await call('/archives?organizationId=student-union','outsider')).status,403);
     assert.equal((await call('/archives/archived-http-person','outsider')).status,404);
     assert.equal((await call('/archives?organizationId=student-union&unknown=x','admin')).status,400);
     assert.equal(db.prepare("SELECT 1 FROM users WHERE id='archived-http-person'").get(),undefined);
+    assert.equal((await call('/archives/archived-http-person/accounts?q=me','outsider')).status,403);
+    const candidates=await call('/archives/archived-http-person/accounts?q=member','admin');
+    assert.equal(candidates.status,200);
+    assert.ok((await candidates.json()).some((u:any)=>u.id==='member'));
+    assert.equal((await call('/archives/archived-http-person/binding','outsider','POST',{userId:'member',expectedVersion:1})).status,403);
+    const linked=await call('/archives/archived-http-person/binding','admin','POST',{userId:'member',expectedVersion:1});
+    assert.equal(linked.status,200);
+    assert.equal(linked.headers.get('cache-control'),'private, no-store');
+    assert.equal((await linked.json()).linkedUserId,'member');
+    assert.equal((await call('/archives/archived-http-person','member')).status,200);
+    assert.equal((await call('/archives/archived-http-person/binding','admin','POST',{userId:'outsider',expectedVersion:1})).status,409);
+
   } finally {
     server.closeAllConnections();
     await new Promise<void>(r=>server.close(()=>r()));

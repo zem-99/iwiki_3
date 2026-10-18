@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import ArchiveAccountBinding from './ArchiveAccountBinding.vue';
 import { heritageApi } from './api';
 import { useHeritageSession } from './store';
 import type { ArchivedEntry, ArchivedPerson } from './types';
@@ -33,11 +34,13 @@ watch(() => route.params.personId, load, { immediate: true });
     <section v-else-if="error" class="bh-empty"><h1>历史档案暂时无法载入</h1><p>{{ error }}</p><button class="bh-button" @click="load">重试</button></section>
     <template v-else-if="person">
       <header class="archive-hero bh-card">
-        <p class="bh-eyebrow">历史档案 · 待绑定账号</p>
+        <p class="bh-eyebrow">成员档案 · {{ person.linkedUserId ? '已绑定账号' : '待绑定账号' }}</p>
         <h1 class="bh-heading">{{ person.name }}的时间轴</h1>
         <p>{{ session.organizationName(person.organizationId) }} · {{ person.contextLabel }}</p>
-        <p class="bh-lead">依据提供的活动文件整理，共 {{ entries.length }} 条。这里只记载有来源的分工与成果；计划不等于完成，未代写个人感想或教师评价。</p>
-        <small>尚未绑定登录账号，不代表当前任职。绑定与身份核验后续处理。</small>
+        <p class="bh-lead">岗位、任期与工作记录依据组织资料整理，共 {{ entries.length }} 条，推定部分已标注。</p>
+        <small v-if="person.linkedUserId">已连接账号：{{ person.linkedUserName }}</small>
+        <small v-else>账号待绑定，成员岗位与时间轴已保留。</small>
+        <ArchiveAccountBinding :person="person" @bound="person={...person,...$event}; session.loadSession()" />
       </header>
       <section class="archive-timeline" aria-label="历史时间轴">
         <article v-for="entry in entries" :key="entry.id" class="archive-entry bh-card">

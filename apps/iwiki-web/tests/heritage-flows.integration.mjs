@@ -262,17 +262,55 @@ test('文档页：元信息、全文、附件认证下载，右侧栏只有“�
   } finally { await page.stop(); }
 });
 
-test('历史档案单列待绑定账号，不冒充正式成员或创建账号', async () => {
+test('未绑定人员直接进入部门架构，点击显示岗位并进入原时间轴', async () => {
   fresh(); bootstrapHandler(TEACHER_BOOT);
   on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({ organization: ORGS[4], departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'), members: [] }));
-  on(url => url.includes('/heritage/archives?'), () => json([{id:'archive-1',name:'历史张同学',organizationId:'org-bluehub',departmentId:'dept-blue-tech',contextLabel:'策划组（文件记载）',recordCount:2}]));
+  on(url => url.includes('/heritage/archives?'), () => json([{id:'archive-1',name:'历史张同学',organizationId:'org-bluehub',departmentId:'dept-blue-tech',contextLabel:'文体部负责人（推定）',roleTitle:'文体部负责人（推定）',termLabel:'2024—2025学年',linkedUserId:null,canViewTimeline:true,canBind:true,version:1,recordCount:2}]));
   const page = await mount('/bluehub/atlas/org-bluehub');
   try {
     await waitFor(() => page.text().includes('历史张同学'), '历史档案加载');
     assert.match(page.text(), /待绑定账号/);
-    assert.match(page.text(), /0 位成员/);
+    assert.match(page.text(), /1 位成员/);
+    const chip = page.host.querySelector('.tree-row .member-chip');
+    assert.ok(chip?.textContent.includes('历史张同学'), '名字直接位于部门节点');
+    chip.click(); await nextTick();
+    assert.match(page.host.querySelector('.graph-inspector').textContent, /文体部负责人/);
+    assert.match(page.host.querySelector('.graph-inspector').textContent, /2024—2025学年/);
+    assert.ok(page.links().some(l=>l.href.includes('/archives/archive-1')), '使用既有档案，不新建时间轴');
+    const search=page.host.querySelector('input[type=search]');
+    setInput(search,'历史张同学'); await nextTick();
+    assert.ok(page.host.querySelector('.tree-row .member-chip'), '搜索保留父部门及人员');
+    setInput(search,'2024—2025学年'); await nextTick();
+    assert.ok(page.host.querySelector('.tree-row .member-chip'), '任期文字搜索也保留父节点');
     assert.ok(!calls.some(c => c.options.method === 'POST'));
   } finally { await page.stop(); }
+});
+
+test('绑定账号保留成员节点和时间轴，已绑定任职不重复计数', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  const profile={id:'profile-1',name:'待绑定同学',organizationId:'org-bluehub',departmentId:'dept-blue-tech',roleTitle:'技术部负责人',termLabel:'2024—2025学年',contextLabel:'技术负责人',linkedUserId:null,canViewTimeline:true,canBind:true,version:1,recordCount:3};
+  on(url=>url.includes('/heritage/organizations/org-bluehub'),()=>json({organization:ORGS[4],departments:DEPTS.filter(d=>d.organizationId==='org-bluehub'),members:[{...mem('existing','department_leader','dept-blue-tech','bound-user'),name:'账号昵称',canViewTimeline:true}]}));
+  on(url=>url.includes('/heritage/archives?'),()=>json([profile]));
+  on(url=>url.includes('/archives/profile-1/accounts'),()=>json([{id:'bound-user',name:'账号昵称'}]));
+  const posted=[];
+  on((url,opts)=>url.endsWith('/archives/profile-1/binding')&&opts.method==='POST',(url,opts)=>{posted.push(JSON.parse(opts.body));return json({...profile,linkedUserId:'bound-user',linkedUserName:'账号昵称',version:2});});
+  const page=await mount('/bluehub/atlas/org-bluehub');
+  try {
+    await waitFor(()=>page.host.querySelectorAll('.member-chip').length===2,'账号和待绑定档案');
+    [...page.host.querySelectorAll('.member-chip')].find(c=>c.textContent.includes('待绑定同学')).click(); await nextTick();
+    page.button('绑定账号').click(); await nextTick();
+    setInput(page.host.querySelector('.profile-binding input'),'账号'); await nextTick();
+    page.button('搜索账号').click();
+    await waitFor(()=>page.host.querySelector('.binding-accounts button'),'候选账号');
+    page.host.querySelector('.binding-accounts button').click(); await nextTick();
+    page.button('确认绑定').click();
+    await waitFor(()=>page.host.querySelectorAll('.member-chip').length===1,'绑定后合并同部门成员节点');
+    assert.deepEqual(posted,[{userId:'bound-user',expectedVersion:1}]);
+    assert.match(page.host.querySelector('.graph-inspector').textContent,/账号昵称/);
+    assert.ok(page.links().some(l=>l.href.includes('/archives/profile-1')),'保留原时间轴入口');
+    assert.ok(page.links().some(l=>l.href.includes('/people/bound-user')),'同时保留已接入账号的新工作记录');
+    assert.ok(!calls.some(c=>c.url.includes('/admin/grants')),'绑定不授予岗位权限');
+  } finally {await page.stop();}
 });
 
 test('图谱对非成员返回 403：给出申请加入出口，不展示任何成员', async () => {

@@ -29,6 +29,7 @@ export class HeritageMembership {
         .prepare("SELECT * FROM heritage_departments ORDER BY name")
         .all(),
       memberships: this.access.memberships(user),
+      linkedProfiles: this.db.prepare('SELECT id,name,organizationId,departmentId,contextLabel,roleTitle,termLabel,linkedUserId,version FROM heritage_archived_people WHERE linkedUserId=? ORDER BY name,id').all(user) as any[],
       applications: this.db
         .prepare(
           "SELECT * FROM heritage_applications WHERE userId=? ORDER BY createdAt DESC LIMIT 100",
@@ -41,7 +42,8 @@ export class HeritageMembership {
     if (
       !this.access.teacher(user) &&
       !this.access.member(user, org) &&
-      !this.access.isAdmin(user)
+      !this.access.isAdmin(user) &&
+      !this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=?').get(org,user)
     )
       fail(403, "加入组织后可查看组织成员");
     const memberships = this.db

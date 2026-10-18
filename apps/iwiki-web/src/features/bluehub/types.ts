@@ -118,6 +118,7 @@ export interface BootstrapPayload {
   departments: Department[];
   memberships: Membership[];
   applications: Application[];
+  linkedProfiles?: ArchivedPerson[];
 }
 
 export interface OrganizationMember extends Membership {
@@ -137,6 +138,13 @@ export interface ArchivedPerson {
   organizationId: string;
   departmentId: string | null;
   contextLabel: string;
+  roleTitle?: string;
+  termLabel?: string;
+  linkedUserId?: string | null;
+  linkedUserName?: string | null;
+  version?: number;
+  canViewTimeline?: boolean;
+  canBind?: boolean;
   recordCount?: number;
 }
 export interface ArchivedEntry {

@@ -3,6 +3,7 @@ import { reactive, computed } from 'vue';
 import { heritageApi } from './api';
 import type {
   Application,
+  ArchivedPerson,
   BootstrapPayload,
   Department,
   Membership,
@@ -21,6 +22,7 @@ interface HeritageSessionState {
   departments: Department[];
   memberships: Membership[];
   applications: Application[];
+  linkedProfiles: ArchivedPerson[];
   /** 当前组织上下文：默认取第一个任职组织，可切换（PRD：多任职要选当前组织）。 */
   currentOrganizationId: string;
 }
@@ -36,6 +38,7 @@ const state = reactive<HeritageSessionState>({
   departments: [],
   memberships: [],
   applications: [],
+  linkedProfiles: [],
   currentOrganizationId: '',
 });
 
@@ -47,6 +50,7 @@ function applyBootstrap(payload: BootstrapPayload) {
   state.departments = payload.departments;
   state.memberships = payload.memberships;
   state.applications = payload.applications;
+  state.linkedProfiles = payload.linkedProfiles ?? [];
   if (!state.memberships.some(item => item.organizationId === state.currentOrganizationId && !item.endedAt)) {
     state.currentOrganizationId = state.memberships.find(item => !item.endedAt)?.organizationId ?? '';
   }

@@ -1,28 +1,32 @@
-# 未绑定账号的历史时间轴
+# 成员档案与账号绑定
 
-用户提供历史活动材料，但姓名暂时无法与登录账号核对时，先建立独立历史档案。档案不是账号，不代表当前任职，不创建登录凭证，不授予组织或教师权限。
+成员先以姓名、组织、部门、岗位、任期和时间轴存在，`linkedUserId` 可以为空。未绑定账号的人员直接显示在组织架构树中，与已接入人员共用姓名节点、右侧简介和个人足迹入口；不再另列一份历史名单。绑定只连接真实账号，人员ID、岗位和来源时间轴保持不变。
 
-## 页面与接口
+## 图谱与访问范围
 
-组织图谱在正式成员树之后单列「历史档案 · 待绑定账号」，可按姓名/岗位线索搜索，点击进入 `/bluehub/archives/:personId`。档案时间轴显示日期、原文依据和来源文件，日期未知时单独标示，排在有日期的条目之后。
+图谱合并有效任职与成员档案；绑定账号在相同部门已有任职时只显示一个节点。可按任期筛选，搜索姓名或岗位会保留其父部门。成员简介包含岗位、任期、账号绑定状态和记录数。推断的任职明确标注，不凭档案授予登录权限或教师资格。
 
-- `GET /api/heritage/archives?organizationId=...`：列出有权查看的历史档案及条目数量。必填组织范围，拒绝未知查询字段。
-- `GET /api/heritage/archives/:id`：获取档案和全部来源条目，无权者返回404。
-- 沿用真实登录会话与 `Cache-Control: private, no-store`。教师和平台管理员可查全库，组织负责人可查本组织，部门负责人仅可查自己部门；普通成员不能枚举或直读他人的档案。
-- 不提供公开写入或自行认领接口。身份核验、绑定账号与迁移到本人工作记录留待后续实现；当前没有可点击的绑定按钮。
+- `GET /api/heritage/archives?organizationId=...`：本组织成员、已绑定档案本人、教师和平台管理员可读基本名录；返回 `canViewTimeline` 与 `canBind`。跨组织外人403，拒绝未知查询字段。
+- `GET /api/heritage/archives/:id`：本人（绑定后）、教师、平台管理员及对应负责人可读来源时间轴。普通成员仅看简介，无权直读返回404。
+- `GET /api/heritage/archives/:id/accounts?q=...`：仅教师、平台管理员、本组织总负责人可检索待绑定账号。至少输入两个字，最多返回20条昵称和ID，不返回联系方式。
+- `POST /api/heritage/archives/:id/binding`：上述管理人员传 `{userId,expectedVersion}`，核对后绑定已存在账号。状态变化或已绑定返回409；同组织一个账号不能关联不同人员档案。没有自行认领、自动同名匹配、覆盖重绑或公开写入。
+- `bootstrap.linkedProfiles` 返回本人的已绑定组织经历，在个人足迹提供原时间轴入口。
+- 全部接口沿用真实登录会话与 `Cache-Control: private, no-store`。
 
-## 存储与导入
+## 存储与升级
 
-`heritage_archived_people` / `heritage_archived_entries` 与 `users`、`heritage_memberships`、`heritage_records` 分开。每条记录附文件相对名、SHA256和原文位置，并区分 `planned` 计划分工、`authored` 署名成果、`reported` 文件记载。保留独立 `dateLabel`；无确切年月日的 `date` 为null。没有“已完成”默认值，不代写个人复盘、教师评价或志愿时数。
+`heritage_archived_people` / `heritage_archived_entries` 保存稳定人员和来源记录。人员表新增 `roleTitle`、`termLabel`、可空且引用真实用户的 `linkedUserId` 和并发版本。迁移为幂等增列，已有数据和来源ID不变；绑定不创建账号、有效任职、评价或额外工作记录。
 
-维护人员可在后端调用 `new HeritageArchive(access).importBatch(actor, batch)`，actor必须是已存在的平台管理员。输入 `{batchId,people,entries}`，严格校验字段、组织/部门归属、日期、文件来源和数量上限。整个批次在同一数据库事务中提交；相同ID及内容重复导入为零新增，有冲突则报409且整批回滚。部门仍有关联历史档案时不得删除。
+每条来源记录附文件相对名、SHA256和原文位置，区分 `planned` 计划分工、`authored` 署名成果、`reported` 文件记载。保留独立 `dateLabel`，无确切年月日的 `date` 为null；可通过有依据的任期推断补充岗位、组织关系，不因缺少精确日期而放弃还原。
 
-实际人名、来源正文与导入JSON属于运行数据，不提交Git。导入前备份目标数据库，先在隔离数据库校验，再写入测试站；维护审计记录批次、导入人、文件校验值与前后数量。不上传带电话、邮箱或签名的原始附件。回滚代码不会删除历史表；需要撤销某个批次时按审核过的批次清单处理，不覆盖整个站点数据库。
+管理员维护导入仍用 `new HeritageArchive(access).importBatch(actor,batch)`，严格校验组织、日期、来源和数量。同一事务提交；重复ID及内容零新增，冲突409整批回滚。原始导入不覆盖后续绑定及岗位整理。部门仍有关联档案时不得删除。
+
+真实姓名、来源正文与导入JSON属于运行数据，不提交Git。维护前备份、事务试运行并记录审计；附件中的电话、邮箱及签名不上传。代码回滚保留增列、人员和时间轴，不覆盖站点数据库。
 
 ## 验证
 
 ```sh
-node --import tsx --test apps/iwiki-api/src/services/heritage/archive.test.ts apps/iwiki-api/src/services/heritage/routes.test.ts apps/iwiki-web/tests/heritage-flows.integration.mjs
+node --import tsx --test apps/iwiki-api/src/services/heritage/*.test.ts apps/iwiki-web/tests/heritage-flows.integration.mjs
 ```
 
-测试覆盖真实会话、未授权直读、部门范围、无账号/任职副作用、日期校验、冲突不覆盖、事务回滚、重复导入、未定日期呈现，以及时间轴不出现账号/任职/评价操作。既有正式成员流程仍走原接口，不混入历史档案。
+覆盖账号为空时入图、姓名及岗位搜索、原时间轴入口、绑定候选与核对、重复节点合并、版本冲突、已绑定账号占用、自己读取绑定记录、组织和部门范围、无权限副作用、幂等迁移与导入、事务回滚、来源和未知日期呈现。
