@@ -22,7 +22,7 @@ defineSlots<{ default(props: { node: AtlasNode }): unknown }>();
 <style scoped>
 .atlas-branches{display:flex;align-items:flex-start;justify-content:center;list-style:none;margin:0;padding:12px 0 0;position:relative;width:max-content;min-width:100%;--branch-line:#bacde3}
 .atlas-branches::before{content:'';position:absolute;top:0;left:50%;height:12px;border-left:2px solid var(--branch-line)}
-.atlas-branch{position:relative;display:flex;flex-direction:column;align-items:center;padding:12px 6px 0;--branch-accent:#426ed5;--branch-tint:#edf3ff}
+.atlas-branch{position:relative;display:flex;flex-direction:column;align-items:center;padding:12px 5px 0;--branch-accent:#426ed5;--branch-tint:#edf3ff}
 .atlas-branch::before,.atlas-branch::after{content:'';position:absolute;top:0;width:50%;height:12px;border-top:2px solid var(--branch-line)}
 .atlas-branch::before{right:50%}.atlas-branch::after{left:50%;border-left:2px solid var(--branch-line)}
 .atlas-branch:first-child::before,.atlas-branch:last-child::after{border-top:0}
@@ -31,7 +31,7 @@ defineSlots<{ default(props: { node: AtlasNode }): unknown }>();
 .atlas-branch:nth-child(4n+2){--branch-accent:#168873;--branch-tint:#eaf7f2}
 .atlas-branch:nth-child(4n+3){--branch-accent:#9260ba;--branch-tint:#f4effb}
 .atlas-branch:nth-child(4n+4){--branch-accent:#b47a28;--branch-tint:#fdf5e8}
-.atlas-node{width:200px;flex-shrink:0}
+.atlas-node{width:188px;flex-shrink:0}
 .atlas-node.has-children{width:max-content;min-width:210px;max-width:560px}
 @media(max-width:760px){
   .atlas-branches{display:block;padding:20px 0 0 20px;min-width:0;width:auto}

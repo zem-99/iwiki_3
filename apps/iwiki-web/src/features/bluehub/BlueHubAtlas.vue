@@ -107,6 +107,8 @@ const unassignedMembers = computed(() => {
 
 const collapsedIds = ref<string[]>([]);
 const treeViewport = ref<HTMLElement>();
+/** 树比视口宽时才显示两侧渐隐，提示可横向滚动。 */
+const treeOverflows = ref(false);
 const treeNodes = computed<AtlasNode[]>(() => {
   const keyword = search.value.trim();
   const buildNode = (department: Department): AtlasNode | undefined => {
@@ -126,7 +128,9 @@ const treeNodes = computed<AtlasNode[]>(() => {
 watch(treeNodes, async () => {
   await nextTick();
   const viewport = treeViewport.value;
-  if (viewport) viewport.scrollLeft = Math.max(0, (viewport.scrollWidth - viewport.clientWidth) / 2);
+  if (!viewport) return;
+  treeOverflows.value = viewport.scrollWidth > viewport.clientWidth + 1;
+  viewport.scrollLeft = Math.max(0, (viewport.scrollWidth - viewport.clientWidth) / 2);
 });
 
 function toggleCollapse(departmentId: string) {
@@ -348,7 +352,7 @@ const memberChipTitle = (member: AtlasMember) =>
       <div class="atlas-layout" :class="{ 'has-selection': selectedMember }">
         <section class="graph-frame" aria-label="组织架构树">
 
-          <div ref="treeViewport" class="tree-scroll" tabindex="0" aria-label="组织树形图，可横向滚动">
+          <div ref="treeViewport" class="tree-scroll" :class="{ 'is-overflow': treeOverflows }" tabindex="0" aria-label="组织树形图，可横向滚动">
             <div class="tree-canvas">
               <div class="tree-root">
                 <span class="tree-root-mark" aria-hidden="true">组</span>
@@ -488,6 +492,7 @@ const memberChipTitle = (member: AtlasMember) =>
 .atlas-layout.has-selection{grid-template-columns:minmax(0,1fr) 270px}
 .graph-frame{min-width:0;border:1px solid #dbe5f2;border-radius:16px;background:#f6f9fd;overflow:hidden}
 .tree-scroll{padding:22px 16px;overflow:auto;max-height:78vh;scrollbar-width:auto;scrollbar-color:#bdcde3 #f0f4fa}
+.tree-scroll.is-overflow{-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 22px,#000 calc(100% - 22px),transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 22px,#000 calc(100% - 22px),transparent 100%)}
 .tree-scroll:focus-visible{outline:3px solid #7ca4ed;outline-offset:-3px}
 .tree-canvas{width:max-content;min-width:100%;display:flex;flex-direction:column;align-items:center}
 .tree-root{display:flex;align-items:center;gap:10px;background:#fff;border:1.5px solid #9fbce8;border-radius:10px;padding:10px 16px;box-shadow:0 4px 14px #3157810b;min-width:180px;box-sizing:border-box}
