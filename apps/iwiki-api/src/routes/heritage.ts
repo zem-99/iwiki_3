@@ -1,8 +1,12 @@
 import express from "express";
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import type Database from "better-sqlite3";
+import { join } from "node:path";
 import { HeritageAccess } from "../services/heritage/access.js";
-import { HeritageArchive } from "../services/heritage/archive.js";
+import {
+  HeritageArchive,
+  MAX_ARCHIVE_ORIGINAL,
+} from "../services/heritage/archive.js";
 import {
   HeritageError,
   fail,
@@ -27,7 +31,10 @@ export function createHeritageRouter(options: {
   initHeritageSchema(options.db);
   const access = new HeritageAccess(options.db, options.isAdmin);
   const membership = new HeritageMembership(access);
-  const archive = new HeritageArchive(access);
+  const archive = new HeritageArchive(
+    access,
+    join(options.privateRoot, "archive-documents"),
+  );
   const structure = new HeritageStructure(access);
   const testRoles = new HeritageTestRoles(access);
   const documents = new HeritageDocuments(access);
@@ -103,12 +110,47 @@ export function createHeritageRouter(options: {
       res.send(result.bytes);
     }),
   );
+  // 策划案原件上传：与附件同款 raw 管道，需在 express.json 之前注册。
+  router.post(
+    "/admin/archive-documents/:id/original",
+    express.raw({ type: () => true, limit: MAX_ARCHIVE_ORIGINAL }),
+    run((req, res) =>
+      res
+        .status(201)
+        .json(archive.saveDocumentOriginal(actor(req), req.params.id, req.body)),
+    ),
+  );
   router.use(express.json({ limit: "256kb" }));
   router.get('/archives', run((req,res) => {
     const q=object(req.query,['organizationId']);
     if(typeof q.organizationId!=='string') fail(400,'需要组织范围');
     res.json(archive.list(actor(req),q.organizationId));
   }));
+  // 策划案文稿：静态段路由必须先于 /archives/:id 注册，避免被参数路由吞掉。
+  router.get('/archives/documents', run((req,res) => {
+    const q=object(req.query,['organizationId']);
+    if(typeof q.organizationId!=='string') fail(400,'需要组织范围');
+    res.json(archive.documentsList(actor(req),q.organizationId));
+  }));
+  router.get('/archives/documents/:id',run((req,res) => res.json(archive.documentDetail(actor(req),req.params.id))));
+  router.get('/archives/documents/:id/original',run((req,res) => {
+    const result = archive.readDocumentOriginal(actor(req),req.params.id);
+    const encoded = encodeURIComponent(result.fileName).replace(
+      /[!'()*]/g,
+      (ch) => "%" + ch.charCodeAt(0).toString(16).toUpperCase(),
+    );
+    res.set({
+      "Content-Type": "application/octet-stream",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox; default-src 'none'",
+      "Content-Disposition": `attachment; filename="download"; filename*=UTF-8''${encoded}`,
+    });
+    res.send(result.bytes);
+  }));
+  router.post('/admin/archive-documents',run((req,res) => res.status(201).json(archive.importDocuments(actor(req),req.body))));
+  // 历史档案人物评级：3 段路径与 /archives/:id 不冲突，紧随文档路由便于阅读。
+  router.get('/archives/:id/evaluation',run((req,res) => res.json(archive.evaluationState(actor(req),req.params.id))));
+  router.post('/archives/:id/evaluation',run((req,res) => res.json(archive.ratePerson(actor(req),req.params.id,req.body))));
   router.get('/archives/:id',run((req,res) => res.json(archive.detail(actor(req),req.params.id))));
   router.get('/archives/:id/accounts',run((req,res) => res.json(archive.bindingCandidates(actor(req),req.params.id,req.query))));
   router.post('/archives/:id/binding',run((req,res) => res.json(archive.bind(actor(req),req.params.id,req.body))));

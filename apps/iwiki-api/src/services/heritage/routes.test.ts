@@ -1058,6 +1058,127 @@ test('historical archive HTTP requires real sessions and scoped access without c
     await new Promise<void>(r=>server.close(()=>r()));
   }
 });
+test('archive planning documents: sources jump to documents, originals stay private and verified', async () => {
+  const { createHash } = await import('node:crypto');
+  const { HeritageArchive } = await import('./archive.js');
+  const { HeritageAccess } = await import('./access.js');
+  const app=express();
+  app.use('/api/heritage',routes!.createHeritageRouter({db,privateRoot:join(directory,'private-archive-docs'),authMiddleware,isAdmin:isPlatformAdmin}));
+  const server=app.listen(0,'127.0.0.1');
+  await new Promise<void>(r=>server.once('listening',r));
+  const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/heritage`;
+  const call=(path:string,actor?:string,method='GET',body?:unknown)=>fetch(base+path,{method,headers:{...(actor?{Authorization:`Bearer ${tokens[actor]}`}:{ }),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+  const citedSha='a'.repeat(64); // 上一测试 archived-http-entry 的来源校验值：应自动建立跳转
+  const bytes=Buffer.from('planning!!!');
+  const realSha=createHash('sha256').update(bytes).digest('hex'); // 真实原件字节对应的校验值
+  new HeritageArchive(new HeritageAccess(db,isPlatformAdmin)).importBatch('admin',{
+    batchId:'archive-doc-http',
+    people:[],
+    entries:[{id:'archived-http-entry-2',personId:'archived-http-person',title:'晚会执行复盘',date:null,dateLabel:'日期未注明',evidenceKind:'planned',content:'按策划书执行',sources:[{file:'学生会主席团/2024毕业晚会策划书-v13.docx',sha256:realSha,locator:'流程表'}]}],
+  });
+  try {
+    const anonymous=await call('/archives/documents?organizationId=student-union');
+    assert.equal(anonymous.status,401);
+    assert.equal(anonymous.headers.get('cache-control'),'private, no-store');
+    const denied=await call('/admin/archive-documents','member','POST',{batchId:'x',documents:[]});
+    assert.equal(denied.status,403);
+    const invalid=await call('/admin/archive-documents','admin','POST',{batchId:'bad',documents:[{organizationId:'student-union',departmentId:'union-3',title:'校验失败',content:'内容',fileKind:'docx',fileName:'x.docx',sha256:'nothex',sizeBytes:2,note:''}]});
+    assert.equal(invalid.status,400);
+    const docA={organizationId:'student-union',departmentId:'union-3',title:'2024毕业晚会策划书',content:'# 晚会流程\n\n开场后按节目单推进。',fileKind:'docx',fileName:'学生会主席团/2024毕业晚会策划书-v13.docx',sha256:citedSha,sizeBytes:11,note:'整理自原策划书'};
+    const docB={...docA,title:'乒乓球赛策划书',fileKind:'pdf' as const,fileName:'学生会文体部/2023年人工软工乒乓球赛策划书.pdf',sha256:realSha,sizeBytes:bytes.length,note:''};
+    const imported=await call('/admin/archive-documents','admin','POST',{batchId:'docs-http',documents:[docA,docB]});
+    assert.equal(imported.status,201);
+    assert.equal((await imported.json()).documentsInserted,2);
+    const again=await call('/admin/archive-documents','admin','POST',{batchId:'docs-http',documents:[docA]});
+    assert.equal((await again.json()).documentsInserted,0); // sha256 幂等：重复导入零新增
+    const conflict=await call('/admin/archive-documents','admin','POST',{batchId:'docs-http',documents:[{...docA,title:'被篡改的标题'}]});
+    assert.equal(conflict.status,409); // 同一校验值不同内容：整批拒绝
+    const list=await call('/archives/documents?organizationId=student-union','member');
+    assert.equal(list.status,200);
+    const listed=(await list.json()) as any[];
+    const citedDoc=listed.find((d:any)=>d.sha256===citedSha);
+    const realDoc=listed.find((d:any)=>d.sha256===realSha);
+    assert.equal(citedDoc.citedEntries,1); // archived-http-entry 引用了这个校验值
+    assert.equal((await call('/archives/documents?organizationId=student-union','outsider')).status,403);
+    const timeline=await call('/archives/archived-http-person','member');
+    assert.equal(timeline.status,200);
+    const entries=(await timeline.json()).entries as any[];
+    const linkedSource=entries.flatMap(e=>e.sources).find((s:any)=>s.sha256===citedSha);
+    assert.equal(linkedSource.documentId,citedDoc.id); // 档案来源自动携带文稿 ID，前端据此跳转
+    const read=await call(`/archives/documents/${linkedSource.documentId}`,'member');
+    assert.equal(read.status,200);
+    const detailBody=await read.json();
+    assert.equal(detailBody.title,'2024毕业晚会策划书');
+    assert.equal(detailBody.citations.length,1);
+    assert.equal(detailBody.citations[0].personName,'历史同学');
+    assert.equal((await call(`/archives/documents/${linkedSource.documentId}`,'outsider')).status,403);
+    assert.equal((await call('/archives/documents/doc-missing','member')).status,404);
+    // 原件：校验值不符被拒；一致后认证下载，逐字节一致；未上传的原件 404。
+    const wrong=await fetch(`${base}/admin/archive-documents/${realDoc.id}/original`,{method:'POST',headers:{Authorization:`Bearer ${tokens.admin}`,'Content-Type':'application/octet-stream'},body:Buffer.from('wrong-bytes')});
+    assert.equal(wrong.status,400);
+    const noOriginal=await call(`/archives/documents/${citedDoc.id}/original`,'member');
+    assert.equal(noOriginal.status,404); // 登记了文稿但原件还没上传
+    const upload=await fetch(`${base}/admin/archive-documents/${realDoc.id}/original`,{method:'POST',headers:{Authorization:`Bearer ${tokens.admin}`,'Content-Type':'application/octet-stream'},body:bytes});
+    assert.equal(upload.status,201);
+    const anonRead=await fetch(`${base}/archives/documents/${realDoc.id}/original`);
+    assert.equal(anonRead.status,401);
+    const outsiderRead=await call(`/archives/documents/${realDoc.id}/original`,'outsider');
+    assert.equal(outsiderRead.status,403);
+    const download=await fetch(`${base}/archives/documents/${realDoc.id}/original`,{headers:{Authorization:`Bearer ${tokens.member}`}});
+    assert.equal(download.status,200);
+    assert.ok(Buffer.from(await download.arrayBuffer()).equals(bytes));
+    assert.match(download.headers.get('content-disposition')!,/filename\*=UTF-8''/);
+    assert.equal(download.headers.get('cache-control'),'private, no-store');
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(r=>server.close(()=>r()));
+  }
+});
+test('archived person evaluation: teachers rate, upsert is idempotent, viewers read results', async () => {
+  assert.ok(routes, 'Heritage router implementation is required');
+  const app=express();
+  app.use('/api/heritage',routes.createHeritageRouter({db,privateRoot:join(directory,'private-archive-docs'),authMiddleware,isAdmin:isPlatformAdmin}));
+  const server=app.listen(0,'127.0.0.1');
+  await new Promise<void>(r=>server.once('listening',r));
+  const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/heritage`;
+  const call=(path:string,actor?:string,method='GET',body?:unknown)=>fetch(base+path,{method,headers:{...(actor?{Authorization:`Bearer ${tokens[actor]}`}:{ }),'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+  db.prepare("INSERT INTO heritage_teachers(userId,grantedBy) VALUES ('teacher','admin')").run();
+  try {
+    // archived-http-person 已在档案名录测试中绑定 member：member 可读，outsider 不可读。
+    assert.equal((await call('/archives/archived-http-person/evaluation')).status,401);
+    assert.equal((await call('/archives/archived-http-person/evaluation','outsider')).status,404);
+    const initial=await call('/archives/archived-http-person/evaluation','member');
+    assert.equal(initial.status,200);
+    assert.deepEqual((await initial.json()).evaluations,[]);
+    const denied=await call('/archives/archived-http-person/evaluation','member','POST',{rating:'优秀'});
+    assert.equal(denied.status,403); // 非教师不能评级
+    assert.equal((await denied.json()).error,'仅指导教师可以评级');
+    const invalid=await call('/archives/archived-http-person/evaluation','teacher','POST',{rating:'合格'});
+    assert.equal(invalid.status,400);
+    const first=await call('/archives/archived-http-person/evaluation','teacher','POST',{rating:'优秀'});
+    assert.equal(first.status,200);
+    const firstBody=await first.json();
+    assert.equal(firstBody.canRate,true);
+    assert.equal(firstBody.mine.rating,'优秀');
+    assert.equal(firstBody.evaluations.length,1);
+    const again=await call('/archives/archived-http-person/evaluation','teacher','POST',{rating:'称职'});
+    assert.equal(again.status,200);
+    const againBody=await again.json();
+    assert.equal(againBody.mine.rating,'称职'); // 同一教师重复评价即覆盖
+    assert.equal(againBody.evaluations.length,1);
+    assert.equal(againBody.evaluations[0].teacherName,'teacher');
+    const viewer=await call('/archives/archived-http-person/evaluation','member');
+    assert.equal((await viewer.json()).evaluations[0].rating,'称职'); // 可读时间轴者可见结果
+    const rows=db.prepare('SELECT rating FROM heritage_archived_evaluations WHERE personId=?').all('archived-http-person') as any[];
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].rating,'称职');
+  } finally {
+    db.prepare("DELETE FROM heritage_teachers WHERE userId='teacher'").run();
+    db.prepare("DELETE FROM heritage_archived_evaluations WHERE personId='archived-http-person'").run();
+    server.closeAllConnections();
+    await new Promise<void>(r=>server.close(()=>r()));
+  }
+});
 test("test-account switching swaps real role rows and restores originals exactly", async () => {
   assert.ok(routes, "Heritage router implementation is required");
   // 专属测试账号：自然身份=教师（grantedBy=admin），无任职；名单内才可切换。

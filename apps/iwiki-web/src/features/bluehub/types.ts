@@ -162,8 +162,50 @@ export interface ArchivedEntry {
   dateLabel: string;
   evidenceKind: 'planned' | 'reported' | 'authored';
   content: string;
-  sources: Array<{ file: string; sha256: string; locator: string }>;
+  sources: Array<{ file: string; sha256: string; locator: string; documentId?: string | null }>;
   createdAt: string;
+}
+
+/** 策划案文稿：原件承载为可读文档，档案来源可一键跳转。 */
+export interface ArchiveDocSummary {
+  id: string;
+  organizationId: string;
+  departmentId: string | null;
+  title: string;
+  fileKind: 'docx' | 'doc' | 'pdf' | 'txt' | 'md' | 'other';
+  fileName: string;
+  sha256: string;
+  sizeBytes: number;
+  note: string;
+  createdAt: string;
+  citedEntries: number;
+}
+export interface ArchiveDocCitation {
+  entryId: string;
+  title: string;
+  date: string | null;
+  dateLabel: string;
+  personId: string;
+  personName: string;
+  locator: string;
+}
+export interface ArchiveDocDetail extends ArchiveDocSummary {
+  content: string;
+  citations: ArchiveDocCitation[];
+}
+
+/** 历史档案人物评级：仅教师可评，可读时间轴者可见结果。 */
+export interface ArchivedEvaluation {
+  rating: Rating;
+  comment: string;
+  teacherId: string;
+  teacherName: string | null;
+  updatedAt: string;
+}
+export interface ArchivedEvaluationState {
+  canRate: boolean;
+  mine: ArchivedEvaluation | null;
+  evaluations: ArchivedEvaluation[];
 }
 
 /** 当前登录者在本组织、本部门范围内的可见角色：仅用于界面呈现，判权以服务端为准。 */

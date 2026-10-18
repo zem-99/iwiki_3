@@ -106,6 +106,32 @@ export function initHeritageSchema(db: Database.Database) {
       removedAt TEXT
     );
     CREATE INDEX IF NOT EXISTS heritage_test_role_log_user ON heritage_test_role_log(userId,active);
+    CREATE TABLE IF NOT EXISTS heritage_archive_documents(
+      id TEXT PRIMARY KEY,
+      organizationId TEXT NOT NULL REFERENCES heritage_organizations(id),
+      departmentId TEXT REFERENCES heritage_departments(id),
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      fileKind TEXT NOT NULL CHECK(fileKind IN ('docx','doc','pdf','txt','md','other')),
+      fileName TEXT NOT NULL,
+      sha256 TEXT NOT NULL UNIQUE,
+      sizeBytes INTEGER NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      createdBy TEXT NOT NULL REFERENCES users(id),
+      createdAt TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE INDEX IF NOT EXISTS heritage_archive_documents_org ON heritage_archive_documents(organizationId,departmentId);
+    CREATE TABLE IF NOT EXISTS heritage_archived_evaluations(
+      id TEXT PRIMARY KEY,
+      personId TEXT NOT NULL REFERENCES heritage_archived_people(id),
+      teacherId TEXT NOT NULL REFERENCES users(id),
+      rating TEXT NOT NULL CHECK(rating IN ('优秀','称职','不称职')),
+      comment TEXT NOT NULL DEFAULT '',
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL,
+      UNIQUE(personId,teacherId)
+    );
     CREATE TABLE IF NOT EXISTS heritage_meta(
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL

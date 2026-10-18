@@ -107,6 +107,7 @@ const bundle = await build({
       "export { default as Atlas } from './features/bluehub/BlueHubAtlas.vue';",
       "export { default as Person } from './features/bluehub/BlueHubPerson.vue';",
       "export { default as ArchivePerson } from './features/bluehub/BlueHubArchivePerson.vue';",
+      "export { default as ArchiveDoc } from './features/bluehub/BlueHubArchiveDoc.vue';",
       "export { default as Join } from './features/bluehub/BlueHubJoin.vue';",
       "export { default as Evaluations } from './features/bluehub/BlueHubEvaluations.vue';",
       "export { useHeritageSession } from './features/bluehub/store.ts';",
@@ -166,6 +167,7 @@ const routes = [
       { path: 'organizations', name: 'bluehub-organizations', component: component.Organizations },
       { path: 'atlas/:orgId?', name: 'bluehub-atlas', component: component.Atlas },
       { path: 'archives/:personId', name: 'bluehub-archive-person', component: component.ArchivePerson },
+      { path: 'archives/documents/:docId', name: 'bluehub-archive-doc', component: component.ArchiveDoc },
       { path: 'library', name: 'bluehub-library', component: component.Library },
       { path: 'library/:recordId', name: 'bluehub-document', component: component.Document },
       { path: 'activities/:activityId', name: 'bluehub-activity', component: { render: () => null } },
@@ -391,6 +393,80 @@ test('成员足迹仅展示工作内容和日期，清除推断及未完成说�
     assert.ok(!page.host.querySelector('input,textarea,form'));
     assert.ok(!calls.some(c=>c.options.method==='POST'));
   } finally {await page.stop();}
+});
+
+test('档案来源一键跳转策划案文稿：正文、出处与认证原件下载', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  on(url => url.includes('/heritage/archives/archive-1'), () => json({
+    person:{id:'archive-1',name:'历史张同学',organizationId:'org-bluehub',departmentId:null,contextLabel:'文体部负责人'},
+    entries:[{id:'entry-1',date:null,dateLabel:'2024年秋',evidenceKind:'planned',title:'筹备计划',content:'负责海报。',sources:[{file:'文体部/院运会策划.docx',sha256:'a'.repeat(64),locator:'第2节分工表',documentId:'doc-1'}]}],
+  }));
+  on(url => url.includes('/heritage/archives/documents/doc-1/original'), () => json(
+    new Blob([new Uint8Array([1,2,3])], { type: 'application/octet-stream' }), 200,
+    { 'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent('院运会策划.docx')}` },
+  ));
+  on(url => url.includes('/heritage/archives/documents/doc-1'), () => json({
+    id:'doc-1',organizationId:'org-bluehub',departmentId:null,title:'2024院运会策划书',content:'# 流程\n\n开幕后按项目推进。',fileKind:'docx',fileName:'文体部/院运会策划.docx',sha256:'a'.repeat(64),sizeBytes:3,note:'整理自原件',createdAt:'2026-10-18T08:00:00.000Z',citedEntries:1,
+    citations:[{entryId:'entry-1',title:'筹备计划',date:null,dateLabel:'2024年秋',personId:'archive-1',personName:'历史张同学',locator:'第2节分工表'}],
+  }));
+  const page=await mount('/bluehub/archives/archive-1');
+  try {
+    await waitFor(()=>page.text().includes('历史张同学的时间轴'),'时间轴');
+    const jump=page.links().find(l=>l.text.includes('打开策划案文稿'));
+    assert.ok(jump,'有文稿跳转链接');
+    assert.match(jump.href,/\/bluehub\/archives\/documents\/doc-1$/);
+    await page.router.push(jump.href);
+    await settle();
+    await waitFor(()=>page.text().includes('2024院运会策划书'),'文稿页');
+    assert.match(page.text(),/开幕后按项目推进/);
+    assert.match(page.text(),/整理自原件/);
+    assert.match(page.text(),/见於成员时间轴/);
+    assert.ok(page.links().some(l=>l.href.includes('/bluehub/archives/archive-1')),'出处回链到成员时间轴');
+    const dl=[...page.host.querySelectorAll('button')].find(b=>b.textContent.includes('下载原文件'));
+    dl.click();
+    await waitFor(()=>calls.some(c=>c.url.includes('/archives/documents/doc-1/original') && bearer(c.options)==='Bearer isolated-front-test'),'原件认证下载');
+  } finally { await page.stop(); }
+});
+
+test('档案评级：教师右上角一键评级，成员只读查看结果', async () => {
+  const timeline = () => json({
+    person:{id:'archive-1',name:'历史张同学',organizationId:'org-bluehub',departmentId:null,contextLabel:'文体部负责人'},
+    entries:[{id:'entry-1',date:null,dateLabel:'2024年秋',evidenceKind:'planned',title:'筹备计划',content:'负责海报。',sources:[{file:'文体部/院运会策划.docx',sha256:'a'.repeat(64),locator:'第2节分工表'}]}],
+  });
+  // 教师流程：先空态，评级后回显（评价 stub 须先于时间轴注册，避免子串误匹配）。
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  on((url,opts) => url.includes('/heritage/archives/archive-1/evaluation') && opts.method === 'GET', () => json({ canRate: true, mine: null, evaluations: [] }));
+  on((url,opts) => url.includes('/heritage/archives/archive-1/evaluation') && opts.method === 'POST', (url,opts) => {
+    const { rating } = JSON.parse(opts.body);
+    const mine = { rating, comment: '', teacherId: 'u-teacher', teacherName: '林老师', updatedAt: '2026-10-18T00:00:00.000Z' };
+    return json({ canRate: true, mine, evaluations: [mine] });
+  });
+  on(url => url.includes('/heritage/archives/archive-1'), timeline);
+  const page = await mount('/bluehub/archives/archive-1');
+  try {
+    await waitFor(() => page.text().includes('历史张同学的时间轴'), '时间轴');
+    const menu = page.host.querySelector('.rate-menu');
+    assert.ok(menu, '教师看到评级入口');
+    menu.open = true; await settle();
+    assert.ok(page.button('优秀') && page.button('称职') && page.button('不称职'), '三档评级齐全');
+    page.button('称职').click();
+    await waitFor(() => page.text().includes('我的评级：称职'), '评级回显');
+    assert.match(page.text(), /教师评级/);
+    const rated = calls.find(c => c.url.includes('/evaluation') && c.options.method === 'POST');
+    assert.equal(JSON.parse(rated.options.body).rating, '称职');
+    assert.equal(bearer(rated.options), 'Bearer isolated-front-test');
+  } finally { await page.stop(); }
+  // 成员流程：只读展示教师评级，没有评级入口，也不产生 POST。
+  fresh(); bootstrapHandler(MEMBER_BOOT);
+  on((url,opts) => url.includes('/heritage/archives/archive-1/evaluation') && opts.method === 'GET', () => json({ canRate: false, mine: null, evaluations: [{ rating: '优秀', comment: '', teacherId: 'u-teacher', teacherName: '林老师', updatedAt: '2026-10-18T00:00:00.000Z' }] }));
+  on(url => url.includes('/heritage/archives/archive-1'), timeline);
+  const viewer = await mount('/bluehub/archives/archive-1');
+  try {
+    await waitFor(() => viewer.text().includes('教师评级'), '成员看到评级结果');
+    assert.match(viewer.text(), /优秀 · 林老师/);
+    assert.ok(!viewer.host.querySelector('.rate-menu'), '非教师无评级入口');
+    assert.ok(!calls.some(c => c.options.method === 'POST'), '查看评级不产生写入');
+  } finally { await viewer.stop(); }
 });
 
 test('图谱普通成员：可见简介，但无权者不出现“查看个人足迹”按钮', async () => {

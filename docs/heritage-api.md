@@ -150,6 +150,21 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 - `GET /evaluations?membershipId=...&organizationId=...` → `Array<Evaluation & {userId,organizationId,departmentId,role,memberName}>`。教师可查全部，本人仅自己的评价；负责人不会获得教师评价权限。
 - `POST /evaluations` `{membershipId,periodStart,periodEnd,rating,comment,expectedVersion?}` → Evaluation。仅服务器授予的教师角色。期间需有效且与该任职期间相交；三种评级严格校验。首次保存省略 expectedVersion，相同任职+期间已有评价则 409；编辑带当前 expectedVersion。多任职精确绑定 membershipId。
 
+## 策划案文稿与历史人物评级
+
+策划案原件承载为可读的「策划案文稿」：`heritage_archive_documents` 以原件 sha256 为主键关联，档案时间轴里引用同一校验值的来源自动带 `documentId`，前端一键跳转文稿页（正文 Markdown 呈现，附原件认证下载与出处回链）。
+
+- `GET /archives/documents?organizationId=...` → `ArchiveDocSummary[]`（含 `citedEntries` 引用计数）。门禁同档案名录：本组织成员、教师、平台管理员或本组织已绑定档案本人。
+- `GET /archives/documents/:id` → `ArchiveDocDetail & {citations}`。citations 为引用该文稿的时间轴条目 `{entryId,title,date,dateLabel,personId,personName,locator}`。
+- `GET /archives/documents/:id/original` → 原件字节。真实 Bearer 认证，`application/octet-stream`、`attachment`（UTF-8 文件名）、nosniff、CSP sandbox、`private, no-store`；原件存 `IWIKI_DATA_DIR/archive-documents/<sha256>`，目录 0700、文件 0600、拒符号链接，未上传返回 404。
+- `POST /admin/archive-documents` `{batchId,documents:[{organizationId,departmentId,title,content,fileKind,fileName,sha256,sizeBytes,note}]}` → `{documentsInserted}`，201。仅平台管理员；单批 ≤200，正文 ≤300000 字，fileKind ∈ docx/doc/pdf/txt/md/other；按 sha256 幂等（重复且一致零新增），同一校验值不同内容 409 整批回滚。
+- `POST /admin/archive-documents/:id/original` 原始二进制（≤50 MB）→ `{saved:true,sizeBytes}`，201。sha256 与 sizeBytes 必须与登记一致，以 sha256 落盘天然幂等。
+
+历史档案人物没有任职记录，评级独立于教师评价表：`heritage_archived_evaluations` 按（人物，教师）唯一，重复评价即覆盖。
+
+- `GET /archives/:id/evaluation` → `{canRate,mine,evaluations}`。可读时间轴者可见全部教师评级（含教师显示名）；`canRate` 仅服务器授予的教师为 true。
+- `POST /archives/:id/evaluation` `{rating:'优秀'|'称职'|'不称职'}` → 同上。非教师 403；评级即覆盖更新，不可代评、无评论字段（沿用档案只读原则）。
+
 ## 运维与边界
 
 新增独立 `heritage_*` 表，由路由注册幂等初始化；旧 `organization_*` 数据和 API 不变。默认结构只首次播种，后续编辑/删除不会重启复原。私有路径为 `IWIKI_DATA_DIR/heritage-uploads`，权限目录 0700、文件 0600，拒绝符号链接目录和公开上传/静态目录。

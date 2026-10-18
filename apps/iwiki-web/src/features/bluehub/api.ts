@@ -5,6 +5,9 @@ import type {
   Activity,
   ArchivedEntry,
   ArchivedPerson,
+  ArchivedEvaluationState,
+  ArchiveDocDetail,
+  ArchiveDocSummary,
   ActivityDetail,
   Application,
   Attachment,
@@ -69,6 +72,22 @@ const id = encodeURIComponent;
 export const heritageApi = {
   archivedPeople: (organizationId: string) => request<ArchivedPerson[]>(`/archives${query({ organizationId })}`),
   archivedTimeline: (personId: string) => request<{person: ArchivedPerson; entries: ArchivedEntry[]}>(`/archives/${id(personId)}`),
+  archiveEvaluation: (personId: string) => request<ArchivedEvaluationState>(`/archives/${id(personId)}/evaluation`),
+  rateArchivePerson: (personId: string, rating: Rating) =>
+    request<ArchivedEvaluationState>(`/archives/${id(personId)}/evaluation`, { method: 'POST', body: JSON.stringify({ rating }) }),
+  archiveDocuments: (organizationId: string) => request<ArchiveDocSummary[]>(`/archives/documents${query({ organizationId })}`),
+  archiveDocument: (docId: string) => request<ArchiveDocDetail>(`/archives/documents/${id(docId)}`),
+  /** 经认证 fetch 下载策划案原件；调用方负责释放 ObjectURL。 */
+  async downloadArchiveDocOriginal(docId: string): Promise<{ blob: Blob; name: string }> {
+    const response = await fetch(apiUrl(`/heritage/archives/documents/${id(docId)}/original`), { headers: authHeaders() });
+    if (response.status === 401) notifySessionExpired();
+    if (!response.ok) {
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new HeritageApiError(data.error ?? `原件下载失败 (${response.status})`, response.status);
+    }
+    const blob = await response.blob();
+    return { blob, name: heritageApi.downloadName(response.headers.get('Content-Disposition'), docId) };
+  },
   profileAccounts: (personId: string, q: string) => request<Array<{id: string; name: string}>>(`/archives/${id(personId)}/accounts${query({q})}`),
   bindProfile: (personId: string, userId: string, expectedVersion: number) => request<ArchivedPerson>(`/archives/${id(personId)}/binding`, { method: 'POST', body: JSON.stringify({userId,expectedVersion}) }),
   // ---- 登录与组织 ----
