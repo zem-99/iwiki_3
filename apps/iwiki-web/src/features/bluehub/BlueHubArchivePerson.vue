@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import ArchiveAccountBinding from './ArchiveAccountBinding.vue';
 import { heritageApi } from './api';
 import { archiveLabel, archiveContent } from './archive-display';
@@ -8,6 +8,7 @@ import { useHeritageSession } from './store';
 import type { ArchivedEntry, ArchivedPerson, ArchivedEvaluationState, Rating } from './types';
 
 const route = useRoute();
+const router = useRouter();
 const session = useHeritageSession();
 const person = ref<ArchivedPerson>();
 const entries = ref<ArchivedEntry[]>([]);
@@ -49,12 +50,21 @@ async function rate(rating: Rating) {
     ratingError.value = cause instanceof Error ? cause.message : '评级失败，请稍后重试';
   } finally { ratingBusy.value = false; }
 }
+/** 返回上级：从哪里进来就退回哪里；直达链接（无历史）时回组织图谱。 */
+function goBack() {
+  if (router.options.history.state.back) {
+    router.back();
+    return;
+  }
+  const orgId = person.value?.organizationId;
+  void router.push(orgId ? { name: 'bluehub-atlas', params: { orgId } } : { name: 'bluehub-atlas' });
+}
 watch(() => route.params.personId, load, { immediate: true });
 </script>
 
 <template>
   <div class="archive-page">
-    <RouterLink :to="{ name: 'bluehub-atlas', params: { orgId: person?.organizationId } }">← 组织图谱</RouterLink>
+    <button class="back-link" type="button" @click="goBack">← 返回上级</button>
     <div v-if="loading" class="bh-empty" role="status">正在载入历史时间轴…</div>
     <section v-else-if="error" class="bh-empty"><h1>历史档案暂时无法载入</h1><p>{{ error }}</p><button class="bh-button" @click="load">重试</button></section>
     <template v-else-if="person">
@@ -108,6 +118,8 @@ watch(() => route.params.personId, load, { immediate: true });
 
 <style scoped>
 .archive-page { display: grid; gap: 24px; max-width: 1040px; margin: auto; }
+.back-link { justify-self: start; background: none; border: 0; padding: 0; font-size: 13px; color: #65728a; cursor: pointer; }
+.back-link:hover { color: #1f335c; }
 .archive-hero { padding: 32px; position: relative; }
 .hero-rating { position: absolute; top: 26px; right: 30px; display: grid; justify-items: end; gap: 8px; max-width: 46%; }
 .rate-menu { position: relative; }

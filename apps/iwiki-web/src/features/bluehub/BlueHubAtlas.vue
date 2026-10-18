@@ -35,6 +35,8 @@ const selectedMember = ref<AtlasMember>();
 const term = ref('');
 const terms = computed(() => [...new Set(archivedPeople.value.map(p => p.termLabel).filter((x): x is string => !!x))].sort().reverse());
 function memberRole(member: AtlasMember) { return archiveLabel(member.profile?.roleTitle || member.profile?.contextLabel || ROLE_LABEL[member.role]); }
+/** 负责人判定：排序置前 + 名片高亮共用。 */
+const isLeaderMember = (member: AtlasMember) => /主席|负责人|部长|队长/.test(memberRole(member));
 function memberMatches(member: AtlasMember, keyword: string) { return `${member.name} ${memberRole(member)} ${member.profile?.termLabel || ''}`.includes(keyword); }
 function profileBound(profile: ArchivedPerson) {
   archivedPeople.value = archivedPeople.value.map(p => p.id===profile.id ? {...p,...profile} : p);
@@ -69,7 +71,7 @@ const members = computed<AtlasMember[]>(() => {
     departmentId:p.departmentId,role:'member' as const,startedAt:'',endedAt:null,
     canViewTimeline:p.canViewTimeline===true,profile:p,
     accountMembership:(detail.value?.members ?? []).find(m=>m.userId===p.linkedUserId && m.departmentId===p.departmentId),
-  }))].sort((a,b) => Number(!/主席|负责人|部长/.test(memberRole(a)))-Number(!/主席|负责人|部长/.test(memberRole(b))) || a.name.localeCompare(b.name,'zh-CN'));
+  }))].sort((a,b) => Number(isLeaderMember(b))-Number(isLeaderMember(a)) || a.name.localeCompare(b.name,'zh-CN'));
 });
 const departmentName = (departmentId: string | null) =>
   departmentId ? departments.value.find(item => item.id === departmentId)?.name ?? '原部门已删除' : '组织级';
@@ -370,13 +372,14 @@ const memberChipTitle = (member: AtlasMember) =>
                     </div>
                     <div v-if="node.memberList.length" class="member-chips" :class="{ 'leadership-chips': node.children.length }">
                       <button v-for="member in node.memberList" :key="member.id"
-                        class="member-chip" :class="{ selected: selectedMember?.id === member.id }"
+                        class="member-chip" :class="{ selected: selectedMember?.id === member.id, leader: isLeaderMember(member) }"
                         :title="memberChipTitle(member)" :aria-pressed="selectedMember?.id === member.id"
                         @click="selectedMember = member">
                         <span class="member-avatar" :style="{ background: nameColor(member.name) }">{{ member.name.slice(-2) }}</span>
-                        <span class="member-copy"><b>{{ member.name }}</b><small>{{ memberRole(member) }}</small></span>
+                        <b>{{ member.name }}</b>
                       </button>
                     </div>
+                    <p v-else class="dept-empty">暂无成员</p>
                   </section>
                 </template>
               </AtlasTreeBranch>
@@ -501,16 +504,16 @@ const memberChipTitle = (member: AtlasMember) =>
 .dept-tools button{border:1px solid var(--bh-line);background:#fff;border-radius:5px;padding:2px 5px;font-size:10px;color:var(--bh-muted);cursor:pointer}
 .dept-tools button:hover{color:var(--bh-blue);border-color:#a8bcd6}
 .dept-tools button.is-danger:hover{color:#9e3a30;border-color:#e0b3aa}
-.member-chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:8px}
-.member-chips.leadership-chips{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;max-width:660px}
-.member-chip{display:flex;align-items:center;gap:7px;border:1px solid #e2e9f3;background:#fff;border-radius:7px;padding:6px 7px;text-align:left;color:var(--bh-ink);cursor:pointer;min-width:0;box-sizing:border-box;overflow:hidden}
-.leadership-chips .member-chip{width:132px}
-.member-avatar{width:23px;height:23px;border-radius:6px;display:grid;place-items:center;color:#fff;font-size:10px;flex-shrink:0}
-.member-copy{display:grid;gap:1px;min-width:0}
-.member-copy b{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.member-copy small{line-height:1.4;color:#60728b;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.member-chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:7px}
+.member-chips.leadership-chips{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;max-width:520px}
+.member-chip{display:flex;align-items:center;gap:6px;border:1px solid #e2e9f3;background:#fff;border-radius:7px;padding:5px 8px;text-align:left;color:var(--bh-ink);cursor:pointer;min-width:0;box-sizing:border-box;overflow:hidden}
+.member-chip b{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.member-chip.leader{border-color:#c8d9f2;background:#f7faff}
+.member-chip.leader b{color:var(--branch-accent)}
+.member-avatar{width:18px;height:18px;border-radius:5px;display:grid;place-items:center;color:#fff;font-size:9px;flex-shrink:0}
 .member-chip:hover{background:#f7faff;border-color:#a2bde7}
 .member-chip.selected{border-color:var(--bh-blue);box-shadow:0 0 0 2px #2864df16;background:#f4f8ff}
+.dept-empty{margin:0;padding:11px;font-size:11px;color:#8b9cb3;text-align:center;border-top:1px dashed #e4ebf5}
 .tree-add-root{margin-top:18px;border:1px dashed #b7c8da;background:#fff;border-radius:9px;padding:10px 14px;font-size:12px;color:var(--bh-muted);cursor:pointer}
 .tree-empty{color:var(--bh-muted);font-size:14px;padding:20px}
 .graph-inspector{border:1px solid var(--bh-line);background:#fff;border-radius:16px;padding:24px 20px;position:sticky;top:20px}

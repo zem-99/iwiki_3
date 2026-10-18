@@ -101,6 +101,15 @@ function switchOrg(id: string) {
   void router.replace({ name: 'bluehub-person', params: { userId: userId.value }, query: { org: id } });
 }
 
+/** 返回上级：从哪里进来就退回哪里；直达链接（无历史）时回组织图谱。 */
+function goBack() {
+  if (router.options.history.state.back) {
+    router.back();
+    return;
+  }
+  void router.push(orgId.value ? { name: 'bluehub-atlas', params: { orgId: orgId.value } } : { name: 'bluehub-atlas' });
+}
+
 // ---- 记录编辑器：任职 + 活动强关联（PRD：工作记录必须属于某个活动） ----
 const editor = reactive({
   open: false,
@@ -391,7 +400,7 @@ async function submitEvaluation() {
 <template>
   <div class="person-page">
     <nav class="person-topbar" aria-label="页面路径">
-      <RouterLink :to="{ name: 'bluehub-atlas', params: { orgId } }">← 组织图谱</RouterLink>
+      <button class="person-back" type="button" @click="goBack">← 返回上级</button>
       <label v-if="session.state.organizations.length > 1 && (isSelf || session.state.isTeacher)" class="person-org-switch">
         <span class="bh-sr-only">切换组织时间轴</span>
         <select :value="orgId" @change="switchOrg((($event.target) as HTMLSelectElement).value)">
@@ -612,7 +621,8 @@ async function submitEvaluation() {
 
 <style scoped>
 .person-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px}
-.person-topbar a{font-size:13px;color:var(--bh-muted);text-decoration:none}
+.person-back{background:none;border:0;padding:0;font-size:13px;color:var(--bh-muted);cursor:pointer}
+.person-back:hover{color:var(--bh-ink)}
 .person-org-switch select{border:1px solid var(--bh-line);background:#fff;border-radius:7px;padding:8px 10px;font-size:12px;cursor:pointer}
 .person-hero{padding-bottom:30px;border-bottom:1px solid var(--bh-line)}
 .person-identity{display:flex;align-items:center;gap:28px}

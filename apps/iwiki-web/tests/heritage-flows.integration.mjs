@@ -747,3 +747,94 @@ test('评测记录页右上角有一键导出表格占位按钮，点击不发�
     assert.equal(calls.length, before, '占位按钮不发出任何请求');
   } finally { await page.stop(); }
 });
+
+test('评测记录按部门展示全体学生：未评价也在列，可就地评价并跳转时间轴', async () => {
+  fresh();  bootstrapHandler(TEACHER_BOOT);
+  // 只提供 org-bluehub 的花名册；其余组织拿不到花名册时整组织跳过，不影响其余展示。
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({
+    organization: ORGS[4],
+    departments: [DEPTS.find(d => d.id === 'dept-blue-tech'), { id: 'dept-blue-hr', organizationId: 'org-bluehub', parentId: null, name: '人力部', version: 1 }],
+    members: [
+      { ...mem('mem-leader', 'department_leader', 'dept-blue-tech', 'u-leader'), name: '陈部长', canViewTimeline: true },
+      { ...mem('mem-new', 'member', 'dept-blue-tech', 'u-new'), name: '新同学', canViewTimeline: true },
+      { ...mem('mem-org', 'organization_leader', null, 'u-org'), name: '王组织', canViewTimeline: true },
+    ],
+  }));
+  const evals = [{
+    id: 'eval-1', membershipId: 'mem-leader', teacherId: 'u-teacher', periodStart: '2026-09-01', periodEnd: '2026-10-01',
+    rating: '称职', comment: '部门运转稳定。', updatedAt: '2026-10-01T00:00:00.000Z', version: 1,
+    userId: 'u-leader', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', role: 'department_leader', memberName: '陈部长',
+  }];
+  const evalPosts = [];
+  on(url => url.includes('/heritage/evaluations'), (url, options) => {
+    if (options.method === 'POST') {
+      const body = JSON.parse(options.body);
+      evalPosts.push(body);
+      const created = { id: `eval-${evals.length + 1}`, membershipId: body.membershipId, teacherId: 'u-teacher', periodStart: body.periodStart, periodEnd: body.periodEnd, rating: body.rating, comment: body.comment, updatedAt: '2026-10-18T00:00:00.000Z', version: 1, userId: 'u-new', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', role: 'member', memberName: '新同学' };
+      evals.push(created);
+      return json(created, 201);
+    }
+    return url.includes('organizationId=org-bluehub') ? json(evals) : json([]);
+  });
+  const page = await mount('/bluehub/evaluations');
+  try {
+    await waitFor(() => page.text().includes('新同学'), '花名册渲染');
+    assert.ok(page.text().includes('未评价'), '未评价学生也列出');
+    assert.ok(page.text().includes('3 名学生'), '组织花名册人数');
+    const sections = [...page.host.querySelectorAll('.evals-dept h3')];
+    assert.ok(sections[0].textContent.includes('组织级'), '组织级排最前');
+    assert.deepEqual(sections.slice(1).map(h => h.textContent.trim().slice(0, 3)), ['技术部'], '按部门依次展示，无成员部门不出现');
+    assert.equal(page.host.querySelectorAll('.evals-timeline').length, 3, '每人都可跳转时间轴评价');
+    const leaderRow = [...page.host.querySelectorAll('.evals-row')].find(r => r.textContent.includes('陈部长'));
+    assert.ok(leaderRow.querySelector('.evals-rating'), '已有评价显示评级徽章');
+    assert.ok([...leaderRow.querySelectorAll('button')].find(b => b.textContent.trim() === '继续评价'), '已有评价可继续评价');
+    // 就地评价：展开表单 → 默认期间（任职起点 ~ 今天）→ 评级 + 评语 → 保存
+    const row = [...page.host.querySelectorAll('.evals-row')].find(r => r.textContent.includes('新同学'));
+    [...row.querySelectorAll('button')].find(b => b.textContent.trim() === '评价').click();
+    await nextTick();
+    const form = row.querySelector('.evals-form');
+    assert.ok(form, '就地评价表单展开');
+    const dates = [...form.querySelectorAll('input[type="date"]')];
+    assert.equal(dates[0].value, '2026-09-01', '期间开始默认任职起点');
+    assert.ok(dates[1].value, '期间结束默认今天');
+    [...form.querySelectorAll('input[type="radio"]')].find(el => el.value === '优秀').click();
+    await nextTick();
+    setInput(form.querySelector('textarea'), '纳新工作主动担当。');
+    [...row.querySelectorAll('button')].find(b => b.textContent.includes('保存评价')).click();
+    await waitFor(() => evalPosts.length === 1, '就地评价提交');
+    assert.deepEqual(
+      { membershipId: evalPosts[0].membershipId, rating: evalPosts[0].rating, periodStart: evalPosts[0].periodStart },
+      { membershipId: 'mem-new', rating: '优秀', periodStart: '2026-09-01' },
+    );
+    await waitFor(() => page.text().includes('评价已保存'), '保存反馈');
+    await waitFor(() => row.querySelector('.evals-rating')?.textContent === '优秀', '保存后徽章即时更新');
+    await waitFor(() => page.text().includes('已评价 2'), '已评价计数更新');
+  } finally { await page.stop(); }
+});
+
+test('评测记录普通成员：看到部门名单但无评价入口，仅显示自己的评价', async () => {
+  fresh();  bootstrapHandler(MEMBER_BOOT);
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({
+    organization: ORGS[4], departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'),
+    members: [
+      { ...MEMBER_BOOT.memberships[0], name: '张三', canViewTimeline: true },
+      { ...mem('mem-9', 'member', 'dept-blue-op', 'u-peer'), name: '李四', canViewTimeline: false },
+    ],
+  }));
+  // 服务端只把本人评价返回给普通成员；他人评价不得出现「未评价」这类教师视角标记。
+  on(url => url.includes('/heritage/evaluations'), (url) => {
+    if (!url.includes('organizationId=org-bluehub')) return json([]);
+    return json([{ id: 'eval-me', membershipId: 'mem-1', teacherId: 'u-teacher', periodStart: '2026-09-01', periodEnd: '2026-10-01', rating: '优秀', comment: '表现突出。', updatedAt: '2026-10-01T00:00:00.000Z', version: 1, userId: 'u-self', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', role: 'member', memberName: '张三' }]);
+  });
+  const page = await mount('/bluehub/evaluations');
+  try {
+    await waitFor(() => page.text().includes('李四'), '花名册渲染');
+    assert.equal(page.host.querySelectorAll('.evals-row').length, 2, '全体成员按部门列出');
+    assert.ok(!page.text().includes('未评价'), '成员视角没有未评价标记');
+    assert.ok(![...page.host.querySelectorAll('button')].some(b => b.textContent.trim() === '评价'), '成员无就地评价按钮');
+    assert.equal(page.host.querySelectorAll('.evals-form').length, 0, '成员无评价表单');
+    const ownRow = [...page.host.querySelectorAll('.evals-row')].find(r => r.textContent.includes('张三'));
+    assert.ok(ownRow.querySelector('.evals-rating'), '自己的评价显示评级徽章');
+    assert.equal(page.host.querySelectorAll('.evals-timeline').length, 1, '时间轴链接按 canViewTimeline 呈现');
+  } finally { await page.stop(); }
+});
