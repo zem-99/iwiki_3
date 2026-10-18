@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { HeritageApiError, heritageApi, formatDate, nameColor } from './api';
 import { useHeritageSession } from './store';
 import { ROLE_LABEL } from './types';
 import ArchiveAccountBinding from './ArchiveAccountBinding.vue';
-import type { Application, ArchivedPerson, Department, OrganizationDetail, OrganizationMember } from './types';
+import AtlasTreeBranch from './AtlasTreeBranch.vue';
+import { archiveLabel } from './archive-display';
+import type { AtlasMember, AtlasNode } from './atlas-tree';
+import type { Application, ArchivedPerson, Department, OrganizationDetail } from './types';
 
 const session = useHeritageSession();
 const route = useRoute();
@@ -28,11 +31,10 @@ const errorStatus = ref(0);
 const search = ref('');
 const archivedPeople = ref<ArchivedPerson[]>([]);
 const archiveError = ref('');
-type AtlasMember = OrganizationMember & { profile?: ArchivedPerson; accountMembership?: OrganizationMember };
 const selectedMember = ref<AtlasMember>();
 const term = ref('');
 const terms = computed(() => [...new Set(archivedPeople.value.map(p => p.termLabel).filter((x): x is string => !!x))].sort().reverse());
-function memberRole(member: AtlasMember) { return member.profile?.roleTitle || member.profile?.contextLabel || ROLE_LABEL[member.role]; }
+function memberRole(member: AtlasMember) { return archiveLabel(member.profile?.roleTitle || member.profile?.contextLabel || ROLE_LABEL[member.role]); }
 function memberMatches(member: AtlasMember, keyword: string) { return `${member.name} ${memberRole(member)} ${member.profile?.termLabel || ''}`.includes(keyword); }
 function profileBound(profile: ArchivedPerson) {
   archivedPeople.value = archivedPeople.value.map(p => p.id===profile.id ? {...p,...profile} : p);
@@ -102,24 +104,27 @@ const unassignedMembers = computed(() => {
 });
 
 const collapsedIds = ref<string[]>([]);
-interface TreeRow { department: Department; depth: number; memberList: AtlasMember[]; hasChildren: boolean }
-const rows = computed<TreeRow[]>(() => {
+const treeViewport = ref<HTMLElement>();
+const treeNodes = computed<AtlasNode[]>(() => {
   const keyword = search.value.trim();
-  const list: TreeRow[] = [];
-  const subtreeHit = (department: Department): boolean => {
-    const own = [department.name, ...deptMembers(department.id).map(item => `${item.name} ${memberRole(item)} ${item.profile?.termLabel || ""}`)].join(' ');
-    if (keyword && own.includes(keyword)) return true;
-    return childrenOf(department.id).some(subtreeHit);
+  const buildNode = (department: Department): AtlasNode | undefined => {
+    const memberList = deptMembers(department.id);
+    const children = childrenOf(department.id).map(buildNode).filter((node): node is AtlasNode => !!node);
+    if (keyword && !department.name.includes(keyword) && !memberList.length && !children.length) return;
+    return { id: department.id, name: department.name, department, memberList, children,
+      expanded: !!keyword || !collapsedIds.value.includes(department.id) };
   };
-  const walk = (department: Department, depth: number) => {
-    if (keyword && !subtreeHit(department)) return;
-    list.push({ department, depth, memberList: deptMembers(department.id), hasChildren: childrenOf(department.id).length > 0 });
-    if (!collapsedIds.value.includes(department.id)) {
-      for (const child of childrenOf(department.id)) walk(child, depth + 1);
-    }
-  };
-  for (const root of rootDepartments.value) walk(root, 0);
-  return list;
+  const nodes = rootDepartments.value.map(buildNode).filter((node): node is AtlasNode => !!node);
+  if (unassignedMembers.value.length) nodes.push({
+    id: 'organization-members', name: departments.value.length ? '组织及协作成员' : '组织成员',
+    memberList: unassignedMembers.value, children: [], expanded: true,
+  });
+  return nodes;
+});
+watch(treeNodes, async () => {
+  await nextTick();
+  const viewport = treeViewport.value;
+  if (viewport) viewport.scrollLeft = Math.max(0, (viewport.scrollWidth - viewport.clientWidth) / 2);
 });
 
 function toggleCollapse(departmentId: string) {
@@ -298,16 +303,15 @@ async function submitDialog() {
 }
 
 const memberChipTitle = (member: AtlasMember) =>
-  `${member.name} · ${memberRole(member)} · ${departmentName(member.departmentId)} · ${member.profile?.termLabel || ""}`;
+  `${member.name} · ${memberRole(member)} · ${departmentName(member.departmentId)} · ${archiveLabel(member.profile?.termLabel) || ""}`;
 </script>
 
 <template>
   <div class="atlas-page">
     <header class="atlas-heading">
       <div>
-        <p class="bh-eyebrow">Organization Atlas</p>
         <h1 class="bh-heading">组织图谱</h1>
-        <p class="bh-lead">{{ detail?.organization.description || '五个学生组织平级并列：查看架构、认识成员、了解传承脉络。' }}</p>
+        <p v-if="detail?.organization.description" class="bh-lead">{{ detail.organization.description }}</p>
       </div>
       <button v-if="canEditOrg" class="bh-button" @click="openDialog('org-desc')">编辑组织介绍</button>
     </header>
@@ -334,77 +338,61 @@ const memberChipTitle = (member: AtlasMember) =>
           <span aria-hidden="true">⌕</span>
           <input v-model="search" type="search" aria-label="搜索成员或部门" placeholder="搜索成员或部门">
         </label>
-        <label v-if="terms.length" class="term-filter">任期<select v-model="term" aria-label="筛选任期" @change="selectedMember=undefined"><option value="">全部任期</option><option v-for="value in terms" :key="value" :value="value">{{ value }}</option></select></label>
+        <label v-if="terms.length" class="term-filter">任期<select v-model="term" aria-label="筛选任期" @change="selectedMember=undefined"><option value="">全部任期</option><!-- 筛选值保留原文以匹配数据，展示文字经过清洗。 -->
+<option v-for="value in terms" :key="value" :value="value">{{ archiveLabel(value) }}</option></select></label>
         <div class="graph-legend"><i></i>{{ members.length }} 位成员 · {{ departments.length }} 个部门</div>
       </div>
 
-      <div class="atlas-layout">
+      <div class="atlas-layout" :class="{ 'has-selection': selectedMember }">
         <section class="graph-frame" aria-label="组织架构树">
-          <div class="graph-caption"><span class="live-dot"></span>{{ detail.organization.name }}<small>点击成员查看简介与足迹入口</small></div>
-          <div class="tree-scroll">
-            <div class="tree-root">
-              <span class="tree-root-mark">传<br>承</span>
-              <strong>{{ detail.organization.name }}</strong>
-              <small>{{ members.length }} 名成员</small>
-            </div>
-            <p v-if="!rows.length && !unassignedMembers.length" class="tree-empty">
-              {{ search ? '没有匹配的成员或部门。' : '这个组织还没有部门结构。' }}
-            </p>
-            <ul class="tree-list" role="tree">
-              <li
-                v-for="row in rows" :key="row.department.id"
-                class="tree-row" :style="{ '--depth': row.depth }"
-                role="treeitem" :aria-expanded="row.hasChildren ? !collapsedIds.includes(row.department.id) : undefined"
-              >
-                <div class="dept-line">
-                  <button v-if="row.hasChildren" class="tree-caret" :aria-label="`${row.department.name} 折叠/展开`" @click="toggleCollapse(row.department.id)">{{ collapsedIds.includes(row.department.id) ? '▸' : '▾' }}</button>
-                  <span v-else class="tree-caret is-leaf" aria-hidden="true"></span>
-                  <span class="department-dot" aria-hidden="true"></span>
-                  <strong>{{ row.department.name }}</strong>
-                  <small class="dept-count">{{ row.memberList.length ? `${row.memberList.length} 人` : '' }}</small>
-                  <span v-if="canEditOrg || canRenameDept(row.department)" class="dept-tools">
-                    <button v-if="canAddChild(row.department)" :aria-label="`在 ${row.department.name} 下新增子部门`" @click="openDialog('add-child', row.department)">＋子部门</button>
-                    <button v-if="canRenameDept(row.department)" :aria-label="`重命名 ${row.department.name}`" @click="openDialog('rename', row.department)">改名</button>
-                    <button v-if="canMoveDept()" :aria-label="`移动 ${row.department.name}`" @click="openDialog('move', row.department)">移动</button>
-                    <button v-if="canDeleteDept(row.department)" class="is-danger" :aria-label="`删除 ${row.department.name}`" @click="openDialog('delete', row.department)">删除</button>
-                  </span>
-                </div>
-                <div v-if="row.memberList.length" class="member-chips">
-                  <button
-                    v-for="member in row.memberList" :key="member.id"
-                    class="member-chip" :class="{ selected: selectedMember?.id === member.id }"
-                    :title="memberChipTitle(member)" :aria-pressed="selectedMember?.id === member.id"
-                    @click="selectedMember = member"
-                  >
-                    <span :style="{ background: nameColor(member.name) }">{{ member.name.slice(-2) }}</span>
-                    <b>{{ member.name }}</b>
-                    <small>{{ memberRole(member) }}</small><small v-if="member.profile?.termLabel" class="member-term">{{ member.profile.termLabel }}</small><em v-if="member.profile && !member.profile.linkedUserId" class="pending-account">待绑定账号</em>
-                  </button>
-                </div>
-              </li>
-            </ul>
-            <div v-if="unassignedMembers.length" class="tree-row unassigned">
-              <div class="dept-line"><span class="tree-caret is-leaf" aria-hidden="true"></span><span class="department-dot" aria-hidden="true"></span><strong>组织及协作成员</strong><small class="dept-count">{{ unassignedMembers.length }} 人</small></div>
-              <div class="member-chips">
-                <button
-                  v-for="member in unassignedMembers" :key="member.id"
-                  class="member-chip" :class="{ selected: selectedMember?.id === member.id }"
-                  :title="memberChipTitle(member)" @click="selectedMember = member"
-                ><span :style="{ background: nameColor(member.name) }">{{ member.name.slice(-2) }}</span><b>{{ member.name }}</b><small>{{ memberRole(member) }}</small><small v-if="member.profile?.termLabel" class="member-term">{{ member.profile.termLabel }}</small><em v-if="member.profile && !member.profile.linkedUserId" class="pending-account">待绑定账号</em></button>
+
+          <div ref="treeViewport" class="tree-scroll" tabindex="0" aria-label="组织树形图，可横向滚动">
+            <div class="tree-canvas">
+              <div class="tree-root">
+                <span class="tree-root-mark" aria-hidden="true">组</span>
+                <div><strong>{{ detail.organization.name }}</strong><small>{{ members.length }} 名成员</small></div>
               </div>
+              <p v-if="!treeNodes.length" class="tree-empty">{{ search ? '没有匹配的成员或部门。' : '暂无成员和部门。' }}</p>
+              <AtlasTreeBranch v-else :nodes="treeNodes">
+                <template #default="{ node }">
+                  <section class="department-card">
+                    <div class="dept-line">
+                      <button v-if="node.children.length" class="tree-caret" :aria-label="node.name + ' 折叠/展开'" @click="toggleCollapse(node.id)">{{ node.expanded ? '−' : '+' }}</button>
+                      <span v-else class="department-dot" aria-hidden="true"></span>
+                      <strong>{{ node.name }}</strong>
+                      <span v-if="node.memberList.length" class="dept-count">{{ node.memberList.length }}</span>
+                    </div>
+                    <div v-if="node.department && (canEditOrg || canRenameDept(node.department))" class="dept-tools">
+                      <button v-if="canAddChild(node.department)" :aria-label="'在 ' + node.name + ' 下新增子部门'" @click="openDialog('add-child', node.department)">＋子部门</button>
+                      <button v-if="canRenameDept(node.department)" :aria-label="'重命名 ' + node.name" @click="openDialog('rename', node.department)">改名</button>
+                      <button v-if="canMoveDept()" :aria-label="'移动 ' + node.name" @click="openDialog('move', node.department)">移动</button>
+                      <button v-if="canDeleteDept(node.department)" class="is-danger" :aria-label="'删除 ' + node.name" @click="openDialog('delete', node.department)">删除</button>
+                    </div>
+                    <div v-if="node.memberList.length" class="member-chips" :class="{ 'leadership-chips': node.children.length }">
+                      <button v-for="member in node.memberList" :key="member.id"
+                        class="member-chip" :class="{ selected: selectedMember?.id === member.id }"
+                        :title="memberChipTitle(member)" :aria-pressed="selectedMember?.id === member.id"
+                        @click="selectedMember = member">
+                        <span class="member-avatar" :style="{ background: nameColor(member.name) }">{{ member.name.slice(-2) }}</span>
+                        <span class="member-copy"><b>{{ member.name }}</b><small>{{ memberRole(member) }}</small></span>
+                      </button>
+                    </div>
+                  </section>
+                </template>
+              </AtlasTreeBranch>
             </div>
             <button v-if="isOrgLeader" class="tree-add-root" @click="openDialog('add-root')">＋ 新增根部门</button>
           </div>
         </section>
 
-        <aside class="graph-inspector" aria-live="polite">
+        <aside v-if="selectedMember" class="graph-inspector" aria-live="polite">
           <template v-if="selectedMember">
             <div class="inspector-avatar" :style="{ background: nameColor(selectedMember.name) }">{{ selectedMember.name.slice(-2) }}</div>
             <h2>{{ selectedMember.name }}</h2>
             <p class="inspector-role">{{ memberRole(selectedMember) }} · {{ departmentName(selectedMember.departmentId) }}</p>
             <dl class="member-meta">
               <div><dt>组织</dt><dd>{{ detail.organization.name }}</dd></div>
-              <div v-if="selectedMember.profile?.termLabel"><dt>任期</dt><dd>{{ selectedMember.profile.termLabel }}</dd></div>
+              <div v-if="selectedMember.profile?.termLabel"><dt>任期</dt><dd>{{ archiveLabel(selectedMember.profile.termLabel) }}</dd></div>
               <div v-else-if="selectedMember.startedAt"><dt>加入时间</dt><dd>{{ formatDate(selectedMember.startedAt) }}</dd></div>
               <div v-if="selectedMember.profile"><dt>账号</dt><dd>{{ selectedMember.profile.linkedUserName || '待绑定账号' }}</dd></div>
               <div v-if="selectedMember.profile"><dt>工作记录</dt><dd>{{ selectedMember.profile.recordCount || 0 }} 条</dd></div>
@@ -418,11 +406,6 @@ const memberChipTitle = (member: AtlasMember) =>
             <ArchiveAccountBinding v-if="selectedMember.profile" :person="selectedMember.profile" @bound="profileBound" />
             <p v-if="!selectedMember.canViewTimeline" class="inspector-note">普通成员仅能浏览组织共享的资料；负责人与教师可以查看这位成员的完整时间轴。</p>
           </template>
-          <div v-else class="bh-empty inspector-empty">
-            <span aria-hidden="true">↗</span>
-            <h2>从一个成员开始</h2>
-            <p>点击图中的成员，查看任职简介，并按权限进入其个人足迹。</p>
-          </div>
         </aside>
       </div>
 
@@ -448,7 +431,7 @@ const memberChipTitle = (member: AtlasMember) =>
             </div>
           </li>
         </ul>
-        <p class="inbox-note">审批通过后任职立即生效，同一事务内完成；状态过期会提示刷新。</p>
+
       </section>
     </template>
 
@@ -498,40 +481,41 @@ const memberChipTitle = (member: AtlasMember) =>
 .atlas-search:focus-within{border-color:var(--bh-blue)}
 .graph-legend{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--bh-muted);font-size:12px}
 .graph-legend i,.live-dot{width:6px;height:6px;border-radius:50%;background:var(--bh-teal);display:inline-block}
-.atlas-layout{display:grid;grid-template-columns:minmax(0,1fr) 292px;gap:20px;align-items:start}
-.graph-frame{position:relative;min-width:0;border:1px solid var(--bh-line);border-radius:16px;background:#f4f8fc;overflow:hidden}
-.graph-caption{display:flex;align-items:center;gap:9px;padding:20px 24px 0;font-size:13px;font-weight:600}
-.graph-caption small{margin-left:auto;font-size:10px;font-weight:400;color:var(--bh-muted)}
-.tree-scroll{padding:18px 20px 24px}
-.tree-root{display:inline-flex;align-items:center;gap:12px;background:#fff;border:1px solid #c6d6e7;border-radius:12px;padding:12px 16px;box-shadow:0 7px 20px #254f7410;margin-bottom:16px}
-.tree-root-mark{background:var(--bh-blue);color:#fff;border-radius:9px;width:44px;height:44px;display:grid;place-items:center;font-size:13px;line-height:1.2;font-weight:700}
+.atlas-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start}
+.atlas-layout.has-selection{grid-template-columns:minmax(0,1fr) 270px}
+.graph-frame{min-width:0;border:1px solid #dbe5f2;border-radius:16px;background:#f6f9fd;overflow:hidden}
+.tree-scroll{padding:32px 20px;overflow:auto;max-height:78vh;scrollbar-width:auto;scrollbar-color:#bdcde3 #f0f4fa}
+.tree-scroll:focus-visible{outline:3px solid #7ca4ed;outline-offset:-3px}
+.tree-canvas{width:max-content;min-width:100%;display:flex;flex-direction:column;align-items:center}
+.tree-root{display:flex;align-items:center;gap:12px;background:#fff;border:1.5px solid #9fbce8;border-radius:12px;padding:16px 24px;box-shadow:0 4px 14px #3157810b;min-width:216px;box-sizing:border-box}
+.tree-root-mark{background:var(--bh-blue);color:#fff;border-radius:9px;width:40px;height:40px;display:grid;place-items:center;font-weight:700}
 .tree-root strong{font-size:17px;display:block}
-.tree-root small{display:block;font-size:10px;color:var(--bh-muted)}
-.tree-list{list-style:none;margin:0;padding:0}
-.tree-row{position:relative;padding-left:calc(var(--depth, 0) * 26px)}
-.tree-row::before{content:'';position:absolute;left:calc(var(--depth, 0) * 26px - 14px);top:0;bottom:0;width:1px;background:#c5d5e5}
-.dept-line{display:flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--bh-line);border-radius:9px;padding:10px 12px;font-size:13px}
-.tree-caret{width:22px;height:22px;flex-shrink:0;border:0;background:transparent;color:var(--bh-muted);cursor:pointer;font-size:12px;border-radius:5px}
-.tree-caret.is-leaf{width:8px}
-.department-dot{width:7px;height:7px;border-radius:50%;background:var(--bh-blue);flex-shrink:0}
-.dept-count{color:var(--bh-muted);font-size:11px}
-.dept-tools{margin-left:auto;display:flex;gap:5px;flex-wrap:wrap}
-.dept-tools button{border:1px solid var(--bh-line);background:#f8fafc;border-radius:6px;padding:3px 8px;font-size:11px;color:var(--bh-muted);cursor:pointer}
+.tree-root small{display:block;font-size:12px;color:#65758c;margin-top:4px}
+.department-card{border:1px solid #d7e2ef;border-top:3px solid var(--branch-accent);border-radius:10px;background:#fff;overflow:hidden;box-shadow:0 3px 10px #253d6410}
+.dept-line{display:flex;align-items:center;gap:9px;padding:13px 14px;background:var(--branch-tint);font-size:14px;min-height:24px}
+.dept-line strong{flex:1}
+.tree-caret{width:22px;height:22px;flex-shrink:0;border:1px solid #b7c9e2;background:#fff;color:var(--branch-accent);cursor:pointer;font-size:16px;border-radius:5px;line-height:1}
+.department-dot{width:8px;height:8px;border-radius:50%;background:var(--branch-accent);flex-shrink:0}
+.dept-count{font-size:12px;color:var(--branch-accent);border-radius:12px;background:#fff;padding:2px 7px}
+.dept-tools{display:flex;gap:5px;flex-wrap:wrap;padding:8px}
+.dept-tools button{border:1px solid var(--bh-line);background:#fff;border-radius:5px;padding:3px 6px;font-size:11px;color:var(--bh-muted);cursor:pointer}
 .dept-tools button:hover{color:var(--bh-blue);border-color:#a8bcd6}
 .dept-tools button.is-danger:hover{color:#9e3a30;border-color:#e0b3aa}
-.member-chips{display:flex;flex-wrap:wrap;gap:9px;padding:9px 0 13px 31px}
-.member-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--bh-line);background:#fff;border-radius:9px;padding:10px 12px;min-width:155px;flex-wrap:wrap;max-width:100%;text-align:left;font-size:12px;color:var(--bh-ink);cursor:pointer}
-.member-chip span{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:9px}
-.member-chip small{flex-basis:100%;padding-left:29px;max-width:240px;line-height:1.5;color:var(--bh-muted);font-size:10px}
-.pending-account{font-size:9px;font-style:normal;color:var(--bh-muted);padding-left:29px;flex-basis:100%}
-.member-chip.selected{border-color:var(--bh-blue);box-shadow:0 0 0 3px #2864df0e}
-.tree-row.unassigned{margin-top:14px}
-.tree-add-root{margin-top:14px;border:1px dashed #b7c8da;background:#fff;border-radius:9px;padding:10px 14px;font-size:12px;color:var(--bh-muted);cursor:pointer;width:100%}
-.tree-add-root:hover{color:var(--bh-blue);border-color:var(--bh-blue)}
-.tree-empty{color:var(--bh-muted);font-size:13px;padding:10px 2px}
-.graph-inspector{border:1px solid var(--bh-line);background:#fff;border-radius:16px;padding:26px 24px;min-height:420px}
+.member-chips{display:flex;flex-direction:column;gap:8px;padding:10px}
+.member-chips.leadership-chips{flex-direction:row;flex-wrap:wrap;justify-content:center;max-width:700px}
+.member-chip{display:flex;align-items:center;gap:10px;border:1px solid #e2e9f3;background:#fff;border-radius:8px;padding:10px;text-align:left;color:var(--bh-ink);cursor:pointer;min-width:0;width:100%;box-sizing:border-box}
+.leadership-chips .member-chip{width:156px}
+.member-avatar{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:#fff;font-size:11px;flex-shrink:0}
+.member-copy{display:grid;gap:4px;min-width:0}
+.member-copy b{font-size:14px;font-weight:600}
+.member-copy small{line-height:1.5;color:#60728b;font-size:12px;overflow-wrap:anywhere}
+.member-chip:hover{background:#f7faff;border-color:#a2bde7}
+.member-chip.selected{border-color:var(--bh-blue);box-shadow:0 0 0 2px #2864df16;background:#f4f8ff}
+.tree-add-root{margin-top:18px;border:1px dashed #b7c8da;background:#fff;border-radius:9px;padding:10px 14px;font-size:12px;color:var(--bh-muted);cursor:pointer}
+.tree-empty{color:var(--bh-muted);font-size:14px;padding:20px}
+.graph-inspector{border:1px solid var(--bh-line);background:#fff;border-radius:16px;padding:24px 20px;position:sticky;top:20px}
 .inspector-avatar{width:74px;height:74px;display:grid;place-items:center;color:#fff;border-radius:20px;font-size:23px;margin:8px 0 18px}
-.graph-inspector h2{font-family:'Songti SC','STSong',serif;font-size:27px;margin:0 0 7px}
+.graph-inspector h2{font-size:26px;margin:0 0 7px}
 .inspector-role{font-size:12px;color:var(--bh-muted);margin-bottom:16px}
 .member-meta{display:grid;gap:12px;margin:0 0 23px;padding:18px 0;border-block:1px solid #eef2f6}
 .member-meta div{display:flex;font-size:11px;gap:16px;justify-content:space-between}
@@ -539,9 +523,6 @@ const memberChipTitle = (member: AtlasMember) =>
 .member-meta dd{margin:0;text-align:right;line-height:1.6}
 .inspector-note{font-size:12px;color:var(--bh-muted);line-height:1.9}
 .inspector-cta{width:100%;justify-content:space-between;font-size:12px}
-.inspector-empty{text-align:center}
-.inspector-empty span{font-size:34px;color:var(--bh-blue)}
-.inspector-empty h2{font-size:20px;font-family:inherit}
 .approval-inbox{margin-top:26px;border:1px solid var(--bh-line);background:#fff;border-radius:16px;padding:24px}
 .inbox-head{display:flex;align-items:baseline;justify-content:space-between;gap:14px;margin-bottom:16px}
 .inbox-head h2{font-size:19px}
@@ -559,8 +540,7 @@ const memberChipTitle = (member: AtlasMember) =>
 .dialog-hint.is-danger{color:#9e3a30}
 .dialog-actions{display:flex;justify-content:end;gap:10px;margin-top:4px}
 button:focus-visible,a:focus-visible{outline:3px solid #2864df77;outline-offset:3px}
-@media(max-width:1100px){.atlas-layout{grid-template-columns:minmax(0,1fr) 260px}.graph-inspector{padding:24px 20px}.graph-caption small{display:none}}
-@media(max-width:760px){.atlas-heading{align-items:start;flex-direction:column;gap:16px}.atlas-toolbar{flex-wrap:wrap;gap:10px}.atlas-search{max-width:none;min-width:180px}.graph-legend{font-size:10px}.atlas-layout{grid-template-columns:minmax(0,1fr)}.graph-inspector{min-height:0}.tree-scroll{padding:14px 12px 18px}.tree-row{padding-left:calc(var(--depth,0) * 16px)}.tree-row::before{left:calc(var(--depth,0) * 16px - 10px)}.dept-tools{margin-left:0;width:100%}.inbox-list li{align-items:start}.inbox-actions{width:100%}.inbox-actions .bh-button{flex:1}}
-.archive-directory{padding:26px;margin-top:24px}.archive-directory h2{font-size:21px}.archive-directory h2 small{font-size:12px;color:var(--bh-muted);margin-left:12px}.archive-directory>p{color:var(--bh-muted);line-height:1.8;font-size:13px}.archive-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:20px}.archive-person{display:grid;gap:8px;padding:18px;border:1px solid var(--bh-line,#dce5f3);border-radius:12px;text-decoration:none;color:inherit}.archive-person:hover{border-color:#4679df;background:#f5f8ff}.archive-person span,.archive-person small{color:var(--bh-muted);font-size:12px;line-height:1.6}
-@media(prefers-reduced-motion:reduce){.member-chip,.graph-caption{transition:none}}
+@media(max-width:1100px){.atlas-layout.has-selection{grid-template-columns:minmax(0,1fr) 240px}.graph-inspector{padding:20px 16px}}
+@media(max-width:760px){.atlas-heading{align-items:start;flex-direction:column;gap:16px}.atlas-toolbar{flex-wrap:wrap;gap:10px}.atlas-search{max-width:none;min-width:180px}.atlas-layout.has-selection{grid-template-columns:minmax(0,1fr)}.graph-inspector{position:static;min-height:0}.tree-scroll{padding:20px 16px;max-height:none}.tree-canvas{width:100%;display:block}.tree-root{width:fit-content;margin-left:0}.member-chips.leadership-chips{flex-direction:column}.leadership-chips .member-chip{width:100%}.inbox-list li{align-items:start}.inbox-actions{width:100%}.inbox-actions .bh-button{flex:1}}
+@media(prefers-reduced-motion:reduce){.member-chip{transition:none}}
 </style>

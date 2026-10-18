@@ -281,9 +281,9 @@ test('未绑定人员直接进入部门架构，点击显示岗位并进入原�
   const page = await mount('/bluehub/atlas/org-bluehub');
   try {
     await waitFor(() => page.text().includes('历史张同学'), '历史档案加载');
-    assert.match(page.text(), /待绑定账号/);
+    assert.doesNotMatch(page.text(), /推定/);
     assert.match(page.text(), /1 位成员/);
-    const chip = page.host.querySelector('.tree-row .member-chip');
+    const chip = page.host.querySelector('.atlas-branch .member-chip');
     assert.ok(chip?.textContent.includes('历史张同学'), '名字直接位于部门节点');
     chip.click(); await nextTick();
     assert.match(page.host.querySelector('.graph-inspector').textContent, /文体部负责人/);
@@ -291,11 +291,38 @@ test('未绑定人员直接进入部门架构，点击显示岗位并进入原�
     assert.ok(page.links().some(l=>l.href.includes('/archives/archive-1')), '使用既有档案，不新建时间轴');
     const search=page.host.querySelector('input[type=search]');
     setInput(search,'历史张同学'); await nextTick();
-    assert.ok(page.host.querySelector('.tree-row .member-chip'), '搜索保留父部门及人员');
+    assert.ok(page.host.querySelector('.atlas-branch .member-chip'), '搜索保留父部门及人员');
     setInput(search,'2024—2025学年'); await nextTick();
-    assert.ok(page.host.querySelector('.tree-row .member-chip'), '任期文字搜索也保留父节点');
+    assert.ok(page.host.querySelector('.atlas-branch .member-chip'), '任期文字搜索也保留父节点');
     assert.ok(!calls.some(c => c.options.method === 'POST'));
   } finally { await page.stop(); }
+});
+
+test('树形图将子部门嵌套在父部门下，支持折叠、搜索及原有结构操作', async () => {
+  fresh(); bootstrapHandler(LEADER_BOOT);
+  const departments=[
+    {id:'presidium',organizationId:'org-bluehub',parentId:null,name:'主席团',version:1},
+    {id:'tech',organizationId:'org-bluehub',parentId:'presidium',name:'技术部',version:1},
+    {id:'op',organizationId:'org-bluehub',parentId:'presidium',name:'运营部',version:1},
+    {id:'dev',organizationId:'org-bluehub',parentId:'tech',name:'开发组',version:1},
+  ];
+  on(url=>url.includes('/heritage/organizations/org-bluehub'),()=>json({organization:ORGS[4],departments,members:[{...mem('dev-member','member','dev'),name:'开发同学',canViewTimeline:true}]}));
+  on(url=>url.includes('/heritage/archives?'),()=>json([]));
+  const page=await mount('/bluehub/atlas/org-bluehub');
+  try {
+    await waitFor(()=>page.text().includes('开发同学'),'树成员');
+    const root=page.host.querySelector('[data-department-id="presidium"]');
+    assert.ok(root,'树包含主席团节点');
+    assert.ok(root.querySelector('[data-department-id="tech"] [data-department-id="dev"] .member-chip'),'真实嵌套父子节点');
+    assert.ok(root.querySelector('[data-department-id="op"]'),'同级部门并列');
+    assert.ok(page.host.querySelector('button[aria-label="重命名 技术部"]'),'保留结构管理操作');
+    page.host.querySelector('button[aria-label="主席团 折叠/展开"]').click(); await nextTick();
+    assert.ok(!root.querySelector('[data-department-id="tech"]'),'折叠隐藏整个子树');
+    setInput(page.host.querySelector('input[type=search]'),'开发同学'); await nextTick();
+    assert.ok(root.querySelector('[data-department-id="dev"] .member-chip'),'搜索自动展示匹配者及祖先');
+    page.host.querySelector('.member-chip').click(); await nextTick();
+    assert.match(page.host.querySelector('.graph-inspector').textContent,/开发同学/);
+  } finally {await page.stop();}
 });
 
 test('绑定账号保留成员节点和时间轴，已绑定任职不重复计数', async () => {
@@ -336,17 +363,18 @@ test('图谱对非成员返回 403：给出申请加入出口，不展示任何�
   } finally { await page.stop(); }
 });
 
-test('未绑定档案显示原文来源和计划标记，未知日期不伪造时间，不提供账号或评价操作', async () => {
+test('成员足迹仅展示工作内容和日期，清除推断及未完成说明，保留来源', async () => {
   fresh(); bootstrapHandler(TEACHER_BOOT);
   on(url => url.includes('/heritage/archives/archive-1'), () => json({
-    person:{id:'archive-1',name:'历史张同学',organizationId:'org-bluehub',departmentId:null,contextLabel:'署名记录'},
-    entries:[{id:'entry-1',date:null,dateLabel:'日期未注明',evidenceKind:'planned',title:'筹备计划',content:'计划负责海报，未确认完成',sources:[{file:'策划.docx',sha256:'a'.repeat(64),locator:'第2节分工表'}]}],
+    person:{id:'archive-1',name:'历史张同学',organizationId:'org-bluehub',departmentId:null,contextLabel:'文体部负责人（推定）｜2024—2025学年（任期推定）'},
+    entries:[{id:'entry-1',date:null,dateLabel:'2024年秋（推定）',evidenceKind:'planned',title:'筹备计划（推定）',content:'负责海报。\n这是策划安排，未据此确认已经执行或完成。\n\n任期判断：根据同届材料推定。',sources:[{file:'策划.docx',sha256:'a'.repeat(64),locator:'第2节分工表'}]}],
   }));
   const page=await mount('/bluehub/archives/archive-1');
   try {
     await waitFor(()=>page.text().includes('历史张同学的时间轴'),'未绑定时间轴');
-    assert.match(page.text(),/计划分工 · 待确认完成情况/);
-    assert.match(page.text(),/日期未注明/);
+    assert.doesNotMatch(page.text(),/推定|未据此|未确认|待确认|任期判断/);
+    assert.match(page.text(),/负责海报/);
+    assert.match(page.text(),/2024年秋/);
     assert.match(page.text(),/第2节分工表/);
     assert.ok(!page.host.querySelector('time'));
     assert.ok(!page.host.querySelector('input,textarea,form'));

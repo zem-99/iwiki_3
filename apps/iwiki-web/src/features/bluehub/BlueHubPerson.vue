@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { archiveLabel } from './archive-display';
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { HeritageApiError, heritageApi, formatDate, formatBytes, nameColor, tagColor } from './api';
@@ -401,7 +402,7 @@ async function submitEvaluation() {
 
     <section v-if="isSelf && session.state.linkedProfiles.length" class="bh-card" style="padding:18px;margin-bottom:20px" aria-label="已绑定的组织经历">
       <h2>已绑定的组织经历</h2>
-      <RouterLink v-for="profile in session.state.linkedProfiles" :key="profile.id" :to="{name:'bluehub-archive-person',params:{personId:profile.id}}" style="display:block;margin-top:10px">{{ profile.name }} · {{ session.organizationName(profile.organizationId) }} · {{ profile.roleTitle || profile.contextLabel }} · 查看时间轴 →</RouterLink>
+      <RouterLink v-for="profile in session.state.linkedProfiles" :key="profile.id" :to="{name:'bluehub-archive-person',params:{personId:profile.id}}" style="display:block;margin-top:10px">{{ profile.name }} · {{ session.organizationName(profile.organizationId) }} · {{ archiveLabel(profile.roleTitle || profile.contextLabel) }} · 查看时间轴 →</RouterLink>
     </section>
 
     <div v-if="loading" class="bh-empty" role="status"><h2>正在载入时间轴…</h2></div>

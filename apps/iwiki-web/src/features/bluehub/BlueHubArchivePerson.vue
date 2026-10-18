@@ -3,6 +3,7 @@ import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import ArchiveAccountBinding from './ArchiveAccountBinding.vue';
 import { heritageApi } from './api';
+import { archiveLabel, archiveContent } from './archive-display';
 import { useHeritageSession } from './store';
 import type { ArchivedEntry, ArchivedPerson } from './types';
 
@@ -12,7 +13,6 @@ const person = ref<ArchivedPerson>();
 const entries = ref<ArchivedEntry[]>([]);
 const error = ref('');
 const loading = ref(false);
-const labels = { planned: '计划分工 · 待确认完成情况', reported: '文件记载', authored: '署名成果' };
 let requestId = 0;
 async function load() {
   const current = ++requestId;
@@ -36,17 +36,15 @@ watch(() => route.params.personId, load, { immediate: true });
       <header class="archive-hero bh-card">
         <p class="bh-eyebrow">成员档案 · {{ person.linkedUserId ? '已绑定账号' : '待绑定账号' }}</p>
         <h1 class="bh-heading">{{ person.name }}的时间轴</h1>
-        <p>{{ session.organizationName(person.organizationId) }} · {{ person.contextLabel }}</p>
-        <p class="bh-lead">岗位、任期与工作记录依据组织资料整理，共 {{ entries.length }} 条，推定部分已标注。</p>
+        <p>{{ session.organizationName(person.organizationId) }} · {{ archiveLabel(person.contextLabel) }}</p>
         <small v-if="person.linkedUserId">已连接账号：{{ person.linkedUserName }}</small>
-        <small v-else>账号待绑定，成员岗位与时间轴已保留。</small>
         <ArchiveAccountBinding :person="person" @bound="person={...person,...$event}; session.loadSession()" />
       </header>
       <section class="archive-timeline" aria-label="历史时间轴">
         <article v-for="entry in entries" :key="entry.id" class="archive-entry bh-card">
-          <div class="archive-entry-meta"><time v-if="entry.date" :datetime="entry.date">{{ entry.dateLabel }}</time><span v-else>{{ entry.dateLabel }}</span><span>{{ labels[entry.evidenceKind] }}</span></div>
-          <h2>{{ entry.title }}</h2>
-          <p class="archive-entry-content">{{ entry.content }}</p>
+          <div class="archive-entry-meta"><time v-if="entry.date" :datetime="entry.date">{{ archiveLabel(entry.dateLabel) }}</time><span v-else>{{ archiveLabel(entry.dateLabel) }}</span></div>
+          <h2>{{ archiveLabel(entry.title) }}</h2>
+          <p class="archive-entry-content">{{ archiveContent(entry.content) }}</p>
           <details><summary>查看文件来源（{{ entry.sources.length }}）</summary><ul><li v-for="source in entry.sources" :key="source.sha256 + source.locator"><strong>{{ source.file }}</strong><p>{{ source.locator }}</p></li></ul></details>
         </article>
       </section>
