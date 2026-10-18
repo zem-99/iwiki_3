@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { archiveLabel } from './archive-display';
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { HeritageApiError, heritageApi, formatDate, formatBytes, nameColor, tagColor } from './api';
 import { useHeritageSession } from './store';
@@ -130,6 +130,18 @@ const editor = reactive({
   aiSource: '' as '' | 'ai' | 'original',
   aiContext: '',
 });
+const editorDialog = ref<HTMLDialogElement>();
+watch(() => editor.open, open => {
+  const dialog = editorDialog.value;
+  if (!dialog) return;
+  if (open && editor.open && !dialog.open) {
+    dialog.showModal();
+    const form = dialog.querySelector('form');
+    if (form) form.scrollTop = 0;
+  } else if (!editor.open && dialog.open) dialog.close();
+}, { flush: 'post' });
+watch([orgId, userId], () => { editor.open = false; });
+onBeforeUnmount(() => { editorDialog.value?.close(); });
 const editingRecord = computed(() => timeline.value.find(item => item.id === editor.recordId));
 /** 编辑时任职与活动不可换绑（服务端约束），下拉禁用。 */
 const editorActivities = computed(() => {
@@ -553,9 +565,13 @@ async function submitEvaluation() {
       </section>
     </template>
 
-    <dialog :open="editor.open" aria-label="编辑工作记录">
+    <dialog ref="editorDialog" class="record-dialog" aria-modal="true" aria-labelledby="record-editor-heading"
+      @cancel.prevent="closeEditor" @close="editor.open = false">
       <form v-if="editor.open" class="editor-form" @submit.prevent="submitEditor">
-        <h2>{{ editor.recordId ? '编辑记录' : '记录一段工作' }}</h2>
+        <header class="editor-heading">
+          <h2 id="record-editor-heading" tabindex="-1" autofocus>{{ editor.recordId ? '编辑记录' : '记录一段工作' }}</h2>
+          <button type="button" class="editor-close" aria-label="关闭足迹表单" :disabled="editor.busy" @click="closeEditor">×</button>
+        </header>
         <p class="editor-hint">记录必须归属于你的一个任职与一个已有活动；可见范围决定它出现在书房、组织内还是仅自己可见。</p>
         <div class="editor-grid">
           <label class="bh-field">
@@ -686,7 +702,14 @@ async function submitEvaluation() {
 .history-entry h3,.history-entry h4{font-size:14px;margin:0 0 8px}
 .history-entry h3 span{font-size:10px;font-weight:400;color:var(--bh-muted);margin-left:12px}
 .history-entry p{font-size:12px;line-height:1.9;color:#506274;margin:0}
-.editor-form{display:grid;gap:14px;min-width:min(560px,86vw);max-width:640px;max-height:82vh;overflow:auto;padding:10px}
+.record-dialog{position:fixed;inset:0;margin:auto;width:min(700px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);padding:0;overflow:hidden}
+.record-dialog::backdrop{background:#142b4060;backdrop-filter:blur(3px)}
+.editor-form{display:grid;gap:18px;min-width:0;max-width:none;max-height:min(88dvh,900px);overflow-y:auto;overscroll-behavior:contain;padding:0 24px;scrollbar-gutter:stable}
+.editor-heading{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:16px;background:#fff;margin:0 -24px;padding:20px 24px;border-bottom:1px solid var(--bh-line)}
+.editor-close{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:8px;background:#f0f4fa;font-size:24px;line-height:1;flex-shrink:0}
+.editor-close:hover{background:#e4ecf7}
+.editor-form .dialog-actions{position:sticky;bottom:0;z-index:2;background:#fff;margin:0 -24px;padding:16px 24px;border-top:1px solid var(--bh-line)}
+:global(body:has(.record-dialog[open])){overflow:hidden}
 .editor-form h2{font-size:19px;margin:0}
 .editor-hint{font-size:12px;color:var(--bh-muted);line-height:1.8}
 .editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -702,5 +725,6 @@ async function submitEvaluation() {
 button:focus-visible,a:focus-visible{outline:3px solid #2864df77;outline-offset:3px}
 @media(max-width:900px){.person-workspace.has-evaluation{grid-template-columns:1fr}.teacher-panel{position:static}.person-numbers{grid-template-columns:repeat(2,1fr);row-gap:16px}.person-numbers div:first-child{border-left:0;padding-left:0}.person-identity{gap:18px}.person-portrait{width:80px;height:96px}.person-portrait span{font-size:26px}.person-name{font-size:27px}.person-actions{margin-left:0}}
 @media(max-width:600px){.timeline-item{grid-template-columns:52px minmax(0,1fr)}.timeline-date strong{font-size:13px}.timeline-date::after{right:8px}.timeline-date i{right:4px;width:6px;height:6px}.timeline-content{padding:16px}.record-fields{grid-template-columns:1fr}.editor-grid{grid-template-columns:1fr}.visibility-tabs{width:100%}.person-actions .bh-button{flex:1}}
+@media(max-width:600px){.record-dialog{width:calc(100vw - 20px);max-width:calc(100vw - 20px);max-height:calc(100dvh - 20px)}.editor-form{max-height:calc(100dvh - 24px);padding-inline:16px}.editor-heading{margin-inline:-16px;padding:14px 16px}.editor-form .dialog-actions{margin-inline:-16px;padding:12px 16px}.editor-form .dialog-actions .bh-button{flex:1}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
