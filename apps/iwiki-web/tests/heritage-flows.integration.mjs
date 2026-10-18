@@ -530,6 +530,39 @@ test('组织负责人：结构维护工具与审批台，通过申请走决策�
   } finally { await page.stop(); }
 });
 
+test('新增与编辑足迹使用居中模态框，取消、Esc、保存和离开页面均关闭', async () => {
+  fresh(); bootstrapHandler(MEMBER_BOOT);
+  const record={tags:[],id:'modal-rec',userId:'u-self',membershipId:'mem-1',activityId:'act-1',organizationId:'org-bluehub',departmentId:'dept-blue-tech',title:'已有足迹',content:'已有正文',reflection:'',visibility:'private',createdAt:'2026-10-18T00:00:00Z',updatedAt:'2026-10-18T00:00:00Z',version:1,authorName:'张三',activityTitle:'活动',canManage:true,files:[]};
+  on(url=>url.includes('/heritage/members/u-self/timeline'),()=>json([record]));
+  on(url=>url.includes('/heritage/organizations/org-bluehub'),()=>json({organization:ORGS[4],departments:DEPTS,members:[{...MEMBER_BOOT.memberships[0],name:'张三',canViewTimeline:true}]}));
+  on(url=>url.includes('/heritage/activities'),()=>json([{id:'act-1',organizationId:'org-bluehub',departmentId:null,title:'活动',date:'2026-10-18'}]));
+  let modalCalls=0;
+  const prototype=dom.HTMLDialogElement.prototype, original=prototype.showModal;
+  prototype.showModal=function(){modalCalls++; return original.call(this);};
+  const page=await mount('/bluehub/people/u-self?org=org-bluehub');
+  try {
+    await waitFor(()=>page.button('＋ 记录一段工作'),'足迹入口');
+    page.button('＋ 记录一段工作').click();
+    await waitFor(()=>page.host.querySelector('dialog[open]'),'打开表单');
+    const dialog=page.host.querySelector('dialog');
+    assert.equal(modalCalls,1,'通过showModal进入浏览器顶层，不使用内联open');
+    assert.equal(dialog.getAttribute('aria-modal'),'true');
+    assert.equal(dialog.getAttribute('aria-labelledby'),'record-editor-heading');
+    page.button('取消').click(); await settle();
+    assert.ok(!dialog.open,'取消关闭原生弹窗');
+    page.button('＋ 记录一段工作').click(); await settle();
+    const cancel=new dom.Event('cancel',{cancelable:true});
+    dialog.dispatchEvent(cancel); await settle();
+    assert.ok(!dialog.open,'Esc同步关闭界面状态');
+    page.host.querySelector('.timeline-title').click(); await settle();
+    page.button('编辑').click(); await settle();
+    assert.ok(dialog.open && dialog.textContent.includes('编辑记录'),'已有足迹也走模态框');
+    assert.equal(dialog.querySelector('input[maxlength="200"]').value,'已有足迹');
+    await page.router.push('/bluehub/organizations'); await settle();
+    assert.ok(!dialog.open,'离开页面清除顶层弹窗');
+  } finally {prototype.showModal=original;await page.stop();}
+});
+
 test('个人时间轴：三档可见性、任职×活动强关联、撤回为私密', async () => {
   fresh();  bootstrapHandler(MEMBER_BOOT);
   const recPublic = {
