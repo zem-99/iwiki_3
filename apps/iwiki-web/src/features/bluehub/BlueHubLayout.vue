@@ -4,6 +4,9 @@ import { useRoute } from 'vue-router';
 import { currentSemester } from './api';
 import { useHeritageSession } from './store';
 import BlueHubIcon from './BlueHubIcon.vue';
+import ModuleReturnBar from '@/components/ModuleReturnBar.vue';
+import '@/styles/course-topic.css';
+import '@/styles/topic-navigation.css';
 import './bluehub.css';
 
 const session = useHeritageSession();
@@ -73,7 +76,7 @@ onMounted(() => {
   <div class="bh-app">
     <a class="bh-skip" href="#bh-main">跳到主要内容</a>
     <header class="bh-header">
-      <RouterLink class="bh-brand" to="/bluehub" aria-label="iWiki 学生组织传承库首页"><span class="bh-brand-mark"><i/><i/><i/><i/></span><span><strong>传承库</strong><small>iWiki · 学生组织传承库</small></span></RouterLink>
+      <span class="bh-module-title">学生组织传承库</span>
       <div class="bh-session">
         <span class="bh-semester"><i/>{{ currentSemester() }}</span>
         <label v-if="session.state.memberships.length || session.state.isTeacher" class="bh-org">
@@ -84,13 +87,19 @@ onMounted(() => {
         </label>
         <span class="bh-avatar bh-avatar--small">{{ session.state.user.name.slice(-2, -1) || '同' }}</span>
         <span class="bh-identity"><strong>{{ session.state.user.name }}</strong><small>{{ roleLabel }}</small></span>
-        <RouterLink class="bh-exit" to="/home">返回 iWiki <BlueHubIcon name="arrow" :size="15"/></RouterLink>
       </div>
     </header>
+    <ModuleReturnBar />
     <div class="bh-shell">
-      <nav class="bh-rail" aria-label="传承库导航">
-        <RouterLink v-for="link in links" :key="link.name" :to="linkTo(link)" :class="{ 'is-active': activeFor(link) }" :aria-current="activeFor(link) ? 'page' : undefined"><BlueHubIcon :name="link.icon" :size="17"/><span>{{ link.label }}</span></RouterLink>
-      </nav>
+      <aside class="bh-sidebar" aria-label="学生组织传承库">
+        <div class="topic-navigation__heading">
+          <span class="topic-navigation__icon"><BlueHubIcon name="people" :size="18" /></span>
+          <div><strong>学生组织传承库</strong><small>软件工程学院</small></div>
+        </div>
+        <nav class="bh-rail" aria-label="传承库导航">
+          <RouterLink v-for="link in links" :key="link.name" :to="linkTo(link)" :class="{ 'is-active': activeFor(link) }" :aria-current="activeFor(link) ? 'page' : undefined"><BlueHubIcon :name="link.icon" :size="17"/><span>{{ link.label }}</span></RouterLink>
+        </nav>
+      </aside>
       <main id="bh-main" ref="main" tabindex="-1" class="bh-main">
         <div v-if="session.state.loading && !session.state.loaded" class="bh-empty" role="status"><h2>正在载入传承库…</h2><p>正在确认你的组织身份与权限。</p></div>
         <p v-else-if="session.state.error && !session.state.loaded" class="bh-error" role="alert">{{ session.state.error }} <button class="bh-button is-soft" @click="session.loadSession()">重试</button></p>
