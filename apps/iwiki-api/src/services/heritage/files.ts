@@ -59,39 +59,42 @@ export class HeritageFiles {
       fail(400, "请选择非空文件");
     if (bytes.length > MAX_UPLOAD) fail(413, "单个附件不能超过 20 MB");
     this.checkRoot();
-    const quota = this.access.db
-      .prepare(
-        "SELECT count(*) AS count,COALESCE(sum(sizeBytes),0) AS bytes FROM heritage_files WHERE recordId=?",
-      )
-      .get(recordId) as any;
-    if (quota.count >= 50 || quota.bytes + bytes.length > 200 * 1024 * 1024)
-      fail(413, "每份文档最多 50 个附件、总计 200 MB");
     const fileId = id(),
       path = join(this.root, fileId);
-    const fd = openSync(
-      path,
-      constants.O_CREAT |
-        constants.O_EXCL |
-        constants.O_WRONLY |
-        constants.O_NOFOLLOW,
-      0o600,
-    );
-    try {
-      writeFileSync(fd, bytes);
-    } catch (e) {
-      unlinkSync(path);
-      throw e;
-    } finally {
-      closeSync(fd);
-    }
-    try {
-      this.access.db
-        .prepare("INSERT INTO heritage_files VALUES (?,?,?,?,?)")
-        .run(fileId, recordId, name, bytes.length, now());
-    } catch (e) {
-      unlinkSync(path);
-      throw e;
-    }
+    // 配额检查与登记写入同一事务：并发上传不能再轻微突破 50 个/200MB。
+    this.access.db.transaction(() => {
+      const quota = this.access.db
+        .prepare(
+          "SELECT count(*) AS count,COALESCE(sum(sizeBytes),0) AS bytes FROM heritage_files WHERE recordId=?",
+        )
+        .get(recordId) as any;
+      if (quota.count >= 50 || quota.bytes + bytes.length > 200 * 1024 * 1024)
+        fail(413, "每份文档最多 50 个附件、总计 200 MB");
+      const fd = openSync(
+        path,
+        constants.O_CREAT |
+          constants.O_EXCL |
+          constants.O_WRONLY |
+          constants.O_NOFOLLOW,
+        0o600,
+      );
+      try {
+        writeFileSync(fd, bytes);
+      } catch (e) {
+        unlinkSync(path);
+        throw e;
+      } finally {
+        closeSync(fd);
+      }
+      try {
+        this.access.db
+          .prepare("INSERT INTO heritage_files VALUES (?,?,?,?,?)")
+          .run(fileId, recordId, name, bytes.length, now());
+      } catch (e) {
+        unlinkSync(path);
+        throw e;
+      }
+    })();
     return this.access.db
       .prepare("SELECT * FROM heritage_files WHERE id=?")
       .get(fileId);

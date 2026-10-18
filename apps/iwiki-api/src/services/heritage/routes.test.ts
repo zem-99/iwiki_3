@@ -266,6 +266,33 @@ test("real sessions, scoped approvals, document privacy and durable organization
         ).status,
         409,
       );
+      // 改名不移动：省略 parentId 必须保持原层级（回归：此前省略会被解释成移到根级）。
+      const renamedChild = await json(`/departments/${child.id}`, "leader", "PUT", {
+        name: "小组改名",
+        expectedVersion: 1,
+      });
+      assert.equal(renamedChild.name, "小组改名");
+      assert.equal(renamedChild.parentId, dep.id);
+      // 部门负责人给自己（非根）部门改名同样只改名、不动层级、不再 403。
+      const subgroup = await json("/departments", "dept", "POST", {
+        organizationId: org,
+        name: "宣传组",
+        parentId: dep.id,
+      });
+      const subApp = await apply("dept", subgroup.id, "department_leader");
+      const subApproved = await json(
+        `/applications/${subApp.id}/decision`,
+        "leader",
+        "POST",
+        { decision: "approved", expectedVersion: subApp.version },
+      );
+      assert.equal(subApproved.status, "approved");
+      const renamedSub = await json(`/departments/${subgroup.id}`, "dept", "PUT", {
+        name: "宣传组改名",
+        expectedVersion: 1,
+      });
+      assert.equal(renamedSub.name, "宣传组改名");
+      assert.equal(renamedSub.parentId, dep.id);
     });
     const activity = await json("/activities", "dept", "POST", {
       organizationId: org,

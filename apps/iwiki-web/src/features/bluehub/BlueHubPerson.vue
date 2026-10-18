@@ -232,7 +232,18 @@ async function submitEditor() {
         tags: editor.tags,
         expectedVersion: record?.version ?? 0,
       });
-      notice.value = '记录已更新。';
+      // 编辑态允许补传附件：与新建一致，失败的附件如实报告数量。
+      let failed = 0;
+      for (const file of editor.files) {
+        try {
+          await heritageApi.uploadFile(editor.recordId, file);
+        } catch {
+          failed += 1;
+        }
+      }
+      notice.value = failed
+        ? `记录已更新；${failed} 个附件上传失败，可稍后重试。`
+        : '记录已更新' + (editor.files.length ? `，${editor.files.length} 个附件已上传。` : '。');
     } else {
       const created = await heritageApi.createRecord({
         membershipId: editor.membershipId,
@@ -579,11 +590,10 @@ async function submitEvaluation() {
             <input v-model="editor.tagDraft" class="bh-input tag-input" maxlength="30" placeholder="输入后按回车添加" @keydown="onTagKeydown" @blur="addTag">
           </div>
         </div>
-        <label v-if="!editor.recordId" class="bh-field">
-          附件（单个不超过 20 MB，共 50 个 / 200 MB）
+        <label class="bh-field">
+          附件（单个不超过 20 MB，共 50 个 / 200 MB）<span v-if="editor.recordId">，已有 {{ editingRecord?.files.length ?? 0 }} 个，可继续补充</span>
           <input type="file" multiple class="bh-input" @change="onFileChange">
         </label>
-        <p v-else class="editor-hint">已有 {{ editingRecord?.files.length ?? 0 }} 个附件；如需补充，保存后再次编辑上传。</p>
         <p v-if="editor.error" class="bh-error" role="alert">{{ editor.error }}</p>
         <div class="dialog-actions">
           <button type="button" class="bh-button" :disabled="editor.busy" @click="closeEditor">取消</button>

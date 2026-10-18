@@ -31,8 +31,13 @@ export class HeritageStructure {
     );
     const old = departmentId ? this.access.department(departmentId) : null;
     const org = old ? old.organizationId : text(b.organizationId);
-    const parent = nullable(b.parentId),
-      name = text(b.name);
+    // 更新时省略 parentId 表示“层级不变”；显式传 null 才是移到根级。
+    // 否则一次普通改名会被解释成移到根级：部门负责人被 403 挡住、总负责人则静默破坏层级。
+    const parent =
+      departmentId && b.parentId === undefined
+        ? old!.parentId
+        : nullable(b.parentId);
+    const name = text(b.name);
     this.access.scope(org, parent);
     if (old) this.access.requireLead(user, org, old.id);
     else this.access.requireLead(user, org, parent);

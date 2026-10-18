@@ -188,7 +188,9 @@ export class HeritageDocuments {
       }
     if (query.search !== undefined) {
       filters.push("(instr(r.title,?)>0 OR instr(r.content,?)>0)");
-      const search = text(query.search, 100);
+      // 契约：检索词最长 100 字，超出部分截断而非拒绝。
+      const search =
+        typeof query.search === "string" ? query.search.trim().slice(0, 100) : fail(400, "搜索词无效");
       values.push(search, search);
     }
     if (query.tag !== undefined) {

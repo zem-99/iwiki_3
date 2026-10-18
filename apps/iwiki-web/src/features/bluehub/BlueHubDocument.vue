@@ -21,6 +21,17 @@ let objectUrl = '';
 const preview = ref<Blob>();
 const previewUrl = ref('');
 
+/** 服务端恒以 application/octet-stream 返回附件；按文件头魔数识别常见图片，不信任 Content-Type。 */
+async function sniffImageMime(blob: Blob): Promise<string> {
+  const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  const ascii = (start: number, text: string) => text.split('').every((ch, i) => head[start + i] === ch.charCodeAt(0));
+  if (head[0] === 0x89 && ascii(1, 'PNG')) return 'image/png';
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg';
+  if (ascii(0, 'GIF8')) return 'image/gif';
+  if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) return 'image/webp';
+  return '';
+}
+
 function releasePreview() {
   if (objectUrl) URL.revokeObjectURL(objectUrl);
   objectUrl = '';
@@ -49,9 +60,10 @@ async function load() {
       const lowered = first.name.toLowerCase();
       if (lowered.endsWith('.png') || lowered.endsWith('.jpg') || lowered.endsWith('.jpeg') || lowered.endsWith('.webp') || lowered.endsWith('.gif')) {
         const { blob } = await heritageApi.downloadFile(first.id);
-        if (record.value?.id === loaded.id && blob.type.startsWith('image/')) {
-          preview.value = blob;
-          objectUrl = URL.createObjectURL(blob);
+        const mime = await sniffImageMime(blob);
+        if (record.value?.id === loaded.id && mime) {
+          preview.value = new Blob([blob], { type: mime });
+          objectUrl = URL.createObjectURL(preview.value);
           previewUrl.value = objectUrl;
         } else {
           releasePreview();

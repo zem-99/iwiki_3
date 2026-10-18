@@ -230,8 +230,10 @@ async function submitDialog() {
       });
     } else if (dialog.mode === 'rename') {
       const department = departments.value.find(item => item.id === dialog.departmentId);
+      // 改名不移动：显式回传原 parentId，避免被解释成“移到根级”。
       await heritageApi.updateDepartment(dialog.departmentId, {
         name: dialog.name.trim(),
+        parentId: department?.parentId ?? null,
         expectedVersion: department?.version ?? 0,
       });
     } else if (dialog.mode === 'move') {

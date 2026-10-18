@@ -107,7 +107,7 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 - `GET /organizations/:id` → `{organization,departments,members:Array<Membership & {name,canViewTimeline}>}`。仅本组织成员、指导教师和平台管理员；members 是真实任职简介，无私密字段/正文/其他组织任职。根据 `canViewTimeline` 显示详细页按钮。
 - `PUT /organizations/:id` `{name,description,expectedVersion}` → Organization。仅组织总负责人。
 - `POST /departments` `{organizationId,parentId:null|string,name}` → Department，201。组织负责人可新建根节点；部门负责人可在自己部门下新增。
-- `PUT /departments/:id` `{name,parentId:null|string,expectedVersion}` → Department。所属部门负责人可改名；移位需总负责人，检查同组织和树循环。
+- `PUT /departments/:id` `{name,parentId:null|string,expectedVersion}` → Department。所属部门负责人可改名；`parentId` 省略表示层级不变，显式传 null 才移到根级；移位需总负责人，检查同组织和树循环。
 - `DELETE /departments/:id?expectedVersion=N` → `{deleted:true}`。仅负责人；有子节点、任职、申请、活动或历史记录的节点不可删除，保护历史引用。
 
 ## 申请、审批与管理员引导

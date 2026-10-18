@@ -170,7 +170,7 @@ test('教师登录默认落在“所有组织”，导航含评测与角色引�
   const page = await mount('/bluehub');
   try {
     await waitFor(() => page.router.currentRoute.value.path === '/bluehub/organizations', '教师着陆到所有组织');
-    console.error('NAV-COUNT', page.host.querySelectorAll('nav.bh-rail').length, 'HOST-CHILDREN', page.host.children.length); const nav = [...page.host.querySelectorAll('.bh-rail a')].map(a => a.textContent.trim());
+    const nav = [...page.host.querySelectorAll('.bh-rail a')].map(a => a.textContent.trim());
     assert.deepEqual(nav, ['所有组织', '传承书房', '评测记录']);
     assert.ok(calls.some(call => call.url.includes('/heritage/bootstrap') && bearer(call.options) === 'Bearer isolated-front-test'));
   } finally { await page.stop(); }
@@ -226,9 +226,10 @@ test('文档页：元信息、全文、附件认证下载，右侧栏只有“�
   ];
   on(url => url.includes('/heritage/records/rec-1'), () => json(record));
   on(url => url.includes('/heritage/library'), () => json(related));
+  // 服务端恒以 octet-stream 返回附件；首图靠文件头魔数识别，桩数据同样不带 image/* 类型。
   const fileBlobs = {
-    'file-1': new Blob(['png'], { type: 'image/png' }),
-    'file-2': new Blob(['pdf'], { type: 'application/pdf' }),
+    'file-1': new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0])], { type: 'application/octet-stream' }),
+    'file-2': new Blob(['%PDF-1.7'], { type: 'application/octet-stream' }),
   };
   on(url => /\/heritage\/files\/file-\d/.test(url), (url) => json(
     fileBlobs[url.endsWith('file-1') ? 'file-1' : 'file-2'], 200,
@@ -390,7 +391,7 @@ test('个人时间轴：三档可见性、任职×活动强关联、撤回为私
     assert.equal(dialog.querySelectorAll('input[name="heritage-visibility"]').length, 3, '三种可见范围');
     setSelect(activitySelect, 'act-1'); // 编辑器不替用户预选活动：任职×活动必须显式归属
     await nextTick();
-    const inputsDebug = [...dialog.querySelectorAll('input')].map(el => ({cls: el.className, type: el.type})); const titleInput = [...dialog.querySelectorAll('input.bh-input')].find(el => el.type !== 'file');
+    const titleInput = [...dialog.querySelectorAll('input.bh-input')].find(el => el.type !== 'file');
     setInput(titleInput, '联调记录');
     const textareas = [...dialog.querySelectorAll('textarea')];
     setInput(textareas[0], '正文内容');
