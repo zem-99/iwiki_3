@@ -6,11 +6,20 @@ export class HeritageAccess {
     public isAdmin: (id: string) => boolean = () => false,
   ) {}
   user(userId: string) {
-    const row = this.db
-      .prepare("SELECT id,name FROM users WHERE id=?")
-      .get(userId) as any;
+    const row = this.lookupUser(userId);
     if (!row) fail(401, "登录状态失效，请重新登录");
     return row;
+  }
+  /** 授权等引用“目标用户”的场景：用户不存在应为 404，而不是误报成会话失效。 */
+  targetUser(userId: string) {
+    const row = this.lookupUser(userId);
+    if (!row) fail(404, "用户不存在");
+    return row;
+  }
+  private lookupUser(userId: string) {
+    return this.db
+      .prepare("SELECT id,name FROM users WHERE id=?")
+      .get(userId) as any;
   }
   teacher(userId: string) {
     return !!this.db

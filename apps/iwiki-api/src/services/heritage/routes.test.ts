@@ -930,6 +930,62 @@ test("real sessions, scoped approvals, document privacy and durable organization
     await new Promise<void>((r) => server.close(() => r()));
   }
 });
+test("auth failures are no-store, granting a missing user is 404", async () => {
+  assert.ok(routes, "Heritage router implementation is required");
+  const app = express();
+  app.use(
+    "/api/heritage",
+    routes.createHeritageRouter({
+      db,
+      privateRoot: join(directory, "private"),
+      authMiddleware,
+      isAdmin: isPlatformAdmin,
+    }),
+  );
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((r) => server.once("listening", r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/heritage`;
+  const call = (
+    path: string,
+    actor: string,
+    method = "GET",
+    body?: unknown,
+  ) =>
+    fetch(base + path, {
+      method,
+      headers: {
+        Authorization: `Bearer ${tokens[actor] ?? actor}`,
+        "Content-Type": "application/json",
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  try {
+    // 无 token 的 401 也必须带 private, no-store：认证失败响应同样不可被共享缓存存储。
+    const anonymous = await fetch(base + "/bootstrap");
+    assert.equal(anonymous.status, 401);
+    assert.equal(anonymous.headers.get("cache-control"), "private, no-store");
+    // 引用不存在的目标用户是 404「用户不存在」，不能误报成 401「登录状态失效」。
+    const ghost = await call("/admin/grants", "admin", "POST", {
+      userId: "ghost-user",
+      role: "teacher",
+    });
+    assert.equal(ghost.status, 404);
+    assert.equal((await ghost.json()).error, "用户不存在");
+    // 已存在用户的正常授权不受影响。
+    assert.equal(
+      (
+        await call("/admin/grants", "admin", "POST", {
+          userId: "peer",
+          role: "teacher",
+        })
+      ).status,
+      200,
+    );
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
 test.after(() => {
   db.close();
   rmSync(directory, { recursive: true, force: true });

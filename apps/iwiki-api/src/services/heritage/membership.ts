@@ -81,7 +81,7 @@ export class HeritageMembership {
     if (!this.access.isAdmin(user)) fail(403, "需要平台管理员权限");
     const b = object(value, ["userId", "role", "organizationId", "enabled"]);
     const userId = text(b.userId);
-    this.access.user(userId);
+    this.access.targetUser(userId);
     if (userId === user) fail(403, "不能授予或变更自己的组织权限");
     const role = choice(b.role, ["teacher", "organization_leader"]);
     if (b.enabled !== undefined && typeof b.enabled !== "boolean")

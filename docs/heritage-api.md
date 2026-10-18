@@ -128,7 +128,7 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 - `GET /records/:id` → WorkRecord。
 - `PUT /records/:id` `{title,content,reflection,visibility,tags?:string[],expectedVersion}` → WorkRecord。所属任职和活动不可通过编辑换绑。只修改本人记录，无需仍拥有负责人权限。
 - `DELETE /records/:id?expectedVersion=N` → `{deleted:true}`。软删除即时阻断所有详情、附件、书房、复盘和活动贡献入口。
-- `GET /records` → WorkRecord[]。支持 organizationId、departmentId、activityId、userId、membershipId、tag（单个标签精确匹配）、search（标题/正文，按字面匹配）及分页。公共/组织资料可浏览；用 userId 或 membershipId 枚举他人完整历史需额外的负责人/教师范围权限，部门负责人只返回负责部门记录。
+- `GET /records` → WorkRecord[]。支持 organizationId、departmentId、activityId、userId、membershipId、tag（单个标签精确匹配）、search（标题/正文，按字面匹配，最长 100 字，超出部分截断）及分页。按 userId 或 membershipId 枚举他人完整历史时 organizationId 必填（缺失或不匹配范围一律 403），且需额外的负责人/教师范围权限，部门负责人只返回负责部门记录。
 - `GET /members/:userId/timeline?organizationId=...` → WorkRecord[]。organizationId 必填，可加 departmentId、membershipId、分页。本人可看自己的全部可用记录；组织负责人本组织；部门负责人本部门；教师全部组织。所有情况仍排除他人 private。
 - `GET /library` → 仅 public WorkRecord[]，筛选同 `/records`。
 - `GET /reflections` → 仅有非空 reflection 的 public WorkRecord[]，筛选同 `/records`。均实时读取唯一源记录，不复制内容。
@@ -141,7 +141,7 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 
 ## 附件
 
-`POST /records/:id/files` 原始二进制正文，`Content-Type: application/octet-stream`，`X-Filename: encodeURIComponent(originalName)`，返回 Attachment，201。只能给本人未删除记录上传。单文件 20 MB，每记录最多 50 个/200 MB，文件名不允许路径和控制字符。
+`POST /records/:id/files` 原始二进制正文，`Content-Type: application/octet-stream`，`X-Filename: encodeURIComponent(originalName)`，返回 Attachment，201。只能给本人未删除记录上传。单文件 20 MB，每记录最多 50 个/200 MB，空正文（0 字节）直接 400 拒绝，文件名不允许路径和控制字符。
 
 `GET /files/:id` 使用同样真实 Bearer token 认证，成功返回原始字节；`application/octet-stream`、`attachment`、nosniff、CSP sandbox。附件位于独立私有目录，禁止静态文件直链。前端通过认证 fetch 转 Blob 触发下载；不能直接放不带 token 的 URL。图像可在客户端验证 MIME 后使用 Blob URL 展示，并及时 revokeObjectURL。权限继承源记录，每次读取重新检查；隐藏文件也不会通过 metadata 泄露。
 

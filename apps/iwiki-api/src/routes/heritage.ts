@@ -61,11 +61,12 @@ export function createHeritageRouter(options: {
       fail(400, "需要有效版本，请刷新后重试");
     return version(Number(q.expectedVersion));
   };
-  router.use(options.authMiddleware);
+  // 认证中间件之前就带上 no-store：401/403 响应同样不允许被共享缓存存储。
   router.use((_req, res, next) => {
     res.set("Cache-Control", "private, no-store");
     next();
   });
+  router.use(options.authMiddleware);
   router.post(
     "/records/:id/files",
     express.raw({ type: () => true, limit: MAX_UPLOAD }),
