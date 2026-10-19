@@ -148,13 +148,6 @@ export const heritageApi = {
   library: (filter: RecordQuery = {}) => request<WorkRecord[]>(`/library${query({ ...filter })}`),
   reflections: (filter: RecordQuery = {}) => request<WorkRecord[]>(`/reflections${query({ ...filter })}`),
 
-  // ---- AI 复盘背景 ----
-  reflectionContext: (recordId: string) =>
-    request<{ recordId: string; source: 'ai' | 'original'; context: string; reflection: string; version: number }>(
-      `/records/${id(recordId)}/reflection-context`,
-      { method: 'POST', body: '{}' },
-    ),
-
   // ---- 附件 ----
   async uploadFile(recordId: string, file: File): Promise<Attachment> {
     const response = await fetch(apiUrl(`/heritage/records/${id(recordId)}/files`), {

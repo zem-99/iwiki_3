@@ -177,12 +177,7 @@ try {
   const evalAfterRevoke = await call('/evaluations', 'teacher-wang', 'POST', { membershipId: chenMembership.id, periodStart: '2027-01-01', periodEnd: '2027-03-31', rating: '称职' });
   step('撤销教师授权后评价被拒（403）', revoke.status === 200 && evalAfterRevoke.status === 403, `实际 ${evalAfterRevoke.status}`);
 
-  // 10. AI 复盘背景：模型不可用时回退原文，来源必须如实标注。
-  const ctx = await call(`/records/${rec.id}/reflection-context`, 'chen', 'POST', {});
-  const ctxBody = await body(ctx);
-  step('复盘背景可取且来源如实（original 或 ai）', ctx.status === 200 && (ctxBody.source === 'original' || ctxBody.source === 'ai'), `source=${ctxBody?.source}`);
-
-  // 11. 测试账号身份切换：真实角色行增删，恢复身份原样写回。
+  // 10. 测试账号身份切换：真实角色行增删，恢复身份原样写回。
   db.prepare("INSERT INTO heritage_test_accounts(userId,note,createdAt) VALUES ('stranger','acceptance',datetime('now'))").run();
   db.prepare("INSERT INTO heritage_teachers(userId,grantedBy) VALUES ('stranger','admin')").run();
   const flagged = await body(await call('/bootstrap', 'stranger'));

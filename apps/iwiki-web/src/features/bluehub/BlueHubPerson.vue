@@ -125,10 +125,6 @@ const editor = reactive({
   files: [] as File[],
   busy: false,
   error: '',
-  aiBusy: false,
-  aiError: '',
-  aiSource: '' as '' | 'ai' | 'original',
-  aiContext: '',
 });
 const editorDialog = ref<HTMLDialogElement>();
 watch(() => editor.open, open => {
@@ -163,9 +159,6 @@ function openCreate() {
   editor.tagDraft = '';
   editor.files = [];
   editor.error = '';
-  editor.aiError = '';
-  editor.aiContext = '';
-  editor.aiSource = '';
 }
 function openEdit(record: WorkRecord) {
   editor.open = true;
@@ -180,9 +173,6 @@ function openEdit(record: WorkRecord) {
   editor.tagDraft = '';
   editor.files = [];
   editor.error = '';
-  editor.aiError = '';
-  editor.aiContext = '';
-  editor.aiSource = '';
 }
 function closeEditor() {
   if (editor.busy) return;
@@ -210,25 +200,6 @@ function onFileChange(event: Event) {
     window.alert('已忽略空文件：附件内容不能为空。');
   }
   editor.files = usable;
-}
-
-async function generateContext() {
-  if (!editingRecord.value || editor.aiBusy) return;
-  editor.aiBusy = true;
-  editor.aiError = '';
-  try {
-    const result = await heritageApi.reflectionContext(editor.recordId);
-    editor.aiSource = result.source;
-    editor.aiContext = result.context;
-  } catch (cause) {
-    editor.aiError = cause instanceof Error ? cause.message : '生成失败，请稍后重试。';
-  } finally {
-    editor.aiBusy = false;
-  }
-}
-function applyContext() {
-  if (!editor.aiContext) return;
-  editor.reflection = editor.reflection ? `${editor.reflection}\n\n${editor.aiContext}` : editor.aiContext;
 }
 
 async function submitEditor() {
@@ -597,17 +568,6 @@ async function submitEvaluation() {
           复盘成果（选填，公开后进入复盘成果池）
           <textarea v-model="editor.reflection" class="bh-input" rows="4" placeholder="这次工作沉淀了什么可复用的经验？"></textarea>
         </label>
-        <div v-if="editor.recordId" class="ai-box">
-          <div class="ai-head">
-            <button type="button" class="bh-button is-soft" :disabled="editor.aiBusy" @click="generateContext">{{ editor.aiBusy ? '正在生成…' : '生成复盘背景概述' }}</button>
-            <small v-if="editor.aiSource">来源：{{ editor.aiSource === 'ai' ? 'AI 背景概述' : '原始工作上下文' }}</small>
-          </div>
-          <p v-if="editor.aiError" class="bh-error" role="alert">{{ editor.aiError }}</p>
-          <template v-if="editor.aiContext">
-            <p class="ai-context">{{ editor.aiContext }}</p>
-            <button type="button" class="bh-button is-soft" @click="applyContext">并入复盘成果</button>
-          </template>
-        </div>
         <fieldset class="visibility-group">
           <legend>可见范围</legend>
           <label v-for="(label, value) in VISIBILITY_LABEL" :key="value" class="rating-option">
@@ -713,10 +673,6 @@ async function submitEvaluation() {
 .editor-form h2{font-size:19px;margin:0}
 .editor-hint{font-size:12px;color:var(--bh-muted);line-height:1.8}
 .editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.ai-box{border:1px solid var(--bh-line);border-radius:10px;padding:14px;display:grid;gap:10px;background:var(--bh-bg)}
-.ai-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.ai-head small{font-size:11px;color:var(--bh-teal)}
-.ai-context{font-size:12px;line-height:1.9;color:#3c4f63;background:#fff;border:1px solid var(--bh-line);border-radius:8px;padding:12px;max-height:160px;overflow:auto;white-space:pre-wrap;margin:0}
 .tag-editor{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
 .tag-chip{display:inline-flex;align-items:center;gap:5px;background:#fff;border:1px solid var(--bh-line);border-radius:14px;padding:4px 10px;font-size:12px;font-weight:600}
 .tag-chip button{border:0;background:none;color:inherit;cursor:pointer;font-size:13px;padding:0}

@@ -18,7 +18,6 @@ import { HeritageEvaluations } from "../services/heritage/evaluations.js";
 import { HeritageFiles, MAX_UPLOAD } from "../services/heritage/files.js";
 import { HeritageMembership } from "../services/heritage/membership.js";
 import { initHeritageSchema } from "../services/heritage/schema.js";
-import { HeritageReflections } from "../services/heritage/reflections.js";
 import { HeritageStructure } from "../services/heritage/structure.js";
 import { HeritageTestRoles } from "../services/heritage/test-roles.js";
 export function createHeritageRouter(options: {
@@ -39,7 +38,6 @@ export function createHeritageRouter(options: {
   const testRoles = new HeritageTestRoles(access);
   const documents = new HeritageDocuments(access);
   const evaluations = new HeritageEvaluations(access);
-  const reflections = new HeritageReflections(access);
   const files = new HeritageFiles(
     access,
     options.privateRoot,
@@ -274,13 +272,6 @@ export function createHeritageRouter(options: {
     run((req, res) =>
       res.status(201).json(documents.save(actor(req), req.body)),
     ),
-  );
-  router.post(
-    "/records/:id/reflection-context",
-    run(async (req, res) => {
-      object(req.body, []);
-      res.json(await reflections.context(actor(req), req.params.id));
-    }),
   );
   router.get(
     "/records/:id",

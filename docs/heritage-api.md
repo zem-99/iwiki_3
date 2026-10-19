@@ -142,10 +142,6 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 
 `private` 仅作者；`organization` 同组织当前成员或教师；`public` 所有已登录用户。普通成员可读组织共享单篇资料，但不允许查看他人完整时间轴。平台管理员身份本身不豁免记录私密/组织权限。
 
-## AI 复盘背景
-
-`POST /records/:id/reflection-context` 正文 `{}` → `{recordId,source:'ai'|'original',context,reflection,version}`。复用平台已配置的默认模型，没有模型或生成失败时返回该条工作记录原文上下文，必须按 source 显示“AI 背景概述”或“原始工作上下文”。仅发送这条已授权记录的标题、正文和复盘；不发送其他贡献或活动主文档的内部内容。生成结束再次验证权限和版本，撤回/删除立即生效；生成期间修改返回 409。结果按需返回、不另存公共副本，用户可复制到自己的文档。20 秒超时、每人一次并发、全路由十次并发上限。
-
 ## 附件
 
 `POST /records/:id/files` 原始二进制正文，`Content-Type: application/octet-stream`，`X-Filename: encodeURIComponent(originalName)`，返回 Attachment，201。只能给本人未删除记录上传。单文件 20 MB，每记录最多 50 个/200 MB，空正文（0 字节）直接 400 拒绝，文件名不允许路径和控制字符。
