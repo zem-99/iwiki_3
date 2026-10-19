@@ -417,8 +417,13 @@ const memberChipTitle = (member: AtlasMember) =>
           <div ref="treeViewport" class="tree-scroll" :class="{ 'is-overflow': treeOverflows }" tabindex="0" aria-label="组织树形图，可横向滚动">
             <div class="tree-canvas">
               <div class="tree-root">
-                <span class="tree-root-mark" aria-hidden="true">组</span>
-                <div><strong>{{ detail.organization.name }}</strong><small>{{ members.length }} 名成员</small></div>
+                <div class="tree-root-heading">
+                  <span class="tree-root-mark" aria-hidden="true">组</span>
+                  <div><strong>{{ detail.organization.name }}</strong><small>{{ members.length }} 名成员</small></div>
+                </div>
+                <div v-if="editing && isOrgLeader" class="dept-tools organization-tools">
+                  <button :aria-label="'在 ' + detail.organization.name + ' 下新增子部门'" @click="openDialog('add-root')">＋ 新增子部门</button>
+                </div>
               </div>
               <p v-if="!treeNodes.length" class="tree-empty">{{ search ? '没有匹配的成员或部门。' : '暂无成员和部门。' }}</p>
               <AtlasTreeBranch v-else :nodes="treeNodes">
@@ -431,7 +436,7 @@ const memberChipTitle = (member: AtlasMember) =>
                       <span v-if="node.memberList.length" class="dept-count">{{ node.memberList.length }}</span>
                     </div>
                     <div v-if="editing && node.department && (canEditOrg || canRenameDept(node.department))" class="dept-tools">
-                      <button v-if="canAddChild(node.department)" :aria-label="'在 ' + node.name + ' 下新增部门'" @click="openDialog('add-child', node.department)">＋ 在当前位置新增部门</button>
+                      <button v-if="canAddChild(node.department)" :aria-label="'在 ' + node.name + ' 下新增子部门'" @click="openDialog('add-child', node.department)">＋ 新增子部门</button>
                       <button v-if="canRenameDept(node.department)" :aria-label="'重命名 ' + node.name" @click="openDialog('rename', node.department)">改名</button>
                       <button v-if="canMoveDept()" :aria-label="'移动 ' + node.name" @click="openDialog('move', node.department)">移动</button>
                       <button v-if="canDeleteDept(node.department)" class="is-danger" :aria-label="'删除 ' + node.name" @click="openDialog('delete', node.department)">删除</button>
@@ -453,7 +458,6 @@ const memberChipTitle = (member: AtlasMember) =>
                 </template>
               </AtlasTreeBranch>
             </div>
-            <button v-if="editing && isOrgLeader" class="tree-add-root" @click="openDialog('add-root')">＋ 在当前位置新增部门</button>
           </div>
         </section>
 
@@ -511,7 +515,7 @@ const memberChipTitle = (member: AtlasMember) =>
 
     <dialog ref="dialogEl" class="structure-dialog" aria-modal="true" aria-labelledby="structure-dialog-title" @cancel.prevent="closeDialog">
       <form v-if="dialog.mode" class="dialog-form" @submit.prevent="submitDialog">
-        <h2 id="structure-dialog-title">{{ { 'member-department': '调整成员部门', 'org-desc': '编辑组织介绍', 'add-root': '在当前位置新增部门', 'add-child': '在当前位置新增部门', rename: '部门改名', move: '移动部门', delete: '删除部门' }[dialog.mode] }}</h2>
+        <h2 id="structure-dialog-title">{{ { 'member-department': '调整成员部门', 'org-desc': '编辑组织介绍', 'add-root': '新增子部门', 'add-child': '新增子部门', rename: '部门改名', move: '移动部门', delete: '删除部门' }[dialog.mode] }}</h2>
         <template v-if="dialog.mode === 'member-department'">
           <label class="bh-field">成员
             <select v-model="dialog.memberId" class="bh-input" aria-label="选择成员" @change="selectPlacementMember">
@@ -534,6 +538,7 @@ const memberChipTitle = (member: AtlasMember) =>
           部门名称
           <input v-model="dialog.name" required maxlength="200" class="bh-input" placeholder="例如：技术部">
         </label>
+        <p v-if="dialog.mode === 'add-root'" class="dialog-hint">将在「{{ detail?.organization.name }}」下创建子部门。</p>
         <p v-if="dialog.mode === 'add-child'" class="dialog-hint">将在「{{ departments.find(item => item.id === dialog.departmentId)?.name }}」下创建子部门。</p>
         <label v-if="dialog.mode === 'move'" class="bh-field">
           新的上级部门
@@ -577,7 +582,8 @@ const memberChipTitle = (member: AtlasMember) =>
 .tree-scroll.is-overflow{-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 22px,#000 calc(100% - 22px),transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 22px,#000 calc(100% - 22px),transparent 100%)}
 .tree-scroll:focus-visible{outline:3px solid #7ca4ed;outline-offset:-3px}
 .tree-canvas{width:max-content;min-width:100%;display:flex;flex-direction:column;align-items:center}
-.tree-root{display:flex;align-items:center;gap:10px;background:#fff;border:1.5px solid #9fbce8;border-radius:10px;padding:10px 16px;box-shadow:0 4px 14px #3157810b;min-width:180px;box-sizing:border-box}
+.tree-root{display:flex;flex-direction:column;align-items:stretch;gap:8px;background:#fff;border:1.5px solid #9fbce8;border-radius:10px;padding:10px 16px;box-shadow:0 4px 14px #3157810b;min-width:180px;box-sizing:border-box}
+.tree-root-heading{display:flex;align-items:center;gap:10px}
 .tree-root-mark{background:var(--bh-blue);color:#fff;border-radius:8px;width:32px;height:32px;display:grid;place-items:center;font-size:15px;font-weight:700}
 .tree-root strong{font-size:15px;display:block}
 .tree-root small{display:block;font-size:11px;color:#65758c;margin-top:2px}
@@ -601,7 +607,7 @@ const memberChipTitle = (member: AtlasMember) =>
 .member-chip:hover{background:#f7faff;border-color:#a2bde7}
 .member-chip.selected{border-color:var(--bh-blue);box-shadow:0 0 0 2px #2864df16;background:#f4f8ff}
 .dept-empty{margin:0;padding:11px;font-size:11px;color:#8b9cb3;text-align:center;border-top:1px dashed #e4ebf5}
-.tree-add-root{margin-top:18px;border:1px dashed #b7c8da;background:#fff;border-radius:9px;padding:10px 14px;font-size:12px;color:var(--bh-muted);cursor:pointer}
+.organization-tools{padding:6px 0 0;border-top:1px solid #e4ebf5}
 .tree-empty{color:var(--bh-muted);font-size:14px;padding:20px}
 .graph-inspector{border:1px solid var(--bh-line);background:#fff;border-radius:16px;padding:24px 20px;position:sticky;top:20px}
 .inspector-avatar{width:74px;height:74px;display:grid;place-items:center;color:#fff;border-radius:20px;font-size:23px;margin:8px 0 18px}
