@@ -1,5 +1,5 @@
 import { HeritageAccess } from "./access.js";
-import { fail, id, nullable, object, text, version } from "./contracts.js";
+import { choice, fail, id, now, nullable, object, text, version } from "./contracts.js";
 export class HeritageStructure {
   constructor(private access: HeritageAccess) {}
   get db() {
@@ -37,7 +37,7 @@ export class HeritageStructure {
       departmentId && b.parentId === undefined
         ? old!.parentId
         : nullable(b.parentId);
-    const name = text(b.name);
+    const name = old && b.name === undefined ? old.name : text(b.name);
     this.access.scope(org, parent);
     if (old) this.access.requireLead(user, org, old.id);
     else this.access.requireLead(user, org, parent);
@@ -64,6 +64,65 @@ export class HeritageStructure {
       )
       .run(newId, org, parent, name);
     return this.access.department(newId);
+  }
+  /** Placement changes do not rewrite past appointments, records or evaluations. */
+  moveMember(user: string, org: string, memberId: string, value: unknown) {
+    if (!this.access.orgLeader(user, org)) fail(403, "需要本组织总负责人权限");
+    const b = object(value, ["kind", "departmentId", "expectedDepartmentId", "expectedVersion"]);
+    const kind = choice(b.kind, ["membership", "archive"]);
+    if (b.departmentId === undefined || b.expectedDepartmentId === undefined)
+      fail(400, "需要目标部门和当前部门，请刷新后重试");
+    const target = nullable(b.departmentId);
+    const expectedDepartment = nullable(b.expectedDepartmentId);
+    this.access.scope(org, target);
+    return this.db.transaction(() => {
+      const profile = kind === "archive"
+        ? this.db.prepare("SELECT * FROM heritage_archived_people WHERE id=? AND organizationId=?").get(memberId, org) as any
+        : undefined;
+      const membership = kind === "membership"
+        ? this.db.prepare("SELECT * FROM heritage_memberships WHERE id=? AND organizationId=? AND endedAt IS NULL").get(memberId, org) as any
+        : undefined;
+      if (!profile && !membership) fail(409, "成员归属已变化，请刷新后重试");
+      const current = profile ?? membership;
+      if (current.departmentId !== expectedDepartment || (profile && profile.version !== version(b.expectedVersion)))
+        fail(409, "成员归属已变化，请刷新后重试");
+      // A bound archive and its current appointment must stay on the same node.
+      const boundProfile = profile ?? this.db.prepare("SELECT * FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=? AND departmentId IS ?")
+        .get(org, membership.userId, membership.departmentId) as any;
+      const appointments: any[] = boundProfile?.linkedUserId
+        ? this.db.prepare("SELECT * FROM heritage_memberships WHERE userId=? AND organizationId=? AND departmentId IS ? AND endedAt IS NULL").all(boundProfile.linkedUserId, org, current.departmentId)
+        : membership ? [membership] : [];
+      for (const appointment of appointments) {
+        if (appointment.role === "organization_leader") fail(400, "组织负责人保留在组织级，无需分配部门");
+        if (appointment.role === "department_leader" && !target) fail(400, "部门负责人必须属于一个部门");
+        if (this.db.prepare("SELECT 1 FROM heritage_memberships WHERE userId=? AND organizationId=? AND departmentId IS ? AND role=? AND endedAt IS NULL AND id<>?")
+          .get(appointment.userId, org, target, appointment.role, appointment.id))
+          fail(409, "该成员已在目标部门任职，请先核对成员归属");
+      }
+      if (target === current.departmentId) return { id: memberId, departmentId: target };
+      const stamp = now();
+      let resultId = memberId;
+      for (const appointment of appointments) {
+        this.db.prepare("UPDATE heritage_memberships SET endedAt=? WHERE id=? AND endedAt IS NULL").run(stamp, appointment.id);
+        const newId = id();
+        this.db.prepare("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,role,startedAt) VALUES (?,?,?,?,?,?,?)")
+          .run(newId, appointment.userId, org, target, appointment.displayName, appointment.role, stamp);
+        if (membership?.id === appointment.id) resultId = newId;
+        // Temporary role switching must also own the replacement row, so restoring
+        // the real identity removes every synthetic appointment after repeated moves.
+        const temporary = this.db.prepare("SELECT * FROM heritage_test_role_log WHERE refTable='heritage_memberships' AND refId=? AND active=1").get(appointment.id) as any;
+        if (temporary) this.db.prepare("INSERT INTO heritage_test_role_log(id,userId,target,refTable,refId,original,active,createdAt) VALUES (?,?,?,'heritage_memberships',?,NULL,1,?)")
+          .run(id(), appointment.userId, temporary.target, newId, stamp);
+      }
+      // Keep bound profiles aligned when moving their live appointment as well.
+      if (membership) {
+        this.db.prepare("UPDATE heritage_archived_people SET departmentId=?,version=version+1 WHERE organizationId=? AND linkedUserId=? AND departmentId IS ?")
+          .run(target, org, membership.userId, membership.departmentId);
+      } else {
+        this.db.prepare("UPDATE heritage_archived_people SET departmentId=?,version=version+1 WHERE id=?").run(target, memberId);
+      }
+      return { id: resultId, departmentId: target };
+    })();
   }
   remove(user: string, departmentId: string, expected: number) {
     const dep = this.access.department(departmentId);

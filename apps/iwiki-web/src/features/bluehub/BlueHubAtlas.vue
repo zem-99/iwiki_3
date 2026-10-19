@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { HeritageApiError, heritageApi, formatDate, nameColor } from './api';
 import { useHeritageSession } from './store';
@@ -50,17 +50,22 @@ const decisionBusy = ref('');
 const inboxMessage = ref('');
 
 interface DialogState {
-  mode: '' | 'org-desc' | 'add-root' | 'add-child' | 'rename' | 'move' | 'delete';
+  mode: '' | 'member-department' | 'org-desc' | 'add-root' | 'add-child' | 'rename' | 'move' | 'delete';
   departmentId: string;
   parentId: string;
   name: string;
   description: string;
   targetId: string;
+  memberId: string;
   busy: boolean;
   error: string;
 }
-const dialog = reactive<DialogState>({ mode: '', departmentId: '', parentId: '', name: '', description: '', targetId: '', busy: false, error: '' });
+const dialog = reactive<DialogState>({ mode: '', departmentId: '', parentId: '', name: '', description: '', targetId: '', memberId: '', busy: false, error: '' });
 const dialogEl = ref<HTMLDialogElement>();
+const editing = ref(false);
+const editFeedback = ref('');
+const placementMembers = ref<AtlasMember[]>([]);
+const placementMember = computed(() => placementMembers.value.find(item => item.id === dialog.memberId));
 
 const departments = computed(() => detail.value?.departments ?? []);
 const members = computed<AtlasMember[]>(() => {
@@ -81,6 +86,31 @@ const activeMembershipsInOrg = computed(() =>
 const isOrgLeader = computed(() => activeMembershipsInOrg.value.some(item => item.role === 'organization_leader'));
 /** 服务端判权：组织负责人管全局结构，部门负责人只能在自己部门内动作。 */
 const canEditOrg = computed(() => isOrgLeader.value);
+const canEditStructure = computed(() => isOrgLeader.value || activeMembershipsInOrg.value.some(item => item.role === 'department_leader'));
+const memberAppointments = (member: AtlasMember) => member.profile
+  ? (detail.value?.members ?? []).filter(item => item.userId === member.profile?.linkedUserId && item.departmentId === member.departmentId)
+  : [member];
+const canPlaceMember = (member: AtlasMember) => isOrgLeader.value && !memberAppointments(member).some(item => item.role === 'organization_leader');
+const canPlaceAtRoot = (member: AtlasMember) => !memberAppointments(member).some(item => item.role === 'department_leader');
+function toggleEditing() {
+  if (dialog.busy || !canEditStructure.value) return;
+  closeDialog();
+  editing.value = !editing.value;
+  editFeedback.value = '';
+}
+function openMemberPlacement(list: AtlasMember[]) {
+  if (!editing.value || !isOrgLeader.value) return;
+  placementMembers.value = list.filter(canPlaceMember);
+  const member = placementMembers.value[0];
+  if (!member) return;
+  openDialog('member-department');
+  dialog.memberId = member.id;
+  dialog.targetId = member.departmentId || '';
+}
+function selectPlacementMember() {
+  dialog.targetId = placementMember.value?.departmentId || '';
+}
+const placementChanged = computed(() => dialog.mode !== 'member-department' || (!!placementMember.value && (dialog.targetId || null) !== placementMember.value.departmentId));
 const canRenameDept = (department: Department) =>
   isOrgLeader.value || activeMembershipsInOrg.value.some(item => item.role === 'department_leader' && item.departmentId === department.id);
 const canAddChild = canRenameDept;
@@ -185,7 +215,22 @@ async function load() {
     if (orgId.value === id) loading.value = false;
   }
 }
-watch(orgId, load, { immediate: true });
+watch(orgId, () => {
+  editing.value = false;
+  editFeedback.value = '';
+  dialog.mode = '';
+  dialogEl.value?.close();
+  void load();
+}, { immediate: true });
+watch(canEditStructure, allowed => {
+  if (!allowed) { editing.value = false; dialog.mode = ''; dialogEl.value?.close(); }
+});
+watch(() => activeMembershipsInOrg.value.map(item => `${item.id}:${item.role}:${item.departmentId}`).sort().join('|'), () => {
+  editing.value = false;
+  dialog.mode = '';
+  dialogEl.value?.close();
+});
+onBeforeUnmount(() => dialogEl.value?.close());
 
 /** 服务端会过滤出“我可以审批”的申请；这里只做呈现与提交。 */
 const canSeeInbox = computed(() => isOrgLeader.value || session.state.isTeacher || applications.value.length > 0);
@@ -212,11 +257,13 @@ async function decide(application: Application, decision: 'approved' | 'rejected
 }
 
 function openDialog(mode: DialogState['mode'], department?: Department) {
+  if (!editing.value || !canEditStructure.value || dialog.busy) return;
   dialog.mode = mode;
   dialog.error = '';
   dialog.departmentId = department?.id ?? '';
   dialog.parentId = '';
-  dialog.targetId = '';
+  dialog.targetId = mode === 'move' ? department?.parentId || '' : '';
+  dialog.memberId = '';
   dialog.name = mode === 'rename' ? department?.name ?? '' : '';
   dialog.description = mode === 'org-desc' ? detail.value?.organization.description ?? '' : '';
   dialogEl.value?.showModal();
@@ -257,11 +304,20 @@ const deleteSummary = computed(() => {
 });
 
 async function submitDialog() {
-  if (dialog.busy || !detail.value) return;
+  if (dialog.busy || !detail.value || !editing.value || !canEditStructure.value) return;
   dialog.busy = true;
   dialog.error = '';
   try {
-    if (dialog.mode === 'org-desc') {
+    if (dialog.mode === 'member-department') {
+      const member = placementMember.value;
+      if (!member || !placementChanged.value) return;
+      await heritageApi.moveOrganizationMember(orgId.value, member.id, {
+        kind: member.profile ? 'archive' : 'membership',
+        departmentId: dialog.targetId || null,
+        expectedDepartmentId: member.departmentId,
+        ...(member.profile ? { expectedVersion: member.profile.version } : {}),
+      });
+    } else if (dialog.mode === 'org-desc') {
       await heritageApi.updateOrganization(orgId.value, {
         name: detail.value.organization.name,
         description: dialog.description.trim(),
@@ -291,12 +347,13 @@ async function submitDialog() {
       const department = departments.value.find(item => item.id === dialog.departmentId);
       await heritageApi.deleteDepartment(dialog.departmentId, department?.version ?? 0);
     }
+    editFeedback.value = dialog.mode === 'member-department' ? '已调整成员部门。' : '已保存组织结构。';
     dialog.mode = '';
     dialogEl.value?.close();
     await Promise.all([load(), session.loadSession()]);
   } catch (cause) {
     if (cause instanceof HeritageApiError && cause.status === 409) {
-      dialog.error = '组织结构已被其他人修改，已为你刷新最新数据，请重试。';
+      editFeedback.value = '资料已变化，已刷新最新数据，请重新选择后操作。';
       await Promise.all([load(), session.loadSession()]);
       dialog.mode = '';
       dialogEl.value?.close();
@@ -319,14 +376,17 @@ const memberChipTitle = (member: AtlasMember) =>
         <h1 class="bh-heading">组织图谱</h1>
         <p v-if="detail?.organization.description" class="bh-lead">{{ detail.organization.description }}</p>
       </div>
-      <button v-if="canEditOrg" class="bh-button" @click="openDialog('org-desc')">编辑组织介绍</button>
+      <div v-if="canEditStructure && detail" class="atlas-heading-actions">
+        <button v-if="editing && canEditOrg" class="bh-button" @click="openDialog('org-desc')">编辑组织介绍</button>
+        <button class="bh-button" :class="{ 'is-primary': !editing }" :aria-pressed="editing" :disabled="dialog.busy" @click="toggleEditing">{{ editing ? '退出编辑模式' : '进入编辑模式' }}</button>
+      </div>
     </header>
 
     <nav class="org-tabs" aria-label="切换组织">
       <button
         v-for="org in session.state.organizations" :key="org.id"
         :class="{ active: org.id === orgId }" :aria-pressed="org.id === orgId"
-        @click="switchOrg(org.id)"
+        :disabled="dialog.busy" @click="switchOrg(org.id)"
       >{{ org.name }}</button>
     </nav>
 
@@ -339,6 +399,8 @@ const memberChipTitle = (member: AtlasMember) =>
     </section>
 
     <template v-else-if="detail">
+      <div v-if="editing" class="edit-mode-banner" role="status"><strong>正在编辑组织架构</strong><span>{{ isOrgLeader ? '修改后立即保存；点击成员可调整所属部门。' : '可维护自己负责的部门，修改后立即保存。' }}</span></div>
+      <p v-if="editFeedback" class="bh-toast edit-feedback" role="status">{{ editFeedback }}</p>
       <div class="atlas-toolbar">
         <label class="atlas-search">
           <span aria-hidden="true">⌕</span>
@@ -368,11 +430,14 @@ const memberChipTitle = (member: AtlasMember) =>
                       <strong>{{ node.name }}</strong>
                       <span v-if="node.memberList.length" class="dept-count">{{ node.memberList.length }}</span>
                     </div>
-                    <div v-if="node.department && (canEditOrg || canRenameDept(node.department))" class="dept-tools">
+                    <div v-if="editing && node.department && (canEditOrg || canRenameDept(node.department))" class="dept-tools">
                       <button v-if="canAddChild(node.department)" :aria-label="'在 ' + node.name + ' 下新增子部门'" @click="openDialog('add-child', node.department)">＋子部门</button>
                       <button v-if="canRenameDept(node.department)" :aria-label="'重命名 ' + node.name" @click="openDialog('rename', node.department)">改名</button>
                       <button v-if="canMoveDept()" :aria-label="'移动 ' + node.name" @click="openDialog('move', node.department)">移动</button>
                       <button v-if="canDeleteDept(node.department)" class="is-danger" :aria-label="'删除 ' + node.name" @click="openDialog('delete', node.department)">删除</button>
+                    </div>
+                    <div v-else-if="editing && !node.department && isOrgLeader" class="dept-tools">
+                      <button :disabled="!node.memberList.some(canPlaceMember)" @click="openMemberPlacement(node.memberList)">调整成员部门</button>
                     </div>
                     <div v-if="node.memberList.length" class="member-chips" :class="{ 'leadership-chips': node.children.length }">
                       <button v-for="member in node.memberList" :key="member.id"
@@ -388,7 +453,7 @@ const memberChipTitle = (member: AtlasMember) =>
                 </template>
               </AtlasTreeBranch>
             </div>
-            <button v-if="isOrgLeader" class="tree-add-root" @click="openDialog('add-root')">＋ 新增根部门</button>
+            <button v-if="editing && isOrgLeader" class="tree-add-root" @click="openDialog('add-root')">＋ 新增根部门</button>
           </div>
         </section>
 
@@ -410,6 +475,8 @@ const memberChipTitle = (member: AtlasMember) =>
               :to="selectedMember.profile ? { name: 'bluehub-archive-person', params: { personId: selectedMember.profile.id } } : { name: 'bluehub-person', params: { userId: selectedMember.userId }, query: { org: orgId } }"
             >查看个人足迹 <span aria-hidden="true">→</span></RouterLink>
             <RouterLink v-if="selectedMember.profile && selectedMember.accountMembership?.canViewTimeline" class="bh-button inspector-cta" :to="{name:'bluehub-person',params:{userId:selectedMember.userId},query:{org:orgId}}">查看账号工作记录 →</RouterLink>
+            <button v-if="editing && canPlaceMember(selectedMember)" class="bh-button inspector-cta" @click="openMemberPlacement([selectedMember])">调整所属部门</button>
+            <p v-if="editing && isOrgLeader && !canPlaceMember(selectedMember)" class="inspector-note">组织负责人保留在组织级。</p>
             <ArchiveAccountBinding v-if="selectedMember.profile" :person="selectedMember.profile" @bound="profileBound" />
             <p v-if="!selectedMember.canViewTimeline" class="inspector-note">普通成员仅能浏览组织共享的资料；负责人与教师可以查看这位成员的完整时间轴。</p>
           </template>
@@ -442,9 +509,23 @@ const memberChipTitle = (member: AtlasMember) =>
       </section>
     </template>
 
-    <dialog ref="dialogEl" @cancel.prevent="closeDialog">
+    <dialog ref="dialogEl" class="structure-dialog" aria-modal="true" aria-labelledby="structure-dialog-title" @cancel.prevent="closeDialog">
       <form v-if="dialog.mode" class="dialog-form" @submit.prevent="submitDialog">
-        <h2>{{ { 'org-desc': '编辑组织介绍', 'add-root': '新增根部门', 'add-child': '新增子部门', rename: '部门改名', move: '移动部门', delete: '删除部门' }[dialog.mode] }}</h2>
+        <h2 id="structure-dialog-title">{{ { 'member-department': '调整成员部门', 'org-desc': '编辑组织介绍', 'add-root': '新增根部门', 'add-child': '新增子部门', rename: '部门改名', move: '移动部门', delete: '删除部门' }[dialog.mode] }}</h2>
+        <template v-if="dialog.mode === 'member-department'">
+          <label class="bh-field">成员
+            <select v-model="dialog.memberId" class="bh-input" aria-label="选择成员" @change="selectPlacementMember">
+              <option v-for="member in placementMembers" :key="member.id" :value="member.id">{{ member.name }} · {{ memberRole(member) }}</option>
+            </select>
+          </label>
+          <label class="bh-field">所属部门
+            <select v-model="dialog.targetId" class="bh-input" aria-label="目标部门">
+              <option value="" :disabled="placementMember && !canPlaceAtRoot(placementMember)">组织级（不归属部门）</option>
+              <option v-for="department in departments" :key="department.id" :value="department.id">{{ department.name }}</option>
+            </select>
+          </label>
+          <p class="dialog-hint">调整后保留原有足迹和评价，成员身份不变。</p>
+        </template>
         <label v-if="dialog.mode === 'org-desc'" class="bh-field">
           组织介绍
           <textarea v-model="dialog.description" required maxlength="2000" rows="5" placeholder="用几句话介绍这个组织的定位与传统。"></textarea>
@@ -465,8 +546,8 @@ const memberChipTitle = (member: AtlasMember) =>
         <p v-if="dialog.error" class="bh-error" role="alert">{{ dialog.error }}</p>
         <div class="dialog-actions">
           <button type="button" class="bh-button" @click="closeDialog">取消</button>
-          <button type="submit" class="bh-button is-primary" :disabled="dialog.busy || (dialog.mode === 'move' && !moveCandidates.length)">
-            {{ dialog.mode === 'delete' ? '确认删除' : '保存' }}
+          <button type="submit" class="bh-button is-primary" :disabled="dialog.busy || !placementChanged || (dialog.mode === 'move' && !moveCandidates.length)">
+            {{ dialog.busy ? '保存中…' : dialog.mode === 'delete' ? '确认删除' : '保存' }}
           </button>
         </div>
       </form>
@@ -477,6 +558,7 @@ const memberChipTitle = (member: AtlasMember) =>
 <style scoped>
 .term-filter{font-size:12px;color:var(--bh-muted);display:flex;align-items:center;gap:8px}.term-filter select{font:inherit;color:var(--bh-ink);padding:7px;border:1px solid var(--bh-line);border-radius:7px;background:white}
 
+.atlas-heading-actions{display:flex;gap:10px;flex-wrap:wrap}.edit-mode-banner{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px;padding:12px 16px;border:1px solid #c4d7fa;border-radius:10px;background:#edf4ff;font-size:13px;color:var(--bh-blue)}.edit-mode-banner span{color:var(--bh-muted);font-size:12px}
 .atlas-heading{display:flex;justify-content:space-between;align-items:end;gap:24px;margin-bottom:24px}
 .org-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
 .org-tabs button{border:1px solid var(--bh-line);background:#fff;border-radius:20px;padding:9px 16px;font-size:13px;color:var(--bh-muted);cursor:pointer}
@@ -542,7 +624,7 @@ const memberChipTitle = (member: AtlasMember) =>
 .inbox-info small{font-size:10px;color:#92a1af}
 .inbox-actions{display:flex;gap:8px;flex-shrink:0}
 .inbox-note{margin:14px 0 0;font-size:11px;color:#92a1af}
-.dialog-form{display:grid;gap:14px;min-width:300px;max-width:460px;padding:8px}
+.structure-dialog{position:fixed;inset:0;margin:auto;width:min(500px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;padding:24px;box-sizing:border-box}.dialog-form{display:grid;gap:14px;min-width:0;width:100%;padding:0}.structure-dialog select{max-width:100%}:global(body:has(.structure-dialog[open])){overflow:hidden}
 .dialog-form h2{font-size:18px;margin:0}
 .dialog-hint{font-size:12px;color:var(--bh-muted);line-height:1.8}
 .dialog-hint.is-danger{color:#9e3a30}

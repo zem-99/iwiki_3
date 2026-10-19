@@ -97,6 +97,8 @@ export const heritageApi = {
   testRoles: () => request<TestRolesState>('/test/roles'),
   switchTestRole: (target: string) => request<TestRolesState>('/test/roles', { method: 'POST', body: JSON.stringify({ target }) }),
   getOrganization: (organizationId: string) => request<OrganizationDetail>(`/organizations/${id(organizationId)}`),
+  moveOrganizationMember: (organizationId: string, memberId: string, body: { kind: 'membership' | 'archive'; departmentId: string | null; expectedDepartmentId: string | null; expectedVersion?: number }) =>
+    request<{id: string; departmentId: string | null}>(`/organizations/${id(organizationId)}/members/${id(memberId)}/department`, { method: 'PUT', body: JSON.stringify(body) }),
   updateOrganization: (organizationId: string, body: { name: string; description: string; expectedVersion: number }) =>
     request<{ organization: Organization }>(`/organizations/${id(organizationId)}`, { method: 'PUT', body: JSON.stringify(body) }),
   createDepartment: (body: { organizationId: string; parentId: string | null; name: string }) =>

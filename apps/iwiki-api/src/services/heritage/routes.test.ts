@@ -273,6 +273,11 @@ test("real sessions, scoped approvals, document privacy and durable organization
       });
       assert.equal(renamedChild.name, "小组改名");
       assert.equal(renamedChild.parentId, dep.id);
+      const promotedChild = await json(`/departments/${child.id}`, "leader", "PUT", {
+        parentId: null, expectedVersion: renamedChild.version,
+      });
+      assert.equal(promotedChild.parentId, null);
+      assert.equal(promotedChild.name, "小组改名");
       // 部门负责人给自己（非根）部门改名同样只改名、不动层级、不再 403。
       const subgroup = await json("/departments", "dept", "POST", {
         organizationId: org,
@@ -930,6 +935,21 @@ test("real sessions, scoped approvals, document privacy and durable organization
         });
       },
     );
+    await t.test("member placement endpoint authenticates and preserves old appointments", async () => {
+      db.prepare("INSERT INTO users(id,name,oauth_id) VALUES ('placement-http','待分配同学','placement-http')").run();
+      db.prepare("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,role,startedAt) VALUES ('placement-http','placement-http',?,NULL,'member','2026-10-01')").run(org);
+      const path = `/organizations/${org}/members/placement-http/department`;
+      const body = {kind:'membership', departmentId:dep.id, expectedDepartmentId:null};
+      assert.equal((await fetch(base+path,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).status,401);
+      assert.equal((await call(path,'teacher','PUT',body)).status,403);
+      assert.equal((await call(path,'member','PUT',body)).status,403);
+      const moved = await json(path,'leader','PUT',body);
+      assert.equal(moved.departmentId,dep.id);
+      assert.ok((db.prepare("SELECT endedAt FROM heritage_memberships WHERE id='placement-http'").get() as any).endedAt);
+      assert.equal((await call(path,'leader','PUT',body)).status,409);
+      const roster = await json(`/organizations/${org}`,'leader');
+      assert.ok(roster.members.some((m:any)=>m.userId==='placement-http' && m.departmentId===dep.id));
+    });
     await t.test("restart preserves documents and grants", async () => {
       const Database = (await import("better-sqlite3")).default;
       const reopened = new Database(db.name);

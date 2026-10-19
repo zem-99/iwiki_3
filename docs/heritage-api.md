@@ -107,8 +107,13 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 - `GET /organizations/:id` → `{organization,departments,members:Array<Membership & {name,canViewTimeline}>}`。仅本组织成员、指导教师和平台管理员；members 是真实任职简介，无私密字段/正文/其他组织任职。根据 `canViewTimeline` 显示详细页按钮。
 - `PUT /organizations/:id` `{name,description,expectedVersion}` → Organization。仅组织总负责人。
 - `POST /departments` `{organizationId,parentId:null|string,name}` → Department，201。组织负责人可新建根节点；部门负责人可在自己部门下新增。
-- `PUT /departments/:id` `{name,parentId:null|string,expectedVersion}` → Department。所属部门负责人可改名；`parentId` 省略表示层级不变，显式传 null 才移到根级；移位需总负责人，检查同组织和树循环。
+- `PUT /departments/:id` `{name?:string,parentId?:null|string,expectedVersion}` → Department。所属部门负责人可改名；`name` 省略保留原名，显式空名称仍拒绝；`parentId` 省略表示层级不变，显式传 null 才移到根级；移位需总负责人，检查同组织和树循环。
 - `DELETE /departments/:id?expectedVersion=N` → `{deleted:true}`。仅负责人；有子节点、任职、申请、活动或历史记录的节点不可删除，保护历史引用。
+
+组织图谱默认浏览模式，组织/部门负责人从页顶进入编辑模式。组织负责人可新增根部门、增删改移部门、编辑介绍；部门负责人仍仅能维护自己负责的部门。保存成功保留编辑模式；切换组织或有效任职范围变化时退出并关闭旧弹窗。
+
+- `PUT /organizations/:orgId/members/:id/department` `{kind:'membership'|'archive',departmentId:null|string,expectedDepartmentId:null|string,expectedVersion?:number}` → `{id,departmentId}`。仅本组织总负责人；两个部门字段均必填，档案还必须带当前 `expectedVersion`。组织级成员汇总区域及成员详情提供入口，汇总区域本身不是可改名/删除的真实部门。
+- 调整正式成员时结束旧任职并建立相同身份的新任职，原工作记录、活动和评价保持原归属；已有相同目标任职返回 409。组织负责人保留组织级，部门负责人不能移到无部门状态。已绑定档案与同一节点上的当前任职在同一事务中调整；未绑定档案只更新原档案部门和版本，不创建账号或授予身份。临时测试任职的替代行同步登记，恢复真实身份时一并清理。
 
 ## 申请、审批与管理员引导
 

@@ -185,6 +185,10 @@ export function createHeritageRouter(options: {
     ),
   );
   router.put(
+    "/organizations/:orgId/members/:id/department",
+    run((req, res) => res.json(structure.moveMember(actor(req), req.params.orgId, req.params.id, req.body))),
+  );
+  router.put(
     "/departments/:id",
     run((req, res) =>
       res.json(structure.save(actor(req), req.body, req.params.id)),
