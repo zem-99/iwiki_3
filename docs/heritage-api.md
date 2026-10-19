@@ -126,6 +126,8 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 ## 活动与个人文档
 
 - `GET /activities?organizationId=...&departmentId=...` → Activity[]。下拉列表只含任职范围内活动；departmentId 筛选同时包含组织级活动。教师可查看全部活动，但教师身份不赋予创建活动权限。
+前端入口：相应组织图谱页顶“新建活动”，在浏览模式即可使用；创建后可查看活动主文档，并供符合任职范围的成员在足迹表单选择。创建权限按当前组织/部门负责人任职计算，纯教师及普通成员没有入口。
+
 - `POST /activities` `{organizationId,departmentId:null|string,title,content,date}` → Activity & `{contributions:WorkRecord[]}`，201。仅范围内负责人；部门负责人不能开组织级活动。
 - `GET /activities/:id` → Activity & `{contributions:WorkRecord[]}`，贡献最多 100 条，逐条按访问者权限过滤。更多贡献使用 `/records?activityId=...&offset=...`。
 - `PUT /activities/:id` `{title,content,date,expectedVersion}` → 同上。创建后组织/部门不变；版本冲突 409。

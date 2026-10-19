@@ -104,6 +104,7 @@ const bundle = await build({
       "export { default as Library } from './features/bluehub/BlueHubLibrary.vue';",
       "export { default as Document } from './features/bluehub/BlueHubDocument.vue';",
       "export { default as Organizations } from './features/bluehub/BlueHubOrganizations.vue';",
+      "export { default as Activity } from './features/bluehub/BlueHubActivity.vue';",
       "export { default as Atlas } from './features/bluehub/BlueHubAtlas.vue';",
       "export { default as Person } from './features/bluehub/BlueHubPerson.vue';",
       "export { default as ArchivePerson } from './features/bluehub/BlueHubArchivePerson.vue';",
@@ -170,7 +171,7 @@ const routes = [
       { path: 'archives/documents/:docId', name: 'bluehub-archive-doc', component: component.ArchiveDoc },
       { path: 'library', name: 'bluehub-library', component: component.Library },
       { path: 'library/:recordId', name: 'bluehub-document', component: component.Document },
-      { path: 'activities/:activityId', name: 'bluehub-activity', component: { render: () => null } },
+      { path: 'activities/:activityId', name: 'bluehub-activity', component: component.Activity },
       { path: 'people/:userId', name: 'bluehub-person', component: component.Person },
       { path: 'join', name: 'bluehub-join', component: component.Join },
       { path: 'evaluations', name: 'bluehub-evaluations', component: component.Evaluations },
@@ -657,6 +658,145 @@ test('负责人权限范围变化时退出编辑模式并关闭旧的组织级�
     assert.ok(page.button('进入编辑模式'),'部门负责人可以重新进入自己的编辑范围');
     assert.ok(!page.button('＋ 新增子部门'));
   } finally {await page.stop();}
+});
+
+test('组织负责人可直接创建活动、查看活动，并在足迹表单选择新活动', async () => {
+  fresh(); bootstrapHandler(LEADER_BOOT);
+  let created;
+  on((url, options) => url.endsWith('/heritage/organizations/org-bluehub') && options.method === 'GET', () => json({ organization: ORGS[4], departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'), members: [] }));
+  on(url => url.includes('/heritage/archives?'), () => json([]));
+  on((url, options) => url.endsWith('/heritage/activities') && options.method === 'POST', (_url, options) => {
+    assert.deepEqual(JSON.parse(options.body), { organizationId: 'org-bluehub', departmentId: null, title: '秋季招新', content: '招新宣讲与答疑', date: '2026-10-20' });
+    created = { ...JSON.parse(options.body), id: 'created-activity', createdBy: 'u-self', version: 1, canManage: true, contributions: [] };
+    return json(created, 201);
+  });
+  on(url => url.endsWith('/heritage/activities/created-activity'), () => json(created));
+  const newerActivities = Array.from({ length: 100 }, (_, index) => ({ id: `newer-${index}`, organizationId: 'org-bluehub', departmentId: null, title: `后续活动 ${index}`, date: '2026-10-21' }));
+  const requestedOffsets = [];
+  on(url => url.includes('/heritage/activities?'), url => {
+    const params = new URL(url, 'https://example.test').searchParams;
+    const offset = Number(params.get('offset') || 0);
+    requestedOffsets.push(offset);
+    return json([...newerActivities, ...(created ? [created] : [])].slice(offset, offset + Number(params.get('limit') || 50)));
+  });
+  on(url => url.includes('/heritage/members/u-self/timeline'), () => json([]));
+  const page = await mount('/bluehub/atlas/org-bluehub');
+  try {
+    await waitFor(() => page.button('新建活动'), '无需进入编辑模式即可新建活动');
+    assert.ok(page.button('进入编辑模式'));
+    page.button('新建活动').click(); await nextTick();
+    const dialog = page.host.querySelector('dialog[open]');
+    assert.ok(dialog && dialog.getAttribute('aria-modal') === 'true');
+    const scope = dialog.querySelector('select[aria-label="所属范围"]');
+    assert.equal(scope.value, '');
+    assert.deepEqual([...scope.options].map(o => o.textContent.trim()), ['Blue Hub', '技术部', '运营部']);
+    setInput(dialog.querySelector('input[aria-label="活动名称"]'), '  秋季招新  ');
+    setInput(dialog.querySelector('input[type="date"]'), '2026-10-20');
+    setInput(dialog.querySelector('textarea'), '招新宣讲与答疑');
+    dialog.querySelector('button[type=submit]').click();
+    await waitFor(() => page.links().some(a => a.href === '/bluehub/activities/created-activity'), '成功后可查看活动');
+    assert.ok(!page.host.querySelector('dialog[open]'));
+    assert.ok(page.text().includes('秋季招新'));
+    await page.router.push('/bluehub/activities/created-activity');
+    await waitFor(() => page.text().includes('招新宣讲与答疑'), '活动主文档已保存');
+    assert.ok(page.button('编辑活动文档'));
+    await page.router.push('/bluehub/people/u-self?org=org-bluehub');
+    await waitFor(() => page.button('＋ 记录一段工作'), '进入个人足迹');
+    page.button('＋ 记录一段工作').click(); await nextTick();
+    const options = [...page.host.querySelectorAll('dialog[open] select option')];
+    assert.ok(options.some(o => o.value === 'created-activity' && o.textContent.includes('秋季招新')), '新活动即使排在第 101 项也可关联足迹');
+    assert.deepEqual(requestedOffsets, [0, 100]);
+  } finally { await page.stop(); }
+});
+
+test('部门负责人创建活动只可选择自己的部门，组织负责人也可创建部门活动', async () => {
+  for (const leader of [false, true]) {
+    fresh(); bootstrapHandler(leader ? LEADER_BOOT : { ...MEMBER_BOOT, memberships: [mem('dept-leader', 'department_leader', 'dept-blue-tech')] });
+    on(url => url.endsWith('/heritage/organizations/org-bluehub'), () => json({ organization: ORGS[4], departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'), members: [] }));
+    on(url => url.includes('/heritage/archives?'), () => json([]));
+    let submitted;
+    on((url, options) => url.endsWith('/heritage/activities') && options.method === 'POST', (_url, options) => {
+      submitted = JSON.parse(options.body);
+      return json({ ...submitted, id: 'department-activity', version: 1 }, 201);
+    });
+    const page = await mount('/bluehub/atlas/org-bluehub');
+    try {
+      await waitFor(() => page.button('新建活动'), '负责人创建入口');
+      page.button('新建活动').click(); await nextTick();
+      const dialog = page.host.querySelector('dialog[open]');
+      const scope = dialog.querySelector('select[aria-label="所属范围"]');
+      if (leader) setSelect(scope, 'dept-blue-op');
+      else assert.deepEqual([...scope.options].map(o => o.value), ['dept-blue-tech'], '不显示全组织或其他部门');
+      setInput(dialog.querySelector('input[aria-label="活动名称"]'), '部门例会');
+      setInput(dialog.querySelector('input[type="date"]'), '2026-10-21');
+      dialog.querySelector('button[type=submit]').click();
+      await waitFor(() => !page.host.querySelector('dialog[open]'), '部门活动创建成功');
+      assert.equal(submitted.departmentId, leader ? 'dept-blue-op' : 'dept-blue-tech');
+      assert.equal(submitted.content, '', '介绍允许留空');
+    } finally { await page.stop(); }
+  }
+});
+
+test('创建活动失败保留输入可重试，保存中阻止重复提交', async () => {
+  fresh(); bootstrapHandler(LEADER_BOOT);
+  on(url => url.endsWith('/heritage/organizations/org-bluehub'), () => json({ organization: ORGS[4], departments: [], members: [] }));
+  on(url => url.includes('/heritage/archives?'), () => json([]));
+  let attempts = 0, finish;
+  on((url, options) => url.endsWith('/heritage/activities') && options.method === 'POST', () => {
+    attempts += 1;
+    return attempts === 1 ? json({ error: '暂时无法保存，请重试' }, 503) : new Promise(resolve => { finish = resolve; });
+  });
+  const page = await mount('/bluehub/atlas/org-bluehub');
+  try {
+    await waitFor(() => page.button('新建活动'), '创建入口');
+    page.button('新建活动').click(); await nextTick();
+    const dialog = page.host.querySelector('dialog[open]');
+    const title = dialog.querySelector('input[aria-label="活动名称"]');
+    setInput(title, '   ');
+    setInput(dialog.querySelector('input[type="date"]'), '2026-10-22');
+    dialog.querySelector('button[type=submit]').click(); await settle();
+    assert.equal(attempts, 0, '空白标题不提交');
+    setInput(title, '重试活动');
+    dialog.querySelector('button[type=submit]').click();
+    await waitFor(() => dialog.textContent.includes('暂时无法保存'), '展示服务端错误');
+    assert.equal(title.value, '重试活动', '失败保留草稿');
+    dialog.querySelector('button[type=submit]').click(); await nextTick();
+    await waitFor(() => finish, '重试请求');
+    assert.ok(dialog.querySelector('button[type=submit]').disabled);
+    assert.ok([...dialog.querySelectorAll('button')].find(b => b.textContent === '取消').disabled);
+    dialog.querySelector('form').dispatchEvent(new dom.Event('submit', { bubbles: true, cancelable: true }));
+    await settle(); assert.equal(attempts, 2, '保存中不重复发送');
+    finish(json({ id: 'retried-activity', organizationId: 'org-bluehub', title: '重试活动' }, 201));
+    await waitFor(() => !page.host.querySelector('dialog[open]'), '重试成功');
+  } finally { await page.stop(); }
+});
+
+test('创建活动取消与任职范围变化关闭弹窗，成员和纯教师不显示入口', async () => {
+  for (const boot of [MEMBER_BOOT, TEACHER_BOOT, { ...MEMBER_BOOT, memberships: [mem('other-leader', 'organization_leader', null)].map(m => ({ ...m, organizationId: 'org-su' })) }]) {
+    fresh(); bootstrapHandler(boot);
+    on(url => url.endsWith('/heritage/organizations/org-bluehub'), () => json({ organization: ORGS[4], departments: [], members: [] }));
+    on(url => url.includes('/heritage/archives?'), () => json([]));
+    const page = await mount('/bluehub/atlas/org-bluehub');
+    try { await waitFor(() => page.text().includes('0 位成员'), '图谱完成加载'); assert.ok(!page.button('新建活动')); }
+    finally { await page.stop(); }
+  }
+  fresh(); bootstrapHandler(LEADER_BOOT);
+  on(url => url.includes('/heritage/organizations/'), url => json({ organization: url.endsWith('org-su') ? ORGS[1] : ORGS[4], departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'), members: [] }));
+  on(url => url.includes('/heritage/archives?'), () => json([]));
+  const page = await mount('/bluehub/atlas/org-bluehub');
+  try {
+    await waitFor(() => page.button('新建活动'), '负责人入口');
+    page.button('新建活动').click(); await nextTick();
+    page.host.querySelector('dialog[open]').dispatchEvent(new dom.Event('cancel', { cancelable: true }));
+    await nextTick(); assert.ok(!page.host.querySelector('dialog[open]'), 'Esc关闭');
+    page.button('新建活动').click(); await nextTick();
+    component.useHeritageSession().state.memberships = [mem('dept-leader', 'department_leader', 'dept-blue-tech')];
+    await nextTick(); assert.ok(!page.host.querySelector('dialog[open]'), '范围变化关闭旧弹窗');
+    page.button('新建活动').click(); await nextTick();
+    await page.router.push('/bluehub/atlas/org-su'); await nextTick();
+    assert.ok(!page.host.querySelector('dialog[open]'), '切换组织关闭');
+    assert.equal(calls.filter(c => c.options.method === 'POST').length, 0);
+  } finally { await page.stop(); }
 });
 
 test('新增与编辑足迹使用居中模态框，取消、Esc、保存和离开页面均关闭', async () => {

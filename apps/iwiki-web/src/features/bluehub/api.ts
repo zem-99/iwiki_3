@@ -119,8 +119,15 @@ export const heritageApi = {
     request<{ userId: string; role: string; organizationId?: string; enabled: boolean }>('/admin/grants', { method: 'POST', body: JSON.stringify(body) }),
 
   // ---- 活动与个人文档 ----
-  listActivities: (organizationId: string, departmentId?: string) =>
-    request<Activity[]>(`/activities${query({ organizationId, departmentId })}`),
+  async listActivities(organizationId: string, departmentId?: string): Promise<Activity[]> {
+    const activities: Activity[] = [];
+    const limit = 100;
+    for (let offset = 0; ; offset += limit) {
+      const batch = await request<Activity[]>(`/activities${query({ organizationId, departmentId, limit, offset })}`);
+      activities.push(...batch);
+      if (batch.length < limit) return activities;
+    }
+  },
   createActivity: (body: { organizationId: string; departmentId: string | null; title: string; content: string; date: string }) =>
     request<Activity>('/activities', { method: 'POST', body: JSON.stringify(body) }),
   getActivity: (activityId: string) => request<ActivityDetail>(`/activities/${id(activityId)}`),

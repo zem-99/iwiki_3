@@ -5,10 +5,11 @@ import { HeritageApiError, heritageApi, formatDate, nameColor } from './api';
 import { useHeritageSession } from './store';
 import { ROLE_LABEL } from './types';
 import ArchiveAccountBinding from './ArchiveAccountBinding.vue';
+import CreateActivityDialog from './CreateActivityDialog.vue';
 import AtlasTreeBranch from './AtlasTreeBranch.vue';
 import { archiveLabel } from './archive-display';
 import type { AtlasMember, AtlasNode } from './atlas-tree';
-import type { Application, ArchivedPerson, Department, OrganizationDetail } from './types';
+import type { Activity, Application, ArchivedPerson, Department, OrganizationDetail } from './types';
 
 const session = useHeritageSession();
 const route = useRoute();
@@ -64,6 +65,8 @@ const dialog = reactive<DialogState>({ mode: '', departmentId: '', parentId: '',
 const dialogEl = ref<HTMLDialogElement>();
 const editing = ref(false);
 const editFeedback = ref('');
+const activityDialogOpen = ref(false);
+const createdActivity = ref<Activity>();
 const placementMembers = ref<AtlasMember[]>([]);
 const placementMember = computed(() => placementMembers.value.find(item => item.id === dialog.memberId));
 
@@ -87,6 +90,15 @@ const isOrgLeader = computed(() => activeMembershipsInOrg.value.some(item => ite
 /** 服务端判权：组织负责人管全局结构，部门负责人只能在自己部门内动作。 */
 const canEditOrg = computed(() => isOrgLeader.value);
 const canEditStructure = computed(() => isOrgLeader.value || activeMembershipsInOrg.value.some(item => item.role === 'department_leader'));
+const activityDepartments = computed(() => departments.value.filter(department =>
+  isOrgLeader.value || activeMembershipsInOrg.value.some(membership =>
+    membership.role === 'department_leader' && membership.departmentId === department.id)));
+const canCreateActivity = computed(() => isOrgLeader.value || activityDepartments.value.length > 0);
+function activityCreated(activity: Activity) {
+  activityDialogOpen.value = false;
+  if (activity.organizationId === orgId.value) createdActivity.value = activity;
+}
+
 const memberAppointments = (member: AtlasMember) => member.profile
   ? (detail.value?.members ?? []).filter(item => item.userId === member.profile?.linkedUserId && item.departmentId === member.departmentId)
   : [member];
@@ -216,6 +228,8 @@ async function load() {
   }
 }
 watch(orgId, () => {
+  activityDialogOpen.value = false;
+  createdActivity.value = undefined;
   editing.value = false;
   editFeedback.value = '';
   dialog.mode = '';
@@ -226,6 +240,7 @@ watch(canEditStructure, allowed => {
   if (!allowed) { editing.value = false; dialog.mode = ''; dialogEl.value?.close(); }
 });
 watch(() => activeMembershipsInOrg.value.map(item => `${item.id}:${item.role}:${item.departmentId}`).sort().join('|'), () => {
+  activityDialogOpen.value = false;
   editing.value = false;
   dialog.mode = '';
   dialogEl.value?.close();
@@ -377,6 +392,7 @@ const memberChipTitle = (member: AtlasMember) =>
         <p v-if="detail?.organization.description" class="bh-lead">{{ detail.organization.description }}</p>
       </div>
       <div v-if="canEditStructure && detail" class="atlas-heading-actions">
+        <button v-if="canCreateActivity" class="bh-button" :disabled="dialog.busy" @click="activityDialogOpen = true">新建活动</button>
         <button v-if="editing && canEditOrg" class="bh-button" @click="openDialog('org-desc')">编辑组织介绍</button>
         <button class="bh-button" :class="{ 'is-primary': !editing }" :aria-pressed="editing" :disabled="dialog.busy" @click="toggleEditing">{{ editing ? '退出编辑模式' : '进入编辑模式' }}</button>
       </div>
@@ -401,6 +417,10 @@ const memberChipTitle = (member: AtlasMember) =>
     <template v-else-if="detail">
       <div v-if="editing" class="edit-mode-banner" role="status"><strong>正在编辑组织架构</strong><span>{{ isOrgLeader ? '修改后立即保存；点击成员可调整所属部门。' : '可维护自己负责的部门，修改后立即保存。' }}</span></div>
       <p v-if="editFeedback" class="bh-toast edit-feedback" role="status">{{ editFeedback }}</p>
+      <p v-if="createdActivity" class="bh-toast activity-created" role="status">
+        活动「{{ createdActivity.title }}」已创建。
+        <RouterLink :to="{ name: 'bluehub-activity', params: { activityId: createdActivity.id } }">查看活动 →</RouterLink>
+      </p>
       <div class="atlas-toolbar">
         <label class="atlas-search">
           <span aria-hidden="true">⌕</span>
@@ -514,6 +534,10 @@ const memberChipTitle = (member: AtlasMember) =>
       </section>
     </template>
 
+    <CreateActivityDialog v-if="activityDialogOpen && canCreateActivity && detail"
+      :organization="detail.organization" :departments="activityDepartments" :allow-organization="isOrgLeader"
+      @close="activityDialogOpen = false" @created="activityCreated" />
+
     <dialog ref="dialogEl" class="structure-dialog" aria-modal="true" aria-labelledby="structure-dialog-title" @cancel.prevent="closeDialog">
       <form v-if="dialog.mode" class="dialog-form" @submit.prevent="submitDialog">
         <h2 id="structure-dialog-title">{{ { 'member-department': '调整成员部门', 'org-desc': '编辑组织介绍', 'add-root': '新增子部门', 'add-child': '新增子部门', rename: '部门改名', move: '移动部门', delete: '删除部门' }[dialog.mode] }}</h2>
@@ -564,6 +588,7 @@ const memberChipTitle = (member: AtlasMember) =>
 <style scoped>
 .term-filter{font-size:12px;color:var(--bh-muted);display:flex;align-items:center;gap:8px}.term-filter select{font:inherit;color:var(--bh-ink);padding:7px;border:1px solid var(--bh-line);border-radius:7px;background:white}
 
+.activity-created a{margin-left:8px;text-decoration:underline;text-underline-offset:3px}
 .atlas-heading-actions{display:flex;gap:10px;flex-wrap:wrap}.edit-mode-banner{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px;padding:12px 16px;border:1px solid #c4d7fa;border-radius:10px;background:#edf4ff;font-size:13px;color:var(--bh-blue)}.edit-mode-banner span{color:var(--bh-muted);font-size:12px}
 .atlas-heading{display:flex;justify-content:space-between;align-items:end;gap:24px;margin-bottom:24px}
 .org-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
