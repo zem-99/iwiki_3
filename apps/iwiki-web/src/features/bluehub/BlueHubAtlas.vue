@@ -440,6 +440,7 @@ const memberChipTitle = (member: AtlasMember) =>
                       <button v-if="canRenameDept(node.department)" :aria-label="'重命名 ' + node.name" @click="openDialog('rename', node.department)">改名</button>
                       <button v-if="canMoveDept()" :aria-label="'移动 ' + node.name" @click="openDialog('move', node.department)">移动</button>
                       <button v-if="canDeleteDept(node.department)" class="is-danger" :aria-label="'删除 ' + node.name" @click="openDialog('delete', node.department)">删除</button>
+                      <button v-if="isOrgLeader" :disabled="!node.memberList.some(canPlaceMember)" :aria-label="'调整 ' + node.name + ' 的成员部门'" @click="openMemberPlacement(node.memberList)">调整成员部门</button>
                     </div>
                     <div v-else-if="editing && !node.department && isOrgLeader" class="dept-tools">
                       <button :disabled="!node.memberList.some(canPlaceMember)" @click="openMemberPlacement(node.memberList)">调整成员部门</button>

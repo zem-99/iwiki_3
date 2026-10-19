@@ -582,6 +582,51 @@ test('编辑模式支持提升一级部门、组织级成员分配，保存后�
   } finally {await page.stop();}
 });
 
+for (const kind of ['membership', 'archive']) {
+  test(`部门方块可将${kind === 'archive' ? '未绑定档案' : '正式成员'}从一个部门调到另一个部门并调回`, async () => {
+    fresh(); bootstrapHandler(LEADER_BOOT);
+    const departments = DEPTS.filter(d => d.organizationId === 'org-bluehub');
+    let member = { ...mem('transfer-person', 'member', 'dept-blue-tech', 'u-peer'), name: '跨部门同学', canViewTimeline: true, version: 1, recordCount: 1 };
+    on((url, options) => url.endsWith('/heritage/organizations/org-bluehub') && options.method === 'GET', () => json({ organization: ORGS[4], departments, members: kind === 'membership' ? [member] : [] }));
+    on(url => url.includes('/heritage/archives?'), () => json(kind === 'archive' ? [member] : []));
+    let transfers = 0;
+    on((url, options) => /\/members\/[^/]+\/department$/.test(url) && options.method === 'PUT', (_url, options) => {
+      const departmentId = transfers === 0 ? 'dept-blue-op' : 'dept-blue-tech';
+      assert.deepEqual(JSON.parse(options.body), {
+        kind, departmentId, expectedDepartmentId: member.departmentId,
+        ...(kind === 'archive' ? { expectedVersion: member.version } : {}),
+      });
+      transfers += 1;
+      member = { ...member, id: kind === 'archive' ? member.id : `transfer-${transfers}`, departmentId, version: member.version + 1 };
+      return json({ id: member.id, departmentId });
+    });
+    const page = await mount('/bluehub/atlas/org-bluehub');
+    try {
+      await waitFor(() => page.text().includes('跨部门同学'), '源部门成员');
+      page.button('进入编辑模式').click(); await nextTick();
+      for (const [sourceId, targetId] of [['dept-blue-tech', 'dept-blue-op'], ['dept-blue-op', 'dept-blue-tech']]) {
+        const source = page.host.querySelector(`[data-department-id="${sourceId}"]`);
+        const transfer = [...source.querySelectorAll('.dept-tools button')].find(b => b.textContent.trim() === '调整成员部门');
+        assert.ok(transfer && !transfer.disabled, '已有部门的成员有直接调整入口');
+        transfer.click(); await nextTick();
+        const dialog = page.host.querySelector('dialog[open]');
+        const target = dialog.querySelector('select[aria-label="目标部门"]');
+        assert.equal(target.value, sourceId, '默认显示成员当前部门');
+        assert.ok(dialog.querySelector('button[type=submit]').disabled, '未改变部门不能重复保存');
+        setSelect(target, targetId); await nextTick();
+        dialog.querySelector('button[type=submit]').click();
+        await waitFor(() => !page.host.querySelector('dialog[open]') && page.host.querySelector(`[data-department-id="${targetId}"] .member-chip`), '成员出现在目标部门');
+        assert.equal(page.host.querySelectorAll(`[data-department-id="${sourceId}"] .member-chip`).length, 0, '原部门不再列出成员');
+        assert.equal(page.host.querySelectorAll('.member-chip').length, 1, '转移没有重复成员');
+        assert.ok(page.button('退出编辑模式'), '调动后可继续编辑');
+      }
+      assert.equal(transfers, 2);
+      page.button('退出编辑模式').click(); await nextTick();
+      assert.equal(page.host.querySelectorAll('.dept-tools').length, 0);
+    } finally { await page.stop(); }
+  });
+}
+
 test('普通成员与仅有教师权限的账号没有组织编辑模式', async () => {
   for (const boot of [MEMBER_BOOT,TEACHER_BOOT]) {
     fresh(); bootstrapHandler(boot);
