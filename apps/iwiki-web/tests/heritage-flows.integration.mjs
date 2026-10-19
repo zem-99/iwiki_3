@@ -518,8 +518,8 @@ test('组织负责人：结构维护工具与审批台，通过申请走决策�
     assert.equal(page.host.querySelectorAll('.dept-tools').length,0,'浏览模式不显示编辑工具');
     page.button('进入编辑模式').click(); await nextTick();
     // 负责人结构维护工具
-    assert.ok(page.button('＋ 新增根部门'), '负责人可新增根部门');
-    assert.ok([...page.host.querySelectorAll('.dept-tools button')].some(b => b.textContent.includes('子部门')), '可新增子部门');
+    assert.ok(page.button('＋ 在当前位置新增部门'), '负责人可新增一级部门');
+    assert.ok([...page.host.querySelectorAll('.dept-tools button')].some(b => b.textContent.includes('在当前位置新增部门')), '可新增子部门');
     for (const tool of ['改名', '移动', '删除']) {
       assert.ok([...page.host.querySelectorAll('.dept-tools button')].some(b => b.textContent.trim() === tool), `缺少工具：${tool}`);
     }
@@ -533,7 +533,7 @@ test('组织负责人：结构维护工具与审批台，通过申请走决策�
   } finally { await page.stop(); }
 });
 
-test('编辑模式支持提升根部门、组织级成员分配，保存后保留编辑模式，退出收起工具', async () => {
+test('编辑模式支持提升一级部门、组织级成员分配，保存后保留编辑模式，退出收起工具', async () => {
   fresh(); bootstrapHandler(LEADER_BOOT);
   let departments=[{id:'parent',organizationId:'org-bluehub',parentId:null,name:'123',version:1},{id:'child',organizationId:'org-bluehub',parentId:'parent',name:'12',version:1}];
   let member={...mem('unassigned','member',null,'u-peer'),name:'待分配同学',canViewTimeline:true};
@@ -565,7 +565,7 @@ test('编辑模式支持提升根部门、组织级成员分配，保存后保�
     setSelect(parent,''); await nextTick();
     dialog.querySelector('button[type=submit]').click();
     await waitFor(()=>!page.host.querySelector('dialog[open]') && page.host.querySelector('[data-department-id="child"]'),'提升成功');
-    assert.ok(!page.host.querySelector('[data-department-id="parent"] [data-department-id="child"]'),'保存后12成为根部门');
+    assert.ok(!page.host.querySelector('[data-department-id="parent"] [data-department-id="child"]'),'保存后12成为一级部门');
     assert.ok(page.button('退出编辑模式'),'保存后仍在编辑模式');
     page.host.querySelector('[data-department-id="organization-members"] .dept-tools button').click(); await nextTick();
     dialog=page.host.querySelector('dialog[open]');
@@ -578,7 +578,7 @@ test('编辑模式支持提升根部门、组织级成员分配，保存后保�
     assert.match(page.host.querySelector('[role=status].edit-feedback').textContent,/已/,'操作后有成功反馈');
     page.button('退出编辑模式').click(); await nextTick();
     assert.equal(page.host.querySelectorAll('.dept-tools').length,0);
-    assert.ok(!page.button('＋ 新增根部门'));
+    assert.ok(!page.button('＋ 在当前位置新增部门'));
   } finally {await page.stop();}
 });
 
@@ -604,13 +604,13 @@ test('负责人权限范围变化时退出编辑模式并关闭旧的组织级�
   try {
     await waitFor(()=>page.button('进入编辑模式'),'模式入口');
     page.button('进入编辑模式').click(); await nextTick();
-    page.button('＋ 新增根部门').click(); await nextTick();
+    page.button('＋ 在当前位置新增部门').click(); await nextTick();
     assert.ok(page.host.querySelector('dialog[open]'));
     component.useHeritageSession().state.memberships=[mem('dept-lead','department_leader','dept-blue-tech')];
     await nextTick();
     assert.ok(!page.host.querySelector('dialog[open]'),'权限降级关闭组织级弹窗');
     assert.ok(page.button('进入编辑模式'),'部门负责人可以重新进入自己的编辑范围');
-    assert.ok(!page.button('＋ 新增根部门'));
+    assert.ok(!page.button('＋ 在当前位置新增部门'));
   } finally {await page.stop();}
 });
 

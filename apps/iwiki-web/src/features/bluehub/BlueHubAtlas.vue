@@ -274,7 +274,7 @@ function closeDialog() {
   dialogEl.value?.close();
 }
 
-/** 移动候选：自身与子树不能成为自己的上级，其余（含根）都可选。 */
+/** 移动候选：自身与子树不能成为自己的上级，也可选择直属当前组织。 */
 const moveCandidates = computed(() => {
   if (dialog.mode !== 'move') return [];
   const forbidden = new Set<string>([dialog.departmentId]);
@@ -289,7 +289,7 @@ const moveCandidates = computed(() => {
     }
   }
   return [
-    { id: '', name: '提升为根部门' },
+    { id: '', name: detail.value?.organization.name ?? '' },
     ...departments.value.filter(item => !forbidden.has(item.id)).map(item => ({ id: item.id, name: item.name })),
   ];
 });
@@ -331,7 +331,7 @@ async function submitDialog() {
       });
     } else if (dialog.mode === 'rename') {
       const department = departments.value.find(item => item.id === dialog.departmentId);
-      // 改名不移动：显式回传原 parentId，避免被解释成“移到根级”。
+      // 改名不移动：显式回传原 parentId，避免被解释成“移为一级部门”。
       await heritageApi.updateDepartment(dialog.departmentId, {
         name: dialog.name.trim(),
         parentId: department?.parentId ?? null,
@@ -431,7 +431,7 @@ const memberChipTitle = (member: AtlasMember) =>
                       <span v-if="node.memberList.length" class="dept-count">{{ node.memberList.length }}</span>
                     </div>
                     <div v-if="editing && node.department && (canEditOrg || canRenameDept(node.department))" class="dept-tools">
-                      <button v-if="canAddChild(node.department)" :aria-label="'在 ' + node.name + ' 下新增子部门'" @click="openDialog('add-child', node.department)">＋子部门</button>
+                      <button v-if="canAddChild(node.department)" :aria-label="'在 ' + node.name + ' 下新增部门'" @click="openDialog('add-child', node.department)">＋ 在当前位置新增部门</button>
                       <button v-if="canRenameDept(node.department)" :aria-label="'重命名 ' + node.name" @click="openDialog('rename', node.department)">改名</button>
                       <button v-if="canMoveDept()" :aria-label="'移动 ' + node.name" @click="openDialog('move', node.department)">移动</button>
                       <button v-if="canDeleteDept(node.department)" class="is-danger" :aria-label="'删除 ' + node.name" @click="openDialog('delete', node.department)">删除</button>
@@ -453,7 +453,7 @@ const memberChipTitle = (member: AtlasMember) =>
                 </template>
               </AtlasTreeBranch>
             </div>
-            <button v-if="editing && isOrgLeader" class="tree-add-root" @click="openDialog('add-root')">＋ 新增根部门</button>
+            <button v-if="editing && isOrgLeader" class="tree-add-root" @click="openDialog('add-root')">＋ 在当前位置新增部门</button>
           </div>
         </section>
 
@@ -511,7 +511,7 @@ const memberChipTitle = (member: AtlasMember) =>
 
     <dialog ref="dialogEl" class="structure-dialog" aria-modal="true" aria-labelledby="structure-dialog-title" @cancel.prevent="closeDialog">
       <form v-if="dialog.mode" class="dialog-form" @submit.prevent="submitDialog">
-        <h2 id="structure-dialog-title">{{ { 'member-department': '调整成员部门', 'org-desc': '编辑组织介绍', 'add-root': '新增根部门', 'add-child': '新增子部门', rename: '部门改名', move: '移动部门', delete: '删除部门' }[dialog.mode] }}</h2>
+        <h2 id="structure-dialog-title">{{ { 'member-department': '调整成员部门', 'org-desc': '编辑组织介绍', 'add-root': '在当前位置新增部门', 'add-child': '在当前位置新增部门', rename: '部门改名', move: '移动部门', delete: '删除部门' }[dialog.mode] }}</h2>
         <template v-if="dialog.mode === 'member-department'">
           <label class="bh-field">成员
             <select v-model="dialog.memberId" class="bh-input" aria-label="选择成员" @change="selectPlacementMember">
