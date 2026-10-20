@@ -138,6 +138,7 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 - `GET /records` → WorkRecord[]。支持 organizationId、departmentId、activityId、userId、membershipId、tag（单个标签精确匹配）、search（标题/正文，按字面匹配，最长 100 字，超出部分截断）及分页。按 userId 或 membershipId 枚举他人完整历史时 organizationId 必填（缺失或不匹配范围一律 403），且需额外的负责人/教师范围权限，部门负责人只返回负责部门记录。
 - `GET /members/:userId/timeline?organizationId=...` → WorkRecord[]。organizationId 必填，可加 departmentId、membershipId、分页。本人可看自己的全部可用记录；组织负责人本组织；部门负责人本部门；教师全部组织。所有情况仍排除他人 private。
 - `GET /library` → 仅 public WorkRecord[]，筛选同 `/records`。
+- `GET /library/archives` → 当前账号有权读取的 ArchiveDocSummary[]，支持 organizationId、departmentId、search（标题及正文，截断至100字）、tag、limit、offset。历史策划案标签固定为「策划案」；其他标签返回空。权限与文稿详情一致：本组织当前成员、教师、平台管理员或本组织已绑定档案本人。按源文稿唯一ID汇总，不因多人引用而重复，不要求档案先绑定账号，不复制或修改历史足迹。仅返回列表元信息及去重的引用足迹数；原文及原件沿用认证详情/下载接口。前端将其与公开 WorkRecord 合并展示，复盘成果池仍只读取公开的非空复盘。
 - `GET /reflections` → 仅有非空 reflection 的 public WorkRecord[]，筛选同 `/records`。均实时读取唯一源记录，不复制内容。
 
 `private` 仅作者；`organization` 同组织当前成员或教师；`public` 所有已登录用户。普通成员可读组织共享单篇资料，但不允许查看他人完整时间轴。平台管理员身份本身不豁免记录私密/组织权限。

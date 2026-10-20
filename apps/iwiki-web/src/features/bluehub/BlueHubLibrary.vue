@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { heritageApi, nameColor, tagColor, formatDate } from './api';
 import { useHeritageSession } from './store';
 import type { WorkRecord } from './types';
+import { archiveLabel } from './archive-display';
 import './library-shared.css';
 
 const session = useHeritageSession();
@@ -12,8 +13,13 @@ const router = useRouter();
 
 const loading = ref(false);
 const error = ref('');
-const records = ref<WorkRecord[]>([]);
-const search = ref('');
+interface LibraryItem extends Pick<WorkRecord, 'id' | 'title' | 'organizationId' | 'departmentId' | 'tags' | 'authorName' | 'activityTitle' | 'updatedAt'> {
+  kind: 'record' | 'archive';
+  fileLabel: string;
+}
+const records = ref<LibraryItem[]>([]);
+const search = ref(typeof route.query.search === 'string' ? route.query.search : '');
+watch(() => route.query.search, value => { search.value = typeof value === 'string' ? value : ''; });
 const layout = ref<'grid' | 'list'>('grid');
 /** PRD：书房保留精选 + 全部资料，分类改为按部门，另有独立复盘成果池。 */
 const pool = computed(() => route.query.pool === 'reflection');
@@ -26,9 +32,12 @@ const deptTabs = computed(() =>
   orgFilter.value ? session.departmentsOf(orgFilter.value) : [],
 );
 
+let requestId = 0;
 async function load() {
+  const current = ++requestId;
   loading.value = true;
   error.value = '';
+  records.value = [];
   try {
     const filter = {
       organizationId: orgFilter.value || undefined,
@@ -37,24 +46,42 @@ async function load() {
       search: search.value.trim().slice(0, 100) || undefined,
       limit: 100,
     };
-    records.value = pool.value ? await heritageApi.reflections(filter) : await heritageApi.library(filter);
+    const [work, archives] = await Promise.all([
+      pool.value ? heritageApi.reflections(filter) : heritageApi.library(filter),
+      pool.value ? Promise.resolve([]) : heritageApi.libraryArchives(filter),
+    ]);
+    if (current !== requestId) return;
+    records.value = [
+      ...work.map(record => ({...record,kind:'record' as const,fileLabel:record.files.length ? `${record.files.length} 附件` : '文稿'})),
+      ...archives.map(doc => ({id:doc.id,kind:'archive' as const,title:archiveLabel(doc.title),organizationId:doc.organizationId,
+        departmentId:doc.departmentId,tags:['策划案'],authorName:'组织资料',activityTitle:archiveLabel(doc.fileName),
+        updatedAt:doc.createdAt,fileLabel:'原文件'})),
+    ].sort((a,b) => b.updatedAt.localeCompare(a.updatedAt) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '书房载入失败，请稍后重试。';
+    if (current === requestId) error.value = cause instanceof Error ? cause.message : '书房载入失败，请稍后重试。';
   } finally {
-    loading.value = false;
+    if (current === requestId) loading.value = false;
   }
 }
 
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 watch([search, pool, orgFilter, deptFilter, tagFilter], (_value, previous) => {
-  if (searchTimer && previous[0] !== search.value) clearTimeout(searchTimer);
+  if (searchTimer) clearTimeout(searchTimer);
+  ++requestId;
+  records.value = [];
   if (previous[0] !== search.value) {
     searchTimer = setTimeout(() => void load(), 350);
   } else {
     void load();
   }
 });
-watch(() => session.state.loaded, loaded => { if (loaded) void load(); }, { immediate: true });
+watch(() => [session.state.loaded, session.state.user.id, session.state.isTeacher, session.state.isPlatformAdmin,
+  session.state.memberships, session.state.linkedProfiles], () => {
+  if (searchTimer) clearTimeout(searchTimer);
+  if (session.state.loaded) void load();
+  else { ++requestId; records.value = []; }
+}, { immediate: true });
+onBeforeUnmount(() => { ++requestId; if (searchTimer) clearTimeout(searchTimer); });
 
 const featured = computed(() => records.value.slice(0, 4));
 const knownTags = computed(() => {
@@ -64,24 +91,26 @@ const knownTags = computed(() => {
 });
 
 function setQuery(patch: Record<string, string | undefined>) {
-  router.replace({ query: { ...route.query, ...patch } });
+  router.replace({ query: { ...route.query, search:search.value || undefined, ...patch } });
 }
 const deptCount = (departmentId: string) => records.value.filter(item => item.departmentId === departmentId).length;
-const recordPath = (record: WorkRecord) => ({ name: 'bluehub-document', params: { recordId: record.id } });
-const authorInitial = (record: WorkRecord) => record.authorName.slice(-2);
+const recordPath = (record: LibraryItem) => record.kind === 'archive'
+  ? { name:'bluehub-archive-doc',params:{docId:record.id},query:{...route.query,search:search.value || undefined,from:'library'} }
+  : { name:'bluehub-document',params:{recordId:record.id} };
+const authorInitial = (record: LibraryItem) => record.authorName.slice(-2);
 </script>
 
 <template>
   <div class="library-page">
     <header class="library-heading">
-      <div><p class="bh-eyebrow">Student Heritage Library</p><h1 class="bh-heading">{{ pool ? '复盘成果池' : '传承书房' }}</h1><p class="bh-lead">{{ pool ? '从这里回看大家的复盘成果：原文始终保存在作者的时间轴里，这里只是汇总入口。' : '全部流通的资料都来自成员们的时间轴记录：只存一份，两个入口。' }}</p></div>
+      <div><p class="bh-eyebrow">Student Heritage Library</p><h1 class="bh-heading">{{ pool ? '复盘成果池' : '传承书房' }}</h1><p class="bh-lead">{{ pool ? '从这里回看大家的复盘成果：原文始终保存在作者的时间轴里，这里只是汇总入口。' : '汇集成员公开的时间轴记录，以及你有权查看的组织策划案。' }}</p></div>
       <RouterLink class="bh-button" :to="{ name: 'bluehub-library', query: pool ? {} : { pool: 'reflection' } }">{{ pool ? '← 返回全部资料' : '进入复盘成果池 →' }}</RouterLink>
     </header>
 
     <section v-if="!pool" class="reading-shelf" aria-label="本期书架">
       <div class="shelf-intro"><h2>本期精选</h2><a href="#library-collection">查看全部资料 <span aria-hidden="true">↓</span></a></div>
       <div v-if="featured.length" class="shelf-books">
-        <RouterLink v-for="(record, index) in featured" :key="record.id" class="shelf-book" :class="`shelf-book-${index}`" :style="{ '--cover-color': tagColor(record.tags[0] ?? record.organizationId) }" :to="recordPath(record)">
+        <RouterLink v-for="(record, index) in featured" :key="record.kind + record.id" class="shelf-book" :class="`shelf-book-${index}`" :style="{ '--cover-color': tagColor(record.tags[0] ?? record.organizationId) }" :to="recordPath(record)">
           <div class="book-topline"><span>{{ session.organizationName(record.organizationId) }}</span><span>{{ String(index + 1).padStart(2, '0') }}</span></div>
           <span class="cover-category">{{ session.departmentName(record.departmentId) || '组织记录' }}</span>
           <h3>{{ record.title }}</h3><span class="cover-rule"></span>
@@ -127,20 +156,21 @@ const authorInitial = (record: WorkRecord) => record.authorName.slice(-2);
       <div v-else-if="loading && !records.length" class="bh-empty" role="status"><h3>正在取回{{ pool ? '复盘成果' : '书房资料' }}…</h3></div>
       <div v-else-if="!records.length" class="bh-empty">
         <h3>书架的这一格，等待新的发现</h3>
-        <p>{{ pool ? '当成员们在时间轴里写下复盘成果并公开，这里就会汇总起来。' : '成员从个人时间轴记录工作并选择公开后，资料会自动出现在书房。' }}</p>
-        <button class="bh-button is-soft" @click="setQuery({ tag: undefined, dept: undefined, org: undefined }); search = ''">查看全部</button>
+        <p>{{ pool ? '当成员们在时间轴里写下复盘成果并公开，这里就会汇总起来。' : '成员公开的时间轴记录会自动汇入；组织策划案按原有权限展示给成员、指导教师与管理员。' }}</p>
+        <button class="bh-button is-soft" @click="setQuery({ tag: undefined, dept: undefined, org: undefined, search: undefined }); search = ''">查看全部</button>
       </div>
       <div v-else class="document-collection" :class="layout">
-        <RouterLink v-for="record in records" :key="record.id" class="document-card" :to="recordPath(record)">
+        <RouterLink v-for="record in records" :key="record.kind + record.id" class="document-card" :to="recordPath(record)">
           <div class="document-cover" :class="`cover-style-${record.id.length % 3}`" :style="{ '--cover-color': tagColor(record.tags[0] ?? record.organizationId) }">
             <span class="mini-imprint">{{ formatDate(record.updatedAt) }}</span>
             <span class="mini-category">{{ session.organizationName(record.organizationId) }}</span>
             <h3>{{ record.title }}</h3>
             <span class="cover-monogram" aria-hidden="true">传<span>承</span></span>
-            <span class="mini-author">{{ record.authorName }}<b>{{ record.files.length ? `${record.files.length} 附件` : '文稿' }}</b></span>
+            <span class="mini-author">{{ record.authorName }}<b>{{ record.fileLabel }}</b></span>
           </div>
           <div class="document-info">
             <span class="document-category">{{ session.departmentName(record.departmentId) || '组织记录' }}</span>
+            <span v-if="record.kind === 'archive'" class="archive-scope"> · 组织内可见</span>
             <h3>{{ record.title }}</h3>
             <p>{{ record.activityTitle }}</p>
             <div class="document-tags"><span v-for="tag in record.tags.slice(0, 2)" :key="tag" :style="{ background: `${tagColor(tag)}14`, color: tagColor(tag) }">{{ tag }}</span></div>
@@ -152,3 +182,7 @@ const authorInitial = (record: WorkRecord) => record.authorName.slice(-2);
     </section>
   </div>
 </template>
+
+<style scoped>
+.archive-scope { font-size: 11px; color: var(--bh-muted); }
+</style>

@@ -1042,6 +1042,15 @@ test('archive planning documents: sources jump to documents, originals stay priv
     const citedDoc=listed.find((d:any)=>d.sha256===citedSha);
     const realDoc=listed.find((d:any)=>d.sha256===realSha);
     assert.equal(citedDoc.citedEntries,1); // archived-http-entry 引用了这个校验值
+    assert.equal((await call('/library/archives')).status,401);
+    const shelf=await call('/library/archives?organizationId=student-union&tag='+encodeURIComponent('策划案'),'member');
+    assert.equal(shelf.status,200);
+    assert.equal(shelf.headers.get('cache-control'),'private, no-store');
+    assert.deepEqual((await shelf.json() as any[]).map(doc=>doc.id).sort(),listed.map(doc=>doc.id).sort());
+    assert.deepEqual(await (await call('/library/archives?organizationId=student-union','outsider')).json(),[]);
+    const searchShelf=await call('/library/archives?search='+encodeURIComponent('节目单'),'member');
+    assert.equal((await searchShelf.json() as any[]).length,2);
+    assert.equal((await call('/library/archives?userId=member','member')).status,400);
     assert.equal((await call('/archives/documents?organizationId=student-union','outsider')).status,403);
     const timeline=await call('/archives/archived-http-person','member');
     assert.equal(timeline.status,200);

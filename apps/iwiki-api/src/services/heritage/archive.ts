@@ -14,7 +14,7 @@ import {
 import { createHash } from 'node:crypto';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { HeritageAccess } from './access.js';
-import { choice, fail, id, nullable, object, text, version, now } from './contracts.js';
+import { choice, fail, id, nullable, object, page, text, version, now } from './contracts.js';
 
 export const MAX_ARCHIVE_ORIGINAL = 50 * 1024 * 1024;
 export const ARCHIVE_FILE_KINDS = ['docx','doc','pdf','txt','md','other'] as const;
@@ -211,6 +211,38 @@ export class HeritageArchive {
     for (const row of rows) for (const s of JSON.parse(row.sources) as any[])
       counts.set(s.sha256,(counts.get(s.sha256) ?? 0) + 1);
     return docs.map(doc => ({...doc,citedEntries:counts.get(doc.sha256) ?? 0}));
+  }
+  /** 书房只增加同源入口，不复制文稿、不改变组织资料的读取权限。 */
+  libraryDocuments(user: string, query: Record<string, unknown>) {
+    this.access.user(user);
+    const {limit,offset} = page(query,['organizationId','departmentId','search','tag']);
+    const filters = [`(? OR EXISTS(SELECT 1 FROM heritage_memberships m
+      WHERE m.userId=? AND m.organizationId=d.organizationId AND m.endedAt IS NULL)
+      OR EXISTS(SELECT 1 FROM heritage_archived_people p
+      WHERE p.linkedUserId=? AND p.organizationId=d.organizationId))`];
+    const values: (string | number)[] = [this.access.teacher(user) || this.access.isAdmin(user) ? 1 : 0,user,user];
+    for (const key of ['organizationId','departmentId']) if (query[key] !== undefined) {
+      filters.push(`d.${key}=?`);
+      values.push(text(query[key]));
+    }
+    if (query.search !== undefined) {
+      if (typeof query.search !== 'string') fail(400,'搜索词无效');
+      const search = query.search.trim().slice(0,100);
+      filters.push('(instr(d.title,?)>0 OR instr(d.content,?)>0)');
+      values.push(search,search);
+    }
+    // 历史策划案尚无自定义标签；不误混入其他标签的结果。
+    if (query.tag !== undefined) {
+      filters.push("?='策划案'");
+      values.push(text(query.tag,30));
+    }
+    return this.db.prepare(`SELECT d.id,d.organizationId,d.departmentId,d.title,d.fileKind,d.fileName,
+      d.sha256,d.sizeBytes,d.note,d.createdAt,d.version,
+      (SELECT count(DISTINCT e.id) FROM heritage_archived_entries e
+        JOIN heritage_archived_people p ON p.id=e.personId JOIN json_each(e.sources) s
+        WHERE p.organizationId=d.organizationId AND json_extract(s.value,'$.sha256')=d.sha256) citedEntries
+      FROM heritage_archive_documents d WHERE ${filters.join(' AND ')}
+      ORDER BY d.createdAt DESC,d.id LIMIT ? OFFSET ?`).all(...values,limit,offset) as any[];
   }
   documentDetail(user: string, docId: string) {
     this.access.user(user);

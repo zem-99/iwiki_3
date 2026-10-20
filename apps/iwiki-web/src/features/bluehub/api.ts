@@ -80,6 +80,8 @@ export const heritageApi = {
   rateArchivePerson: (personId: string, rating: Rating) =>
     request<ArchivedEvaluationState>(`/archives/${id(personId)}/evaluation`, { method: 'POST', body: JSON.stringify({ rating }) }),
   archiveDocuments: (organizationId: string) => request<ArchiveDocSummary[]>(`/archives/documents${query({ organizationId })}`),
+  libraryArchives: (filter: Pick<RecordQuery, 'organizationId' | 'departmentId' | 'search' | 'tag' | 'limit' | 'offset'>) =>
+    request<ArchiveDocSummary[]>(`/library/archives${query(filter)}`),
   archiveDocument: (docId: string) => request<ArchiveDocDetail>(`/archives/documents/${id(docId)}`),
   /** 经认证 fetch 下载策划案原件；调用方负责释放 ObjectURL。 */
   async downloadArchiveDocOriginal(docId: string): Promise<{ blob: Blob; name: string }> {

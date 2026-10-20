@@ -70,6 +70,7 @@ globalThis.fetch = async (url, options = {}) => {
   }
   // 默认兜底：可审批申请列表按契约返回空数组，其余未匹配视为 404。
   if (text.includes('/heritage/applications') && options.method !== 'POST' && !text.includes('/decision')) return json([]);
+  if (text.includes('/heritage/library/archives')) return {ok:true,status:200,json:async()=>[],headers:{get:()=>null}};
   return { ok: false, status: 404, json: async () => ({ error: `测试未覆盖的请求：${text}` }), blob: async () => new Blob([]), headers: { get: () => null } };
 };
 const json = (body, status = 200, headers = {}) => ({ status, body, headers });
@@ -203,7 +204,7 @@ test('普通成员默认落在传承书房：无上传入口、组织/部门/标
     { tags: ['值班'], id: 'rec-b', userId: 'u-peer', membershipId: 'mem-9', activityId: 'act-1', organizationId: 'org-bluehub', departmentId: null, title: '值班安排总结', content: '', reflection: '排班经验', visibility: 'public', createdAt: '2026-10-03T10:00:00.000Z', updatedAt: '2026-10-03T10:00:00.000Z', deletedAt: null, version: 1, authorName: '李四', activityTitle: '纳新宣讲', canManage: false, files: [] },
   ];
   const libraryCalls = [];
-  on(url => url.includes('/heritage/library'), (url) => { libraryCalls.push(url); return json(libraryRecords); });
+  on(url => /\/heritage\/library(?:\?|$)/.test(url), (url) => { libraryCalls.push(url); return json(libraryRecords); });
   const page = await mount('/bluehub/library');
   try {
     await waitFor(() => page.host.querySelectorAll('.document-card').length === 2, '书房两张卡片');
@@ -227,6 +228,122 @@ test('普通成员默认落在传承书房：无上传入口、组织/部门/标
     await nextTick();
     assert.ok(libraryCalls.some(url => url.includes('search=') && url.includes(encodeURIComponent('摊位'))), '检索应透传 search 参数');
   } finally { await page.stop(); }
+});
+
+test('书房合并策划案与公开记录，保留文稿入口和组织/部门/全文检索，复盘池不混入策划案', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  const doc = {id:'source-doc',organizationId:'org-bluehub',departmentId:'dept-blue-tech',title:'迎新策划',fileName:'迎新.docx',fileKind:'docx',sha256:'a'.repeat(64),sizeBytes:100,note:'',createdAt:'2026-10-10T00:00:00Z',citedEntries:2};
+  on(url => url.includes('/heritage/library/archives'), () => json([doc]));
+  on(url => /\/heritage\/library(?:\?|$)/.test(url), () => json([{id:'live-record',title:'迎新总结',organizationId:'org-bluehub',departmentId:null,authorName:'张三',activityTitle:'迎新',tags:[],files:[],updatedAt:'2026-10-11T00:00:00Z'}]));
+  on(url => url.includes('/heritage/reflections'), () => json([]));
+  const page = await mount('/bluehub/library');
+  try {
+    await waitFor(() => page.host.querySelectorAll('.document-card').length === 2, '历史策划案与新记录一起进入书房');
+    const archiveLink = page.links().find(link => link.text.includes('迎新策划') && link.href.includes('/archives/documents/source-doc'));
+    assert.ok(archiveLink, '策划案应跳到同一份现有文稿');
+    assert.ok(archiveLink.href.includes('from=library'));
+    assert.ok(page.text().includes('组织内可见'));
+    assert.ok(page.links().some(link => link.href.includes('/library/live-record')));
+    await page.router.replace('/bluehub/library?org=org-bluehub&dept=dept-blue-tech&tag='+encodeURIComponent('策划案'));
+    await settle();
+    setInput(page.host.querySelector('.library-search input'),'舞台');
+    await new Promise(resolve => setTimeout(resolve,450)); await settle();
+    const request = calls.findLast(call => call.url.includes('/heritage/library/archives'));
+    const params = new URL(request.url,'http://localhost').searchParams;
+    assert.equal(params.get('organizationId'),'org-bluehub');
+    assert.equal(params.get('departmentId'),'dept-blue-tech');
+    assert.equal(params.get('tag'),'策划案');
+    assert.equal(params.get('search'),'舞台');
+    assert.equal(bearer(request.options),'Bearer isolated-front-test');
+    assert.equal(new URL(page.links().find(link=>link.href.includes('/archives/documents/source-doc')).href,'http://localhost').searchParams.get('search'),'舞台');
+    const archiveCalls = calls.filter(call => call.url.includes('/heritage/library/archives')).length;
+    await page.router.replace('/bluehub/library?pool=reflection'); await settle();
+    assert.equal(page.host.querySelectorAll('.document-card').length,0);
+    assert.equal(calls.filter(call => call.url.includes('/heritage/library/archives')).length,archiveCalls);
+  } finally { await page.stop(); }
+});
+
+test('书房权限刷新后清空旧资料并忽略较早的搜索响应', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  let release;
+  on(url => url.includes('/heritage/library/archives'), url => url.includes('search=') ? new Promise(resolve => {release=resolve;}) : json([{id:'old-doc',title:'内部策划',organizationId:'org-bluehub',departmentId:null,fileName:'a.docx',createdAt:'2026-10-10',citedEntries:1}]));
+  on(url => /\/heritage\/library(?:\?|$)/.test(url), () => json([]));
+  const page = await mount('/bluehub/library');
+  try {
+    await waitFor(() => page.text().includes('内部策划'),'原权限资料');
+    setInput(page.host.querySelector('.library-search input'),'旧查询');
+    await waitFor(() => release,'等待中的搜索');
+    handlers=[];
+    bootstrapHandler(GUEST_BOOT);
+    on(url => url.includes('/heritage/library'), () => json([]));
+    await component.useHeritageSession().loadSession(); await settle();
+    release(json([{id:'stale-doc',title:'过期权限结果',organizationId:'org-bluehub',departmentId:null,fileName:'old.docx',createdAt:'2026-10-10',citedEntries:1}]));
+    await settle();
+    assert.ok(!page.text().includes('内部策划'));
+    assert.ok(!page.text().includes('过期权限结果'));
+  } finally { await page.stop(); }
+});
+
+test('书房返回链接恢复全文搜索，文稿页在撤权后清空正文并重新判权', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  let permitted=true;
+  on(url=>url.includes('/heritage/archives/documents/guarded'),()=>permitted
+    ? json({id:'guarded',organizationId:'org-bluehub',departmentId:null,title:'内部策划',fileName:'策划.docx',content:'组织内部正文',fileKind:'docx',sizeBytes:10,note:'',createdAt:'2026-10-10',citations:[]})
+    : json({error:'加入组织后可查看组织资料'},403));
+  on(url=>url.includes('/heritage/library'),()=>json([]));
+  const page=await mount('/bluehub/archives/documents/guarded?from=library&org=org-bluehub&search='+encodeURIComponent('舞台'));
+  try {
+    await waitFor(()=>page.text().includes('组织内部正文'),'原文稿');
+    const back=page.links().find(link=>link.text==='← 返回传承书房');
+    assert.equal(new URL(back.href,'http://localhost').searchParams.get('search'),'舞台');
+    permitted=false;
+    handlers=handlers.filter(handler=>!handler.match('/heritage/bootstrap',{}));
+    bootstrapHandler(GUEST_BOOT);
+    await component.useHeritageSession().loadSession(); await settle();
+    assert.ok(!page.text().includes('组织内部正文'));
+    assert.ok(page.text().includes('这份策划案暂不对你开放'));
+    await page.router.push(back.href); await settle();
+    await waitFor(()=>page.host.querySelector('.library-search input'),'返回书房搜索框');
+    assert.equal(page.host.querySelector('.library-search input').value,'舞台');
+    assert.ok(calls.some(call=>call.url.includes('/heritage/library/archives') && call.url.includes('search='+encodeURIComponent('舞台'))));
+  } finally {await page.stop();}
+});
+
+test('空搜索结果点击查看全部会清空搜索词和服务端筛选', async () => {
+  fresh(); bootstrapHandler(MEMBER_BOOT);
+  on(url=>url.includes('/heritage/library'),()=>json([]));
+  const page=await mount('/bluehub/library');
+  try {
+    await waitFor(()=>page.button('查看全部'),'空书房');
+    setInput(page.host.querySelector('.library-search input'),'不存在');
+    await waitFor(()=>calls.some(call=>call.url.includes('search='+encodeURIComponent('不存在'))),'空搜索');
+    await waitFor(()=>page.button('查看全部'),'空搜索结果按钮');
+    page.button('查看全部').click(); await settle();
+    await waitFor(()=>page.host.querySelector('.library-search input').value==='','清空搜索输入');
+    await waitFor(()=>calls.findLast(call=>call.url.includes('/heritage/library/archives'))?.url.includes('search=')===false,'清空服务端搜索');
+    assert.equal(page.router.currentRoute.value.query.search,undefined);
+  } finally {await page.stop();}
+});
+
+test('文稿撤权后的403不能被旧权限的延迟正文覆盖', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  let release;
+  let allowed=true;
+  on(url=>url.includes('/heritage/archives/documents/pending'),()=>allowed
+    ? new Promise(resolve=>{release=resolve;}) : json({error:'加入组织后可查看组织资料'},403));
+  const page=await mount('/bluehub/archives/documents/pending?from=library');
+  try {
+    await waitFor(()=>release,'旧权限请求在途');
+    allowed=false;
+    handlers=handlers.filter(handler=>!handler.match('/heritage/bootstrap',{}));
+    bootstrapHandler(GUEST_BOOT);
+    await component.useHeritageSession().loadSession(); await settle();
+    assert.ok(page.text().includes('这份策划案暂不对你开放'));
+    release(json({id:'pending',title:'不应再显示',content:'旧权限内部正文',organizationId:'org-bluehub',departmentId:null,fileName:'a.docx',fileKind:'docx',sizeBytes:10,createdAt:'2026-10-10',citations:[]}));
+    await settle();
+    assert.ok(page.text().includes('这份策划案暂不对你开放'));
+    assert.ok(!page.text().includes('旧权限内部正文'));
+  } finally {await page.stop();}
 });
 
 test('文档页：元信息、全文、附件认证下载，右侧栏只有“接着读一读”', async () => {
@@ -430,6 +547,15 @@ test('档案来源一键跳转策划案文稿：正文、出处与认证原件�
     const dl=[...page.host.querySelectorAll('button')].find(b=>b.textContent.includes('下载原文件'));
     dl.click();
     await waitFor(()=>calls.some(c=>c.url.includes('/archives/documents/doc-1/original') && bearer(c.options)==='Bearer isolated-front-test'),'原件认证下载');
+    await page.router.replace('/bluehub/archives/documents/doc-1?from=library&org=org-bluehub&dept=dept-blue-tech&tag='+encodeURIComponent('策划案'));
+    await settle();
+    const back=page.links().find(link=>link.text==='← 返回传承书房');
+    assert.ok(back);
+    const backQuery=new URL(back.href,'http://localhost').searchParams;
+    assert.equal(backQuery.get('org'),'org-bluehub');
+    assert.equal(backQuery.get('dept'),'dept-blue-tech');
+    assert.equal(backQuery.get('tag'),'策划案');
+    assert.ok(page.links().some(link=>link.href.includes('/bluehub/archives/archive-1')),'保留时间轴回链');
   } finally { await page.stop(); }
 });
 

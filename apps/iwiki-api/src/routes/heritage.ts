@@ -264,6 +264,7 @@ export function createHeritageRouter(options: {
     "/library",
     run((req, res) => res.json(documents.list(actor(req), req.query, true))),
   );
+  router.get('/library/archives',run((req,res) => res.json(archive.libraryDocuments(actor(req),req.query))));
   router.get(
     "/reflections",
     run((req, res) =>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { SlMarkdownView } from '@sse/ui';
 import { HeritageApiError, heritageApi, formatDate, formatBytes, tagColor } from './api';
@@ -9,6 +9,13 @@ import './library-shared.css';
 
 const session = useHeritageSession();
 const route = useRoute();
+const fromLibrary = computed(() => route.query.from === 'library');
+const libraryPath = computed(() => ({name:'bluehub-library',query:{
+  org:typeof route.query.org === 'string' ? route.query.org : undefined,
+  dept:typeof route.query.dept === 'string' ? route.query.dept : undefined,
+  tag:typeof route.query.tag === 'string' ? route.query.tag : undefined,
+  search:typeof route.query.search === 'string' ? route.query.search : undefined,
+}}));
 
 const doc = ref<ArchiveDocDetail>();
 const loading = ref(true);
@@ -16,36 +23,46 @@ const error = ref('');
 const errorStatus = ref(0);
 const downloadError = ref('');
 const downloading = ref(false);
+let requestId = 0;
 
 const FILE_KIND_LABEL: Record<ArchiveDocDetail['fileKind'], string> = {
   docx: 'Word 文档', doc: 'Word 旧版文档', pdf: 'PDF', txt: '文本', md: 'Markdown', other: '原文件',
 };
 
 async function load() {
+  const current = ++requestId;
   const docId = String(route.params.docId || '');
-  if (!docId) return;
   loading.value = true;
   error.value = '';
   errorStatus.value = 0;
   downloadError.value = '';
+  downloading.value = false;
   doc.value = undefined;
+  if (!docId || !session.state.loaded) return;
   try {
-    doc.value = await heritageApi.archiveDocument(docId);
+    const result = await heritageApi.archiveDocument(docId);
+    if (current === requestId) doc.value = result;
   } catch (cause) {
-    errorStatus.value = cause instanceof HeritageApiError ? cause.status : 0;
-    error.value = cause instanceof Error ? cause.message : '这份策划案暂时无法打开。';
+    if (current === requestId) {
+      errorStatus.value = cause instanceof HeritageApiError ? cause.status : 0;
+      error.value = cause instanceof Error ? cause.message : '这份策划案暂时无法打开。';
+    }
   } finally {
-    loading.value = false;
+    if (current === requestId) loading.value = false;
   }
 }
-watch(() => route.params.docId, load, { immediate: true });
+watch(() => [route.params.docId, session.state.loaded, session.state.user.id, session.state.isTeacher,
+  session.state.isPlatformAdmin, session.state.memberships, session.state.linkedProfiles], load, { immediate: true });
+onBeforeUnmount(() => { ++requestId; });
 
 async function downloadOriginal() {
   if (!doc.value || downloading.value) return;
   downloading.value = true;
   downloadError.value = '';
+  const current = requestId;
   try {
     const { blob, name } = await heritageApi.downloadArchiveDocOriginal(doc.value.id);
+    if (current !== requestId || !doc.value) return;
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -53,9 +70,9 @@ async function downloadOriginal() {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   } catch (cause) {
-    downloadError.value = cause instanceof Error ? cause.message : '原件下载失败，请重试。';
+    if (current === requestId) downloadError.value = cause instanceof Error ? cause.message : '原件下载失败，请重试。';
   } finally {
-    downloading.value = false;
+    if (current === requestId) downloading.value = false;
   }
 }
 </script>
@@ -64,7 +81,8 @@ async function downloadOriginal() {
   <div class="document-page">
     <template v-if="doc">
       <nav class="document-breadcrumb" aria-label="当前位置">
-        <RouterLink :to="{ name: 'bluehub-atlas', params: { orgId: doc.organizationId } }">组织图谱</RouterLink><span aria-hidden="true">/</span>
+        <RouterLink v-if="fromLibrary" :to="libraryPath">传承书房</RouterLink>
+        <RouterLink v-else :to="{ name: 'bluehub-atlas', params: { orgId: doc.organizationId } }">组织图谱</RouterLink><span aria-hidden="true">/</span>
         <span>策划案文稿</span>
       </nav>
       <header class="document-header">
@@ -92,7 +110,7 @@ async function downloadOriginal() {
             <div class="paper-title-rule" :style="{ background: tagColor(doc.organizationId) }"></div>
             <h2>{{ doc.title }}</h2>
             <p class="paper-author">整理自「{{ doc.fileName }}」</p>
-            <p v-if="doc.note" class="paper-abstract"><span>整理说明</span><p>{{ doc.note }}</p></p>
+            <div v-if="doc.note" class="paper-abstract"><span>整理说明</span><p>{{ doc.note }}</p></div>
             <div class="paper-body bh-markdown"><SlMarkdownView :content="doc.content" /></div>
             <section v-if="doc.citations.length" class="doc-citations" aria-label="出处">
               <h3>见於成员时间轴（{{ doc.citations.length }}）</h3>
@@ -105,7 +123,10 @@ async function downloadOriginal() {
               </RouterLink>
             </section>
           </article>
-          <div class="reading-bottom"><RouterLink :to="{ name: 'bluehub-atlas', params: { orgId: doc.organizationId } }">← 返回组织图谱</RouterLink></div>
+          <div class="reading-bottom">
+            <RouterLink v-if="fromLibrary" :to="libraryPath">← 返回传承书房</RouterLink>
+            <RouterLink v-else :to="{ name: 'bluehub-atlas', params: { orgId: doc.organizationId } }">← 返回组织图谱</RouterLink>
+          </div>
         </main>
       </div>
     </template>
