@@ -49,7 +49,7 @@ export class HeritageTestRoles {
       "INSERT INTO heritage_test_role_log(id,userId,target,refTable,refId,original,active,createdAt) VALUES (?,?,?,?,?,?,1,?)",
     );
     this.db.transaction(() => {
-      // 1) 归还所有测试托管行：删掉托管行；有原始数据的原样写回。
+      // 1) 归还所有测试托管行；已产生足迹或评价的临时任职仅结束，保留历史引用。
       for (const row of this.db
         .prepare(
           "SELECT * FROM heritage_test_role_log WHERE userId=? AND active=1 ORDER BY createdAt,id",
@@ -64,14 +64,14 @@ export class HeritageTestRoles {
               .run(user, original.grantedBy);
           }
         } else {
-          this.db
-            .prepare("DELETE FROM heritage_memberships WHERE id=?")
-            .run(row.refId);
           if (row.original) {
             const original = JSON.parse(row.original);
             this.db
               .prepare(
-                "INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,role,startedAt,endedAt) VALUES (?,?,?,?,?,?,?,?)",
+                `INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,role,startedAt,endedAt) VALUES (?,?,?,?,?,?,?,?)
+                 ON CONFLICT(id) DO UPDATE SET userId=excluded.userId,organizationId=excluded.organizationId,
+                   departmentId=excluded.departmentId,displayName=excluded.displayName,role=excluded.role,
+                   startedAt=excluded.startedAt,endedAt=excluded.endedAt`,
               )
               .run(
                 original.id,
@@ -83,6 +83,14 @@ export class HeritageTestRoles {
                 original.startedAt,
                 original.endedAt,
               );
+          } else if (
+            this.db.prepare("SELECT 1 FROM heritage_records WHERE membershipId=? LIMIT 1").get(row.refId) ||
+            this.db.prepare("SELECT 1 FROM heritage_evaluations WHERE membershipId=? LIMIT 1").get(row.refId)
+          ) {
+            // endedAt 排除当前权限；不改任职 ID，记录和评价仍能定位原任职。
+            this.db.prepare("UPDATE heritage_memberships SET endedAt=COALESCE(endedAt,?) WHERE id=?").run(now(), row.refId);
+          } else {
+            this.db.prepare("DELETE FROM heritage_memberships WHERE id=?").run(row.refId);
           }
         }
         this.db
