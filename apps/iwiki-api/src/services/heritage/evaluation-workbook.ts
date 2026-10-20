@@ -7,6 +7,11 @@ const xml = (value: unknown) => String(value ?? "")
 const declaration = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const mainNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const column = (index: number): string => index < 26 ? String.fromCharCode(65 + index) : column(Math.floor(index / 26) - 1) + String.fromCharCode(65 + index % 26);
+// Match the archiveLabel presentation rule; saved source labels stay intact.
+const archiveLabel = (value: string) => (value || "")
+  .replace(/[（(][^（）()\n]*(?:推定|推断|待确认|未确认)[^（）()\n]*[）)]/g, "")
+  .replace(/（\s*）|\(\s*\)/g, "")
+  .trim();
 
 function sheet(report: SavedEvaluationReport, title: string, headers: string[], widths: number[], data: unknown[][]) {
   const rows: unknown[][] = [
@@ -28,7 +33,7 @@ export function evaluationWorkbook(report: SavedEvaluationReport): Buffer {
   const names = ["本期任职评价", "历史档案评级（不计本期考核）"];
   const sheets = [
     sheet(report, names[0], ["任职编号", "用户编号", "姓名", "组织", "部门", "职务", "任职开始", "任职结束", "评价期间开始", "评价期间结束", "评级", "评语", "评价教师", "评价更新时间"], [38, 32, 24, 24, 24, 18, 24, 24, 18, 18, 14, 60, 22, 26], report.rows.map(r => [r.membershipId, r.userId, r.name, r.organizationName, r.departmentName, role[r.role] ?? r.role, r.startedAt, r.endedAt, r.evaluation?.periodStart, r.evaluation?.periodEnd, r.evaluation?.rating ?? "未评价", r.evaluation?.comment, r.evaluation?.teacherName, r.evaluation?.updatedAt])),
-    sheet(report, names[1], ["档案编号", "姓名", "组织", "部门", "职务", "届别", "历史评级", "评价教师", "评价更新时间"], [38, 24, 24, 24, 24, 20, 18, 22, 26], report.archives.flatMap(a => a.ratings.length ? a.ratings.map(r => [a.personId, a.name, a.organizationName, a.departmentName, a.roleTitle, a.termLabel, r.rating, r.teacherName, r.updatedAt]) : [[a.personId, a.name, a.organizationName, a.departmentName, a.roleTitle, a.termLabel, "未评级", "", ""]])),
+    sheet(report, names[1], ["档案编号", "姓名", "组织", "部门", "职务", "届别", "历史评级", "评价教师", "评价更新时间"], [38, 24, 24, 24, 24, 20, 18, 22, 26], report.archives.flatMap(a => a.ratings.length ? a.ratings.map(r => [a.personId, a.name, a.organizationName, a.departmentName, archiveLabel(a.roleTitle), archiveLabel(a.termLabel), r.rating, r.teacherName, r.updatedAt]) : [[a.personId, a.name, a.organizationName, a.departmentName, archiveLabel(a.roleTitle), archiveLabel(a.termLabel), "未评级", "", ""]])),
   ];
   const zip = new AdmZip();
   const add = (path: string, value: string) => zip.addFile(path, Buffer.from(value, "utf8"));

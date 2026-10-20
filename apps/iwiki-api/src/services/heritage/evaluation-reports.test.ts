@@ -38,7 +38,7 @@ evaluation.run("y", "active", "2026-09-02", "2027-01-31", "旧排序", "2026-10-
 evaluation.run("z", "active", "2026-09-03", "2027-01-31", '=SUM(1,2) <&"\n多行\u0002', "2026-10-02");
 evaluation.run("ended-eval", "ended", "2026-08-01", "2026-09-01", "边界有交集", "2026-10-02");
 evaluation.run("previous-only", "second", "2026-02-01", "2026-08-31", "不计本期", "2026-10-20");
-db.prepare("INSERT INTO heritage_archived_people(id,organizationId,departmentId,name,contextLabel,importedBy,batchId,createdAt,roleTitle,termLabel) VALUES ('archive','blue-hub','report-dept','历史人物','历史','admin','batch','2026-10-20','部长','2020届'),('unrated','sports',NULL,'未评级档案','历史','admin','batch','2026-10-20','','')").run();
+db.prepare("INSERT INTO heritage_archived_people(id,organizationId,departmentId,name,contextLabel,importedBy,batchId,createdAt,roleTitle,termLabel) VALUES ('archive','blue-hub','report-dept','历史人物','历史','admin','batch','2026-10-20','部长（推定）','2020届（待确认）'),('unrated','sports',NULL,'未评级档案','历史','admin','batch','2026-10-20','干事(推断)','2021届(未确认)')").run();
 db.prepare("INSERT INTO heritage_archived_evaluations VALUES ('ar','archive','teacher2','称职','不应导出的档案私密备注','2026-10-20','2026-10-20')").run();
 const period = { periodStart: "2026-09-01", periodEnd: "2027-01-31" };
 const query = (value: Record<string,string> = period) => new URLSearchParams(value).toString();
@@ -137,6 +137,15 @@ test("teacher evaluation report HTTP/SQLite workflow", async t => {
       }
       assert.match(zip.readAsText("xl/styles.xml"), /wrapText="1"/);
       assert.ok(!archived.includes("不应导出的档案私密备注"));
+      assert.ok(!/推定|推断|待确认|未确认/.test(archived), "archive role/term labels hide import commentary");
+      assert.match(archived, />部长</);
+      assert.match(archived, />2020届</);
+      assert.match(archived, />干事</);
+      assert.match(archived, />2021届</);
+      const snapshot = await json(`/evaluation-reports/${saved.id}`);
+      assert.equal(snapshot.archives.find((a: any) => a.personId === "archive").roleTitle, "部长（推定）");
+      assert.equal(snapshot.archives.find((a: any) => a.personId === "archive").termLabel, "2020届（待确认）");
+      assert.deepEqual(snapshot, saved, "workbook presentation must not mutate the saved source");
       const artifacts = process.env.IWIKI_EVALUATION_TEST_ARTIFACT_DIR;
       if (artifacts) { mkdirSync(artifacts, { recursive: true }); writeFileSync(join(artifacts, "evaluation-report-fixture.xlsx"), bytes); }
     });

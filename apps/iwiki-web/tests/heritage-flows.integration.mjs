@@ -1189,7 +1189,7 @@ const reportFixture = () => ({
     { membershipId: 'mem-tech', userId: 'u-peer', name: '同一位同学', organizationId: 'org-bluehub', organizationName: 'Blue Hub', departmentId: 'dept-blue-tech', departmentName: '技术部', role: 'member', startedAt: '2026-09-01T00:00:00Z', endedAt: null, evaluation: null },
     { membershipId: 'mem-op', userId: 'u-peer', name: '同一位同学', organizationId: 'org-bluehub', organizationName: 'Blue Hub', departmentId: 'dept-blue-op', departmentName: '运营部', role: 'department_leader', startedAt: '2026-09-01T00:00:00Z', endedAt: null, evaluation: null },
   ],
-  archives: [{ personId: 'archive-1', name: '历史人物', organizationName: 'Blue Hub', departmentName: '技术部', roleTitle: '部长', termLabel: '2025届', ratings: [{ rating: '优秀', teacherName: '林老师', updatedAt: '2026-10-01T00:00:00Z' }] }],
+  archives: [{ personId: 'archive-1', name: '历史人物', organizationName: 'Blue Hub', departmentName: '技术部', roleTitle: '部长（推定）', termLabel: '2025届（待确认）', ratings: [{ rating: '优秀', teacherName: '林老师', updatedAt: '2026-10-01T00:00:00Z' }] }],
   total: 2, evaluated: 0, missing: 2,
 });
 function emptyEvaluationPage() {
@@ -1237,6 +1237,7 @@ test('导出漏评按任职分别列出，明确确认后才生成保存汇总�
     await waitFor(() => page.button('下载 Excel（.xlsx）'), '下载入口');
     assert.equal(page.host.querySelectorAll('[aria-label="本期任职评价汇总表"] tbody tr').length, 2);
     assert.ok(page.text().includes('历史档案评级（不计本期考核）'));
+    assert.ok(!page.text().includes('推定') && !page.text().includes('待确认'), '延续档案展示规则，不重现导入标注');
     const before = objectUrls.length; page.button('下载 Excel（.xlsx）').click();
     await waitFor(() => objectUrls.length === before + 1, '工作簿 Blob 下载');
     assert.equal(await objectUrls.at(-1).text(), 'PK-excel');
