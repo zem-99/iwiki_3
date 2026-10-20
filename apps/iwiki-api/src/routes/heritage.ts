@@ -15,6 +15,8 @@ import {
 } from "../services/heritage/contracts.js";
 import { HeritageDocuments } from "../services/heritage/documents.js";
 import { HeritageEvaluations } from "../services/heritage/evaluations.js";
+import { HeritageEvaluationReports } from "../services/heritage/evaluation-reports.js";
+import { evaluationWorkbook } from "../services/heritage/evaluation-workbook.js";
 import { HeritageFiles, MAX_UPLOAD } from "../services/heritage/files.js";
 import { HeritageMembership } from "../services/heritage/membership.js";
 import { initHeritageSchema } from "../services/heritage/schema.js";
@@ -38,6 +40,7 @@ export function createHeritageRouter(options: {
   const testRoles = new HeritageTestRoles(access);
   const documents = new HeritageDocuments(access);
   const evaluations = new HeritageEvaluations(access);
+  const evaluationReports = new HeritageEvaluationReports(access);
   const files = new HeritageFiles(
     access,
     options.privateRoot,
@@ -305,6 +308,21 @@ export function createHeritageRouter(options: {
     "/evaluations",
     run((req, res) => res.json(evaluations.save(actor(req), req.body))),
   );
+  router.get("/evaluation-reports/preview", run((req, res) => res.json(evaluationReports.preview(actor(req), req.query))));
+  router.post("/evaluation-reports", run((req, res) => res.status(201).json(evaluationReports.create(actor(req), req.body))));
+  router.get("/evaluation-reports", run((req, res) => res.json(evaluationReports.list(actor(req), req.query))));
+  router.get("/evaluation-reports/:id", run((req, res) => res.json(evaluationReports.detail(actor(req), req.params.id))));
+  router.get("/evaluation-reports/:id/workbook", run((req, res) => {
+    const report = evaluationReports.detail(actor(req), req.params.id);
+    res.set({
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="evaluation-report-${report.periodStart}-${report.periodEnd}.xlsx"`,
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox; default-src 'none'",
+    });
+    res.send(evaluationWorkbook(report));
+  }));
+  router.get("/evaluation-memberships/:id", run((req, res) => res.json(evaluationReports.membership(actor(req), req.params.id))));
   router.use((_req, res) => res.status(404).json({ error: "接口不存在" }));
   const errors: ErrorRequestHandler = (error, _req, res, _next) => {
     if (error instanceof HeritageError) {

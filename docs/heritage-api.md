@@ -153,6 +153,20 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 - `GET /evaluations?membershipId=...&organizationId=...` → `Array<Evaluation & {userId,organizationId,departmentId,role,memberName}>`。教师可查全部，本人仅自己的评价；负责人不会获得教师评价权限。
 - `POST /evaluations` `{membershipId,periodStart,periodEnd,rating,comment,expectedVersion?}` → Evaluation。仅服务器授予的教师角色。期间需有效且与该任职期间相交；三种评级严格校验。首次保存省略 expectedVersion，相同任职+期间已有评价则 409；编辑带当前 expectedVersion。多任职精确绑定 membershipId。
 
+## 教师评价汇总与漏评提醒
+
+- `GET /evaluation-reports/preview?periodStart=YYYY-MM-DD&periodEnd=YYYY-MM-DD&organizationId=...&departmentId=...` → `{periodStart,periodEnd,organizationId,organizationName,departmentId,departmentName,rows,archives,total,evaluated,missing}`。组织和部门可省略；选择部门必须同时选择其所属组织，未知字段拒绝。
+- `POST /evaluation-reports` `{periodStart,periodEnd,organizationId?,departmentId?,allowIncomplete?:boolean}` → 保存的汇总（上述字段加 `id,createdAt,teacherName`），201。每次从数据库重新检查，漏评默认 409；明确传 `allowIncomplete:true` 才可保留未评价行。两个名录均为空时 400。
+- `GET /evaluation-reports?limit=1..100&offset=0..100000` → 当前教师自己的汇总摘要数组（不含 rows/archives），按生成时间倒序。
+- `GET /evaluation-reports/:id` → 保存时的完整汇总快照；`GET /evaluation-reports/:id/workbook` → 相同快照生成的 `.xlsx`，认证附件下载，`nosniff`。每次读取重新验证教师资格和创建者身份，他人报告 404，撤权后 403。
+- `GET /evaluation-memberships/:id` → `Membership & {name,canViewTimeline:true}`，仅教师，用于精确定位已结束或不在当前图谱名单中的任职。客户端还须核对任职所属用户和组织。
+
+本期按**任职**统计，不按姓名去重；包含与考核期间相交的已结束任职，没有图谱 1000 行或评价列表分页的截断。每条任职采用与考核期间相交的评价，按评价结束日期、更新时间、ID 倒序取第一条，并在表格显示其实际评价期间。没有相交评价即为漏评。`rows` 包含任职编号、账号编号、姓名、组织/部门、职务、任职日期和选中评价（评级、评语、教师、评价期间、更新时间），不包含工作记录或私密文档。
+
+`archives` 是独立的历史档案及其教师评级，没有考核日期，不参与本期任职总数/已评价/漏评。Excel 分为「本期任职评价」和「历史档案评级（不计本期考核）」两张工作表；所有单元格写入纯字符串，姓名和评语不能成为公式。生成后 JSON 快照保存在 `heritage_evaluation_reports`，后续评价/任职/姓名变更不改旧报告。
+
+漏评列表中的「去评价」携带具体 `membership`、`org`、`periodStart`、`periodEnd`，跳转个人时间轴并选择对应任职。页面的学期预设按上海日期取秋季 8 月 1 日至次年 1 月 31 日、春季 2 月 1 日至 7 月 31 日，可直接改为自定义期间；这只是筛选预设，不修改学校校历或任职数据。导出记录仅创建教师可见，不授予组织负责人、普通成员或仅平台管理员教师权限。
+
 ## 策划案文稿与历史人物评级
 
 策划案原件承载为可读的「策划案文稿」：`heritage_archive_documents` 以原件 sha256 为主键关联，档案时间轴里引用同一校验值的来源自动带 `documentId`，前端一键跳转文稿页（正文 Markdown 呈现，附原件认证下载与出处回链）。
@@ -173,7 +187,7 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 
 新增独立 `heritage_*` 表，由路由注册幂等初始化；旧 `organization_*` 数据和 API 不变。默认结构只首次播种，后续编辑/删除不会重启复原。私有路径为 `IWIKI_DATA_DIR/heritage-uploads`，权限目录 0700、文件 0600，拒绝符号链接目录和公开上传/静态目录。
 
-当前保留核心闭环；换届/退出流程、新组织申请、批量评价导出和提醒、精选排序/相似推荐另行迭代。附件先提供安全认证下载，不包含 Office/PDF 在线预览或自动执行上传内容。
+当前保留核心闭环；换届/退出流程、新组织申请、精选排序/相似推荐另行迭代。附件先提供安全认证下载，不包含 Office/PDF 在线预览或自动执行上传内容。
 
 ## 先建成员档案再绑定账号
 

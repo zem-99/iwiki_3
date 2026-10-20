@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { HeritageApiError, heritageApi, formatDate, nameColor } from './api';
 import { archiveLabel } from './archive-display';
+import EvaluationExport from './EvaluationExport.vue';
 import { useHeritageSession } from './store';
 import { ROLE_LABEL } from './types';
 import type { ArchiveRatingSummary, ArchivedPerson, EvaluationView, OrganizationDetail, OrganizationMember, Rating, Role } from './types';
@@ -254,7 +255,6 @@ async function rateArchive(person: ArchivedPerson, rating: Rating) {
         <h1 class="bh-heading">评测记录</h1>
         <p class="bh-lead">全体学生按部门依次展示，包括还没有评价的：在册学生在本页填写考核期间评价，历届档案一键评级；也可点「时间轴」进入个人足迹页评价。每条在册评价都精确绑定任职与考核期间。</p>
       </div>
-      <!-- 导出实现后续补充：先占位，不做任何请求。 -->
       <div class="evals-tools">
         <label class="evals-filter">
           <span class="bh-sr-only">按组织筛选</span>
@@ -263,7 +263,7 @@ async function rateArchive(person: ArchivedPerson, rating: Rating) {
             <option v-for="org in session.state.organizations" :key="org.id" :value="org.id">{{ org.name }}</option>
           </select>
         </label>
-        <button class="bh-button" type="button" title="导出功能即将上线">一键导出表格</button>
+        <EvaluationExport v-if="session.state.isTeacher" :initial-organization-id="orgFilter" />
       </div>
     </header>
 

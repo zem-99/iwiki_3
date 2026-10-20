@@ -110,6 +110,7 @@ const bundle = await build({
       "export { default as ArchivePerson } from './features/bluehub/BlueHubArchivePerson.vue';",
       "export { default as ArchiveDoc } from './features/bluehub/BlueHubArchiveDoc.vue';",
       "export { default as Join } from './features/bluehub/BlueHubJoin.vue';",
+      "export { default as EvaluationReport } from './features/bluehub/BlueHubEvaluationReport.vue';",
       "export { default as Evaluations } from './features/bluehub/BlueHubEvaluations.vue';",
       "export { useHeritageSession } from './features/bluehub/store.ts';",
     ].join('\n'),
@@ -175,6 +176,8 @@ const routes = [
       { path: 'people/:userId', name: 'bluehub-person', component: component.Person },
       { path: 'join', name: 'bluehub-join', component: component.Join },
       { path: 'evaluations', name: 'bluehub-evaluations', component: component.Evaluations },
+      { path: 'evaluations/reports', name: 'bluehub-evaluation-reports', component: component.EvaluationReport },
+      { path: 'evaluations/reports/:reportId', name: 'bluehub-evaluation-report', component: component.EvaluationReport },
       { path: 'admin/roles', name: 'bluehub-admin-roles', component: { render: () => null } },
     ],
   },
@@ -1034,19 +1037,17 @@ test('非测试账号头像不可点，无切换菜单', async () => {
   } finally { await page.stop(); }
 });
 
-test('评测记录页右上角有一键导出表格占位按钮，点击不发出请求', async () => {
-  fresh();  bootstrapHandler(TEACHER_BOOT);
+test('教师可打开汇总设置，选择学期、组织和部门后检查漏评', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
   on(url => url.includes('/heritage/evaluations'), () => json([]));
   const page = await mount('/bluehub/evaluations');
   try {
-    await waitFor(() => page.text().includes('评测记录'), '评测记录页');
-    const tools = page.host.querySelector('.evals-tools');
-    assert.ok(tools, '头部工具区存在');
-    const button = [...tools.querySelectorAll('button')].find(b => b.textContent.trim() === '一键导出表格');
-    assert.ok(button, '导出占位按钮在筛选器旁');
-    const before = calls.length;
-    button.click(); await nextTick(); await settle();
-    assert.equal(calls.length, before, '占位按钮不发出任何请求');
+    await waitFor(() => page.button('一键导出表格'), '教师导出入口');
+    page.button('一键导出表格').click(); await nextTick();
+    const dialog = page.host.querySelector('dialog[open]');
+    assert.ok(dialog, '导出打开设置模态框');
+    assert.ok(dialog.querySelector('input[type="date"]'), '有考核期间');
+    assert.ok(page.button('检查并生成'), '先检查漏评');
   } finally { await page.stop(); }
 });
 
@@ -1177,5 +1178,177 @@ test('评测记录含历届档案：未评级也列出，一键评级即时更�
     const links = page.links();
     assert.ok(links.find(l => l.text.includes('时间轴') && l.href.includes('/bluehub/archives/arch-1')), '档案行跳档案时间轴');
     assert.ok(links.find(l => l.text.includes('时间轴') && l.href.includes('/bluehub/people/u-self')), '在册行跳个人时间轴');
+  } finally { await page.stop(); }
+});
+
+const reportFixture = () => ({
+  id: 'report-1', createdAt: '2026-10-20T10:00:00.000Z', teacherName: '林老师',
+  periodStart: '2026-08-01', periodEnd: '2027-01-31',
+  organizationId: 'org-bluehub', organizationName: 'Blue Hub', departmentId: null, departmentName: '全部部门',
+  rows: [
+    { membershipId: 'mem-tech', userId: 'u-peer', name: '同一位同学', organizationId: 'org-bluehub', organizationName: 'Blue Hub', departmentId: 'dept-blue-tech', departmentName: '技术部', role: 'member', startedAt: '2026-09-01T00:00:00Z', endedAt: null, evaluation: null },
+    { membershipId: 'mem-op', userId: 'u-peer', name: '同一位同学', organizationId: 'org-bluehub', organizationName: 'Blue Hub', departmentId: 'dept-blue-op', departmentName: '运营部', role: 'department_leader', startedAt: '2026-09-01T00:00:00Z', endedAt: null, evaluation: null },
+  ],
+  archives: [{ personId: 'archive-1', name: '历史人物', organizationName: 'Blue Hub', departmentName: '技术部', roleTitle: '部长', termLabel: '2025届', ratings: [{ rating: '优秀', teacherName: '林老师', updatedAt: '2026-10-01T00:00:00Z' }] }],
+  total: 2, evaluated: 0, missing: 2,
+});
+function emptyEvaluationPage() {
+  on(url => /\/heritage\/evaluations(?:\?|$)/.test(url), () => json([]));
+  on(url => /\/heritage\/organizations\//.test(url), () => json({ organization: ORGS[4], departments: DEPTS, members: [] }));
+  on(url => url.includes('/heritage/archives'), () => json([]));
+}
+async function openReportSettings(page) {
+  await waitFor(() => page.button('一键导出表格'), '教师导出入口');
+  page.button('一键导出表格').click(); await nextTick();
+  const settings = page.host.querySelector('.export-settings');
+  const selects = settings.querySelectorAll('select');
+  setSelect(selects[1], 'org-bluehub'); await nextTick();
+  const dates = settings.querySelectorAll('input[type="date"]');
+  setInput(dates[0], '2026-08-01'); setInput(dates[1], '2027-01-31'); await nextTick();
+  return settings;
+}
+
+test('导出漏评按任职分别列出，明确确认后才生成保存汇总，并可认证下载 Excel', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT); emptyEvaluationPage();
+  const report = reportFixture(); const posts = [];
+  on(url => url.includes('/heritage/evaluation-reports/preview'), url => {
+    const q = new URL(url, 'http://test').searchParams;
+    assert.equal(q.get('periodStart'), '2026-08-01'); assert.equal(q.get('organizationId'), 'org-bluehub');
+    return json(report);
+  });
+  on((url, opts) => url.endsWith('/heritage/evaluation-reports') && opts.method === 'POST', (_url, opts) => { posts.push(JSON.parse(opts.body)); return json(report, 201); });
+  on(url => url.endsWith('/heritage/evaluation-reports/report-1'), () => json(report));
+  on(url => url.endsWith('/report-1/workbook'), () => json(new Blob(['PK-excel'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 200, { 'content-disposition': "attachment; filename*=UTF-8''%E6%95%99%E5%B8%88%E8%AF%84%E4%BB%B7.xlsx" }));
+  const page = await mount('/bluehub/evaluations');
+  try {
+    await openReportSettings(page); page.button('检查并生成').click();
+    await waitFor(() => page.host.querySelector('.missing-section'), '漏评提示');
+    assert.equal(posts.length, 0, '漏评不能自动生成');
+    const rows = page.host.querySelectorAll('.missing-section tbody tr');
+    assert.equal(rows.length, 2, '同一人两个任职各列一行');
+    const links = [...page.host.querySelectorAll('.missing-section a')].map(a => new URL(a.getAttribute('href'), 'http://test'));
+    assert.deepEqual(links.map(a => a.searchParams.get('membership')), ['mem-tech', 'mem-op']);
+    assert.ok(links.every(a => a.searchParams.get('evaluate') === '1' && a.searchParams.get('periodEnd') === '2027-01-31'));
+    assert.ok(page.button('仍生成汇总').disabled);
+    page.host.querySelector('.export-confirm input').click(); await nextTick();
+    page.button('仍生成汇总').click();
+    await waitFor(() => page.router.currentRoute.value.name === 'bluehub-evaluation-report', '已保存汇总页');
+    assert.deepEqual(posts, [{ periodStart: '2026-08-01', periodEnd: '2027-01-31', organizationId: 'org-bluehub', allowIncomplete: true }]);
+    await waitFor(() => page.button('下载 Excel（.xlsx）'), '下载入口');
+    assert.equal(page.host.querySelectorAll('[aria-label="本期任职评价汇总表"] tbody tr').length, 2);
+    assert.ok(page.text().includes('历史档案评级（不计本期考核）'));
+    const before = objectUrls.length; page.button('下载 Excel（.xlsx）').click();
+    await waitFor(() => objectUrls.length === before + 1, '工作簿 Blob 下载');
+    assert.equal(await objectUrls.at(-1).text(), 'PK-excel');
+    const dl = calls.find(c => c.url.endsWith('/report-1/workbook'));
+    assert.equal(bearer(dl.options), 'Bearer isolated-front-test');
+  } finally { await page.stop(); }
+});
+
+test('导出筛选组织部门级联、漏评确认随筛选清空、失败保留输入可重试且阻止重复提交', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT); emptyEvaluationPage();
+  let release; let attempts = 0;
+  on(url => url.includes('/evaluation-reports/preview'), () => {
+    attempts += 1;
+    if (attempts === 1) return new Promise(resolve => { release = () => resolve(json({ error: '暂时不可用' }, 503)); });
+    return json(reportFixture());
+  });
+  const page = await mount('/bluehub/evaluations');
+  try {
+    const settings = await openReportSettings(page);
+    let selects = settings.querySelectorAll('select');
+    setSelect(selects[2], 'dept-blue-tech'); await nextTick();
+    page.button('检查并生成').click(); await waitFor(() => release, '延迟请求');
+    assert.ok(page.button('正在检查并生成…').disabled);
+    page.button('正在检查并生成…').click(); await settle(); assert.equal(attempts, 1);
+    release(); await waitFor(() => page.text().includes('暂时不可用'), '失败提示');
+    assert.equal(selects[2].value, 'dept-blue-tech');
+    page.button('检查并生成').click(); await waitFor(() => page.host.querySelector('.missing-section'), '重试漏评');
+    page.host.querySelector('.export-confirm input').click(); await nextTick();
+    setSelect(selects[1], 'org-su'); await nextTick();
+    assert.equal(selects[2].value, '', '换组织清空部门');
+    assert.deepEqual([...selects[2].options].map(o => o.value), ['', 'dept-su-outreach']);
+    assert.equal(page.host.querySelector('.missing-section'), null, '旧名单失效');
+    assert.equal(page.button('仍生成汇总'), undefined, '旧确认失效');
+  } finally { await page.stop(); }
+});
+
+test('导出全部已评价时直接生成，历史列表可分页，普通成员不能读取汇总接口', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT); emptyEvaluationPage();
+  const report = reportFixture(); report.rows = []; report.total = 0; report.evaluated = 0; report.missing = 0;
+  let posted;
+  on(url => url.includes('/evaluation-reports/preview'), () => json(report));
+  on((url, opts) => url.endsWith('/evaluation-reports') && opts.method === 'POST', (_url, opts) => { posted = JSON.parse(opts.body); return json(report, 201); });
+  on(url => url.endsWith('/evaluation-reports/report-1'), () => json(report));
+  const history = Array.from({ length: 100 }, (_, i) => ({ ...report, id: `old-${i}` }));
+  on(url => /\/evaluation-reports\?/.test(url), url => json(new URL(url, 'http://test').searchParams.get('offset') === '0' ? history : [{ ...report, id: 'last' }]));
+  const page = await mount('/bluehub/evaluations');
+  try {
+    await openReportSettings(page); page.button('检查并生成').click();
+    await waitFor(() => posted, '完整汇总生成'); assert.equal(posted.allowIncomplete, false);
+    await page.router.push('/bluehub/evaluations/reports');
+    await waitFor(() => page.button('加载更多记录'), '历史分页');
+    page.button('加载更多记录').click();
+    await waitFor(() => page.host.querySelectorAll('[aria-label="导出记录列表"] tbody tr').length === 101, '第二页历史');
+    assert.equal(page.button('加载更多记录'), undefined);
+  } finally { await page.stop(); }
+  fresh(); bootstrapHandler(MEMBER_BOOT);
+  const member = await mount('/bluehub/evaluations/reports/report-1');
+  try {
+    await waitFor(() => member.text().includes('仅指导教师'), '成员无权限提示');
+    assert.equal(member.button('一键导出表格'), undefined);
+    assert.equal(calls.filter(c => c.url.includes('/heritage/evaluation-reports')).length, 0);
+  } finally { await member.stop(); }
+});
+
+test('漏评链接定位已结束的具体任职与期间，不误选另一部门，错配链接不打开表单', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  const ended = { ...mem('mem-ended', 'department_leader', 'dept-blue-op', 'u-member'), name: '陈同学', endedAt: '2026-10-01T00:00:00.000Z' };
+  on(url => url.includes('/heritage/members/u-member/timeline'), () => json([]));
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({ organization: ORGS[4], departments: DEPTS, members: [{ ...mem('mem-current', 'member', 'dept-blue-tech', 'u-member'), name: '陈同学', canViewTimeline: true }] }));
+  on(url => url.includes('/heritage/activities'), () => json([]));
+  on(url => url.includes('/heritage/evaluations'), () => json([]));
+  on(url => url.endsWith('/evaluation-memberships/mem-ended'), () => json(ended));
+  on(url => url.endsWith('/evaluation-memberships/wrong'), () => json({ ...ended, id: 'wrong', userId: 'someone-else' }));
+  const page = await mount('/bluehub/people/u-member?org=org-bluehub&membership=mem-ended&evaluate=1&periodStart=2026-08-01&periodEnd=2027-01-31');
+  try {
+    await waitFor(() => page.host.querySelector('.teacher-panel'), '自动打开评价');
+    const panel = page.host.querySelector('.teacher-panel');
+    assert.equal(panel.querySelector('select').value, 'mem-ended');
+    assert.deepEqual([...panel.querySelectorAll('input[type="date"]')].map(i => i.value), ['2026-08-01', '2027-01-31']);
+    assert.ok(page.text().includes('运营部'));
+    await page.router.push('/bluehub/people/u-member?org=org-bluehub&membership=wrong&evaluate=1&periodStart=2026-08-01&periodEnd=2027-01-31');
+    await waitFor(() => page.text().includes('不匹配'), '拒绝错配目标');
+    assert.equal(page.host.querySelector('.teacher-panel'), null, '不自动评价错误任职');
+    await page.router.push('/bluehub/people/u-member?org=org-bluehub&membership=mem-ended&evaluate=1&periodStart=2026-08-01&periodEnd=2027-01-31');
+    await waitFor(() => page.host.querySelector('.teacher-panel'), '返回原漏评链接重新定位');
+    assert.equal(page.host.querySelector('.teacher-panel select').value, 'mem-ended');
+  } finally { await page.stop(); }
+});
+
+test('精确评价链接读取任职评价的后续分页，保留旧评价版本后更新', async () => {
+  fresh(); bootstrapHandler(TEACHER_BOOT);
+  const exact = { ...mem('mem-ended', 'department_leader', 'dept-blue-op', 'u-member'), name: '陈同学', endedAt: '2026-10-01T00:00:00.000Z' };
+  on(url => url.includes('/heritage/members/u-member/timeline'), () => json([]));
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({ organization: ORGS[4], departments: DEPTS, members: [] }));
+  on(url => url.includes('/heritage/activities'), () => json([]));
+  on(url => url.endsWith('/evaluation-memberships/mem-ended'), () => json(exact));
+  const matching = { id: 'e-existing', membershipId: 'mem-ended', userId: 'u-member', organizationId: 'org-bluehub', departmentId: 'dept-blue-op', role: 'department_leader', teacherId: 'u-teacher', periodStart: '2026-08-01', periodEnd: '2027-01-31', rating: '优秀', comment: '已有评价，保留内容', version: 7, updatedAt: '2026-10-20T00:00:00Z' };
+  let post;
+  on((url, options) => url.endsWith('/heritage/evaluations') && options.method === 'POST', (_url, options) => { post = JSON.parse(options.body); return json({ ...matching, ...post, version: 8 }, 201); });
+  on(url => url.includes('/heritage/evaluations'), url => {
+    const params = new URL(url, 'http://test').searchParams;
+    if (params.get('membershipId') !== 'mem-ended') return json([]);
+    return json(params.get('offset') === '0' ? Array.from({ length: 100 }, (_, i) => ({ ...matching, id: `newer-${i}`, periodStart: '2027-02-01', periodEnd: '2027-07-31' })) : [matching]);
+  });
+  const page = await mount('/bluehub/people/u-member?org=org-bluehub&membership=mem-ended&evaluate=1&periodStart=2026-08-01&periodEnd=2027-01-31');
+  try {
+    await waitFor(() => page.host.querySelector('.teacher-panel'), '历史分页后打开评价');
+    assert.equal(page.host.querySelector('.teacher-panel textarea').value, '已有评价，保留内容');
+    assert.ok(page.host.querySelector('input[name="heritage-rating"][value="优秀"]').checked);
+    page.button('更新本期间评价').click();
+    await waitFor(() => post, '更新已有评价');
+    assert.equal(post.expectedVersion, 7);
+    assert.equal(post.membershipId, 'mem-ended');
   } finally { await page.stop(); }
 });

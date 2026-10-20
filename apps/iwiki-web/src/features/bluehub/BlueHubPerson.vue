@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { HeritageApiError, heritageApi, formatDate, formatBytes, nameColor, tagColor } from './api';
 import { useHeritageSession } from './store';
 import { ROLE_LABEL, VISIBILITY_LABEL } from './types';
+import { validEvaluationPeriod } from './evaluation-report';
 import type { Activity, EvaluationView, OrganizationDetail, OrganizationMember, Rating, Visibility, WorkRecord } from './types';
 
 const session = useHeritageSession();
@@ -33,9 +34,20 @@ const errorStatus = ref(0);
 const notice = ref('');
 const visibilityFilter = ref<'all' | Visibility>('all');
 const expanded = ref<string[]>([]);
+const targetMembership = ref<OrganizationMember>();
+const deepLinkError = ref('');
+const requestedMembershipId = computed(() => typeof route.query.membership === 'string' ? route.query.membership : '');
+let loadRevision = 0;
+let appliedEvaluationLink = '';
+let displayedPageKey = '';
+function evaluationLinkKey() {
+  return JSON.stringify([userId.value, orgId.value, requestedMembershipId.value, route.query.evaluate === '1', typeof route.query.periodStart === 'string' ? route.query.periodStart : '', typeof route.query.periodEnd === 'string' ? route.query.periodEnd : '']);
+}
 
 const memberInfo = computed<OrganizationMember | undefined>(() =>
-  orgDetail.value?.members.find(item => item.userId === userId.value));
+  evaluatedMemberships.value.find(item => item.id === evaluation.membershipId)
+  || targetMembership.value
+  || orgDetail.value?.members.find(item => item.userId === userId.value));
 const displayName = computed(() =>
   memberInfo.value?.name || timeline.value[0]?.authorName || (isSelf.value ? session.state.user.name : '这位成员'));
 const membershipsInOrg = computed(() =>
@@ -43,13 +55,13 @@ const membershipsInOrg = computed(() =>
 const memberRoleLabel = computed(() => {
   const roles = memberInfo.value
     ? [ROLE_LABEL[memberInfo.value.role]]
-    : membershipsInOrg.value.map(item => ROLE_LABEL[item.role]);
+    : isSelf.value ? membershipsInOrg.value.map(item => ROLE_LABEL[item.role]) : [];
   return [...new Set(roles)].join(' · ');
 });
 const departmentLabel = computed(() => {
   const ids = new Set(
     (memberInfo.value ? [memberInfo.value] : []).concat().map(item => item.departmentId)
-      .concat(membershipsInOrg.value.map(item => item.departmentId))
+      .concat(isSelf.value && !memberInfo.value ? membershipsInOrg.value.map(item => item.departmentId) : [])
       .filter((item): item is string => Boolean(item)),
   );
   return [...ids].map(id => session.departmentName(id) || orgDetail.value?.departments.find(dept => dept.id === id)?.name || '').filter(Boolean).join(' · ');
@@ -71,30 +83,87 @@ const stats = computed(() => ({
 }));
 
 async function load() {
+  const version = ++loadRevision;
   const id = orgId.value;
   const person = userId.value;
+  const membershipId = requestedMembershipId.value;
+  const wantsEvaluation = route.query.evaluate === '1';
+  const start = typeof route.query.periodStart === 'string' ? route.query.periodStart : '';
+  const end = typeof route.query.periodEnd === 'string' ? route.query.periodEnd : '';
+  const linkKey = JSON.stringify([person, id, membershipId, wantsEvaluation, start, end]);
+  const isCurrent = () => version === loadRevision && linkKey === evaluationLinkKey();
   if (!id || !person) return;
   loading.value = true;
   error.value = '';
   errorStatus.value = 0;
-  // 保留操作成功提示：notice 只由各动作函数在开始时清除，load() 刷新不吞提示。
+  deepLinkError.value = '';
+  targetMembership.value = undefined;
+  timeline.value = [];
+  orgDetail.value = undefined;
+  activities.value = [];
+  evaluations.value = [];
   expanded.value = [];
+  // 换人、换组织或换目标任职时，不沿用之前的教师表单。
+  if (linkKey !== displayedPageKey) {
+    displayedPageKey = linkKey;
+    appliedEvaluationLink = '';
+    evaluation.open = false;
+    evaluation.membershipId = '';
+    evaluation.error = '';
+  }
   try {
-    timeline.value = await heritageApi.memberTimeline(person, { organizationId: id });
-    // 头部信息、活动下拉、评价列表都允许失败：时间轴本身是页面主体。
-    orgDetail.value = await heritageApi.getOrganization(id).catch(() => undefined);
-    activities.value = await heritageApi.listActivities(id).catch(() => []);
-    evaluations.value = session.state.isTeacher
-      ? await heritageApi.listEvaluations({ organizationId: id }).catch(() => []).then(list => list.filter(item => item.userId === person))
-      : [];
+    if (!session.state.loaded) await session.loadSession();
+    if (!isCurrent()) return;
+    const [records, detail, activityList, evaluationList, exact] = await Promise.all([
+      heritageApi.memberTimeline(person, { organizationId: id }),
+      heritageApi.getOrganization(id).catch(() => undefined),
+      heritageApi.listActivities(id).catch(() => []),
+      session.state.isTeacher
+        ? (membershipId ? heritageApi.listMembershipEvaluations(membershipId, id) : heritageApi.listEvaluations({ organizationId: id }))
+          .then(list => ({ list, error: '' }))
+          .catch(cause => ({ list: [] as EvaluationView[], error: membershipId ? (cause instanceof Error ? cause.message : '目标任职评价载入失败，请重试。') : '' }))
+        : Promise.resolve({ list: [] as EvaluationView[], error: '' }),
+      session.state.isTeacher && membershipId
+        ? heritageApi.getEvaluationMembership(membershipId).then(member => ({ member, error: '' })).catch(cause => ({ member: undefined, error: cause instanceof Error ? cause.message : '目标任职载入失败，请重试。' }))
+        : Promise.resolve({ member: undefined, error: '' }),
+    ]);
+    if (!isCurrent()) return;
+    timeline.value = records;
+    orgDetail.value = detail;
+    activities.value = activityList;
+    evaluations.value = evaluationList.list.filter(item => item.userId === person);
+    if (session.state.isTeacher && membershipId) {
+      const member = exact.member;
+      if (exact.error || evaluationList.error) deepLinkError.value = exact.error || evaluationList.error;
+      else if (!member || member.id !== membershipId || member.userId !== person || member.organizationId !== id || route.query.org !== id) {
+        deepLinkError.value = '目标任职与当前成员或组织不匹配，未自动选择其他任职。';
+      } else targetMembership.value = member;
+      if (deepLinkError.value) { appliedEvaluationLink = ''; evaluation.membershipId = ''; evaluation.open = false; }
+    }
+    if (wantsEvaluation && session.state.isTeacher && linkKey !== appliedEvaluationLink) {
+      if (!membershipId) deepLinkError.value = '评价链接缺少目标任职，未自动选择其他任职。';
+      else if (!validEvaluationPeriod(start, end)) deepLinkError.value = '评价链接中的考核期间无效，请返回汇总重新检查。';
+      if (targetMembership.value && !deepLinkError.value) {
+        evaluation.membershipId = targetMembership.value.id;
+        evaluation.periodStart = start;
+        evaluation.periodEnd = end;
+        const existing = evaluations.value.find(item => item.membershipId === membershipId && item.periodStart === start && item.periodEnd === end);
+        evaluation.rating = existing?.rating ?? '称职';
+        evaluation.comment = existing?.comment ?? '';
+        evaluation.error = '';
+        evaluation.open = true;
+        appliedEvaluationLink = linkKey;
+      }
+    }
   } catch (cause) {
+    if (!isCurrent()) return;
     errorStatus.value = cause instanceof HeritageApiError ? cause.status : 0;
     error.value = cause instanceof Error ? cause.message : '时间轴载入失败。';
   } finally {
-    loading.value = false;
+    if (isCurrent()) loading.value = false;
   }
 }
-watch([orgId, userId], load, { immediate: true });
+
 
 function switchOrg(id: string) {
   if (id === orgId.value) return;
@@ -137,7 +206,7 @@ watch(() => editor.open, open => {
   } else if (!editor.open && dialog.open) dialog.close();
 }, { flush: 'post' });
 watch([orgId, userId], () => { editor.open = false; });
-onBeforeUnmount(() => { editorDialog.value?.close(); });
+onBeforeUnmount(() => { loadRevision += 1; editorDialog.value?.close(); });
 const editingRecord = computed(() => timeline.value.find(item => item.id === editor.recordId));
 /** 编辑时任职与活动不可换绑（服务端约束），下拉禁用。 */
 const editorActivities = computed(() => {
@@ -330,7 +399,8 @@ const RATINGS: Rating[] = ['优秀', '称职', '不称职'];
 /** 被评人的任职候选（本组织内）：来自组织成员图。 */
 const evaluatedMemberships = computed(() => {
   const memberships = orgDetail.value?.members.filter(item => item.userId === userId.value) ?? [];
-  return memberships.length ? memberships : [];
+  if (targetMembership.value && !memberships.some(item => item.id === targetMembership.value?.id)) return [...memberships, targetMembership.value];
+  return memberships;
 });
 const existingEvaluation = computed(() => evaluations.value.find(item =>
   item.membershipId === evaluation.membershipId
@@ -338,15 +408,20 @@ const existingEvaluation = computed(() => evaluations.value.find(item =>
   && item.periodEnd === evaluation.periodEnd));
 
 function openEvaluation() {
+  if (!session.state.isTeacher) return;
   evaluation.open = !evaluation.open;
   evaluation.error = '';
-  evaluation.membershipId = evaluation.membershipId || evaluatedMemberships.value[0]?.id || '';
+  if (!requestedMembershipId.value && !deepLinkError.value) evaluation.membershipId = evaluation.membershipId || evaluatedMemberships.value[0]?.id || '';
 }
 async function submitEvaluation() {
-  if (evaluation.busy) return;
+  if (evaluation.busy || !session.state.isTeacher) return;
   evaluation.error = '';
   if (!evaluation.membershipId || !evaluation.periodStart || !evaluation.periodEnd) {
     evaluation.error = '请选择任职并填写完整的考核期间。';
+    return;
+  }
+  if (!evaluatedMemberships.value.some(item => item.id === evaluation.membershipId)) {
+    evaluation.error = '所选任职不属于当前成员与组织，请重新载入。';
     return;
   }
   if (evaluation.periodEnd < evaluation.periodStart) {
@@ -378,6 +453,7 @@ async function submitEvaluation() {
     evaluation.busy = false;
   }
 }
+watch([orgId, userId, () => route.query.membership, () => route.query.evaluate, () => route.query.periodStart, () => route.query.periodEnd, () => session.state.isTeacher], load, { immediate: true });
 </script>
 
 <template>
@@ -425,6 +501,7 @@ async function submitEvaluation() {
       </header>
 
       <p v-if="notice" class="bh-toast" role="status">{{ notice }}</p>
+      <p v-if="deepLinkError && session.state.isTeacher" class="bh-error" role="alert">{{ deepLinkError }} <button type="button" class="bh-button is-soft" @click="load">重试定位任职</button></p>
 
       <div class="person-numbers" aria-label="足迹统计">
         <div><strong>{{ stats.records }}</strong><span>时间轴记录</span></div>
@@ -484,15 +561,16 @@ async function submitEvaluation() {
           </article>
         </section>
 
-        <aside v-if="evaluation.open" class="teacher-panel bh-card" aria-label="教师评价">
+        <aside v-if="evaluation.open && session.state.isTeacher" class="teacher-panel bh-card" aria-label="教师评价">
           <h2>教师评价</h2>
           <p class="teacher-intro">评价精确绑定一条任职：选择任职与考核期间，给出 优秀 / 称职 / 不称职 三档结论。同一任职同一期间只能有一条，可再次保存进行更新。</p>
           <form @submit.prevent="submitEvaluation">
             <label class="bh-field">
               被评任职
               <select v-model="evaluation.membershipId" class="bh-input" required>
+                <option value="" disabled>请选择被评任职</option>
                 <option v-for="item in evaluatedMemberships" :key="item.id" :value="item.id">
-                  {{ ROLE_LABEL[item.role] }}{{ item.departmentId ? ` · ${orgDetail?.departments.find(dept => dept.id === item.departmentId)?.name ?? ''}` : '' }}（{{ formatDate(item.startedAt) }} 起）
+                  {{ ROLE_LABEL[item.role] }}{{ item.departmentId ? ` · ${orgDetail?.departments.find(dept => dept.id === item.departmentId)?.name ?? ''}` : '' }}（{{ formatDate(item.startedAt) }} ~ {{ item.endedAt ? formatDate(item.endedAt) : '至今' }}）
                 </option>
               </select>
             </label>

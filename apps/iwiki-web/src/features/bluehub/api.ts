@@ -1,6 +1,7 @@
 /** 学生组织传承库 API 客户端：统一走 apiUrl/getToken，附件经认证 fetch 转 Blob。 */
 import { apiUrl } from '@/config/api-base';
 import { getToken, notifySessionExpired } from '@/services/auth-token';
+import type { EvaluationReportFilter, EvaluationReportPreview, EvaluationReport, EvaluationReportSummary } from './evaluation-report';
 import type {
   Activity,
   ArchivedEntry,
@@ -18,6 +19,7 @@ import type {
   EvaluationView,
   Organization,
   OrganizationDetail,
+  OrganizationMember,
   RecordQuery,
   Rating,
   Role,
@@ -186,9 +188,41 @@ export const heritageApi = {
     return name || fallback;
   },
 
+  // ---- 教师评价汇总：所有范围与快照权限由服务端实时检查 ----
+  previewEvaluationReport: (filter: EvaluationReportFilter) =>
+    request<EvaluationReportPreview>(`/evaluation-reports/preview${query({ ...filter })}`),
+  createEvaluationReport: (body: EvaluationReportFilter & { allowIncomplete?: boolean }) =>
+    request<EvaluationReport>('/evaluation-reports', { method: 'POST', body: JSON.stringify(body) }),
+  listEvaluationReports: (limit = 100, offset = 0) =>
+    request<EvaluationReportSummary[]>(`/evaluation-reports${query({ limit, offset })}`),
+  getEvaluationReport: (reportId: string) => request<EvaluationReport>(`/evaluation-reports/${id(reportId)}`),
+  getEvaluationMembership: (membershipId: string) => request<OrganizationMember>(`/evaluation-memberships/${id(membershipId)}`),
+  async downloadEvaluationWorkbook(reportId: string): Promise<{ blob: Blob; name: string }> {
+    let response: Response;
+    try {
+      response = await fetch(apiUrl(`/heritage/evaluation-reports/${id(reportId)}/workbook`), { headers: authHeaders() });
+    } catch { throw new HeritageApiError('无法连接服务器，请检查网络后重试。', 0); }
+    if (response.status === 401) notifySessionExpired();
+    if (!response.ok) {
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new HeritageApiError(data.error ?? `Excel 下载失败 (${response.status})`, response.status);
+    }
+    return { blob: await response.blob(), name: heritageApi.downloadName(response.headers.get('Content-Disposition'), `教师评价汇总-${reportId}.xlsx`) };
+  },
+
   // ---- 教师评价 ----
   listEvaluations: (filter: { membershipId?: string; organizationId?: string } = {}) =>
     request<EvaluationView[]>(`/evaluations${query({ ...filter })}`),
+  /** 精确任职评价不能被组织默认分页截断；旧期间也需要版本号才能编辑。 */
+  async listMembershipEvaluations(membershipId: string, organizationId: string): Promise<EvaluationView[]> {
+    const result: EvaluationView[] = [];
+    const limit = 100;
+    for (let offset = 0; ; offset += limit) {
+      const batch = await request<EvaluationView[]>(`/evaluations${query({ membershipId, organizationId, limit, offset })}`);
+      result.push(...batch);
+      if (batch.length < limit) return result;
+    }
+  },
   createEvaluation: (body: { membershipId: string; periodStart: string; periodEnd: string; rating: Rating; comment: string; expectedVersion?: number }) =>
     request<Evaluation>('/evaluations', { method: 'POST', body: JSON.stringify(body) }),
 };
