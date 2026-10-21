@@ -16,3 +16,9 @@ export function academicYearRange(year: number): { periodStart: string; periodEn
   if (!Number.isInteger(year) || year < 100 || year >= 9999) throw new RangeError('无效学年');
   return { periodStart: `${String(year).padStart(4, '0')}-09-01`, periodEnd: `${String(year + 1).padStart(4, '0')}-09-01` };
 }
+
+/** Keep explicitly known historical years even when outside the usual choice range. */
+export function academicYearOptions(extraYears: readonly (number | null | undefined)[] = []): number[] {
+  const current=academicYearForDate(new Date().toISOString()) ?? new Date().getFullYear();
+  return [...new Set([...Array.from({length:Math.max(12,current-1998)},(_,index)=>current+1-index),...extraYears.filter((year):year is number=>Number.isInteger(year) && Number(year)>=1900 && Number(year)<9999)])].sort((a,b)=>b-a);
+}

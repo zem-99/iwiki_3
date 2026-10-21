@@ -128,9 +128,9 @@ export function createHeritageRouter(options: {
   );
   router.use(express.json({ limit: "256kb" }));
   router.get('/archives', run((req,res) => {
-    const q=object(req.query,['organizationId']);
+    const q=object(req.query,['organizationId','academicYear','scope']);
     if(typeof q.organizationId!=='string') fail(400,'需要组织范围');
-    res.json(archive.list(actor(req),q.organizationId));
+    res.json(archive.list(actor(req),q.organizationId,{...(q.academicYear===undefined?{}:{academicYear:q.academicYear}),...(q.scope===undefined?{}:{scope:q.scope})}));
   }));
   // 策划案文稿：静态段路由必须先于 /archives/:id 注册，避免被参数路由吞掉。
   router.get('/archives/documents', run((req,res) => {
@@ -138,6 +138,7 @@ export function createHeritageRouter(options: {
     if(typeof q.organizationId!=='string') fail(400,'需要组织范围');
     res.json(archive.documentsList(actor(req),q.organizationId));
   }));
+  router.put('/archive-documents/:id/time',run((req,res)=>res.json(archive.correctDocumentTime(actor(req),req.params.id,req.body))));
   router.get('/archives/documents/:id',run((req,res) => res.json(archive.documentDetail(actor(req),req.params.id))));
   router.get('/archives/documents/:id/original',run((req,res) => {
     const result = archive.readDocumentOriginal(actor(req),req.params.id);
@@ -163,13 +164,21 @@ export function createHeritageRouter(options: {
   }));
   router.get('/archives/:id/evaluation',run((req,res) => res.json(archive.evaluationState(actor(req),req.params.id))));
   router.post('/archives/:id/evaluation',run((req,res) => res.json(archive.ratePerson(actor(req),req.params.id,req.body))));
+  router.post('/archives',run((req,res)=>res.status(201).json(archive.savePerson(actor(req),req.body))));
+  router.put('/archives/:id',run((req,res)=>res.json(archive.savePerson(actor(req),req.body,req.params.id))));
   router.get('/archives/:id',run((req,res) => res.json(archive.detail(actor(req),req.params.id))));
   router.get('/archives/:id/accounts',run((req,res) => res.json(archive.bindingCandidates(actor(req),req.params.id,req.query))));
   router.post('/archives/:id/binding',run((req,res) => res.json(archive.bind(actor(req),req.params.id,req.body))));
   router.get('/profile',run((req,res)=>res.json(membership.profile(actor(req)))));
   router.put('/profile',run((req,res)=>res.json(membership.updateProfile(actor(req),req.body))));
   router.post('/memberships/:id/leave',run((req,res)=>res.status(201).json(membership.leave(actor(req),req.params.id,req.body))));
-  router.delete('/organizations/:orgId/members/:id',run((req,res)=>res.json(structure.removeMember(actor(req),req.params.orgId,req.params.id,req.body))));
+  router.put('/organizations/:orgId/members/:id/appointment',run((req,res)=>res.json(structure.updateAppointment(actor(req),req.params.orgId,req.params.id,req.body))));
+  router.get('/organizations/:orgId/members/:id/revocation',run((req,res)=>res.json(structure.revocationPreview(actor(req),req.params.orgId,req.params.id,req.query))));
+  router.post('/organizations/:orgId/members/:id/revocation',run((req,res)=>res.json(structure.revokePerson(actor(req),req.params.orgId,req.params.id,req.body))));
+  router.delete('/organizations/:orgId/members/:id',run((req,res)=>{
+    version(req.body?.expectedVersion);
+    res.json(structure.removeMember(actor(req),req.params.orgId,req.params.id,req.body));
+  }));
   router.get('/records/:id/history',run((req,res)=>res.json(documents.history(actor(req),req.params.id))));
   router.get(
     "/bootstrap",
@@ -246,6 +255,7 @@ export function createHeritageRouter(options: {
       res.json(membership.decide(actor(req), req.params.id, req.body)),
     ),
   );
+  router.get("/activity-overview",run((req,res)=>res.json(documents.activityOverview(actor(req),req.query))));
   router.get(
     "/activities",
     run((req, res) => res.json(documents.activities(actor(req), req.query))),

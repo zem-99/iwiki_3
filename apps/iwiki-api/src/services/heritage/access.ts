@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { fail } from "./contracts.js";
+import { sourceChronology } from "./chronology.js";
 export class HeritageAccess {
   constructor(
     public db: Database.Database,
@@ -112,6 +113,48 @@ export class HeritageAccess {
     }
     return out;
   }
+  academicYear(value: unknown): number | null {
+    if (value === undefined) return null;
+    if ((typeof value !== 'string' && typeof value !== 'number') || !/^\d{4}$/.test(String(value))) fail(400,'学年无效');
+    const year = Number(value);
+    if (year < 1900 || year > 2200) fail(400,'学年无效');
+    return year;
+  }
+  archiveYears(person: any): number[] {
+    const label = `${person.termLabel ?? ''} ${person.contextLabel ?? ''}`;
+    const years = new Set<number>();
+    const ranges = [...label.matchAll(/(19\d{2}|20\d{2}|21\d{2})\s*[—–~至－-]\s*(19\d{2}|20\d{2}|21\d{2})\s*(?:学年|学年度)?/g)];
+    for (const range of ranges) {
+      const start = Number(range[1]), end = Number(range[2]);
+      if (end > start && end-start <= 10) for(let year=start;year<end;year++) years.add(year);
+    }
+    if (!ranges.length) {
+      for (const match of label.matchAll(/(19\d{2}|20\d{2}|21\d{2})\s*(?:年)?\s*(春|秋|上半年|下半年|学年)/g)) {
+        years.add(Number(match[1]) - (match[2] === '春' || match[2] === '上半年' ? 1 : 0));
+      }
+    }
+    const fromLabel=(label:string) => {
+      const time=sourceChronology({termLabel:label});
+      if(time.sourceAcademicYear!==null) years.add(time.sourceAcademicYear);
+      // A calendar year intersects both adjacent academic years; no month is invented.
+      else if(time.sourceCalendarYear!==null) {years.add(time.sourceCalendarYear-1);years.add(time.sourceCalendarYear);}
+    };
+    // An explicit appointment term is stronger evidence than a work date outside it.
+    if(!years.size && person.termLabel) fromLabel(person.termLabel);
+    if(!years.size) for(const row of this.db.prepare('SELECT date,dateLabel FROM heritage_archived_entries WHERE personId=?').all(person.id) as any[]) {
+      const time=sourceChronology({entries:[row]});
+      if(time.sourceAcademicYear!==null) years.add(time.sourceAcademicYear);
+      else if(time.sourceCalendarYear!==null) {years.add(time.sourceCalendarYear-1);years.add(time.sourceCalendarYear);}
+    }
+    return [...years].sort((a,b)=>b-a);
+  }
+  archiveInYear(person: any, year: number | null) {
+    const years = this.archiveYears(person);
+    if (year !== null) return years.includes(year);
+    const today = new Date();
+    const current = today.getFullYear() - (today.getMonth() < 8 ? 1 : 0);
+    return years.length ? years.includes(current) && !person.endedAt : !person.endedAt;
+  }
   orgLeader(user: string, org: string) {
     return this.memberships(user).some(
       (m) => m.organizationId === org && m.role === "organization_leader",
@@ -155,12 +198,17 @@ export class HeritageAccess {
     if (!r || !this.canRead(user, r)) fail(404, "记录不存在或无权查看");
     return r;
   }
+  activeRecordMembership(user: string, row: any) {
+    return row.userId === user && this.memberships(user).some(m => m.id === row.membershipId);
+  }
   canEdit(user: string, row: any) {
-    return row.userId === user || (row.visibility !== 'private' && this.leads(user,row.organizationId,row.departmentId));
+    if (row.userId === user) return this.activeRecordMembership(user,row);
+    return row.visibility !== 'private' && this.leads(user,row.organizationId,row.departmentId);
   }
   owner(user: string, id: string) {
     const r = this.record(user, id);
     if (r.userId !== user) fail(403, "只能修改自己的工作记录");
+    if (!this.activeRecordMembership(user,r)) fail(403,'该任职已结束，只能回看历史贡献');
     return r;
   }
 }

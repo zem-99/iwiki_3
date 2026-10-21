@@ -41,7 +41,8 @@ test('library includes each source document once, without requiring bound accoun
     assert.throws(() => archive.libraryDocuments('teacher',{limit:'0'}),/分页/);
     // Reviewed historical link fixture; public third-party binding was removed for privacy.
     db.prepare("UPDATE heritage_archived_people SET linkedUserId='linked' WHERE id='p1'").run();
-    assert.equal(archive.libraryDocuments('linked',{}).length,1);
+    assert.equal(archive.libraryDocuments('linked',{}).length,0);
+    assert.throws(() => archive.documentDetail('linked',doc.id),/加入组织/);
     db.prepare("UPDATE heritage_memberships SET endedAt='2026-10-20' WHERE id='m'").run();
     assert.equal(archive.libraryDocuments('member',{}).length,0);
     assert.throws(() => archive.documentDetail('member',doc.id),/加入组织/);

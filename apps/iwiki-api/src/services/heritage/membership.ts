@@ -18,7 +18,7 @@ export class HeritageMembership {
   profile(user: string) {
     return this.access.present(user,{
       realName:(this.db.prepare('SELECT realName FROM heritage_profiles WHERE userId=?').get(user) as any)?.realName ?? '',
-      memberships:this.db.prepare('SELECT * FROM heritage_memberships WHERE userId=? ORDER BY startedAt DESC,id').all(user),
+      memberships:(this.db.prepare('SELECT * FROM heritage_memberships WHERE userId=? ORDER BY startedAt DESC,id').all(user) as any[]).map(m=>({...m,personKey:this.access.personRef(m.userId)})),
       applications:this.db.prepare('SELECT * FROM heritage_applications WHERE userId=? ORDER BY createdAt DESC,id').all(user),
     });
   }
@@ -55,7 +55,7 @@ export class HeritageMembership {
       departments: this.db
         .prepare("SELECT * FROM heritage_departments ORDER BY name")
         .all(),
-      memberships: this.access.memberships(user),
+      memberships: this.access.memberships(user).map(m=>({...m,personKey:this.access.personRef(m.userId)})),
       linkedProfiles: this.db.prepare('SELECT id,name,organizationId,departmentId,contextLabel,roleTitle,termLabel,linkedUserId,version FROM heritage_archived_people WHERE linkedUserId=? ORDER BY name,id').all(user) as any[],
       applications: this.db
         .prepare(
@@ -66,14 +66,12 @@ export class HeritageMembership {
   }
   organization(user: string, org: string, query:Record<string,unknown> = {}) {
     object(query,['academicYear']);
-    const year=query.academicYear===undefined?null:Number(query.academicYear);
-    if(year!==null && (!Number.isInteger(year) || year<1900 || year>2200)) fail(400,'学年无效');
+    const year=this.access.academicYear(query.academicYear);
     const organization = this.access.organization(org);
     if (
       !this.access.teacher(user) &&
       !this.access.member(user, org) &&
-      !this.access.isAdmin(user) &&
-      !this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=?').get(org,user)
+      !this.access.isAdmin(user)
     )
       fail(403, "加入组织后可查看组织成员");
     const memberships = this.db
@@ -81,21 +79,11 @@ export class HeritageMembership {
         `SELECT m.*,COALESCE(NULLIF(m.displayName,''),u.name) AS name FROM heritage_memberships m JOIN users u ON u.id=m.userId WHERE organizationId=? AND (? IS NULL AND endedAt IS NULL OR ? IS NOT NULL AND julianday(startedAt)<julianday(?) AND (endedAt IS NULL OR julianday(endedAt)>julianday(?))) ORDER BY startedAt DESC,m.id LIMIT 1000`,
       )
       .all(org,year,year,`${year!+1}-09-01`,`${year}-09-01`) as any[];
-    const profiles = this.db.prepare('SELECT linkedUserId,departmentId FROM heritage_archived_people WHERE organizationId=? AND endedAt IS NULL').all(org) as any[];
-    // 学年快照只统计当期实际任职：档案关联没有日期证据，只保留在当前视图；当前视图里档案与任职按同一个人合并计数。
-    let rosterCount: number;
-    if (year === null) {
-      const pairedMemberships = new Set<string>();
-      const pairedProfiles = new Set<string>();
-      for (const p of profiles)
-        for (const m of memberships)
-          if (p.linkedUserId === m.userId && p.departmentId === m.departmentId) {
-            pairedMemberships.add(m.id);
-            pairedProfiles.add(`${p.linkedUserId}|${p.departmentId ?? ''}`);
-          }
-      rosterCount = memberships.filter(m => !pairedMemberships.has(m.id)).length
-        + profiles.filter(p => !pairedProfiles.has(`${p.linkedUserId}|${p.departmentId ?? ''}`)).length;
-    } else rosterCount = memberships.length;
+    const profiles = (this.db.prepare('SELECT * FROM heritage_archived_people WHERE organizationId=?').all(org) as any[])
+      .filter(p => this.access.archiveInYear(p,year));
+    const people = new Set(memberships.map(m=>`account:${m.userId}`));
+    for (const p of profiles) people.add(p.linkedUserId ? `account:${p.linkedUserId}` : `archive:${p.id}`);
+    const rosterCount = people.size;
     return {
       rosterCount,
       academicYear:year,
@@ -107,6 +95,7 @@ export class HeritageMembership {
         .all(org),
       members: memberships.map((m) => this.access.present(user,({
         ...m,
+        personKey:this.access.personRef(m.userId),
         name:this.access.realName(m.userId),
         roleLabel:m.role==='department_leader' && m.departmentId && this.access.department(m.departmentId).parentId ? '子部门负责人' : m.role==='department_leader'?'部门负责人':m.role==='organization_leader'?'总负责人':'成员',
         canManage:!m.endedAt && this.access.leads(user,org,m.departmentId),

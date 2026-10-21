@@ -24,7 +24,7 @@ test('historical profiles persist without accounts or grants, imports are atomic
     assert.deepEqual(archive.importBatch('admin',batch),{peopleInserted:0,entriesInserted:0});
     assert.equal((db.prepare('SELECT count(*) n FROM users').get() as {n:number}).n,5);
     assert.equal((db.prepare('SELECT count(*) n FROM heritage_memberships').get() as {n:number}).n,3);
-    assert.equal(archive.list('teacher','student-union')[0].recordCount,1);
+    assert.equal(archive.list('teacher','student-union',{academicYear:'2023'})[0].recordCount,1);
     assert.equal(archive.detail('leader',person.id).entries[0].evidenceKind,'planned');
     assert.equal(archive.detail('dept',person.id).person.name,'张同学');
     assert.throws(() => archive.detail('peer',person.id),/无权/);
@@ -56,15 +56,15 @@ test('roster profiles appear before binding, binding preserves identity and evid
   const person = {id:'roster-1',name:'张同学',organizationId:'student-union',departmentId:'union-3',contextLabel:'文体部负责人｜2024—2025学年'};
   archive.importBatch('admin',{batchId:'roster-test',people:[person,{...person,id:'roster-2',name:'李同学'}],entries:[{id:'e1',personId:person.id,title:'筹备活动',date:null,dateLabel:'2024年',evidenceKind:'reported',content:'活动分工',sources:[{file:'方案.docx',sha256:'a'.repeat(64),locator:'分工'}]}]});
   try {
-    assert.equal(new HeritageMembership(access).organization('teacher','student-union').rosterCount,3);
-    const roster = archive.list('peer','student-union');
+    assert.equal(new HeritageMembership(access).organization('teacher','student-union').rosterCount,1);
+    const roster = archive.list('peer','student-union',{academicYear:'2024'});
     assert.equal(roster.length,2);
     assert.equal(roster[0].linkedUserId,undefined);
     assert.equal(roster[0].canViewTimeline,false);
     assert.equal(roster[0].canBind,false);
     assert.throws(() => archive.detail('peer',person.id),/无权/);
     assert.throws(() => archive.list('outsider','student-union'),/加入组织/);
-    assert.equal(archive.list('teacher','student-union')[0].canBind,false);
+    assert.equal(archive.list('teacher','student-union',{academicYear:'2024'})[0].canBind,false);
     assert.throws(() => archive.bind('peer',person.id,{userId:'target',expectedVersion:1}),/本人/);
     assert.throws(() => archive.bind('teacher',person.id,{userId:'missing',expectedVersion:1}),/本人/);
     assert.deepEqual(archive.bindingCandidates('peer',person.id,{q:'新账'}),[]);

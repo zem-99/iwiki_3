@@ -1,4 +1,6 @@
 import { HeritageAccess } from "./access.js";
+import { HeritageArchive } from "./archive.js";
+import { sourceChronology, compareSourceChronology } from "./chronology.js";
 import {
   choice,
   date,
@@ -48,6 +50,46 @@ export class HeritageDocuments {
         canManage: this.access.leads(user, a.organizationId, a.departmentId),
       }));
   }
+  activityOverview(user: string, query: Record<string, unknown>) {
+    this.access.user(user);
+    const {limit,offset}=page(query,['organizationId','departmentId','academicYear']);
+    const org=query.organizationId===undefined?null:text(query.organizationId);
+    const dep=query.departmentId===undefined?null:text(query.departmentId);
+    if(org) this.access.organization(org);
+    if(dep){const department=this.access.department(dep);if(org && department.organizationId!==org) fail(400,'部门不属于所选组织');}
+    let year:number|null=null;
+    if(query.academicYear!==undefined){if(typeof query.academicYear!=='string' || !/^\d{4}$/.test(query.academicYear) || Number(query.academicYear)<1900 || Number(query.academicYear)>=9999) fail(400,'学年无效');year=Number(query.academicYear);}
+    const activityRows=(this.db.prepare('SELECT * FROM heritage_activities WHERE (? IS NULL OR organizationId=?) ORDER BY date DESC,id').all(org,org) as any[])
+      .filter(a=>this.access.canActivity(user,a) && (!dep || this.access.descendant(a.organizationId,dep,a.departmentId)))
+      .map(a=>({id:`activity:${a.id}`,sourceType:'activity' as const,activityId:a.id,archiveDocId:null,title:a.title,organizationId:a.organizationId,departmentId:a.departmentId,...sourceChronology({activityDate:a.date})}));
+    const archive=new HeritageArchive(this.access);
+    const archiveRows:any[]=[];
+    // Read through the existing document query so its visibility remains authoritative.
+    for(let start=0;;start+=100){
+      const batch=archive.libraryDocuments(user,{...(org?{organizationId:org}:{}),...(dep?{departmentId:dep}:{}),limit:'100',offset:String(start)});
+      archiveRows.push(...batch);
+      if(batch.length<100) break;
+    }
+    const seen=new Set<string>();
+    const historical=archiveRows.filter(doc=>{const key=doc.sha256||doc.id;if(seen.has(key))return false;seen.add(key);return true;})
+      .map(doc=>({id:`archive:${doc.sha256||doc.id}`,sourceType:'archive' as const,activityId:null,archiveDocId:doc.id,title:doc.title,organizationId:doc.organizationId,departmentId:doc.departmentId,
+        sourceDate:doc.sourceDate,sourceDateLabel:doc.sourceDateLabel,sourceAcademicYear:doc.sourceAcademicYear,sourceCalendarYear:doc.sourceCalendarYear,sourceTimePrecision:doc.sourceTimePrecision,sourceTimeSource:doc.sourceTimeSource}));
+    const sourceGroups=new Map<string,{source:{file:string;sha256:string};entries:ReturnType<HeritageArchive['activitySourceEntries']>}>();
+    for(const entry of archive.activitySourceEntries(user,org,dep)) for(const source of entry.sources){
+      const key=source.sha256 || entry.entryId;
+      if(seen.has(key)) continue;
+      if(!sourceGroups.has(key)) sourceGroups.set(key,{source,entries:[]});
+      sourceGroups.get(key)!.entries.push(entry);
+    }
+    const footprints=[...sourceGroups.entries()].map(([key,{source,entries}])=>{
+      const first=entries[0];
+      return {id:`archive:${key}`,sourceType:'archive' as const,activityId:null,archiveDocId:null,archivePersonId:first.personId,archiveEntryId:first.entryId,
+        title:source.file.split(/[\\/]/).at(-1)?.replace(/\.(?:docx?|pdf|txt|md)$/i,'') || first.title,
+        organizationId:first.organizationId,departmentId:first.departmentId,...sourceChronology({entries,title:first.title,fileName:source.file})};
+    });
+    return [...activityRows,...historical,...footprints].filter(row=>year===null || row.sourceAcademicYear===year).sort(compareSourceChronology).slice(offset,offset+limit)
+      .map(({sourceDate,sourceDateLabel,sourceAcademicYear,sourceCalendarYear,sourceTimePrecision,sourceTimeSource,...row})=>({...row,date:sourceDate,dateLabel:sourceDateLabel,academicYear:sourceAcademicYear,calendarYear:sourceCalendarYear,timePrecision:sourceTimePrecision}));
+  }
   saveActivity(user: string, value: unknown, activityId?: string) {
     const b = object(
       value,
@@ -94,17 +136,15 @@ export class HeritageDocuments {
     return this.activity(user, newId);
   }
   dto(user: string, row: any) {
+    const activity=this.db.prepare("SELECT title,date FROM heritage_activities WHERE id=?").get(row.activityId) as any;
     return {
+      ...sourceChronology({activityDate:activity.date,title:row.title}),
       ...this.access.present(user,row),
       tags: JSON.parse(row.tags),
       authorName: this.access.realName(row.userId),
       canManage: this.access.canEdit(user,row),
-      canDelete:row.userId===user,
-      activityTitle: (
-        this.db
-          .prepare("SELECT title FROM heritage_activities WHERE id=?")
-          .get(row.activityId) as any
-      ).title,
+      canDelete:this.access.activeRecordMembership(user,row),
+      activityTitle: activity.title,
       files: this.db
         .prepare(
           "SELECT id,recordId,name,sizeBytes,createdAt FROM heritage_files WHERE recordId=? ORDER BY createdAt,id",

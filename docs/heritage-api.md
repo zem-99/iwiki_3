@@ -119,6 +119,14 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 - `PUT /organizations/:orgId/members/:id/department` `{kind:'membership'|'archive',departmentId:null|string,expectedDepartmentId:null|string,expectedVersion?:number}` → `{id,departmentId}`。需同时管理源和目标部门；两个部门字段均必填，档案还必须带当前 `expectedVersion`，正式任职也支持乐观版本检查。组织级成员汇总区域及成员详情提供入口，汇总区域本身不是可改名/删除的真实部门。
 - 调整正式成员时结束旧任职并建立相同身份的新任职，原工作记录、活动和评价保持原归属；已有相同目标任职返回 409。组织负责人保留组织级，部门负责人不能移到无部门状态。每次只调整选中的一条任职或一份档案；其他职务、其他组织、同节点其他任职以及档案与任职之间的关联不会联动迁移。档案只更新原档案部门和版本，不创建账号或授予身份。临时测试任职的替代行同步登记，恢复真实身份时一并清理。
 
+### 负责人编辑：岗位与撤权
+
+- `PUT /organizations/:orgId/members/:id/appointment` `{departmentId,expectedDepartmentId,positionTitle,role,expectedVersion}` → 任职 DTO（含 `positionTitle`）。需同时管理源和目标部门；`organization_leader` 仅组织总负责人可设置且不得带部门，`department_leader` 必须带部门。部门与权限角色都不变时为岗位名称原位补正：任职 id 不变、版本 +1，历史贡献归属不断链；部门或角色变化时结束旧任职并新建，原记录/活动/评价保持原归属。已有相同部门+角色的有效任职 409。
+- `GET /organizations/:orgId/members/:id/revocation?kind=membership|archive&departmentId=` → 撤权预览 `{organizationId,departmentId,scope,name,appointments:[{id,departmentId,role,positionTitle,version}],endsOwnAccess}`。`appointments` 列出所选范围（组织或部门分支）内将被结束的全部有效任职，供确认框明示影响；范围内无任职 409，未关联账号的档案 409（请改用名录编辑）。
+- `POST /organizations/:orgId/members/:id/revocation` `{kind,departmentId,expectedMemberships:[{id,version}]}` → `{endedCount}`。事务化结束预览列出的任职（版本不匹配 409），不物理删除任何内容：档案、活动、足迹、评价、附件全部保留。`kind:'archive'` 结束已关联账号在该组织/分支内的任职并保留档案本身。组织范围结束全部有效任职，部门分支范围只结束分支内任职，范围外及其他组织的任职不受影响。撤权后立即失去图谱访问与时间轴写入资格（后端逐请求判权）；本人历史贡献仍可按原可见范围回看。
+- 任职已结束后，本人不能再新建/修改/删除该任职名下的工作记录或上传附件（后端拒绝），`canManage` 相应变 false；回看与教师评价不受影响。
+- 组织与部门人数按人去重：已关联档案与账号计一人，同一人多个岗位计一人；档案关联与任职的同人合并不再重复计数。
+
 ## 申请、审批与管理员引导
 
 - `POST /applications` `{organizationId,departmentId:null|string,role,realName?:string,applicantName?:string}` → Application，201。实名为 1–50 字，优先 realName，其次兼容 applicantName，再使用已保存的个人主页实名；三者均缺失或空白时 400，绝不回退集市昵称。明确的占位名也拒绝。姓名写入组织个人资料，审批通过后作为任职 displayName；修改个人主页不改写已批准任职姓名或集市身份。每次可新增一个任职申请，提交后可继续申请不同部门/职务。`department_leader` 必选部门；`organization_leader` 不可选部门。申请绝不立即生效，重复待审或已有相同有效任职 409。
@@ -134,6 +142,7 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 
 - `POST /activities` `{organizationId,departmentId:null|string,title,content,date}` → Activity & `{contributions:WorkRecord[]}`，201。仅范围内负责人；部门负责人不能开组织级活动。
 - `GET /activities/:id` → Activity & `{contributions:WorkRecord[]}`，贡献最多 100 条，逐条按访问者权限过滤。更多贡献使用 `/records?activityId=...&offset=...`。
+- `GET /activity-overview?organizationId=...&departmentId=...&academicYear=YYYY` → `ActivityOverviewItem[]`。同页活动总览：真实活动（`sourceType:'activity'`，id 前缀 `activity:`）与历史策划案（`sourceType:'archive'`，id 前缀 `archive:` 且 `archiveDocId` 或 `archivePersonId`/`archiveEntryId` 指向原件来源）合并按时间新到旧排序分页。历史来源以原稿 sha256/文稿 ID 稳定去重，多人引用同一策划案只出一项；档案文稿沿用其文档可见权限逐篇过滤。时间字段来自统一来源时间规则（见资料时间归属），不使用导入时间。`archiveDocId` 存在时前端只能跳文稿页，不得当作真实活动 ID 请求活动接口。
 - `PUT /activities/:id` `{title,content,date,expectedVersion}` → 同上。创建后组织/部门不变；版本冲突 409。
 - `POST /records` `{membershipId,activityId,title,content,reflection,visibility,tags?:string[]}` → WorkRecord，201。必须选择本人有效任职及同组织、本部门或组织级已有活动。任职 ID 决定归属，不能由客户端冒填 author/user/role。
 - `GET /records/:id` → WorkRecord。
@@ -146,6 +155,8 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 - `GET /reflections` → 仅有非空 reflection 的 public WorkRecord[]，筛选同 `/records`。均实时读取唯一源记录，不复制内容。
 
 `private` 仅作者；`organization` 同组织当前成员或教师；`public` 所有已登录用户。普通成员可读组织共享单篇资料，但不允许查看他人完整时间轴。平台管理员身份本身不豁免记录私密/组织权限。
+
+资料时间归属统一规则：学年区间为当年 9 月 1 日（含）至次年 9 月 1 日（不含）。资料 DTO 携带 `sourceDate`、`sourceDateLabel`、`sourceAcademicYear`、`sourceCalendarYear`、`sourceTimePrecision`（`day|month|year|label|unknown`）与 `sourceTimeSource`。新资料优先采用所属活动日期；历史资料按已确认活动日期、来源足迹日期、任期/标题年份等线索推断，导入时间只作收录时间，绝不充当发生时间。只有年份的资料按 `2024 年资料（月份未标注）` 归组，不虚构 9 月日期；完全无法归年的进「未标年份」，不塞进当前学年。分组由新到旧、组内按已知日期新到旧，未知日期有稳定排序。
 
 ## 附件
 
@@ -185,6 +196,9 @@ tags 最多 8 个，每个 1–30 字，去重；新建省略为空数组，编�
 历史档案人物没有任职记录，评级独立于教师评价表：`heritage_archived_evaluations` 按（人物，教师）唯一，重复评价即覆盖。
 
 - `GET /archives/:id/evaluation` → `{canRate,mine,evaluations}`。可读时间轴者可见全部教师评级（含教师显示名）；`canRate` 仅服务器授予的教师为 true。
+- `GET /archives?organizationId=...&academicYear=YYYY&scope=` → 档案名录（含 `personKey`、`roleTitle`、`termLabel`、`academicYears`、`periodStatus:'dated'|'undated'`、`recordCount`、`canManage`、`canRevokeAccess`）。默认只列当前范围（任期或来源时间命中所选学年，未标年份归入当前视图）；`scope=all` 返回含历史的全量名录，不能与 academicYear 同用。学年归属由任期/来源时间推断（`2024—2025学年`、`2025年春季`、纯年份等），推断不出年份的记录只出现在全量名录，不冒充当前在任。
+- `POST /archives` `{organizationId,departmentId,name,roleTitle?,termLabel?,contextLabel?}` → 档案人物，201；`PUT /archives/:id` 同字段 + `expectedVersion`。范围负责人可维护实名名录：只创建/修订名录资料，不创建集市账号、不凭名字关联账号或授予权限。跨范围 403，版本过期 409。
+- `PUT /archive-documents/:id/time` `{sourceDate?|sourceAcademicYear?,expectedVersion}` → ArchiveDocDetail。范围负责人补正资料归属日期或学年（二选一），补正不改原文件、正文或 sha256；每次补正先写入 `heritage_document_time_history` 保留原值，版本冲突 409。
 - `POST /archives/:id/evaluation` `{rating:'优秀'|'称职'|'不称职'}` → 同上。非教师 403；评级即覆盖更新，不可代评、无评论字段（沿用档案只读原则）。
 - `GET /archives/ratings?organizationId=...` → `{canRate,ratings:Array<{personId,mine,evaluations}>}`。评测记录页一次取回全组织档案评级；门禁同档案名录，逐人评级仍只对可读时间轴者可见（普通成员最多看到自己绑定档案的评级）。缺 `organizationId` 400，未知查询字段拒绝。
 

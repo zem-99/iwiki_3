@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { heritageApi, nameColor, tagColor, formatDate } from './api';
+import { heritageApi, nameColor, tagColor } from './api';
 import { useHeritageSession } from './store';
-import type { WorkRecord } from './types';
+import type { WorkRecord, SourceChronology } from './types';
 import { archiveLabel } from './archive-display';
 import './library-shared.css';
-import { academicYearForDate, academicYearLabel } from './academic-year';
+import { groupSourceTimes, compareSourceTime, sourceTimeLabel } from './source-time';
 
 const session = useHeritageSession();
 const route = useRoute();
@@ -14,7 +14,7 @@ const router = useRouter();
 
 const loading = ref(false);
 const error = ref('');
-interface LibraryItem extends Pick<WorkRecord, 'id' | 'title' | 'organizationId' | 'departmentId' | 'tags' | 'authorName' | 'activityTitle' | 'updatedAt'> {
+interface LibraryItem extends SourceChronology, Pick<WorkRecord, 'id' | 'title' | 'organizationId' | 'departmentId' | 'tags' | 'authorName' | 'activityTitle' | 'updatedAt'> {
   kind: 'record' | 'archive';
   fileLabel: string;
 }
@@ -52,17 +52,26 @@ async function load() {
       search: search.value.trim().slice(0, 100) || undefined,
       limit: 100,
     };
+    async function everyPage<T>(reader: (query: Record<string,unknown>) => Promise<T[]>): Promise<T[]> {
+      const all:T[]=[];
+      for(let offset=0;;offset+=100) {
+        const batch=await reader({...filter,offset});
+        if(current!==requestId) return [];
+        all.push(...batch);
+        if(batch.length<100) return all;
+      }
+    }
     const [work, archives] = await Promise.all([
-      pool.value ? heritageApi.reflections(filter) : heritageApi.library(filter),
-      pool.value ? Promise.resolve([]) : heritageApi.libraryArchives(filter),
+      everyPage(pool.value ? heritageApi.reflections : heritageApi.library),
+      pool.value ? Promise.resolve([]) : everyPage(heritageApi.libraryArchives),
     ]);
     if (current !== requestId) return;
     records.value = [
       ...work.map(record => ({...record,kind:'record' as const,fileLabel:record.files.length ? `${record.files.length} 附件` : '文稿'})),
-      ...archives.map(doc => ({id:doc.id,kind:'archive' as const,title:archiveLabel(doc.title),organizationId:doc.organizationId,
+      ...archives.map(doc => ({...doc,id:doc.id,kind:'archive' as const,title:archiveLabel(doc.title),organizationId:doc.organizationId,
         departmentId:doc.departmentId,tags:['策划案'],authorName:'组织资料',activityTitle:archiveLabel(doc.fileName),
         updatedAt:doc.createdAt,fileLabel:'原文件'})),
-    ].sort((a,b) => b.updatedAt.localeCompare(a.updatedAt) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+    ].sort(compareSourceTime);
   } catch (cause) {
     if (current === requestId) error.value = cause instanceof Error ? cause.message : '书房载入失败，请稍后重试。';
   } finally {
@@ -89,15 +98,7 @@ watch(() => [session.state.loaded, session.state.user.id, session.state.isTeache
 }, { immediate: true });
 onBeforeUnmount(() => { ++requestId; if (searchTimer) clearTimeout(searchTimer); });
 
-const academicGroups = computed(() => {
-  const groups = new Map<number | null, LibraryItem[]>();
-  for (const record of records.value) {
-    const year = academicYearForDate(record.updatedAt);
-    groups.set(year, [...groups.get(year) ?? [], record]);
-  }
-  return [...groups.entries()].sort(([a], [b]) => a === null ? 1 : b === null ? -1 : b - a)
-    .map(([year, items]) => ({ key: year ?? 'unknown', label: year === null ? '日期待补' : academicYearLabel(year), items }));
-});
+const academicGroups = computed(() => groupSourceTimes(records.value));
 
 const featured = computed(() => records.value.slice(0, 4));
 const knownTags = computed(() => {
@@ -119,7 +120,7 @@ const authorInitial = (record: LibraryItem) => record.authorName.slice(-2);
 <template>
   <div class="library-page">
     <header class="library-heading">
-      <div><p class="bh-eyebrow">Student Heritage Library</p><h1 class="bh-heading">{{ pool ? '复盘成果池' : '传承书房' }}</h1><p class="bh-lead">{{ pool ? '从这里回看大家的复盘成果：原文始终保存在作者的时间轴里，这里只是汇总入口。' : '汇集成员公开的时间轴记录，以及你有权查看的组织策划案。' }}</p></div>
+      <div><h1 class="bh-heading">{{ pool ? '复盘成果池' : '传承书房' }}</h1><p class="bh-lead">{{ pool ? '从这里回看大家的复盘成果：原文始终保存在作者的时间轴里，这里只是汇总入口。' : '汇集成员公开的时间轴记录，以及你有权查看的组织策划案。' }}</p></div>
       <RouterLink class="bh-button" :to="{ name: 'bluehub-library', query: pool ? {} : { pool: 'reflection' } }">{{ pool ? '← 返回全部资料' : '进入复盘成果池 →' }}</RouterLink>
     </header>
 
@@ -130,7 +131,7 @@ const authorInitial = (record: LibraryItem) => record.authorName.slice(-2);
           <div class="book-topline"><span>{{ session.organizationName(record.organizationId) }}</span><span>{{ String(index + 1).padStart(2, '0') }}</span></div>
           <span class="cover-category">{{ session.departmentName(record.departmentId) || '组织记录' }}</span>
           <h3>{{ record.title }}</h3><span class="cover-rule"></span>
-          <p>{{ record.authorName }} · {{ formatDate(record.updatedAt) }}</p>
+          <p>{{ record.authorName }} · {{ sourceTimeLabel(record) }}</p>
         </RouterLink>
       </div>
       <div v-else class="shelf-placeholder">书房的第一批资料，会从成员的时间轴记录里来。</div>
@@ -189,7 +190,7 @@ const authorInitial = (record: LibraryItem) => record.authorName.slice(-2);
         <div class="document-collection" :class="layout">
         <RouterLink v-for="record in group.items" :key="record.kind + record.id" class="document-card" :to="recordPath(record)">
           <div class="document-cover" :class="`cover-style-${record.id.length % 3}`" :style="{ '--cover-color': tagColor(record.tags[0] ?? record.organizationId) }">
-            <span class="mini-imprint">{{ formatDate(record.updatedAt) }}</span>
+            <span class="mini-imprint">{{ sourceTimeLabel(record) }}</span>
             <span class="mini-category">{{ session.organizationName(record.organizationId) }}</span>
             <h3>{{ record.title }}</h3>
             <span class="cover-monogram" aria-hidden="true">传<span>承</span></span>
@@ -201,7 +202,7 @@ const authorInitial = (record: LibraryItem) => record.authorName.slice(-2);
             <h3>{{ record.title }}</h3>
             <p>{{ record.activityTitle }}</p>
             <div class="document-tags"><span v-for="tag in record.tags.slice(0, 2)" :key="tag" :style="{ background: `${tagColor(tag)}14`, color: tagColor(tag) }">{{ tag }}</span></div>
-            <div class="document-meta"><span :style="{ color: nameColor(record.authorName) }">{{ authorInitial(record) }}</span><span>{{ record.authorName }} <i>·</i> {{ formatDate(record.updatedAt) }}</span><span class="document-open" aria-hidden="true">↗</span></div>
+            <div class="document-meta"><span :style="{ color: nameColor(record.authorName) }">{{ authorInitial(record) }}</span><span>{{ record.authorName }} <i>·</i> {{ sourceTimeLabel(record) }}</span><span class="document-open" aria-hidden="true">↗</span></div>
           </div>
         </RouterLink>
         </div>

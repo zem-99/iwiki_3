@@ -4,6 +4,9 @@ import { getToken, notifySessionExpired } from '@/services/auth-token';
 import type { EvaluationReportFilter, EvaluationReportPreview, EvaluationReport, EvaluationReportSummary } from './evaluation-report';
 import type {
   Activity,
+  ActivityOverviewItem,
+  ArchivedPersonInput,
+  MemberRevocationPreview,
   ArchivedEntry,
   ArchivedPerson,
   ArchivedEvaluationState,
@@ -75,7 +78,10 @@ function query(params: Record<string, string | number | undefined>): string {
 const id = encodeURIComponent;
 
 export const heritageApi = {
-  archivedPeople: (organizationId: string) => request<ArchivedPerson[]>(`/archives${query({ organizationId })}`),
+  archivedPeople: (organizationId: string, academicYear?: number) => request<ArchivedPerson[]>(`/archives${query({ organizationId, academicYear })}`),
+  createArchivedPerson: (body: ArchivedPersonInput) => request<ArchivedPerson>('/archives', { method: 'POST', body: JSON.stringify(body) }),
+  updateArchivedPerson: (personId: string, body: Omit<ArchivedPersonInput, 'organizationId'> & { organizationId?: string; expectedVersion: number }) => request<ArchivedPerson>(`/archives/${id(personId)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  archivedPeopleAll: (organizationId: string) => request<ArchivedPerson[]>(`/archives${query({ organizationId, scope: 'all' })}`),
   archiveRatings: (organizationId: string) => request<ArchiveRatingsState>(`/archives/ratings${query({ organizationId })}`),
   archivedTimeline: (personId: string) => request<{person: ArchivedPerson; entries: ArchivedEntry[]}>(`/archives/${id(personId)}`),
   archiveEvaluation: (personId: string) => request<ArchivedEvaluationState>(`/archives/${id(personId)}/evaluation`),
@@ -98,6 +104,8 @@ export const heritageApi = {
   },
   profileAccounts: (personId: string, q: string) => request<Array<{id: string; name: string}>>(`/archives/${id(personId)}/accounts${query({q})}`),
   bindProfile: (personId: string, userId: string, expectedVersion: number) => request<ArchivedPerson>(`/archives/${id(personId)}/binding`, { method: 'POST', body: JSON.stringify({userId,expectedVersion}) }),
+  correctArchiveDocumentTime: (docId: string, body: { sourceDate: string | null; sourceAcademicYear: number | null; expectedVersion: number }) =>
+    request<ArchiveDocDetail>(`/archive-documents/${id(docId)}/time`, { method: 'PUT', body: JSON.stringify(body) }),
   // ---- 登录与组织 ----
   bootstrap: () => request<BootstrapPayload>('/bootstrap'),
   profile: () => request<PersonalProfile>('/profile'),
@@ -111,6 +119,12 @@ export const heritageApi = {
     request<{ removed: boolean }>(`/organizations/${id(organizationId)}/members/${id(memberId)}`, { method: 'DELETE', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
   moveOrganizationMember: (organizationId: string, memberId: string, body: { kind: 'membership' | 'archive'; departmentId: string | null; expectedDepartmentId: string | null; expectedVersion?: number }) =>
     request<{id: string; departmentId: string | null}>(`/organizations/${id(organizationId)}/members/${id(memberId)}/department`, { method: 'PUT', body: JSON.stringify(body) }),
+  updateAppointment: (organizationId: string, memberId: string, body: { departmentId: string | null; positionTitle: string; role: Role; expectedVersion: number; expectedDepartmentId: string | null }) =>
+    request<OrganizationMember>(`/organizations/${id(organizationId)}/members/${id(memberId)}/appointment`, { method: 'PUT', body: JSON.stringify(body) }),
+  previewMemberRevocation: (organizationId: string, memberId: string, filter: { kind: 'membership' | 'archive'; departmentId?: string | null }) =>
+    request<MemberRevocationPreview>(`/organizations/${id(organizationId)}/members/${id(memberId)}/revocation${query({ kind: filter.kind, departmentId: filter.departmentId ?? undefined })}`),
+  revokeMemberAccess: (organizationId: string, memberId: string, body: { kind: 'membership' | 'archive'; departmentId: string | null; expectedMemberships: Array<{ id: string; version: number }> }) =>
+    request<{ endedCount: number }>(`/organizations/${id(organizationId)}/members/${id(memberId)}/revocation`, { method: 'POST', body: JSON.stringify(body) }),
   updateOrganization: (organizationId: string, body: { name: string; description: string; expectedVersion: number }) =>
     request<{ organization: Organization }>(`/organizations/${id(organizationId)}`, { method: 'PUT', body: JSON.stringify(body) }),
   createDepartment: (body: { organizationId: string; parentId: string | null; name: string }) =>
@@ -146,6 +160,15 @@ export const heritageApi = {
       const batch = await request<Activity[]>(`/activities${query({ organizationId, departmentId, limit, offset })}`);
       activities.push(...batch);
       if (batch.length < limit) return activities;
+    }
+  },
+  async activityOverview(filter: { organizationId: string; departmentId?: string; academicYear?: number }): Promise<ActivityOverviewItem[]> {
+    const result: ActivityOverviewItem[] = [];
+    const limit = 100;
+    for (let offset = 0; ; offset += limit) {
+      const batch = await request<ActivityOverviewItem[]>(`/activity-overview${query({ ...filter, limit, offset })}`);
+      result.push(...batch);
+      if (batch.length < limit) return result;
     }
   },
   createActivity: (body: { organizationId: string; departmentId: string | null; title: string; content: string; date: string }) =>

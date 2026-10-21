@@ -22,12 +22,14 @@ let generation = 0;
 const view = computed(() => typeof route.query.view === 'string' ? route.query.view : 'home');
 const memberships = computed(() => profile.value?.memberships ?? session.state.memberships);
 const active = computed(() => memberships.value.filter(item => !item.endedAt));
+const historical = computed(() => memberships.value.filter(item => item.endedAt).sort((a,b) => (b.endedAt || '').localeCompare(a.endedAt || '')));
 const applications = computed(() => profile.value?.applications ?? session.state.applications);
 const displayName = computed(() => profile.value?.realName || session.state.realName || '请填写真实姓名');
-const hasManagement = computed(() => session.state.isPlatformAdmin || session.state.testAccount || active.value.some(item => item.role !== 'member'));
+const hasManagement = computed(() => session.state.isPlatformAdmin || session.state.memberships.filter(item => !item.endedAt).some(item => item.role !== 'member'));
 const statusLabels = {pending:'待审批',approved:'已通过',rejected:'未通过'};
 
-function position(item: Pick<Membership, 'role' | 'departmentId'>) {
+function position(item: Pick<Membership, 'role' | 'departmentId'> & { positionTitle?: string }) {
+  if (item.positionTitle) return item.positionTitle;
   return item.role === 'department_leader' ? departmentLeaderLabel(session.state.departments,item.departmentId) : ROLE_LABEL[item.role];
 }
 function scopeLabel(item: Pick<Membership, 'organizationId' | 'departmentId'>) {
@@ -114,7 +116,8 @@ onBeforeUnmount(()=>{generation++;leaveDialog.value?.close();});
           <RouterLink class="bh-card profile-action" :to="{name:'bluehub-profile',query:{view:'leave'}}"><strong>申请退出 <span>↗</span></strong><p>选择要结束的任职，向负责人提交申请。</p></RouterLink>
           <RouterLink v-if="hasManagement" class="bh-card profile-action" :to="{name:'bluehub-profile',query:{view:'review'}}"><strong>审批申请 <span>{{pending.length || '↗'}}</span></strong><p>处理职责范围内的申请。</p></RouterLink>
         </nav>
-        <section class="profile-section"><h2>我的任职</h2><div v-if="!active.length" class="bh-empty">你还没有当前任职，可以先申请加入组织。</div><div v-else class="profile-appointments"><article v-for="item in active" :key="item.id" class="bh-card"><span class="bh-tag">{{position(item)}}</span><h3>{{scopeLabel(item)}}</h3><p>加入时间：{{formatDate(item.startedAt)}}</p><RouterLink class="bh-button is-soft" :to="{name:'bluehub-atlas',params:{orgId:item.organizationId},query:item.departmentId?{department:item.departmentId}:{}}">进入组织</RouterLink></article></div></section>
+        <section class="profile-section"><h2>我的任职</h2><div v-if="!active.length" class="bh-empty">你还没有当前任职，可以先申请加入组织。</div><div v-else class="profile-appointments"><article v-for="item in active" :key="item.id" class="bh-card"><span class="bh-tag">{{position(item)}}</span><h3>{{scopeLabel(item)}}</h3><p>加入时间：{{formatDate(item.startedAt)}}</p><RouterLink class="bh-button is-soft" :to="{name:'bluehub-atlas',params:{orgId:item.organizationId},query:item.departmentId?{department:item.departmentId}:{}}">进入组织</RouterLink> <RouterLink class="bh-button" :to="{name:'bluehub-person',params:{userId:session.state.user.id},query:{org:item.organizationId,membership:item.id}}">我的足迹</RouterLink></article></div></section>
+        <section v-if="historical.length" class="profile-section" aria-label="历史任职"><h2>历史任职</h2><div class="profile-appointments"><article v-for="item in historical" :key="item.id" class="bh-card"><span class="bh-tag">已结束 · {{position(item)}}</span><h3>{{scopeLabel(item)}}</h3><p>{{formatDate(item.startedAt)}} — {{formatDate(item.endedAt!)}}</p><RouterLink class="bh-button is-soft" :to="{name:'bluehub-person',params:{userId:session.state.user.id},query:{org:item.organizationId,membership:item.id}}">回看历史足迹</RouterLink></article></div></section>
       </template>
 
       <template v-else>

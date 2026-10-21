@@ -22,6 +22,8 @@ export interface Department {
 
 export interface Membership {
   displayName: string;
+  positionTitle?: string;
+  version?: number;
   id: string;
   userId: string;
   organizationId: string;
@@ -55,7 +57,50 @@ export interface Attachment {
   createdAt: string;
 }
 
-export interface WorkRecord {
+export interface SourceChronology {
+  sourceDate?: string | null;
+  sourceDateLabel?: string;
+  sourceAcademicYear?: number | null;
+  sourceCalendarYear?: number | null;
+  sourceTimePrecision?: 'day' | 'month' | 'academic_year' | 'year' | 'unknown';
+  sourceTimeSource?: 'correction' | 'activity' | 'entry' | 'term' | 'title' | 'unknown';
+}
+
+export interface ActivityOverviewItem {
+  id: string;
+  sourceType: 'activity' | 'archive';
+  activityId: string | null;
+  archiveDocId: string | null;
+  archivePersonId?: string;
+  archiveEntryId?: string;
+  title: string;
+  organizationId: string;
+  departmentId: string | null;
+  date: string | null;
+  dateLabel: string;
+  academicYear: number | null;
+  calendarYear: number | null;
+  timePrecision: 'day' | 'month' | 'academic_year' | 'year' | 'unknown';
+}
+
+export interface MemberRevocationPreview {
+  organizationId: string;
+  departmentId: string | null;
+  appointments: Array<{ id: string; departmentId: string | null; role: Role; positionTitle: string; version: number }>;
+  endsOwnAccess: boolean;
+  lastOrganizationLeader: boolean;
+}
+
+export interface ArchivedPersonInput {
+  organizationId: string;
+  departmentId: string | null;
+  name: string;
+  roleTitle: string;
+  termLabel: string;
+  contextLabel?: string;
+}
+
+export interface WorkRecord extends SourceChronology {
   canDelete?: boolean;
   tags: string[];
   id: string;
@@ -133,6 +178,7 @@ export interface TestRolesState {
 }
 
 export interface OrganizationMember extends Membership {
+  personKey?: string;
   canManage?: boolean;
   name: string;
   canViewTimeline: boolean;
@@ -167,6 +213,11 @@ export interface RecordHistoryEntry {
 }
 
 export interface ArchivedPerson {
+  personKey?: string;
+  canRevokeAccess?: boolean;
+  academicYears?: number[];
+  periodStatus?: 'dated' | 'undated';
+  canManage?: boolean;
   id: string;
   name: string;
   organizationId: string;
@@ -194,7 +245,8 @@ export interface ArchivedEntry {
 }
 
 /** 策划案文稿：原件承载为可读文档，档案来源可一键跳转。 */
-export interface ArchiveDocSummary {
+export interface ArchiveDocSummary extends SourceChronology {
+  version?: number;
   id: string;
   organizationId: string;
   departmentId: string | null;
@@ -217,6 +269,7 @@ export interface ArchiveDocCitation {
   locator: string;
 }
 export interface ArchiveDocDetail extends ArchiveDocSummary {
+  canCorrectTime?: boolean;
   content: string;
   citations: ArchiveDocCitation[];
 }

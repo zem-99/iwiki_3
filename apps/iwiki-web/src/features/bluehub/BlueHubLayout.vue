@@ -23,16 +23,15 @@ interface NavLink { name: string; label: string; icon: string }
 const links = computed<NavLink[]>(() => {
   if (session.state.isTeacher) {
     const teacherLinks: NavLink[] = [
-      { name: 'bluehub-profile', label: '个人主页', icon: 'people' },
       { name: 'bluehub-organizations', label: '所有组织', icon: 'graph' },
       { name: 'bluehub-library', label: '传承书房', icon: 'book' },
       { name: 'bluehub-evaluations', label: '评测记录', icon: 'people' },
     ];
     if (session.state.isPlatformAdmin) teacherLinks.push({ name: 'bluehub-admin-roles', label: '角色引导', icon: 'people' });
+    teacherLinks.push({ name: 'bluehub-profile', label: '个人主页', icon: 'people' });
     return teacherLinks;
   }
   const memberLinks: NavLink[] = [
-    { name: 'bluehub-profile', label: '个人主页', icon: 'people' },
     { name: 'bluehub-library', label: '传承书房', icon: 'book' },
   ];
   if (hasMembership.value) {
@@ -42,12 +41,18 @@ const links = computed<NavLink[]>(() => {
     memberLinks.push({ name: 'bluehub-join', label: '申请加入组织', icon: 'people' });
   }
   if (session.state.isPlatformAdmin) memberLinks.push({ name: 'bluehub-admin-roles', label: '角色引导', icon: 'graph' });
+  memberLinks.push({ name: 'bluehub-profile', label: '个人主页', icon: 'people' });
   return memberLinks;
 });
 
 /** “个人足迹”需要 userId 参数，其余链接按名称跳转。 */
+const ownOrganization = computed(() => {
+  const active = session.state.memberships.filter(item => !item.endedAt);
+  return active.find(item => item.organizationId === session.state.currentOrganizationId)?.organizationId
+    || active[0]?.organizationId || session.state.memberships[0]?.organizationId || '';
+});
 const linkTo = (link: NavLink) => (link.name === 'bluehub-person'
-  ? { name: 'bluehub-person', params: { userId: session.state.user.id } }
+  ? { name: 'bluehub-person', params: { userId: session.state.user.id }, query: { org: ownOrganization.value || undefined } }
   : { name: link.name });
 
 const activeFor = (link: NavLink) => {
@@ -79,14 +84,14 @@ const testError = ref('');
 const testOptions = computed(() => {
   const orgs = testState.value?.organizations ?? session.state.organizations;
   return [
-    { key: 'teacher', label: '指导教师（全部组织）' },
+    { key: 'teacher', label: '指导教师（全部组织）', group: '全局身份' },
     ...orgs.flatMap(org => [
-      { key: `leader:${org.id}`, label: `${org.name} · 组织负责人` },
-      { key: `member:${org.id}`, label: `${org.name} · 成员` },
+      { key: `leader:${org.id}`, label: `${org.name} · 组织负责人`, group: org.name },
+      { key: `member:${org.id}`, label: `${org.name} · 成员`, group: org.name },
       ...(testState.value?.departments ?? session.state.departments).filter(dept => dept.organizationId === org.id)
-        .map(dept => ({ key: `department:${dept.id}`, label: `${org.name} · ${departmentPath(session.state.departments, dept.id)} · ${departmentLeaderLabel(session.state.departments, dept.id)}` })),
+        .map(dept => ({ key: `department:${dept.id}`, label: `${org.name} · ${departmentPath(session.state.departments, dept.id)} · ${departmentLeaderLabel(session.state.departments, dept.id)}`, group: org.name })),
     ]),
-    { key: 'clear', label: '恢复真实身份' },
+    { key: 'clear', label: '恢复真实身份', group: '原有身份' },
   ];
 });
 const testActiveKey = computed(() => {
@@ -119,8 +124,9 @@ async function pickTestRole(key: string) {
         void router.push({ name: 'bluehub-atlas', params: { orgId: department.organizationId }, query: { department: department.id } });
       }
     } else if (key.startsWith('leader:') || key.startsWith('member:')) {
-      // 测试负责人/成员直接落到对应组织的图谱，方便查看该角色视图。
-      void router.push({ name: 'bluehub-atlas', params: { orgId: key.slice(key.indexOf(':') + 1) } });
+      const organizationId = key.slice(key.indexOf(':') + 1);
+      session.setCurrentOrganization(organizationId);
+      void router.push({ name: 'bluehub-atlas', params: { orgId: organizationId } });
     } else if (session.state.isTeacher) {
       void router.push({ name: 'bluehub-organizations' });
     } else if (session.state.memberships.some(item => !item.endedAt)) {
@@ -135,11 +141,12 @@ async function pickTestRole(key: string) {
   }
 }
 
-function switchOrganization(organizationId: string) {
-  session.setCurrentOrganization(organizationId);
-  if (active.value === 'bluehub-atlas') void router.push({ name: 'bluehub-atlas', params: { orgId: organizationId } });
-  else if (active.value === 'bluehub-person') void router.push({ name: 'bluehub-person', params: { userId: route.params.userId }, query: { org: organizationId } });
-}
+// 页面决定组织上下文；页头不再提供另一个组织选择器。
+watch(() => [route.params.orgId, route.query.org, session.state.loaded], () => {
+  const organizationId = typeof route.params.orgId === 'string' ? route.params.orgId
+    : typeof route.query.org === 'string' ? route.query.org : '';
+  if (session.state.organizations.some(item => item.id === organizationId)) session.setCurrentOrganization(organizationId);
+}, { immediate: true });
 
 watch(() => route.path, async () => {
   await nextTick();
@@ -159,12 +166,6 @@ onMounted(() => {
       <span class="bh-module-title">学生组织传承库</span>
       <div class="bh-session">
         <span class="bh-semester"><i/>{{ currentSemester() }}</span>
-        <label v-if="session.state.memberships.length || session.state.isTeacher" class="bh-org">
-          <span class="bh-sr-only">当前组织</span>
-          <select :value="session.state.currentOrganizationId" @change="switchOrganization((($event.target) as HTMLSelectElement).value)">
-            <option v-for="org in session.state.organizations" :key="org.id" :value="org.id">{{ org.name }}</option>
-          </select>
-        </label>
         <template v-if="session.state.testAccount">
           <button class="bh-test-trigger" :aria-expanded="testMenuOpen" aria-haspopup="menu" @click="toggleTestMenu" @keydown.escape="testMenuOpen = false">
             <span class="bh-avatar bh-avatar--small">{{ session.state.user.name.slice(-2, -1) || '同' }}</span>
@@ -176,10 +177,13 @@ onMounted(() => {
               <p class="bh-test-heading">测试身份切换</p>
               <p v-if="testError" class="bh-test-note is-error" role="alert">{{ testError }}</p>
               <p v-else-if="!testState" class="bh-test-note" role="status">正在载入身份列表…</p>
-              <button v-for="option in testOptions" :key="option.key" role="menuitemradio" :aria-checked="option.key === testActiveKey"
+              <template v-for="(option, index) in testOptions" :key="option.key">
+              <p v-if="index === 0 || option.group !== testOptions[index - 1]?.group" class="bh-test-heading bh-test-group">{{ option.group }}</p>
+              <button role="menuitemradio" :aria-checked="option.key === testActiveKey"
                 class="bh-test-option" :class="{ 'is-active': option.key === testActiveKey }" :disabled="Boolean(testBusy)" @click="pickTestRole(option.key)">
                 <span aria-hidden="true">{{ option.key === testActiveKey ? '✓' : '' }}</span>{{ option.label }}
               </button>
+              </template>
             </div>
           </div>
         </template>
@@ -210,3 +214,7 @@ onMounted(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.bh-test-group{padding-top:12px;margin-top:5px;border-top:1px solid var(--bh-line);font-weight:600}.bh-test-group:first-of-type{border-top:0}
+</style>

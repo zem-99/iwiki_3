@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { academicYearForDate, academicYearLabel } from './academic-year';
+import { academicYearForDate, academicYearLabel, academicYearOptions } from './academic-year';
 import { heritageApi } from './api';
 import { useHeritageSession } from './store';
 import type { Application } from './types';
@@ -12,8 +12,7 @@ const route = useRoute();
 const router = useRouter();
 const yearDraft = ref(typeof route.query.academicYear === 'string' ? route.query.academicYear : '');
 const academicYear = computed(() => /^\d{4}$/.test(String(route.query.academicYear ?? '')) ? Number(route.query.academicYear) : undefined);
-const currentYear = academicYearForDate(new Date().toISOString());
-const knownYears = computed(() => [...new Set([currentYear, ...session.state.memberships.flatMap(item => [academicYearForDate(item.startedAt), academicYearForDate(item.endedAt ?? '')])].filter((year): year is number => year !== null))].sort((a,b) => b-a));
+const knownYears = computed(() => academicYearOptions([academicYear.value,...session.state.memberships.flatMap(item => [academicYearForDate(item.startedAt),academicYearForDate(item.endedAt || '')])]));
 function setYear() {
   if (yearDraft.value && !/^\d{4}$/.test(yearDraft.value)) return;
   void router.replace({ query: { ...route.query, academicYear: yearDraft.value || undefined } });
@@ -81,7 +80,7 @@ onBeforeUnmount(() => { ++revision; });
         <h1 class="bh-heading">所有组织</h1>
         <p class="bh-lead">浏览组织架构与成员足迹，接着查看历年任职、活动与传承资料。</p>
       </div>
-      <div class="orgs-year"><label>查看学年<input aria-label="学年起始年份" class="bh-input" type="number" min="1000" max="9998" placeholder="当前任职" v-model="yearDraft" list="organization-years" @change="setYear"></label><datalist id="organization-years"><option v-for="year in knownYears" :key="year" :value="year">{{ academicYearLabel(year) }}</option></datalist><span>{{ academicYear === undefined ? '当前有效任职' : academicYearLabel(academicYear) }}</span><button v-if="academicYear !== undefined" class="bh-button is-soft" @click="yearDraft = ''; setYear()">回到当前</button></div>
+      <div class="orgs-year"><label>查看学年<select aria-label="学年起始年份" class="bh-input" v-model="yearDraft" @change="setYear"><option value="">当前有效任职</option><option v-for="year in knownYears" :key="year" :value="String(year)">{{ academicYearLabel(year) }}</option></select></label><button v-if="academicYear !== undefined" class="bh-button is-soft" @click="yearDraft = ''; setYear()">回到当前</button></div>
     </header>
 
     <div v-if="loading" class="bh-empty" role="status"><h2>正在载入组织总览…</h2></div>
@@ -100,8 +99,8 @@ onBeforeUnmount(() => { ++revision; });
         </dl>
         <p v-if="summary.error" class="bh-error" role="alert">{{ summary.error }}</p>
         <div v-if="summary.name === '行政班'" class="orgs-class-select">
-          <label>年级<select class="bh-input" aria-label="组织年级" v-model="gradeByOrg[summary.id]" @change="classByOrg[summary.id] = ''"><option value="">全部年级</option><option v-for="grade in gradesFor(summary.id)" :key="grade.id" :value="grade.id">{{ grade.name }}</option></select></label>
-          <label>班级<select class="bh-input" aria-label="组织班级" v-model="classByOrg[summary.id]" :disabled="!gradeByOrg[summary.id]"><option value="">全部班级</option><option v-for="item in classesFor(summary.id)" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
+          <label>年级<select class="bh-input" aria-label="组织年级" :value="gradeByOrg[summary.id] || ''" @change="gradeByOrg[summary.id] = ($event.target as HTMLSelectElement).value; classByOrg[summary.id] = ''"><option value="">全部年级</option><option v-for="grade in gradesFor(summary.id)" :key="grade.id" :value="grade.id">{{ grade.name }}</option></select></label>
+          <label>班级<select class="bh-input" aria-label="组织班级" :value="classByOrg[summary.id] || ''" @change="classByOrg[summary.id] = ($event.target as HTMLSelectElement).value" :disabled="!gradeByOrg[summary.id]"><option value="">全部班级</option><option v-for="item in classesFor(summary.id)" :key="item.id" :value="item.id">{{ item.name }}</option></select></label>
         </div>
         <div class="orgs-links">
           <RouterLink class="bh-button is-primary" :to="{ name: 'bluehub-atlas', params: { orgId: summary.id }, query: orgQuery(summary.id) }">组织图谱 →</RouterLink>
@@ -115,7 +114,7 @@ onBeforeUnmount(() => { ++revision; });
 </template>
 
 <style scoped>
-.orgs-year{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.orgs-year label{display:grid;gap:7px;font-size:12px;color:var(--bh-muted)}.orgs-year input{width:150px}.orgs-year>span{font-size:12px;color:var(--bh-muted);padding-bottom:10px}.orgs-card-index{display:flex;justify-content:space-between;color:var(--org-accent);font-size:11px;letter-spacing:.08em}.orgs-card-index>span:first-child{font:28px Georgia,serif}.orgs-class-select{display:flex;gap:10px}.orgs-class-select label{display:grid;gap:5px;min-width:0;flex:1;font-size:11px;color:var(--bh-muted)}.orgs-class-select select{min-width:0;width:100%;font-size:12px}
+.orgs-year{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.orgs-year label{display:grid;gap:7px;font-size:12px;color:var(--bh-muted)}.orgs-year select{min-width:190px}.orgs-year>span{font-size:12px;color:var(--bh-muted);padding-bottom:10px}.orgs-card-index{display:flex;justify-content:space-between;color:var(--org-accent);font-size:11px;letter-spacing:.08em}.orgs-card-index>span:first-child{font:28px Georgia,serif}.orgs-class-select{display:flex;gap:10px}.orgs-class-select label{display:grid;gap:5px;min-width:0;flex:1;font-size:11px;color:var(--bh-muted)}.orgs-class-select select{min-width:0;width:100%;font-size:12px}
 .orgs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px}
 .orgs-card{display:flex;flex-direction:column;gap:14px;background:linear-gradient(160deg,#fff 60%,#f5f8fb);border:1px solid var(--bh-line);border-top:3px solid var(--org-accent);border-radius:14px;padding:24px}
 .orgs-head{display:flex;align-items:start;justify-content:space-between;gap:12px}

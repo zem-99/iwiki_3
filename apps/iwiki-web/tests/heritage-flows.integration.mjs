@@ -195,7 +195,9 @@ test('每种身份都有个人主页入口', async () => {
     const page = await mount('/bluehub/join');
     try {
       await waitFor(() => page.host.querySelector('.bh-rail a'), '导航载入');
-      assert.ok(page.links().some(link => link.text === '个人主页'), '所有身份都应显示个人主页');
+      const nav = [...page.host.querySelectorAll('.bh-rail a')].map(a => a.textContent.trim());
+      assert.equal(nav.at(-1), '个人主页', '所有身份的个人主页放在导航最后');
+      assert.equal(page.host.querySelector('.bh-header select'), null, '页头不出现全局组织切换');
     } finally { await page.stop(); }
   }
 });
@@ -241,7 +243,7 @@ test('教师登录默认落在“所有组织”，导航含评测与角色引�
   try {
     await waitFor(() => page.router.currentRoute.value.path === '/bluehub/organizations', '教师着陆到所有组织');
     const nav = [...page.host.querySelectorAll('.bh-rail a')].map(a => a.textContent.trim());
-    assert.deepEqual(nav, ['个人主页', '所有组织', '传承书房', '评测记录']);
+    assert.deepEqual(nav, ['所有组织', '传承书房', '评测记录', '个人主页']);
     assert.ok(calls.some(call => call.url.includes('/heritage/bootstrap') && bearer(call.options) === 'Bearer isolated-front-test'));
   } finally { await page.stop(); }
 });
@@ -468,7 +470,7 @@ test('未绑定人员进入直属部门后显示岗位并进入原时间轴', as
     page.host.querySelector('[aria-label="进入 技术部"]').click();
     await waitFor(() => page.text().includes('历史张同学'), '进入后加载历史档案');
     assert.doesNotMatch(page.text(), /推定/);
-    assert.match(page.text(), /1 位直属成员/);
+    assert.match(page.text(), /1 位直属人员/);
     const chip = page.host.querySelector('.scope-panel .member-chip');
     chip.click(); await nextTick();
     assert.match(page.host.querySelector('.graph-inspector').textContent, /文体部负责人/);
@@ -523,7 +525,7 @@ test('图谱保留每条任职与档案足迹，不暴露集市身份或账号�
   on(url=>url.includes('/heritage/archives?'),()=>json([profile]));
   const page=await mount('/bluehub/atlas/org-bluehub?department=dept-blue-tech');
   try {
-    await waitFor(()=>page.host.querySelectorAll('.member-chip').length===3,'独立任职及档案');
+    await waitFor(()=>page.host.querySelectorAll('[data-member-id]').length===3,'独立任职及档案');
     page.host.querySelector('[data-member-id="profile-1"]').click(); await nextTick();
     assert.ok(!page.text().includes('不应显示的集市昵称'));
     assert.ok(!page.button('绑定账号'));
@@ -693,11 +695,11 @@ test('组织负责人：结构维护工具与审批台，通过申请走决策�
   });
   const page = await mount('/bluehub/atlas/org-bluehub');
   try {
-    await waitFor(() => page.host.querySelectorAll('.member-chip').length === 1, '图谱渲染');
+    await waitFor(() => page.host.querySelectorAll('[data-member-id]').length === 1, '图谱渲染');
     assert.equal(page.host.querySelectorAll('.dept-tools').length,0,'浏览模式不显示编辑工具');
     page.button('进入编辑模式').click(); await nextTick();
     // 负责人结构维护工具
-    assert.ok(page.host.querySelector('.scope-heading button'), '组织方块内可新增子部门');
+    assert.ok(page.host.querySelector('.scope-root button'), '组织方块内可新增子部门');
     assert.ok([...page.host.querySelectorAll('.dept-tools button')].some(b => b.textContent.includes('新增子部门')), '可新增子部门');
     for (const tool of ['改名', '移动', '删除']) {
       assert.ok([...page.host.querySelectorAll('.dept-tools button')].some(b => b.textContent.trim() === tool), `缺少工具：${tool}`);
@@ -735,7 +737,7 @@ test('编辑模式支持提升一级部门、组织级成员分配，保存后�
     assert.ok(page.button('进入编辑模式'));
     assert.equal(page.host.querySelectorAll('.dept-tools').length,0);
     page.button('进入编辑模式').click(); await nextTick();
-    assert.equal(page.button('退出编辑模式').getAttribute('aria-pressed'),'true');
+    assert.equal(page.button('完成编辑').getAttribute('aria-pressed'),'true');
     assert.ok(page.host.querySelector('[data-member-id="unassigned"]'),'组织直属成员保留');
     page.host.querySelector('[aria-label="进入 123"]').click(); await waitFor(()=>page.host.querySelector('[aria-label="移动 12"]'),'进入父部门');
     page.host.querySelector('button[aria-label="移动 12"]').click(); await nextTick();
@@ -747,7 +749,7 @@ test('编辑模式支持提升一级部门、组织级成员分配，保存后�
     await waitFor(()=>!page.host.querySelector('dialog[open]') && departments[1].parentId===null,'提升成功');
     await page.router.push('/bluehub/atlas/org-bluehub'); await waitFor(()=>page.host.querySelector('[data-department-id="child"]'),'一级部门');
     assert.ok(!page.host.querySelector('[data-department-id="parent"] [data-department-id="child"]'),'保存后12成为一级部门');
-    assert.ok(page.button('退出编辑模式'),'保存后仍在编辑模式');
+    assert.ok(page.button('完成编辑'),'保存后仍在编辑模式');
     page.host.querySelector('[data-member-id="unassigned"]').click(); await nextTick();
     page.button('调整所属部门').click(); await nextTick();
     dialog=page.host.querySelector('dialog[open]');
@@ -761,7 +763,7 @@ test('编辑模式支持提升一级部门、组织级成员分配，保存后�
     await waitFor(()=>page.host.querySelector('[data-member-id="new-appointment"]'),'成员落在目标部门');
     assert.ok(!page.host.querySelector('[data-department-id="organization-members"]'),'移出后不再出现在组织级分组');
     assert.match(page.host.querySelector('.bh-toast[role=status]').textContent,/已/,'操作后有成功反馈');
-    page.button('退出编辑模式').click(); await nextTick();
+    page.button('完成编辑').click(); await nextTick();
     assert.equal(page.host.querySelectorAll('.dept-tools').length,0);
     assert.ok(!page.button('＋ 新增子部门'));
   } finally {await page.stop();}
@@ -779,7 +781,7 @@ for (const kind of ['membership', 'archive']) {
       const departmentId = transfers === 0 ? 'dept-blue-op' : 'dept-blue-tech';
       assert.deepEqual(JSON.parse(options.body), {
         kind, departmentId, expectedDepartmentId: member.departmentId,
-        ...(kind === 'archive' ? { expectedVersion: member.version } : {}),
+        expectedVersion: member.version,
       });
       transfers += 1;
       member = { ...member, id: kind === 'archive' ? member.id : `transfer-${transfers}`, departmentId, version: member.version + 1 };
@@ -807,10 +809,10 @@ for (const kind of ['membership', 'archive']) {
         await waitFor(()=>page.host.querySelector('.scope-panel .member-chip'),'目标部门展示成员');
         assert.equal(page.host.querySelectorAll(`[data-department-id="${sourceId}"] .member-chip`).length, 0, '原部门不再列出成员');
         assert.equal(page.host.querySelectorAll('.member-chip').length, 1, '转移没有重复成员');
-        assert.ok(page.button('退出编辑模式'), '调动后可继续编辑');
+        assert.ok(page.button('完成编辑'), '调动后可继续编辑');
       }
       assert.equal(transfers, 2);
-      page.button('退出编辑模式').click(); await nextTick();
+      page.button('完成编辑').click(); await nextTick();
       assert.equal(page.host.querySelectorAll('.dept-tools').length, 0);
     } finally { await page.stop(); }
   });
@@ -843,8 +845,11 @@ test('负责人权限范围变化时退出编辑模式并关闭旧的组织级�
     component.useHeritageSession().state.memberships=[mem('dept-lead','department_leader','dept-blue-tech')];
     await nextTick();
     assert.ok(!page.host.querySelector('dialog[open]'),'权限降级关闭组织级弹窗');
-    await waitFor(()=>page.button('进入编辑模式'),'部门负责人重新判权后可进入自己的编辑范围');
+    await waitFor(()=>page.host.querySelector('[aria-label="进入 技术部"]'),'降级后根范围只供浏览');
+    assert.ok(!page.button('进入编辑模式'),'组织范围没有编辑权限');
     assert.ok(!page.button('＋ 新增子部门'));
+    page.host.querySelector('[aria-label="进入 技术部"]').click();
+    await waitFor(()=>page.button('进入编辑模式'),'进入负责分支后可编辑');
   } finally {await page.stop();}
 });
 
@@ -861,6 +866,12 @@ test('组织负责人可直接创建活动、查看活动，并在足迹表单�
   on(url => url.endsWith('/heritage/activities/created-activity'), () => json(created));
   const newerActivities = Array.from({ length: 100 }, (_, index) => ({ id: `newer-${index}`, organizationId: 'org-bluehub', departmentId: null, title: `后续活动 ${index}`, date: '2026-10-21' }));
   const requestedOffsets = [];
+  const overviewOffsets = [];
+  on(url => url.includes('/heritage/activity-overview?'), url => {
+    const params = new URL(url, 'https://example.test').searchParams;
+    const offset = Number(params.get('offset') || 0); overviewOffsets.push(offset);
+    return json([...newerActivities, ...(created ? [created] : [])].map(item => ({...item,id:'activity:'+item.id,sourceType:'activity',activityId:item.id,archiveDocId:null,dateLabel:item.date,academicYear:2026,calendarYear:2026,timePrecision:'day'})).slice(offset,offset+Number(params.get('limit') || 50)));
+  });
   on(url => url.includes('/heritage/activities?'), url => {
     const params = new URL(url, 'https://example.test').searchParams;
     const offset = Number(params.get('offset') || 0);
@@ -885,7 +896,9 @@ test('组织负责人可直接创建活动、查看活动，并在足迹表单�
     await waitFor(() => page.links().some(a => a.href === '/bluehub/activities/created-activity'), '成功后可查看活动');
     assert.ok(!page.host.querySelector('dialog[open]'));
     assert.ok(page.text().includes('秋季招新'));
-    assert.deepEqual(requestedOffsets,[0,100],'活动总览完整读取分页且不重复载入');
+    await waitFor(()=>overviewOffsets.length===4,'创建后刷新活动汇总');
+    assert.deepEqual(overviewOffsets,[0,100,0,100],'活动总览首次载入与创建后刷新均完整读取分页');
+    assert.deepEqual(requestedOffsets,[],'图谱不再读取旧活动列表');
     requestedOffsets.length=0;
     await page.router.push('/bluehub/activities/created-activity');
     await waitFor(() => page.text().includes('招新宣讲与答疑'), '活动主文档已保存');
@@ -967,7 +980,7 @@ test('创建活动取消与任职范围变化关闭弹窗，成员和纯教师�
     on(url => url.endsWith('/heritage/organizations/org-bluehub'), () => json({ organization: ORGS[4], departments: [], members: [] }));
     on(url => url.includes('/heritage/archives?'), () => json([]));
     const page = await mount('/bluehub/atlas/org-bluehub');
-    try { await waitFor(() => page.text().includes('0 位直属成员'), '图谱完成加载'); assert.ok(!page.button('新建活动')); }
+    try { await waitFor(() => page.text().includes('0 位直属人员'), '图谱完成加载'); assert.ok(!page.button('新建活动')); }
     finally { await page.stop(); }
   }
   fresh(); bootstrapHandler(LEADER_BOOT);
@@ -1596,4 +1609,65 @@ test('个人主页实名保存与审批使用选中的申请版本，不显示�
     assert.deepEqual(decision,{decision:'approved',expectedVersion:3});
     await waitFor(()=>page.text().includes('暂无需要你审批'),'审批后刷新');
   }finally{await page.stop();}
+});
+
+
+test('路由组织决定页头身份，自己的足迹选择有效任职组织', async () => {
+  fresh();
+  const union = {...mem('mem-union','organization_leader',null),organizationId:'org-su'};
+  bootstrapHandler({...MEMBER_BOOT,memberships:[...MEMBER_BOOT.memberships,union]});
+  const page = await mount('/bluehub/atlas/org-su');
+  try {
+    await waitFor(()=>page.host.querySelector('.bh-identity'),'身份载入');
+    assert.match(page.host.querySelector('.bh-identity').textContent,/组织负责人/);
+    assert.equal(component.useHeritageSession().state.currentOrganizationId,'org-su');
+    await page.router.push('/bluehub/library'); await settle();
+    component.useHeritageSession().setCurrentOrganization('org-turing');await settle();
+    const own = page.links().find(item=>item.text==='个人足迹');
+    assert.ok(own.href.includes('org=org-bluehub'),'自己的足迹不能落到无任职的上次浏览组织');
+  } finally {await page.stop();}
+});
+
+test('个人主页保留已结束任职并直接进入对应历史足迹', async () => {
+  fresh();bootstrapHandler(MEMBER_BOOT);
+  const ended={...mem('mem-ended','department_leader','dept-blue-op'),positionTitle:'运营部长',startedAt:'2023-09-01',endedAt:'2024-08-31'};
+  on(url=>url.endsWith('/heritage/profile'),()=>json({realName:'张三',memberships:[...MEMBER_BOOT.memberships,ended],applications:[]}));
+  const page=await mount('/bluehub/profile');
+  try {
+    await waitFor(()=>page.host.querySelector('[aria-label="历史任职"]'),'已结束任职');
+    assert.match(page.host.querySelector('[aria-label="历史任职"]').textContent,/运营部长/);
+    const history=page.links().find(item=>item.href.includes('membership=mem-ended'));
+    assert.ok(history && history.href.includes('org=org-bluehub'));
+    assert.ok(!page.host.querySelector('[aria-label="历史任职"]').textContent.includes('进入组织'),'结束任职不提供组织访问入口');
+  }finally{await page.stop();}
+});
+
+
+test('本人已结束任职可回看历史，无当前组织访问时不提供编辑入口',async()=>{
+  fresh();bootstrapHandler(MEMBER_BOOT);
+  const ended={...mem('mem-ended','department_leader','dept-blue-op'),startedAt:'2023-09-01',endedAt:'2024-08-31',positionTitle:'运营部长'};
+  on(url=>url.endsWith('/heritage/profile'),()=>json({realName:'张三',memberships:[...MEMBER_BOOT.memberships,ended],applications:[]}));
+  on(url=>url.includes('/heritage/organizations/'),()=>json({error:'无当前组织权限'},403));
+  on(url=>url.includes('/heritage/members/'),()=>json([{id:'old-record',membershipId:'mem-ended',userId:'u-self',title:'历史工作',content:'历史贡献保留',reflection:'',version:1,updatedAt:'2024-01-01',authorName:'张三',activityTitle:'旧活动',activityId:'old-act',createdAt:'2024-01-01',visibility:'public',files:[],tags:[],canManage:false,canDelete:false}]));
+  const page=await mount('/bluehub/people/u-self?org=org-bluehub&membership=mem-ended');
+  try{
+    await waitFor(()=>page.text().includes('历史工作'),'历史记录');
+    assert.match(page.text(),/运营部长/);
+    assert.equal(page.button('＋ 记录一段工作'),undefined);
+    assert.match(page.text(),/任职已结束/);
+    assert.ok(!page.host.querySelector('.timeline-entry .record-edit'),'历史任职不能编辑');
+  }finally{await page.stop();}
+});
+
+
+test('直接活动链接载入后使用该活动组织的身份上下文',async()=>{
+ fresh();bootstrapHandler({...LEADER_BOOT,memberships:[{...LEADER_BOOT.memberships[0],organizationId:'org-su'}]});
+ on(url=>url.includes('/heritage/activities/direct-activity'),()=>json({id:'direct-activity',organizationId:'org-su',departmentId:null,title:'直属活动',content:'内容',date:'2026-10-01',version:1,canManage:true,contributions:[]}));
+ const session=component.useHeritageSession();session.setCurrentOrganization('org-turing');
+ const page=await mount('/bluehub/activities/direct-activity');
+ try{
+  await waitFor(()=>page.text().includes('直属活动'),'活动载入');
+  assert.equal(session.state.currentOrganizationId,'org-su');
+  assert.match(page.host.querySelector('.bh-identity').textContent,/组织负责人/);
+ }finally{await page.stop();}
 });

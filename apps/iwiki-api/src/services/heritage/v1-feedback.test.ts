@@ -84,8 +84,8 @@ test('archive removal retains historical evidence and self-claim does not enumer
  const {s,a,db}=fixture(); db.exec("INSERT INTO heritage_archived_people(id,name,organizationId,departmentId,contextLabel,importedBy,batchId,createdAt) VALUES ('archive','实名成员','student-union','deep','','chief','batch','2024-01-01')");
  assert.deepEqual(a.bindingCandidates('member','archive',{q:'market'}),[]);
  denied(()=>a.bind('chief','archive',{userId:'member',expectedVersion:1}),403);
- s.removeMember('parent','student-union','archive',{kind:'archive',expectedDepartmentId:'deep',expectedVersion:1});
- assert.ok(db.prepare("SELECT id FROM heritage_archived_people WHERE id='archive'").get()); assert.ok(!a.list('chief','student-union').some((x:any)=>x.id==='archive'));
+ denied(()=>s.removeMember('parent','student-union','archive',{kind:'archive',expectedDepartmentId:'deep',expectedVersion:1}),409);
+ assert.ok(db.prepare("SELECT id FROM heritage_archived_people WHERE id='archive'").get()); assert.ok(a.list('chief','student-union').some((x:any)=>x.id==='archive'));
  assert.equal(a.detail('chief','archive').person.name,'实名成员');
 });
 test('revoking the simulated appointment immediately blocks test self approval',()=>{
@@ -169,7 +169,7 @@ test('profile, leave, record history and scoped removal routes enforce the publi
   const leave=await call('/memberships/member/leave','member','POST',{}); assert.equal(leave.status,201); const application=await leave.json(); assert.equal(application.kind,'leave');
   assert.equal((await call(`/applications/${application.id}/decision`,'parent','POST',{decision:'approved',expectedVersion:1})).status,200);
   assert.equal((await call('/memberships/other/leave','peer','POST',{})).status,404);
-  assert.equal((await call('/organizations/student-union/members/other','parent','DELETE',{kind:'membership',expectedDepartmentId:'union-4'})).status,403);
+  assert.equal((await call('/organizations/student-union/members/other','parent','DELETE',{kind:'membership',expectedDepartmentId:'union-4',expectedVersion:1})).status,403);
   assert.equal((await call('/organizations/student-union/members/other','chief','DELETE',{kind:'membership',expectedDepartmentId:'union-4',expectedVersion:1})).status,200);
   const recordDB="INSERT INTO heritage_activities(id,organizationId,departmentId,title,content,date,createdBy) VALUES ('activity','student-union','deep','活动','','2025-10-01','chief'); INSERT INTO heritage_records(id,userId,membershipId,activityId,organizationId,departmentId,title,content,reflection,visibility,createdAt,updatedAt) VALUES ('record','member','member','activity','student-union','deep','原始','原文','','organization','2025-10-01','2025-10-01')";
   db.exec(recordDB);
@@ -227,7 +227,7 @@ test('eligible selfclaim owner can reach the archive detail while unrelated same
  assert.equal(a.detail('peer','eligible-archive').person.canBind,true);
  m.updateProfile('member',{realName:'张三'}); denied(()=>a.detail('member','eligible-archive'),404);
 });
-test('dated roster count includes exact appointments and excludes undated archives',()=>{
+test('dated roster count deduplicates people with multiple appointments and excludes undated archives',()=>{
  const {db,m}=fixture(); db.exec("INSERT INTO heritage_archived_people(id,name,organizationId,departmentId,contextLabel,importedBy,batchId,createdAt,linkedUserId) VALUES ('undated','成员','student-union','deep','','chief','batch','2024-01-01','member')");
- const result=m.organization('chief','student-union',{academicYear:'2025'}); assert.equal(result.rosterCount,result.members.length);
+ const result=m.organization('chief','student-union',{academicYear:'2025'}); assert.equal(result.rosterCount,5); assert.equal(result.members.length,6);
 });

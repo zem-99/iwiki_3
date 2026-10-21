@@ -100,6 +100,7 @@ function bootstrapHandler(payload) {
 const bundle = await build({
   stdin: {
     contents: [
+      "export { default as ArchiveDoc } from './features/bluehub/BlueHubArchiveDoc.vue';",
       "export { default as Library } from './features/bluehub/BlueHubLibrary.vue';",
       "export { default as Organizations } from './features/bluehub/BlueHubOrganizations.vue';",
       "export { default as Person } from './features/bluehub/BlueHubPerson.vue';",
@@ -163,7 +164,7 @@ const routes = [
   { path: '/bluehub/evaluations', name: 'bluehub-evaluations', component: component.Evaluations },
   { path: '/bluehub/atlas/:orgId?', name: 'bluehub-atlas', component: placeholder },
   { path: '/bluehub/library/:recordId', name: 'bluehub-document', component: placeholder },
-  { path: '/bluehub/archives/documents/:docId', name: 'bluehub-archive-doc', component: placeholder },
+  { path: '/bluehub/archives/documents/:docId', name: 'bluehub-archive-doc', component: component.ArchiveDoc },
   { path: '/bluehub/activities/:activityId', name: 'bluehub-activity', component: placeholder },
   { path: '/bluehub/evaluations/reports', name: 'bluehub-evaluation-reports', component: placeholder },
   { path: '/bluehub/evaluations/reports/:reportId', name: 'bluehub-evaluation-report', component: placeholder },
@@ -192,8 +193,8 @@ function personHandlers(records=[], members=[member()]) {
 test('书房按九月学年分组并在组内保持新到旧，未知日期单列',async()=>{
   boot();
   on(url=>/\/heritage\/library(?:\?|$)/.test(url),()=>json([
-    record('八月资料','2026-08-31T10:00:00.000Z'),record('九月资料','2026-09-01T10:00:00.000Z'),
-    record('十月资料','2026-10-01T10:00:00.000Z'),record('日期待补资料',''),
+    record('八月资料','2026-10-21',{sourceDate:'2026-08-31',sourceAcademicYear:2025,sourceDateLabel:'2026-08-31',sourceTimePrecision:'day'}),record('九月资料','2026-10-21',{sourceDate:'2026-09-01',sourceAcademicYear:2026,sourceDateLabel:'2026-09-01',sourceTimePrecision:'day'}),
+    record('十月资料','2026-10-21',{sourceDate:'2026-10-01',sourceAcademicYear:2026,sourceDateLabel:'2026-10-01',sourceTimePrecision:'day'}),record('日期待补资料','2026-10-21',{sourceDate:null,sourceAcademicYear:null,sourceDateLabel:'未标年份',sourceTimePrecision:'unknown'}),
   ]));
   const page=await mount('/bluehub/library');
   try {
@@ -202,7 +203,24 @@ test('书房按九月学年分组并在组内保持新到旧，未知日期单�
     assert.equal(groups.length,3,'应按实际日期形成两个学年与日期待补组');
     assert.match(groups[0].textContent,/2026[–—-]2027 学年/);
     assert.deepEqual([...groups[0].querySelectorAll('.document-card .document-info h3')].map(x=>x.textContent),['十月资料','九月资料']);
-    assert.match(groups[1].textContent,/八月资料/); assert.match(groups[2].textContent,/日期待补/);
+    assert.match(groups[1].textContent,/八月资料/); assert.match(groups[2].textContent,/未标年份/);
+  } finally {await page.stop();}
+});
+
+test('历史文件只知年份时保持自然年组，未标年份保留原件入口且不使用收录日期',async()=>{
+  boot();
+  on(url=>/\/heritage\/library(?:\?|$)/.test(url),()=>json([]));
+  on(url=>url.includes('/library/archives'),()=>json([
+    {id:'old-source',title:'2023年迎新策划',organizationId:'org-bluehub',departmentId:'dept-blue-tech',fileName:'2023迎新.docx',createdAt:'2026-10-21',sourceDate:null,sourceDateLabel:'2023年（月份未标注）',sourceCalendarYear:2023,sourceAcademicYear:null,sourceTimePrecision:'year'},
+    {id:'undated-source',title:'无日期原件',organizationId:'org-bluehub',departmentId:'dept-blue-tech',fileName:'原件.docx',createdAt:'2026-10-21',sourceDate:null,sourceDateLabel:'未标年份',sourceAcademicYear:null,sourceCalendarYear:null,sourceTimePrecision:'unknown'},
+  ]));
+  const page=await mount('/bluehub/library');
+  try {
+    await waitFor(()=>page.host.querySelectorAll('.document-card').length===2,'历史原件载入');
+    const groups=[...page.host.querySelectorAll('.academic-year-group')];assert.equal(groups.length,2);
+    assert.match(groups[0].textContent,/2023 年资料（月份未标注）/);assert.match(groups[1].textContent,/未标年份/);
+    assert.ok(!page.host.querySelector('.academic-year-collection').textContent.includes('2026'));
+    assert.ok(page.links().some(link=>link.href.includes('/archives/documents/old-source')));
   } finally {await page.stop();}
 });
 
@@ -296,8 +314,8 @@ test('组织总览的学年选择请求真实快照并传给组织图谱链接',
   const page=await mount('/bluehub/organizations');
   try {
     await waitFor(()=>page.host.querySelector('.orgs-card'),'组织卡片加载');
-    const year=page.host.querySelector('input[aria-label="学年起始年份"]');assert.ok(year);
-    setInput(year,'2024');year.dispatchEvent(new dom.Event('change',{bubbles:true}));await settle();
+    const year=page.host.querySelector('select[aria-label="学年起始年份"]');assert.ok(year);
+    setSelect(year,'2024');await settle();
     assert.ok(calls.some(x=>x.url.includes('academicYear=2024')));
     assert.ok(page.links().filter(x=>x.text==='组织图谱 →').every(x=>x.href.includes('academicYear=2024')));
   } finally {await page.stop();}
@@ -337,8 +355,8 @@ test('个人简历可按学年查看旧任职与当年足迹',async()=>{
   const page=await mount('/bluehub/people/u-self?org=org-bluehub');
   try {
     await waitFor(()=>page.host.querySelector('.person-name'),'个人简历');
-    const year=page.host.querySelector('input[aria-label="简历学年起始年份"]');assert.ok(year);
-    setInput(year,'2024');year.dispatchEvent(new dom.Event('change',{bubbles:true}));await settle();
+    const year=page.host.querySelector('select[aria-label="简历学年起始年份"]');assert.ok(year);
+    setSelect(year,'2024');await settle();
     assert.ok(calls.some(x=>x.url.includes('/organizations/org-bluehub?academicYear=2024')));
     assert.deepEqual([...page.host.querySelectorAll('.timeline-title>span:first-child')].map(x=>x.textContent),['旧活动记录']);
   } finally {await page.stop();}
@@ -483,4 +501,22 @@ test('切换人物后旧时间轴分页停止，不覆盖新人物或继续请�
     assert.deepEqual([...page.host.querySelectorAll('.timeline-title>span:first-child')].map(x=>x.textContent),['新人物记录']);
     assert.ok(!calls.some(x=>x.url.includes('/members/person-old/timeline') && new URL(x.url,'http://test').searchParams.get('offset')==='200'));
   } finally {releaseOld?.();await page.stop();}
+});
+
+
+test('负责人补正原件学年保存真实版本，原文仍可阅读',async()=>{
+  boot(LEADER_BOOT);let saved;let conflict=true;
+  const source={id:'source-old',title:'旧策划',organizationId:'org-bluehub',departmentId:'dept-blue-tech',fileName:'旧策划.docx',fileKind:'docx',sha256:'a'.repeat(64),sizeBytes:12,createdAt:'2026-10-21',sourceDate:'2023-06-22',sourceDateLabel:'2023-06-22',sourceAcademicYear:2022,sourceTimePrecision:'day',content:'保留的原文',citations:[],note:'',version:3,canCorrectTime:true};
+  on((url,o)=>url.includes('/archive-documents/source-old/time') && o.method==='PUT',(_url,o)=>{saved=JSON.parse(o.body);return conflict ? json({error:'资料已更新，请刷新后重试'},409) : json({...source,...saved,sourceDateLabel:'2024–2025 学年',version:4});});
+  on(url=>url.endsWith('/archives/documents/source-old'),()=>json(source));
+  const page=await mount('/bluehub/archives/documents/source-old');
+  try {
+    await waitFor(()=>page.button('补正资料年代'),'资料年代入口');page.button('补正资料年代').click();await settle();
+    setSelect(page.host.querySelector('select[aria-label="资料年代精度"]'),'academic_year');await settle();
+    setSelect(page.host.querySelector('select[aria-label="资料所属学年"]'),'2024');
+    page.host.querySelector('.source-time-form').dispatchEvent(new dom.Event('submit',{bubbles:true,cancelable:true}));await settle();
+    assert.match(page.host.querySelector('.source-time-form').textContent,/资料已更新/);assert.equal(page.host.querySelector('select[aria-label="资料所属学年"]').value,'2024');
+    conflict=false;page.host.querySelector('.source-time-form').dispatchEvent(new dom.Event('submit',{bubbles:true,cancelable:true}));await settle();
+    assert.deepEqual(saved,{sourceDate:null,sourceAcademicYear:2024,expectedVersion:3});assert.match(page.text(),/2024–2025 学年/);assert.match(page.text(),/保留的原文/);
+  } finally {await page.stop();}
 });

@@ -180,15 +180,17 @@ export function initHeritageSchema(db: Database.Database) {
   }
   const additions: Record<string, Array<[string,string]>> = {
     heritage_evaluation_reports:[['privacyVersion','INTEGER NOT NULL DEFAULT 0']],
-    heritage_memberships: [['version','INTEGER NOT NULL DEFAULT 1'],['nameVerified','INTEGER NOT NULL DEFAULT 0']],
+    heritage_memberships: [['version','INTEGER NOT NULL DEFAULT 1'],['nameVerified','INTEGER NOT NULL DEFAULT 0'],['positionTitle',"TEXT NOT NULL DEFAULT ''"]],
     heritage_applications: [['kind',"TEXT NOT NULL DEFAULT 'join'"],['membershipId','TEXT REFERENCES heritage_memberships(id)']],
     heritage_archived_people: [['endedAt','TEXT']],
+    heritage_archive_documents: [['sourceDate','TEXT'],['sourceAcademicYear','INTEGER']],
   };
   for (const [table, columns] of Object.entries(additions)) {
     const existing = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as any[]).map(c=>c.name));
     for (const [name,definition] of columns) if (!existing.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
   }
-  db.exec(`CREATE TABLE IF NOT EXISTS heritage_profiles(userId TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,realName TEXT NOT NULL);
+  db.exec(`CREATE TABLE IF NOT EXISTS heritage_document_time_history(id TEXT PRIMARY KEY,documentId TEXT NOT NULL REFERENCES heritage_archive_documents(id),editorId TEXT NOT NULL REFERENCES users(id),editedAt TEXT NOT NULL,version INTEGER NOT NULL,sourceDate TEXT,sourceAcademicYear INTEGER);
+    CREATE TABLE IF NOT EXISTS heritage_profiles(userId TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,realName TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS heritage_person_refs(userId TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,reference TEXT NOT NULL UNIQUE);
     CREATE TABLE IF NOT EXISTS heritage_record_history(id TEXT PRIMARY KEY,recordId TEXT NOT NULL REFERENCES heritage_records(id),editorId TEXT NOT NULL REFERENCES users(id),editorName TEXT NOT NULL,editedAt TEXT NOT NULL,version INTEGER NOT NULL,title TEXT NOT NULL,content TEXT NOT NULL,reflection TEXT NOT NULL,tags TEXT NOT NULL,visibility TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS heritage_test_role_state(userId TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,target TEXT NOT NULL);

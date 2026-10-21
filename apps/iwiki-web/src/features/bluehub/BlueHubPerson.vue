@@ -6,9 +6,9 @@ import { HeritageApiError, heritageApi, formatDate, formatBytes, nameColor, tagC
 import { useHeritageSession } from './store';
 import { ROLE_LABEL, VISIBILITY_LABEL } from './types';
 import { departmentPath, departmentLeaderLabel } from './department-path';
-import { academicYearForDate, academicYearLabel } from './academic-year';
+import { academicYearForDate, academicYearLabel, academicYearOptions } from './academic-year';
 import { validEvaluationPeriod } from './evaluation-report';
-import type { Activity, EvaluationView, OrganizationDetail, OrganizationMember, Rating, RecordHistoryEntry, Visibility, WorkRecord } from './types';
+import type { Activity, EvaluationView, OrganizationDetail, OrganizationMember, PersonalProfile, Rating, RecordHistoryEntry, Visibility, WorkRecord } from './types';
 
 const session = useHeritageSession();
 const route = useRoute();
@@ -18,9 +18,12 @@ const userId = computed(() => String(route.params.userId || ''));
 /** 时间轴必须绑定组织（organizationId 必填）：优先 query.org，其次当前组织。 */
 const orgId = computed(() => {
   const query = typeof route.query.org === 'string' ? route.query.org : '';
+  const ownActive = session.state.memberships.filter(item => !item.endedAt);
+  const current = session.state.currentOrganizationId;
   return query
-    || session.state.currentOrganizationId
-    || session.state.memberships.find(item => !item.endedAt)?.organizationId
+    || (userId.value !== session.state.user.id || ownActive.some(item => item.organizationId === current) ? current : '')
+    || ownActive[0]?.organizationId
+    || session.state.memberships[0]?.organizationId
     || session.state.organizations[0]?.id
     || '';
 });
@@ -34,6 +37,7 @@ function setYear() {
 const isSelf = computed(() => session.state.user.id === userId.value);
 const timeline = ref<WorkRecord[]>([]);
 const orgDetail = ref<OrganizationDetail>();
+const ownProfile = ref<PersonalProfile>();
 const activities = ref<Activity[]>([]);
 const evaluations = ref<EvaluationView[]>([]);
 const loading = ref(false);
@@ -59,9 +63,10 @@ const memberInfo = computed<OrganizationMember | undefined>(() =>
   || targetMembership.value
   || orgDetail.value?.members.find(item => item.userId === userId.value));
 const displayName = computed(() =>
-  memberInfo.value?.name || timeline.value[0]?.authorName || (isSelf.value ? session.state.user.name : '这位成员'));
+  memberInfo.value?.name || timeline.value[0]?.authorName || (isSelf.value ? ownProfile.value?.realName || session.state.realName || session.state.user.name : '这位成员'));
 const membershipsInOrg = computed(() =>
   session.state.memberships.filter(item => item.organizationId === orgId.value && !item.endedAt));
+const canCreate = computed(() => isSelf.value && membershipsInOrg.value.some(item => !selectedMembershipId.value || item.id === selectedMembershipId.value));
 const memberRoleLabel = computed(() => {
   const roles = memberInfo.value
     ? [appointmentRole(memberInfo.value)]
@@ -77,8 +82,13 @@ const departmentLabel = computed(() => {
   return [...ids].map(id => departmentPath(orgDetail.value?.departments ?? session.state.departments, id)).filter(Boolean).join(' · ');
 });
 
+const knownYears = computed(() => {
+  const dates = [...(ownProfile.value?.memberships ?? session.state.memberships).flatMap(item => [item.startedAt, item.endedAt || '']), ...timeline.value.map(item => item.sourceDate || item.createdAt)];
+  return academicYearOptions([academicYear.value,...dates.map(academicYearForDate),...timeline.value.map(item=>item.sourceAcademicYear)]);
+});
+
 const scopedTimeline = computed(() => timeline.value
-  .filter(item => academicYear.value === undefined || academicYearForDate(item.createdAt) === academicYear.value)
+  .filter(item => academicYear.value === undefined || (item.sourceAcademicYear ?? academicYearForDate(item.sourceDate || item.createdAt)) === academicYear.value)
   .filter(item => !selectedMembershipId.value || item.membershipId === selectedMembershipId.value));
 const filteredTimeline = computed(() => scopedTimeline.value.filter(item => visibilityFilter.value === 'all' || item.visibility === visibilityFilter.value));
 const participatingActivities = computed(() => activities.value.filter(item => scopedTimeline.value.some(record => record.activityId === item.id)));
@@ -113,6 +123,7 @@ async function load() {
   targetMembership.value = undefined;
   timeline.value = [];
   orgDetail.value = undefined;
+  ownProfile.value = undefined;
   activities.value = [];
   evaluations.value = [];
   expanded.value = [];
@@ -140,7 +151,7 @@ async function load() {
         if (batch.length < limit) return records;
       }
     };
-    const [records, detail, activityList, evaluationList, exact] = await Promise.all([
+    const [records, detail, activityList, evaluationList, exact, mine] = await Promise.all([
       loadTimeline(),
       heritageApi.getOrganization(id, academicYear.value).catch(() => undefined),
       heritageApi.listActivities(id).catch(() => []),
@@ -152,9 +163,11 @@ async function load() {
       session.state.isTeacher && membershipId
         ? heritageApi.getEvaluationMembership(membershipId).then(member => ({ member, error: '' })).catch(cause => ({ member: undefined, error: cause instanceof Error ? cause.message : '目标任职载入失败，请重试。' }))
         : Promise.resolve({ member: undefined, error: '' }),
+      isSelf.value ? heritageApi.profile().catch(() => undefined) : Promise.resolve(undefined),
     ]);
     if (!isCurrent()) return;
     timeline.value = records;
+    ownProfile.value = mine;
     if (membershipId || !detail?.members.some(item => item.id === selectedMembershipId.value && item.userId === person)) selectedMembershipId.value = membershipId;
     yearDraft.value = academicYear.value === undefined ? '' : String(academicYear.value);
     recordHistories.value = {};
@@ -245,7 +258,7 @@ const historyOpen = ref<string[]>([]);
 const historyBusy = ref('');
 const ownsRecord = (record: WorkRecord) => record.userId === session.state.user.id;
 function appointmentRole(item: OrganizationMember) {
-  return item.role === 'department_leader' ? departmentLeaderLabel(orgDetail.value?.departments ?? session.state.departments, item.departmentId) : ROLE_LABEL[item.role];
+  return item.positionTitle || (item.role === 'department_leader' ? departmentLeaderLabel(orgDetail.value?.departments ?? session.state.departments, item.departmentId) : ROLE_LABEL[item.role]);
 }
 async function toggleHistory(record: WorkRecord) {
   if (historyOpen.value.includes(record.id)) { historyOpen.value = historyOpen.value.filter(id => id !== record.id); return; }
@@ -269,6 +282,7 @@ const editorActivities = computed(() => {
 });
 
 function openCreate() {
+  if (!canCreate.value) return;
   editor.open = true;
   editor.recordId = '';
   editor.membershipId = membershipsInOrg.value.find(item => item.id === selectedMembershipId.value)?.id ?? membershipsInOrg.value[0]?.id ?? '';
@@ -455,6 +469,13 @@ const RATINGS: Rating[] = ['优秀', '称职', '不称职'];
 /** 被评人的任职候选（本组织内）：来自组织成员图。 */
 const evaluatedMemberships = computed(() => {
   const memberships = orgDetail.value?.members.filter(item => item.userId === userId.value) ?? [];
+  if (isSelf.value) {
+    for (const item of ownProfile.value?.memberships ?? session.state.memberships) {
+      if (item.organizationId !== orgId.value || memberships.some(member => member.id === item.id)) continue;
+      if (academicYear.value !== undefined && (item.startedAt >= `${academicYear.value + 1}-09-01` || (item.endedAt && item.endedAt <= `${academicYear.value}-09-01`))) continue;
+      memberships.push({...item, name: ownProfile.value?.realName || session.state.realName || item.displayName, canViewTimeline:true});
+    }
+  }
   if (targetMembership.value && !memberships.some(item => item.id === targetMembership.value?.id)) return [...memberships, targetMembership.value];
   return memberships;
 });
@@ -549,7 +570,7 @@ watch([orgId, userId, academicYear, () => route.query.membership, () => route.qu
           <option v-for="org in session.state.organizations" :key="org.id" :value="org.id">{{ org.name }}</option>
         </select>
       </label>
-      <label class="person-year-switch">学年<input aria-label="简历学年起始年份" class="bh-input" type="number" min="1000" max="9998" placeholder="全部年份" v-model="yearDraft" @change="setYear"><span v-if="academicYear !== undefined">{{ academicYearLabel(academicYear) }}</span></label>
+      <label class="person-year-switch">学年<select aria-label="简历学年起始年份" class="bh-input" v-model="yearDraft" @change="setYear"><option value="">全部学年</option><option v-for="year in knownYears" :key="year" :value="String(year)">{{ academicYearLabel(year) }}</option></select></label>
     </nav>
 
     <section v-if="isSelf && session.state.linkedProfiles.length" class="bh-card" style="padding:18px;margin-bottom:20px" aria-label="已绑定的组织经历">
@@ -584,8 +605,8 @@ watch([orgId, userId, academicYear, () => route.query.membership, () => route.qu
           </select></label>
         </div>
         <div class="person-actions">
-          <button v-if="isSelf && membershipsInOrg.length" class="bh-button is-primary" @click="openCreate">＋ 记录一段工作</button>
-          <button v-if="isSelf && !membershipsInOrg.length" class="bh-button" disabled title="加入组织后即可记录">加入组织后可记录</button>
+          <button v-if="canCreate" class="bh-button is-primary" @click="openCreate">＋ 记录一段工作</button>
+          <button v-if="isSelf && !canCreate" class="bh-button" disabled>{{ selectedMembershipId ? '这份任职已结束，仅可回看' : '加入组织后可记录' }}</button>
           <label v-if="session.state.isTeacher && !isSelf && quickMembership && !deepLinkError" class="quick-rating-label">教师评级
             <select class="bh-input" :aria-label="`给 ${displayName} 评级`" :value="quickExisting?.rating || ''" :disabled="evaluation.busy" @change="quickRate"><option value="" disabled>选择评级</option><option v-for="rating in RATINGS" :key="rating" :value="rating">{{ rating }}</option></select>
           </label>
@@ -783,7 +804,7 @@ watch([orgId, userId, academicYear, () => route.query.membership, () => route.qu
 
 <style scoped>
 .appointment-picker{margin:18px 0 0;max-width:640px}.appointment-picker label{display:grid;gap:8px;font-size:12px;color:var(--bh-muted)}.quick-rating-label{display:flex;align-items:center;gap:10px;font-size:12px}.quick-rating-label select{min-width:110px}.resume-activities{padding:20px 0;border-bottom:1px solid var(--bh-line)}.resume-activities h2{font-size:17px;margin-bottom:12px}.resume-activities>div{display:flex;gap:10px;flex-wrap:wrap}.resume-activities a{padding:9px 12px;border:1px solid var(--bh-line);border-radius:8px;font-size:12px}.resume-activities time{color:var(--bh-muted);margin-left:8px}.record-audit{margin-top:16px;padding-top:12px;border-top:1px solid var(--bh-line);font-size:12px}.record-audit details{margin:10px 0}.record-audit summary{cursor:pointer}.record-audit p{white-space:pre-wrap;line-height:1.8;margin:8px 0}
-.person-year-switch{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--bh-muted)}.person-year-switch input{width:130px}.person-topbar{flex-wrap:wrap;display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px}
+.person-year-switch{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--bh-muted)}.person-year-switch select{min-width:175px}.person-topbar{flex-wrap:wrap;display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px}
 .person-back{background:none;border:0;padding:0;font-size:13px;color:var(--bh-muted);cursor:pointer}
 .person-back:hover{color:var(--bh-ink)}
 .person-org-switch select{border:1px solid var(--bh-line);background:#fff;border-radius:7px;padding:8px 10px;font-size:12px;cursor:pointer}

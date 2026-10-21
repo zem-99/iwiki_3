@@ -28,6 +28,10 @@ async function load() {
   detail.value = undefined;
   try {
     detail.value = await heritageApi.getActivity(id);
+    // 直接打开活动链接时，身份上下文跟随活动所属组织，而不是沿用旧的组织选择。
+    if (detail.value && detail.value.organizationId && session.state.currentOrganizationId !== detail.value.organizationId) {
+      session.setCurrentOrganization(detail.value.organizationId);
+    }
   } catch (cause) {
     errorStatus.value = cause instanceof HeritageApiError ? cause.status : 0;
     error.value = cause instanceof Error ? cause.message : '活动载入失败。';

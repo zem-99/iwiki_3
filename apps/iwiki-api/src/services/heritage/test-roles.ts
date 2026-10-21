@@ -47,7 +47,7 @@ export class HeritageTestRoles {
       "INSERT INTO heritage_test_role_log(id,userId,target,refTable,refId,original,active,createdAt) VALUES (?,?,?,?,?,?,1,?)",
     );
     this.db.transaction(() => {
-      // 1) 归还所有测试托管行；已产生足迹或评价的临时任职仅结束，保留历史引用。
+      // 1) 归还所有测试托管行；已产生足迹、评价或申请的临时任职仅结束，保留历史引用。
       for (const row of this.db
         .prepare(
           "SELECT * FROM heritage_test_role_log WHERE userId=? AND active=1 ORDER BY createdAt,id",
@@ -62,6 +62,12 @@ export class HeritageTestRoles {
               .run(user, original.grantedBy);
           }
         } else {
+          if (!row.original) {
+            // A pending exit belongs to this temporary appointment only. Closing it
+            // prevents later approval from reviving a discarded test workflow.
+            this.db.prepare("UPDATE heritage_applications SET status='rejected',decidedBy=?,version=version+1 WHERE membershipId=? AND status='pending'")
+              .run(user,row.refId);
+          }
           if (row.original) {
             const original = JSON.parse(row.original);
             this.db
@@ -83,10 +89,11 @@ export class HeritageTestRoles {
               );
           } else if (
             this.db.prepare("SELECT 1 FROM heritage_records WHERE membershipId=? LIMIT 1").get(row.refId) ||
-            this.db.prepare("SELECT 1 FROM heritage_evaluations WHERE membershipId=? LIMIT 1").get(row.refId)
+            this.db.prepare("SELECT 1 FROM heritage_evaluations WHERE membershipId=? LIMIT 1").get(row.refId) ||
+            this.db.prepare("SELECT 1 FROM heritage_applications WHERE membershipId=? LIMIT 1").get(row.refId)
           ) {
             // endedAt 排除当前权限；不改任职 ID，记录和评价仍能定位原任职。
-            this.db.prepare("UPDATE heritage_memberships SET endedAt=COALESCE(endedAt,?) WHERE id=?").run(now(), row.refId);
+            this.db.prepare("UPDATE heritage_memberships SET endedAt=?,version=version+1 WHERE id=? AND endedAt IS NULL").run(now(), row.refId);
           } else {
             this.db.prepare("DELETE FROM heritage_memberships WHERE id=?").run(row.refId);
           }

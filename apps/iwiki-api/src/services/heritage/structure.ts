@@ -100,10 +100,10 @@ export class HeritageStructure {
       const stamp = now();
       let resultId = memberId;
       for (const appointment of appointments) {
-        this.db.prepare("UPDATE heritage_memberships SET endedAt=? WHERE id=? AND endedAt IS NULL").run(stamp, appointment.id);
+        this.db.prepare("UPDATE heritage_memberships SET endedAt=?,version=version+1 WHERE id=? AND endedAt IS NULL").run(stamp, appointment.id);
         const newId = id();
-        this.db.prepare("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,role,startedAt) VALUES (?,?,?,?,?,?,?)")
-          .run(newId, appointment.userId, org, target, appointment.displayName, appointment.role, stamp);
+        this.db.prepare("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,role,startedAt,nameVerified,positionTitle) VALUES (?,?,?,?,?,?,?,?,?)")
+          .run(newId, appointment.userId, org, target, appointment.displayName, appointment.role, stamp,appointment.nameVerified,appointment.positionTitle);
         if (membership?.id === appointment.id) resultId = newId;
         // Temporary role switching must also own the replacement row, so restoring
         // the real identity removes every synthetic appointment after repeated moves.
@@ -115,6 +115,89 @@ export class HeritageStructure {
       return { id: resultId, departmentId: target };
     })();
   }
+  /** A role change is a new appointment; old records keep their original membership. */
+  updateAppointment(user:string,org:string,memberId:string,value:unknown) {
+    const b=object(value,['departmentId','expectedDepartmentId','positionTitle','role','expectedVersion']);
+    if(b.departmentId===undefined || b.expectedDepartmentId===undefined) fail(400,'需要当前部门和目标部门');
+    const dep=nullable(b.departmentId), expectedDep=nullable(b.expectedDepartmentId);
+    const role=choice(b.role,['member','department_leader','organization_leader']);
+    const positionTitle=text(b.positionTitle,100,true);
+    this.access.scope(org,dep);
+    return this.db.transaction(()=>{
+      const old=this.db.prepare('SELECT * FROM heritage_memberships WHERE id=? AND organizationId=? AND endedAt IS NULL').get(memberId,org) as any;
+      if(!old) fail(409,'任职已变化，请刷新');
+      this.access.requireLead(user,org,old.departmentId);
+      this.access.requireLead(user,org,dep);
+      if(role==='organization_leader' && !this.access.orgLeader(user,org)) fail(403,'只有组织总负责人可调整总负责人权限');
+      if((role==='organization_leader' && dep) || (role==='department_leader' && !dep)) fail(400,'权限角色与部门不匹配');
+      if(old.version!==version(b.expectedVersion) || old.departmentId!==expectedDep) fail(409,'任职已变化，请刷新');
+      if(this.db.prepare('SELECT 1 FROM heritage_memberships WHERE userId=? AND organizationId=? AND departmentId IS ? AND role=? AND endedAt IS NULL AND id<>?').get(old.userId,org,dep,role,old.id)) fail(409,'已有该部门权限角色，请核对独立任职');
+      if(old.departmentId===dep && old.role===role) {
+        // 范围不变的岗位名称补正原位生效：任职 id 与历史贡献的归属保持不变。
+        if(old.positionTitle===positionTitle) return this.access.present(user,old);
+        this.db.prepare('UPDATE heritage_memberships SET positionTitle=?,version=version+1 WHERE id=? AND version=? AND endedAt IS NULL')
+          .run(positionTitle,old.id,old.version);
+        return this.access.present(user,this.db.prepare('SELECT * FROM heritage_memberships WHERE id=?').get(old.id));
+      }
+      const stamp=now(),newId=id();
+      this.db.prepare('UPDATE heritage_memberships SET endedAt=?,version=version+1 WHERE id=? AND version=? AND endedAt IS NULL').run(stamp,old.id,old.version);
+      this.db.prepare('INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,nameVerified,role,positionTitle,startedAt) VALUES (?,?,?,?,?,?,?,?,?)')
+        .run(newId,old.userId,org,dep,old.displayName,old.nameVerified,role,positionTitle,stamp);
+      this.ownTemporaryReplacement(old,newId,stamp);
+      return this.access.present(user,this.db.prepare('SELECT * FROM heritage_memberships WHERE id=?').get(newId));
+    })();
+  }
+  private ownTemporaryReplacement(old:any,newId:string,stamp:string) {
+    const temporary=this.db.prepare("SELECT * FROM heritage_test_role_log WHERE refTable='heritage_memberships' AND refId=? AND active=1").get(old.id) as any;
+    if(temporary) this.db.prepare("INSERT INTO heritage_test_role_log(id,userId,target,refTable,refId,original,active,createdAt) VALUES (?,?,?,'heritage_memberships',?,NULL,1,?)")
+      .run(id(),old.userId,temporary.target,newId,stamp);
+  }
+  private revocationTarget(user:string,org:string,memberId:string,kind:string) {
+    const row=this.db.prepare(`SELECT * FROM ${kind==='membership'?'heritage_memberships':'heritage_archived_people'} WHERE id=? AND organizationId=?`).get(memberId,org) as any;
+    if(!row) fail(404,'人员或任职不存在');
+    this.access.requireLead(user,org,row.departmentId);
+    const target=kind==='membership'?row.userId:row.linkedUserId;
+    if(!target) fail(409,'该实名档案未关联账号，没有可撤销的账号权限；请使用名录编辑');
+    return {row,target};
+  }
+  private revocationState(user:string,org:string,memberId:string,kind:string,dep:string|null) {
+    this.access.scope(org,dep);
+    this.access.requireLead(user,org,dep);
+    const {row,target}=this.revocationTarget(user,org,memberId,kind);
+    const appointments=(this.db.prepare('SELECT * FROM heritage_memberships WHERE userId=? AND organizationId=? AND endedAt IS NULL ORDER BY id').all(target,org) as any[])
+      .filter(m=>!dep || this.access.descendant(org,dep,m.departmentId));
+    if(!appointments.length) fail(409,'所选范围内没有有效任职可撤销');
+    const selected=new Set(appointments.map(m=>m.id));
+    const remaining=(this.db.prepare('SELECT * FROM heritage_memberships WHERE organizationId=? AND endedAt IS NULL').all(org) as any[]).filter(m=>!selected.has(m.id));
+    return {row,target,appointments,public:{organizationId:org,departmentId:dep,
+      scope:{organizationId:org,departmentId:dep},name:this.access.realName(target),
+      appointments:appointments.map(m=>({id:m.id,departmentId:m.departmentId,role:m.role,positionTitle:m.positionTitle,version:m.version})),
+      endsOwnAccess:user===target && !remaining.some(m=>m.userId===user),
+      lastOrganizationLeader:appointments.some(m=>m.role==='organization_leader')&&!remaining.some(m=>m.role==='organization_leader')}};
+  }
+  revocationPreview(user:string,org:string,memberId:string,query:Record<string,unknown>) {
+    const b=object(query,['kind','departmentId']);
+    const kind=choice(b.kind,['membership','archive']);
+    return this.revocationState(user,org,memberId,kind,nullable(b.departmentId)).public;
+  }
+  revokePerson(user:string,org:string,memberId:string,value:unknown) {
+    const b=object(value,['kind','departmentId','expectedMemberships']);
+    const kind=choice(b.kind,['membership','archive']);
+    if(b.departmentId===undefined || !Array.isArray(b.expectedMemberships) || !b.expectedMemberships.length || b.expectedMemberships.length>1000) fail(400,'请先确认将结束的任职和范围');
+    const expected=b.expectedMemberships.map((item:unknown)=>{
+      const m=object(item,['id','version']);return {id:text(m.id),version:version(m.version)};
+    });
+    if(new Set(expected.map(m=>m.id)).size!==expected.length) fail(400,'任职确认列表不能重复');
+    return this.db.transaction(()=>{
+      const state=this.revocationState(user,org,memberId,kind,nullable(b.departmentId));
+      if(state.appointments.length!==expected.length || state.appointments.some(m=>!expected.some(e=>e.id===m.id&&e.version===m.version))) fail(409,'任职已变化，请重新确认撤销范围');
+      const stamp=now();
+      for(const m of state.appointments) {
+        if(!this.db.prepare('UPDATE heritage_memberships SET endedAt=?,version=version+1 WHERE id=? AND version=? AND endedAt IS NULL').run(stamp,m.id,m.version).changes) fail(409,'任职已变化，请刷新');
+      }
+      return {...state.public,endedCount:state.appointments.length,endedAt:stamp,removed:true};
+    })();
+  }
   removeMember(user:string,org:string,memberId:string,value:unknown) {
     const b=object(value,['kind','expectedDepartmentId','expectedVersion']);
     const kind=choice(b.kind,['membership','archive']);
@@ -123,14 +206,17 @@ export class HeritageStructure {
     this.access.scope(org,dep);
     this.access.requireLead(user,org,dep);
     return this.db.transaction(()=>{
-      const table=kind==='membership'?'heritage_memberships':'heritage_archived_people';
-      const row=this.db.prepare(`SELECT * FROM ${table} WHERE id=? AND organizationId=? AND endedAt IS NULL`).get(memberId,org) as any;
-      if(!row) fail(409,'成员任职已变化，请刷新');
-      this.access.requireLead(user,org,row.departmentId);
+      const {row}=this.revocationTarget(user,org,memberId,kind);
       if(row.departmentId!==dep || (b.expectedVersion!==undefined && row.version!==version(b.expectedVersion))) fail(409,'成员归属已变化，请刷新');
-      if(kind==='archive' && b.expectedVersion===undefined) fail(400,'需要有效版本，请刷新');
-      this.db.prepare(`UPDATE ${table} SET endedAt=?,version=version+1 WHERE id=?`).run(now(),memberId);
-      return {id:memberId,removed:true};
+      if(kind==='archive') {
+        if(b.expectedVersion===undefined) fail(400,'需要有效版本，请刷新');
+        const state=this.revocationState(user,org,memberId,kind,dep);
+        return this.revokePerson(user,org,memberId,{kind,departmentId:dep,expectedMemberships:state.public.appointments.map(m=>({id:m.id,version:m.version}))});
+      }
+      if(row.endedAt) fail(409,'任职已结束，请刷新');
+      const stamp=now();
+      this.db.prepare('UPDATE heritage_memberships SET endedAt=?,version=version+1 WHERE id=? AND version=? AND endedAt IS NULL').run(stamp,memberId,row.version);
+      return {id:memberId,removed:true,endedCount:1,endedAt:stamp,scope:{organizationId:org,departmentId:dep}};
     })();
   }
   remove(user: string, departmentId: string, expected: number) {
@@ -144,6 +230,7 @@ export class HeritageStructure {
       ["heritage_activities", "departmentId"],
       ["heritage_records", "departmentId"],
       ["heritage_archived_people", "departmentId"],
+      ["heritage_archive_documents", "departmentId"],
     ]) {
       if (
         this.db

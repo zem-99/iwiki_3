@@ -5,6 +5,7 @@ import { HeritageAccess } from "./access.js";
 import { initHeritageSchema } from "./schema.js";
 import { HeritageStructure } from "./structure.js";
 import { HeritageTestRoles } from "./test-roles.js";
+import { HeritageMembership } from "./membership.js";
 
 function fixture() {
   const db = new Database(":memory:");
@@ -37,8 +38,9 @@ test("switching referenced temporary member and leader appointments to teacher p
           assert.equal(roles.switch("switcher", { target: "teacher" }).current, "teacher");
           const ended = db.prepare("SELECT * FROM heritage_memberships WHERE id=?").get(original.id) as any;
           assert.ok(ended.endedAt);
-          const { endedAt, ...preserved } = ended;
-          const { endedAt: previousEnd, ...expected } = original;
+          const { endedAt, version, ...preserved } = ended;
+          const { endedAt: previousEnd, version: previousVersion, ...expected } = original;
+          assert.equal(version,previousVersion+1);
           assert.deepEqual(preserved, expected);
           assert.equal(access.memberships("switcher").length, 0);
           assert.equal(access.member("switcher", "student-union"), false);
@@ -98,4 +100,57 @@ test("moved temporary appointments retain each referenced membership when restor
     assert.deepEqual(db.prepare("SELECT * FROM heritage_evaluations ORDER BY id").all(), evaluations);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally { db.close(); }
+});
+
+
+test("restoring real identity closes pending temporary exit applications and retains their appointment history", () => {
+  const {db,access,roles}=fixture();
+  const membership=new HeritageMembership(access);
+  try {
+    db.exec("INSERT INTO heritage_memberships(id,userId,organizationId,role,startedAt) VALUES ('real-sport','switcher','sports','member','2026-09-01')");
+    const realLeave=membership.leave('switcher','real-sport',{}) as any;
+    roles.switch('switcher',{target:'member:student-union'});
+    const temporary=access.memberships('switcher')[0];
+    const pending=membership.leave('switcher',temporary.id,{}) as any;
+    assert.equal(pending.status,'pending');
+    assert.equal(roles.switch('switcher',{target:'clear'}).current,'clear');
+    const saved=db.prepare('SELECT * FROM heritage_memberships WHERE id=?').get(temporary.id) as any;
+    assert.ok(saved.endedAt);
+    assert.equal(saved.version,temporary.version+1);
+    const closed=db.prepare('SELECT * FROM heritage_applications WHERE id=?').get(pending.id) as any;
+    assert.equal(closed.status,'rejected');
+    assert.equal(closed.version,pending.version+1);
+    assert.equal(closed.membershipId,temporary.id);
+    assert.equal((db.prepare('SELECT status FROM heritage_applications WHERE id=?').get(realLeave.id) as any).status,'pending');
+    assert.equal((db.prepare("SELECT endedAt FROM heritage_memberships WHERE id='real-sport'").get() as any).endedAt,null);
+    assert.equal(access.memberships('switcher').length,1);
+    assert.equal(access.member('switcher','student-union'),false);
+    assert.equal(access.teacher('switcher'),true);
+    assert.equal((db.prepare('SELECT count(*) n FROM heritage_test_role_log WHERE active=1').get() as any).n,0);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+    roles.switch('switcher',{target:'member:student-union'});
+    assert.notEqual(access.memberships('switcher')[0].id,temporary.id);
+    roles.switch('switcher',{target:'clear'});
+    assert.equal((db.prepare('SELECT version FROM heritage_applications WHERE id=?').get(pending.id) as any).version,closed.version);
+  } finally {db.close();}
+});
+
+test("approved or rejected temporary exit requests remain historical while later role switches restore cleanly", () => {
+  for(const status of ['approved','rejected']) {
+    const {db,access,roles}=fixture();
+    try {
+      roles.switch('switcher',{target:'member:student-union'});
+      const temporary=access.memberships('switcher')[0];
+      const application=new HeritageMembership(access).leave('switcher',temporary.id,{}) as any;
+      db.prepare("UPDATE heritage_applications SET status=?,version=2,decidedBy='admin' WHERE id=?").run(status,application.id);
+      if(status==='approved') db.prepare("UPDATE heritage_memberships SET endedAt='2026-10-21',version=2 WHERE id=?").run(temporary.id);
+      const before=db.prepare('SELECT * FROM heritage_applications WHERE id=?').get(application.id);
+      assert.equal(roles.switch('switcher',{target:'teacher'}).current,'teacher');
+      assert.ok((db.prepare('SELECT endedAt FROM heritage_memberships WHERE id=?').get(temporary.id) as any).endedAt);
+      assert.deepEqual(db.prepare('SELECT * FROM heritage_applications WHERE id=?').get(application.id),before);
+      assert.equal(access.member('switcher','student-union'),false);
+      assert.equal((db.prepare('SELECT count(*) n FROM heritage_test_role_log WHERE active=1').get() as any).n,0);
+      assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+    } finally {db.close();}
+  }
 });

@@ -56,7 +56,7 @@ async function load() {
     const entries = await Promise.all(orgIds.map(async orgId => {
       const [detail, people, ratingsState, evals] = await Promise.all([
         heritageApi.getOrganization(orgId).catch(() => undefined),
-        heritageApi.archivedPeople(orgId).catch(() => [] as ArchivedPerson[]),
+        heritageApi.archivedPeopleAll(orgId).catch(() => [] as ArchivedPerson[]),
         heritageApi.archiveRatings(orgId).catch(() => undefined),
         heritageApi.listEvaluations({ organizationId: orgId }).catch(() => [] as EvaluationView[]),
       ]);
@@ -109,15 +109,15 @@ const groups = computed<EvalsGroup[]>(() => session.state.organizations
     for (const member of [...state.detail.members].sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.name.localeCompare(b.name, 'zh-CN'))) {
       push(member.departmentId ?? '', {
         key: `m-${member.id}`, kind: 'live', name: member.name,
-        sub: [member.role === 'department_leader' ? departmentLeaderLabel(state.detail.departments, member.departmentId) : ROLE_LABEL[member.role], departmentPath(state.detail.departments, member.departmentId)].filter(Boolean).join(' · '), leader: member.role !== 'member', member,
+        sub: [member.positionTitle || (member.role === 'department_leader' ? departmentLeaderLabel(state.detail.departments, member.departmentId) : ROLE_LABEL[member.role]), departmentPath(state.detail.departments, member.departmentId)].filter(Boolean).join(' · '), leader: member.role !== 'member', member,
       });
     }
-    const liveKeys = new Set(state.detail.members.map(member => `${member.userId}|${member.departmentId ?? ''}`));
+    const liveKeys = new Set(state.detail.members.map(member => `${member.personKey || member.userId}|${member.departmentId ?? ''}`));
     for (const person of state.people) {
-      if (person.linkedUserId && liveKeys.has(`${person.linkedUserId}|${person.departmentId ?? ''}`)) continue;
+      if ((person.personKey || person.linkedUserId) && liveKeys.has(`${person.personKey || person.linkedUserId}|${person.departmentId ?? ''}`)) continue;
       push(person.departmentId ?? '', {
         key: `p-${person.id}`, kind: 'archive', name: person.name,
-        sub: archiveSub(person), leader: /主席|负责人|部长|队长/.test(archiveSub(person)), person,
+        sub: archiveSub(person), leader: /^(?:会长|社长|主席|总负责人|队长|部长|主任|副会长|副主席)$/.test((person.roleTitle || '').trim()), person,
       });
     }
     const built = [...sections.entries()]
