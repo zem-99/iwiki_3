@@ -6,6 +6,7 @@ import { useHeritageSession } from './store';
 import type { WorkRecord } from './types';
 import { archiveLabel } from './archive-display';
 import './library-shared.css';
+import { academicYearForDate, academicYearLabel } from './academic-year';
 
 const session = useHeritageSession();
 const route = useRoute();
@@ -25,6 +26,11 @@ const layout = ref<'grid' | 'list'>('grid');
 const pool = computed(() => route.query.pool === 'reflection');
 const orgFilter = computed(() => (typeof route.query.org === 'string' ? route.query.org : ''));
 const deptFilter = computed(() => (typeof route.query.dept === 'string' ? route.query.dept : ''));
+const gradeFilter = computed(() => typeof route.query.grade === 'string' ? route.query.grade : '');
+const isClasses = computed(() => session.organizationName(orgFilter.value) === '行政班');
+const grades = computed(() => deptTabs.value.filter(item => !item.parentId));
+const selectedGrade = computed(() => gradeFilter.value || deptTabs.value.find(item => item.id === deptFilter.value)?.parentId || '');
+const classes = computed(() => deptTabs.value.filter(item => item.parentId === selectedGrade.value));
 const tagFilter = computed(() => (typeof route.query.tag === 'string' ? route.query.tag : ''));
 
 const orgTabs = computed(() => session.state.organizations);
@@ -41,7 +47,7 @@ async function load() {
   try {
     const filter = {
       organizationId: orgFilter.value || undefined,
-      departmentId: deptFilter.value || undefined,
+      departmentId: deptFilter.value || (isClasses.value ? selectedGrade.value : '') || undefined,
       tag: tagFilter.value || undefined,
       search: search.value.trim().slice(0, 100) || undefined,
       limit: 100,
@@ -65,7 +71,7 @@ async function load() {
 }
 
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
-watch([search, pool, orgFilter, deptFilter, tagFilter], (_value, previous) => {
+watch([search, pool, orgFilter, deptFilter, tagFilter, gradeFilter], (_value, previous) => {
   if (searchTimer) clearTimeout(searchTimer);
   ++requestId;
   records.value = [];
@@ -82,6 +88,16 @@ watch(() => [session.state.loaded, session.state.user.id, session.state.isTeache
   else { ++requestId; records.value = []; }
 }, { immediate: true });
 onBeforeUnmount(() => { ++requestId; if (searchTimer) clearTimeout(searchTimer); });
+
+const academicGroups = computed(() => {
+  const groups = new Map<number | null, LibraryItem[]>();
+  for (const record of records.value) {
+    const year = academicYearForDate(record.updatedAt);
+    groups.set(year, [...groups.get(year) ?? [], record]);
+  }
+  return [...groups.entries()].sort(([a], [b]) => a === null ? 1 : b === null ? -1 : b - a)
+    .map(([year, items]) => ({ key: year ?? 'unknown', label: year === null ? '日期待补' : academicYearLabel(year), items }));
+});
 
 const featured = computed(() => records.value.slice(0, 4));
 const knownTags = computed(() => {
@@ -124,10 +140,18 @@ const authorInitial = (record: LibraryItem) => record.authorName.slice(-2);
       <div class="collection-title"><div><h2>{{ pool ? '复盘成果池' : '全部传承资料' }}</h2></div><span>{{ records.length }} 份可浏览{{ pool ? '复盘' : '资料' }}</span></div>
 
       <div class="category-tabs" aria-label="按组织筛选">
-        <button :class="{ active: !orgFilter }" :aria-pressed="!orgFilter" @click="setQuery({ org: undefined, dept: undefined })">全部组织<span>{{ records.length }}</span></button>
-        <button v-for="org in orgTabs" :key="org.id" :class="{ active: orgFilter === org.id }" :aria-pressed="orgFilter === org.id" @click="setQuery({ org: org.id, dept: undefined })">{{ org.name }}</button>
+        <button :class="{ active: !orgFilter }" :aria-pressed="!orgFilter" @click="setQuery({ org: undefined, dept: undefined, grade: undefined })">全部组织<span>{{ records.length }}</span></button>
+        <button v-for="org in orgTabs" :key="org.id" :class="{ active: orgFilter === org.id }" :aria-pressed="orgFilter === org.id" @click="setQuery({ org: org.id, dept: undefined, grade: undefined })">{{ org.name }}</button>
       </div>
-      <div v-if="deptTabs.length" class="category-tabs dept-tabs" aria-label="按部门筛选">
+      <div v-if="isClasses && deptTabs.length" class="class-filters">
+        <label>年级<select aria-label="选择年级" class="bh-input" :value="selectedGrade" @change="setQuery({ grade: ($event.target as HTMLSelectElement).value || undefined, dept: undefined })">
+          <option value="">全部年级</option><option v-for="grade in grades" :key="grade.id" :value="grade.id">{{ grade.name }}</option>
+        </select></label>
+        <label>班级<select aria-label="选择班级" class="bh-input" :value="deptFilter" :disabled="!selectedGrade" @change="setQuery({ dept: ($event.target as HTMLSelectElement).value || undefined })">
+          <option value="">{{ selectedGrade ? '全部班级' : '请先选择年级' }}</option><option v-for="item in classes" :key="item.id" :value="item.id">{{ item.name }}</option>
+        </select></label>
+      </div>
+      <div v-else-if="deptTabs.length" class="category-tabs dept-tabs" aria-label="按部门筛选">
         <button :class="{ active: !deptFilter }" :aria-pressed="!deptFilter" @click="setQuery({ dept: undefined })">全部部门</button>
         <button v-for="dept in deptTabs" :key="dept.id" :class="{ active: deptFilter === dept.id }" :aria-pressed="deptFilter === dept.id" @click="setQuery({ dept: dept.id })">{{ dept.name }}<span>{{ deptCount(dept.id) }}</span></button>
       </div>
@@ -159,8 +183,11 @@ const authorInitial = (record: LibraryItem) => record.authorName.slice(-2);
         <p>{{ pool ? '当成员们在时间轴里写下复盘成果并公开，这里就会汇总起来。' : '成员公开的时间轴记录会自动汇入；组织策划案按原有权限展示给成员、指导教师与管理员。' }}</p>
         <button class="bh-button is-soft" @click="setQuery({ tag: undefined, dept: undefined, org: undefined, search: undefined }); search = ''">查看全部</button>
       </div>
-      <div v-else class="document-collection" :class="layout">
-        <RouterLink v-for="record in records" :key="record.kind + record.id" class="document-card" :to="recordPath(record)">
+      <div v-else class="academic-year-collection">
+      <section v-for="group in academicGroups" :key="group.key" class="academic-year-group" :aria-label="group.label">
+        <h3 class="academic-year-heading">{{ group.label }}<span>{{ group.items.length }} 份</span></h3>
+        <div class="document-collection" :class="layout">
+        <RouterLink v-for="record in group.items" :key="record.kind + record.id" class="document-card" :to="recordPath(record)">
           <div class="document-cover" :class="`cover-style-${record.id.length % 3}`" :style="{ '--cover-color': tagColor(record.tags[0] ?? record.organizationId) }">
             <span class="mini-imprint">{{ formatDate(record.updatedAt) }}</span>
             <span class="mini-category">{{ session.organizationName(record.organizationId) }}</span>
@@ -177,6 +204,8 @@ const authorInitial = (record: LibraryItem) => record.authorName.slice(-2);
             <div class="document-meta"><span :style="{ color: nameColor(record.authorName) }">{{ authorInitial(record) }}</span><span>{{ record.authorName }} <i>·</i> {{ formatDate(record.updatedAt) }}</span><span class="document-open" aria-hidden="true">↗</span></div>
           </div>
         </RouterLink>
+        </div>
+      </section>
       </div>
       <p v-if="records.length" class="collection-end">已呈现 {{ records.length }} 份{{ pool ? '复盘成果' : '传承资料' }}</p>
     </section>
@@ -184,5 +213,6 @@ const authorInitial = (record: LibraryItem) => record.authorName.slice(-2);
 </template>
 
 <style scoped>
+.academic-year-collection{display:grid;gap:30px}.academic-year-heading{display:flex;align-items:baseline;gap:12px;font-size:18px;margin:8px 0 16px}.academic-year-heading span{font-size:11px;color:var(--bh-muted);font-weight:400}.class-filters{display:flex;gap:16px;flex-wrap:wrap;margin:14px 0}.class-filters label{display:grid;gap:6px;font-size:12px;color:var(--bh-muted)}.class-filters select{min-width:150px}
 .archive-scope { font-size: 11px; color: var(--bh-muted); }
 </style>

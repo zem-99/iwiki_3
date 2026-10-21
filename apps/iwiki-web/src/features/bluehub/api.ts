@@ -25,6 +25,8 @@ import type {
   Role,
   TestRolesState,
   WorkRecord,
+  PersonalProfile,
+  RecordHistoryEntry,
 } from './types';
 
 export class HeritageApiError extends Error {
@@ -98,9 +100,15 @@ export const heritageApi = {
   bindProfile: (personId: string, userId: string, expectedVersion: number) => request<ArchivedPerson>(`/archives/${id(personId)}/binding`, { method: 'POST', body: JSON.stringify({userId,expectedVersion}) }),
   // ---- 登录与组织 ----
   bootstrap: () => request<BootstrapPayload>('/bootstrap'),
+  profile: () => request<PersonalProfile>('/profile'),
+  saveProfile: (realName: string) => request<PersonalProfile>('/profile', { method: 'PUT', body: JSON.stringify({ realName }) }),
+  leaveMembership: (membershipId: string) => request<Application>(`/memberships/${id(membershipId)}/leave`, { method: 'POST', body: '{}' }),
+  recordHistory: (recordId: string) => request<RecordHistoryEntry[]>(`/records/${id(recordId)}/history`),
   testRoles: () => request<TestRolesState>('/test/roles'),
   switchTestRole: (target: string) => request<TestRolesState>('/test/roles', { method: 'POST', body: JSON.stringify({ target }) }),
-  getOrganization: (organizationId: string) => request<OrganizationDetail>(`/organizations/${id(organizationId)}`),
+  getOrganization: (organizationId: string, academicYear?: number) => request<OrganizationDetail>(`/organizations/${id(organizationId)}${query({ academicYear })}`),
+  removeOrganizationMember: (organizationId: string, memberId: string, body: { kind: 'membership' | 'archive'; expectedDepartmentId: string | null; expectedVersion?: number }) =>
+    request<{ removed: boolean }>(`/organizations/${id(organizationId)}/members/${id(memberId)}`, { method: 'DELETE', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
   moveOrganizationMember: (organizationId: string, memberId: string, body: { kind: 'membership' | 'archive'; departmentId: string | null; expectedDepartmentId: string | null; expectedVersion?: number }) =>
     request<{id: string; departmentId: string | null}>(`/organizations/${id(organizationId)}/members/${id(memberId)}/department`, { method: 'PUT', body: JSON.stringify(body) }),
   updateOrganization: (organizationId: string, body: { name: string; description: string; expectedVersion: number }) =>
@@ -115,7 +123,15 @@ export const heritageApi = {
   // ---- 申请、审批与管理员引导 ----
   submitApplication: (body: { organizationId: string; departmentId: string | null; role: Role; applicantName?: string }) =>
     request<Application>('/applications', { method: 'POST', body: JSON.stringify(body) }),
-  listApplications: (organizationId: string) => request<Application[]>(`/applications${query({ organizationId })}`),
+  async listApplications(organizationId?: string): Promise<Application[]> {
+    const result: Application[] = [];
+    const limit = 100;
+    for (let offset = 0; ; offset += limit) {
+      const batch = await request<Application[]>(`/applications${query({ organizationId, limit, offset })}`);
+      result.push(...batch);
+      if (batch.length < limit) return result;
+    }
+  },
   decideApplication: (applicationId: string, body: { decision: 'approved' | 'rejected'; expectedVersion: number }) =>
     request<Application>(`/applications/${id(applicationId)}/decision`, { method: 'POST', body: JSON.stringify(body) }),
   searchAccounts: (q: string) => request<Array<{ id: string; name: string }>>(`/admin/users${query({ q })}`),
@@ -147,6 +163,7 @@ export const heritageApi = {
     request<{ deleted: boolean }>(`/records/${id(recordId)}?expectedVersion=${expectedVersion}`, { method: 'DELETE' }),
   listRecords: (filter: RecordQuery = {}) =>
     request<WorkRecord[]>(`/records${query({ ...filter })}`),
+  // 单页请求；取全分页由调用方逐批驱动，以便在切换人物后停止翻页。
   memberTimeline: (userId: string, filter: Omit<RecordQuery, 'userId'> = {}) =>
     request<WorkRecord[]>(`/members/${id(userId)}/timeline${query({ ...filter })}`),
   library: (filter: RecordQuery = {}) => request<WorkRecord[]>(`/library${query({ ...filter })}`),

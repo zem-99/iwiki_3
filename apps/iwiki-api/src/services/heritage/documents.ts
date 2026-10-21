@@ -23,7 +23,7 @@ export class HeritageDocuments {
     if (!a || !this.access.canActivity(user, a))
       fail(404, "活动不存在或不在任职范围");
     return {
-      ...a,
+      ...this.access.present(user,a),
       canManage: this.access.leads(user, a.organizationId, a.departmentId),
       contributions: this.list(user, { activityId, limit: "100" }),
     };
@@ -37,14 +37,14 @@ export class HeritageDocuments {
     return (
       this.db
         .prepare(
-          "SELECT * FROM heritage_activities WHERE (? IS NULL OR organizationId=?) AND (? IS NULL OR departmentId IS NULL OR departmentId=?) ORDER BY date DESC,id",
+          "SELECT * FROM heritage_activities WHERE (? IS NULL OR organizationId=?) ORDER BY date DESC,id",
         )
-        .all(org, org, dep, dep) as any[]
+        .all(org, org) as any[]
     )
-      .filter((a) => this.access.canActivity(user, a))
+      .filter((a) => this.access.canActivity(user, a) && (!dep || !a.departmentId || this.access.descendant(a.organizationId,dep,a.departmentId)))
       .slice(offset, offset + limit)
       .map((a) => ({
-        ...a,
+        ...this.access.present(user,a),
         canManage: this.access.leads(user, a.organizationId, a.departmentId),
       }));
   }
@@ -94,14 +94,12 @@ export class HeritageDocuments {
     return this.activity(user, newId);
   }
   dto(user: string, row: any) {
-    const membership = this.db
-      .prepare("SELECT displayName FROM heritage_memberships WHERE id=?")
-      .get(row.membershipId) as any;
     return {
-      ...row,
+      ...this.access.present(user,row),
       tags: JSON.parse(row.tags),
-      authorName: membership.displayName || this.access.user(row.userId).name,
-      canManage: row.userId === user,
+      authorName: this.access.realName(row.userId),
+      canManage: this.access.canEdit(user,row),
+      canDelete:row.userId===user,
       activityTitle: (
         this.db
           .prepare("SELECT title FROM heritage_activities WHERE id=?")
@@ -123,6 +121,8 @@ export class HeritageDocuments {
     publicOnly = false,
     reflectionOnly = false,
   ) {
+    query={...query};
+    if(query.userId!==undefined) query.userId=this.access.resolvePerson(user,text(query.userId));
     const { limit, offset } = page(query, [
       "organizationId",
       "departmentId",
@@ -164,17 +164,6 @@ export class HeritageDocuments {
       )
         fail(403, "没有查看该任职完整时间轴的权限");
     }
-    if (
-      (query.userId !== undefined && query.userId !== user) ||
-      query.membershipId !== undefined
-    ) {
-      if (!this.access.teacher(user)) {
-        filters.push(
-          `(r.userId=? OR EXISTS(SELECT 1 FROM heritage_memberships scope WHERE scope.userId=? AND scope.organizationId=r.organizationId AND scope.endedAt IS NULL AND (scope.role='organization_leader' OR (scope.role='department_leader' AND scope.departmentId=r.departmentId))))`,
-        );
-        values.push(user, user);
-      }
-    }
     for (const key of [
       "organizationId",
       "departmentId",
@@ -183,7 +172,7 @@ export class HeritageDocuments {
       "membershipId",
     ])
       if (query[key] !== undefined) {
-        filters.push(`r.${key}=?`);
+        filters.push(key==='departmentId'?`r.departmentId IN (WITH RECURSIVE subtree(id) AS (SELECT id FROM heritage_departments WHERE id=? UNION SELECT d.id FROM heritage_departments d JOIN subtree s ON d.parentId=s.id) SELECT id FROM subtree)`:`r.${key}=?`);
         values.push(text(query[key]));
       }
     if (query.search !== undefined) {
@@ -200,12 +189,13 @@ export class HeritageDocuments {
     if (reflectionOnly) filters.push("r.reflection<>''");
     const rows = this.db
       .prepare(
-        `SELECT r.* FROM heritage_records r WHERE ${filters.join(" AND ")} ORDER BY r.createdAt DESC,r.id LIMIT ? OFFSET ?`,
+        `SELECT r.* FROM heritage_records r WHERE ${filters.join(" AND ")} ORDER BY r.createdAt DESC,r.id`,
       )
-      .all(...values, limit, offset) as any[];
-    return rows.map((r) => this.dto(user, r));
+      .all(...values) as any[];
+    return rows.filter(r=>this.access.canRead(user,r)).filter(r=> (query.userId===undefined && query.membershipId===undefined) || r.userId===user || this.access.teacher(user) || this.access.leads(user,r.organizationId,r.departmentId)).slice(offset,offset+limit).map((r) => this.dto(user, r));
   }
   timeline(user: string, target: string, query: Record<string, unknown>) {
+    target=this.access.resolvePerson(user,target);
     page(query, ["organizationId", "departmentId", "membershipId"]);
     const org = text(query.organizationId);
     if (
@@ -217,7 +207,7 @@ export class HeritageDocuments {
       )
     )
       fail(403, "没有查看他人完整时间轴的权限");
-    const rows = this.list(user, { ...query, userId: target });
+    const rows = this.list(user, { ...query, userId: this.access.personRef(target) });
     return rows.filter(
       (r) =>
         user === target ||
@@ -265,25 +255,18 @@ export class HeritageDocuments {
             ...new Set(b.tags.map((tag: unknown) => text(tag, 30))),
           ]);
     if (recordId) {
-      const old = this.access.owner(user, recordId);
-      if (
-        !this.db
-          .prepare(
-            "UPDATE heritage_records SET tags=?,title=?,content=?,reflection=?,visibility=?,updatedAt=?,version=version+1 WHERE id=? AND version=? AND deletedAt IS NULL",
-          )
-          .run(
-            tags ?? old.tags,
-            title,
-            content,
-            reflection,
-            visibility,
-            now(),
-            recordId,
-            version(b.expectedVersion),
-          ).changes
-      )
-        fail(409, "记录已更新，请刷新后重试");
-      return this.detail(user, recordId);
+      return this.db.transaction(()=>{
+        const old=this.access.record(user,recordId);
+        if(!this.access.canEdit(user,old)) fail(403,'需要对应负责人权限或本人记录');
+        if(old.userId!==user && visibility!==old.visibility) fail(403,'负责人不能改变记录可见范围');
+        const expected=version(b.expectedVersion);
+        if(old.version!==expected) fail(409,'记录已更新，请刷新后重试');
+        this.db.prepare('INSERT INTO heritage_record_history(id,recordId,editorId,editorName,editedAt,version,title,content,reflection,tags,visibility) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+          .run(id(),recordId,user,this.access.realName(user),now(),old.version,old.title,old.content,old.reflection,old.tags,old.visibility);
+        this.db.prepare('UPDATE heritage_records SET tags=?,title=?,content=?,reflection=?,visibility=?,updatedAt=?,version=version+1 WHERE id=? AND version=?')
+          .run(tags??old.tags,title,content,reflection,visibility,now(),recordId,expected);
+        return this.detail(user,recordId);
+      })();
     }
     const membership = this.access
       .memberships(user)
@@ -321,6 +304,13 @@ export class HeritageDocuments {
         tags ?? "[]",
       );
     return this.detail(user, newId);
+  }
+  history(user:string,recordId:string) {
+    const record=this.access.record(user,recordId);
+    // 每个历史快照按其保存时的可见性独立授权：公开化的现版本不会解锁曾经的组织内或私密内容。
+    return (this.db.prepare('SELECT * FROM heritage_record_history WHERE recordId=? ORDER BY version DESC,id').all(recordId) as any[])
+      .filter(row=>this.access.canRead(user,{...record,visibility:row.visibility}))
+      .map(row=>this.access.present(user,{...row,tags:JSON.parse(row.tags)}));
   }
   remove(user: string, recordId: string, expected: number) {
     this.access.owner(user, recordId);

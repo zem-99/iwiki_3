@@ -34,7 +34,7 @@ test("switching referenced temporary member and leader appointments to teacher p
           const records = db.prepare("SELECT * FROM heritage_records").all();
           const evaluations = db.prepare("SELECT * FROM heritage_evaluations").all();
           assert.equal(access.teacher("switcher"), false);
-          assert.equal(roles.switch("switcher", { target: "teacher" }).current, "clear");
+          assert.equal(roles.switch("switcher", { target: "teacher" }).current, "teacher");
           const ended = db.prepare("SELECT * FROM heritage_memberships WHERE id=?").get(original.id) as any;
           assert.ok(ended.endedAt);
           const { endedAt, ...preserved } = ended;

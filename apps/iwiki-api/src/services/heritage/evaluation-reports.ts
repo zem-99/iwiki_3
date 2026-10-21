@@ -63,10 +63,10 @@ export class HeritageEvaluationReports {
     const filter = this.filter(value);
     const { periodStart, periodEnd, organizationId, departmentId } = filter;
     const members = this.access.db.prepare(`
-      SELECT m.id AS membershipId,m.userId,COALESCE(NULLIF(m.displayName,''),u.name) AS name,
+      SELECT m.id AS membershipId,m.userId,CASE WHEN m.nameVerified=1 AND m.displayName<>'' THEN m.displayName ELSE COALESCE((SELECT realName FROM heritage_profiles WHERE userId=m.userId),'未填写实名') END AS name,
         m.organizationId,o.name AS organizationName,m.departmentId,COALESCE(d.name,'') AS departmentName,
         m.role,m.startedAt,m.endedAt,e.id AS evaluationId,e.periodStart,e.periodEnd,e.rating,e.comment,
-        t.name AS teacherName,e.updatedAt
+        COALESCE((SELECT realName FROM heritage_profiles WHERE userId=e.teacherId),'未填写实名') AS teacherName,e.updatedAt
       FROM heritage_memberships m JOIN users u ON u.id=m.userId
       JOIN heritage_organizations o ON o.id=m.organizationId
       LEFT JOIN heritage_departments d ON d.id=m.departmentId
@@ -81,7 +81,7 @@ export class HeritageEvaluationReports {
       ORDER BY o.name,departmentName,name,m.startedAt,m.id
     `).all(periodEnd, periodStart, periodEnd, periodStart, organizationId, organizationId, departmentId, departmentId) as any[];
     const rows: EvaluationReportRow[] = members.map(m => ({
-      membershipId: m.membershipId, userId: m.userId, name: m.name,
+      membershipId: m.membershipId, userId: this.access.personRef(m.userId), name: m.name,
       organizationId: m.organizationId, organizationName: m.organizationName,
       departmentId: m.departmentId, departmentName: m.departmentName,
       role: m.role, startedAt: m.startedAt, endedAt: m.endedAt,
@@ -89,7 +89,7 @@ export class HeritageEvaluationReports {
     }));
     const archiveRows = this.access.db.prepare(`
       SELECT p.id AS personId,p.name,o.name AS organizationName,COALESCE(d.name,'') AS departmentName,
-        p.roleTitle,p.termLabel,e.id AS ratingId,e.rating,t.name AS teacherName,e.updatedAt
+        p.roleTitle,p.termLabel,e.id AS ratingId,e.rating,COALESCE((SELECT realName FROM heritage_profiles WHERE userId=e.teacherId),'未填写实名') AS teacherName,e.updatedAt
       FROM heritage_archived_people p JOIN heritage_organizations o ON o.id=p.organizationId
       LEFT JOIN heritage_departments d ON d.id=p.departmentId
       LEFT JOIN heritage_archived_evaluations e ON e.personId=p.id LEFT JOIN users t ON t.id=e.teacherId
@@ -126,8 +126,8 @@ export class HeritageEvaluationReports {
       const preview = this.build(filter);
       if (!preview.rows.length && !preview.archives.length) fail(400, "所选范围没有可导出的成员或历史档案");
       if (preview.missing && allowIncomplete !== true) fail(409, "仍有任职未评价，请明确确认后生成报告");
-      const report = { ...preview, id: id(), createdAt: now(), teacherName: this.access.user(user).name };
-      this.access.db.prepare("INSERT INTO heritage_evaluation_reports(id,teacherId,createdAt,snapshot) VALUES (?,?,?,?)").run(report.id, user, report.createdAt, JSON.stringify(report));
+      const report = { ...preview, id: id(), createdAt: now(), teacherName: this.access.realName(user) };
+      this.access.db.prepare("INSERT INTO heritage_evaluation_reports(id,teacherId,createdAt,snapshot,privacyVersion) VALUES (?,?,?,?,1)").run(report.id, user, report.createdAt, JSON.stringify(report));
       return report;
     })();
   }
@@ -136,19 +136,33 @@ export class HeritageEvaluationReports {
     const { limit, offset } = page(query);
     return (this.access.db.prepare("SELECT snapshot FROM heritage_evaluation_reports WHERE teacherId=? ORDER BY createdAt DESC,id DESC LIMIT ? OFFSET ?").all(user, limit, offset) as Array<{ snapshot: string }>).map(row => {
       const { rows, archives, ...summary } = JSON.parse(row.snapshot) as SavedEvaluationReport;
-      return summary;
+      return {...summary,teacherName:this.access.realName(user)};
     });
   }
   detail(user: string, reportId: string): SavedEvaluationReport {
     this.requireTeacher(user);
-    const report = this.access.db.prepare("SELECT snapshot FROM heritage_evaluation_reports WHERE id=? AND teacherId=?").get(text(reportId), user) as { snapshot: string } | undefined;
+    const report = this.access.db.prepare("SELECT snapshot,privacyVersion FROM heritage_evaluation_reports WHERE id=? AND teacherId=?").get(text(reportId), user) as { snapshot: string;privacyVersion:number } | undefined;
     if (!report) fail(404, "报告不存在或无权查看");
-    return JSON.parse(report.snapshot);
+    const snapshot=JSON.parse(report.snapshot) as SavedEvaluationReport;
+    if(report.privacyVersion===1) return snapshot;
+    // Rehydrate legacy identity labels from current heritage names, never users.name.
+    snapshot.teacherName=this.access.realName(user);
+    snapshot.rows=snapshot.rows.map(row=>{
+      const m=this.access.db.prepare('SELECT userId FROM heritage_memberships WHERE id=?').get(row.membershipId) as any;
+      if(m) { row.userId=this.access.personRef(m.userId); row.name=this.access.realName(m.userId); }
+      if(row.evaluation) {
+        const e=this.access.db.prepare('SELECT teacherId FROM heritage_evaluations WHERE id=?').get(row.evaluation.id) as any;
+        row.evaluation.teacherName=e?this.access.realName(e.teacherId):'未填写实名';
+      }
+      return row;
+    });
+    for(const archive of snapshot.archives) for(const rating of archive.ratings) rating.teacherName='指导教师';
+    return this.access.present(user,snapshot);
   }
   membership(user: string, membershipId: string) {
     this.requireTeacher(user);
     const membership = this.access.db.prepare("SELECT m.*,COALESCE(NULLIF(m.displayName,''),u.name) AS name FROM heritage_memberships m JOIN users u ON u.id=m.userId WHERE m.id=?").get(text(membershipId));
     if (!membership) fail(404, "任职不存在");
-    return { ...membership, canViewTimeline: true };
+    return this.access.present(user,{ ...membership, canViewTimeline: true });
   }
 }

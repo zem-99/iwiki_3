@@ -51,11 +51,16 @@ export class HeritageArchive {
     return p;
   }
   private canRead(user: string, person: any) {
-    return person.linkedUserId === user || this.access.teacher(user) || this.access.isAdmin(user)
+    // 满足自认领条件的普通成员也能查看这份未关联档案：否则认领入口对他们不可达。
+    return person.linkedUserId === user || this.canSelfBind(user, person) || this.access.teacher(user) || this.access.isAdmin(user)
       || this.access.leads(user, person.organizationId, person.departmentId);
   }
   private canBind(user: string, person: any) {
     return this.access.teacher(user) || this.access.isAdmin(user) || this.access.orgLeader(user,person.organizationId);
+  }
+  private canSelfBind(user:string,p:any) {
+    const realName=(this.db.prepare('SELECT realName FROM heritage_profiles WHERE userId=?').get(user) as any)?.realName;
+    return !p.linkedUserId && !!realName && realName===p.name && this.access.memberships(user).some(m=>m.organizationId===p.organizationId && m.departmentId===p.departmentId && m.displayName===realName);
   }
   list(user: string, organizationId: string) {
     this.access.user(user);
@@ -68,8 +73,8 @@ export class HeritageArchive {
       p.roleTitle,p.termLabel,p.linkedUserId,p.version,u.name linkedUserName,count(e.id) recordCount
       FROM heritage_archived_people p LEFT JOIN users u ON u.id=p.linkedUserId
       LEFT JOIN heritage_archived_entries e ON e.personId=p.id
-      WHERE p.organizationId=? GROUP BY p.id ORDER BY p.name,p.id`).all(organizationId) as any[])
-      .map(p => ({...p,canViewTimeline:this.canRead(user,p),canBind:this.canBind(user,p)}));
+      WHERE p.organizationId=? AND p.endedAt IS NULL GROUP BY p.id ORDER BY p.name,p.id`).all(organizationId) as any[])
+      .map(p => this.access.present(user,{...p,isLinked:p.linkedUserId===user,canViewTimeline:this.canRead(user,p),canBind:this.canSelfBind(user,p)}));
   }
   detail(user: string, personId: string) {
     this.access.user(user);
@@ -89,30 +94,24 @@ export class HeritageArchive {
     }
     for (const entry of entries) for (const source of entry.sources as any[])
       source.documentId = docBySha.get(source.sha256) ?? null;
-    return {person:{...person,canViewTimeline:true,canBind:this.canBind(user,person)},entries};
+    return {person:this.access.present(user,{...person,isLinked:person.linkedUserId===user,canViewTimeline:true,canBind:this.canSelfBind(user,person)}),entries};
   }
   bindingCandidates(user: string, personId: string, input: unknown) {
-    this.access.user(user);
-    const person=this.person(personId);
-    if (!this.canBind(user,person)) fail(403,'需要教师、平台管理员或本组织负责人权限');
-    const q=text(object(input,['q']).q,100);
-    if (q.length<2) fail(400,'请输入至少两个字的昵称或账号ID');
-    return this.db.prepare('SELECT id,name FROM users WHERE instr(name,?)>0 OR instr(id,?)>0 ORDER BY name,id LIMIT 20').all(q,q);
+    this.access.user(user); this.person(personId); object(input,['q']);
+    return [];
   }
   bind(user: string, personId: string, input: unknown) {
     this.access.user(user);
     const b=object(input,['userId','expectedVersion']);
-    const userId=text(b.userId), expected=version(b.expectedVersion);
-    return this.db.transaction(() => {
+    if(b.userId!==undefined && b.userId!==user) fail(403,'只能申请关联本人档案');
+    return this.db.transaction(()=>{
       const p=this.person(personId);
-      if (!this.canBind(user,p)) fail(403,'需要教师、平台管理员或本组织负责人权限');
-      if (p.version!==expected) fail(409,'成员状态已变化，请刷新后重试');
-      if (p.linkedUserId) fail(409,'该成员已经绑定账号，请先核实身份');
-      this.access.targetUser(userId);
-      if (this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=?').get(p.organizationId,userId))
-        fail(409,'该账号已经关联本组织的另一份成员档案');
-      this.db.prepare('UPDATE heritage_archived_people SET linkedUserId=?,version=version+1 WHERE id=?').run(userId,personId);
-      return {...this.person(personId),canViewTimeline:true,canBind:true};
+      const realName=(this.db.prepare('SELECT realName FROM heritage_profiles WHERE userId=?').get(user) as any)?.realName;
+      if(!this.canSelfBind(user,p)) fail(403,'请完善本人实名，并由对应组织确认任职后关联');
+      if(p.version!==version(b.expectedVersion)) fail(409,'成员状态已变化，请刷新');
+      if(p.linkedUserId || this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=?').get(p.organizationId,user)) fail(409,'档案已关联，请核实');
+      this.db.prepare('UPDATE heritage_archived_people SET linkedUserId=?,version=version+1 WHERE id=?').run(user,personId);
+      return this.access.present(user,{...this.person(personId),isLinked:true,canViewTimeline:true,canBind:false});
     })();
   }
   /** Maintenance import only: no public write route, no account creation, no role grants. */
@@ -222,7 +221,7 @@ export class HeritageArchive {
       WHERE p.linkedUserId=? AND p.organizationId=d.organizationId))`];
     const values: (string | number)[] = [this.access.teacher(user) || this.access.isAdmin(user) ? 1 : 0,user,user];
     for (const key of ['organizationId','departmentId']) if (query[key] !== undefined) {
-      filters.push(`d.${key}=?`);
+      filters.push(key==='departmentId'?`d.departmentId IN (WITH RECURSIVE subtree(id) AS (SELECT id FROM heritage_departments WHERE id=? UNION SELECT d.id FROM heritage_departments d JOIN subtree s ON d.parentId=s.id) SELECT id FROM subtree)`:`d.${key}=?`);
       values.push(text(query[key]));
     }
     if (query.search !== undefined) {
@@ -336,13 +335,13 @@ export class HeritageArchive {
     this.access.user(user);
     const person = this.person(personId);
     if (!this.canRead(user,person)) fail(404,'档案不存在或无权查看');
-    const evaluations = (this.db.prepare(`SELECT e.rating,e.comment,e.teacherId,e.updatedAt,u.name teacherName
+    const evaluations = (this.db.prepare(`SELECT e.rating,e.comment,e.teacherId,e.updatedAt,COALESCE((SELECT realName FROM heritage_profiles WHERE userId=e.teacherId),'未填写实名') teacherName
       FROM heritage_archived_evaluations e LEFT JOIN users u ON u.id=e.teacherId
       WHERE e.personId=? ORDER BY e.updatedAt DESC`).all(personId) as any[]);
     return {
       canRate:this.access.teacher(user),
-      mine:evaluations.find(e => e.teacherId===user) ?? null,
-      evaluations:evaluations.map(e => ({rating:e.rating,comment:e.comment,teacherId:e.teacherId,teacherName:e.teacherName,updatedAt:e.updatedAt})),
+      mine:this.access.present(user,evaluations.find(e => e.teacherId===user) ?? null),
+      evaluations:evaluations.map(e => ({rating:e.rating,comment:e.comment,teacherId:this.access.personRef(e.teacherId),teacherName:e.teacherName,updatedAt:e.updatedAt})),
     };
   }
   /** 评级幂等：同一教师对同一份档案重复评价即覆盖更新。 */
@@ -366,14 +365,14 @@ export class HeritageArchive {
     const linked = this.db.prepare('SELECT 1 FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=?').get(organizationId,user);
     if (!this.access.teacher(user) && !this.access.isAdmin(user) && !this.access.member(user,organizationId) && !linked)
       fail(403,'加入组织后可查看组织成员');
-    const people = (this.db.prepare('SELECT id,organizationId,departmentId,linkedUserId FROM heritage_archived_people WHERE organizationId=?').all(organizationId) as any[]);
-    const rows = (this.db.prepare(`SELECT e.personId,e.rating,e.comment,e.teacherId,e.updatedAt,u.name teacherName
+    const people = (this.db.prepare('SELECT id,organizationId,departmentId,linkedUserId FROM heritage_archived_people WHERE organizationId=? AND endedAt IS NULL').all(organizationId) as any[]);
+    const rows = (this.db.prepare(`SELECT e.personId,e.rating,e.comment,e.teacherId,e.updatedAt,COALESCE((SELECT realName FROM heritage_profiles WHERE userId=e.teacherId),'未填写实名') teacherName
       FROM heritage_archived_evaluations e LEFT JOIN users u ON u.id=e.teacherId
       JOIN heritage_archived_people p ON p.id=e.personId AND p.organizationId=?
       ORDER BY e.updatedAt DESC`).all(organizationId) as any[]);
     const byPerson = new Map<string, any[]>();
     for (const row of rows) {
-      const item = {rating:row.rating,comment:row.comment,teacherId:row.teacherId,teacherName:row.teacherName,updatedAt:row.updatedAt};
+      const item = {rating:row.rating,comment:row.comment,teacherId:this.access.personRef(row.teacherId),teacherName:row.teacherName,updatedAt:row.updatedAt};
       const list = byPerson.get(row.personId);
       if (list) list.push(item); else byPerson.set(row.personId,[item]);
     }
@@ -381,7 +380,7 @@ export class HeritageArchive {
       canRate:this.access.teacher(user),
       ratings:people.filter(p => this.canRead(user,p)).map(p => ({
         personId:p.id,
-        mine:byPerson.get(p.id)?.find(e => e.teacherId===user) ?? null,
+        mine:byPerson.get(p.id)?.find(e => e.teacherId===this.access.personRef(user)) ?? null,
         evaluations:byPerson.get(p.id) ?? [],
       })),
     };

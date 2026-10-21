@@ -20,14 +20,11 @@ export class HeritageTestRoles {
   }
   state(user: string) {
     this.requireEnabled(user);
-    const row = this.db
-      .prepare(
-        "SELECT target FROM heritage_test_role_log WHERE userId=? AND active=1 ORDER BY createdAt DESC,id DESC LIMIT 1",
-      )
-      .get(user) as any;
+    const row=this.db.prepare('SELECT target FROM heritage_test_role_state WHERE userId=?').get(user) as any;
     return {
       /** 当前生效的测试身份；clear 表示真实身份。 */
       current: (row?.target as string) ?? "clear",
+      departments:this.db.prepare("SELECT * FROM heritage_departments ORDER BY name,id").all(),
       organizations: this.db
         .prepare("SELECT id,name FROM heritage_organizations ORDER BY name")
         .all(),
@@ -38,10 +35,11 @@ export class HeritageTestRoles {
     const b = object(value, ["target"]);
     const target = text(b.target, 100);
     let orgId = "";
+    let departmentId:string|null=null;
     if (target !== "clear" && target !== "teacher") {
-      const match = /^(leader|member):(.+)$/.exec(target);
+      const match = /^(leader|member|department):(.+)$/.exec(target);
       if (!match) fail(400, "未知的测试身份");
-      orgId = match[2];
+      if(match[1]==='department') { const dep=this.access.department(match[2]); departmentId=dep.id; orgId=dep.organizationId; } else orgId = match[2];
       this.access.organization(orgId);
     }
     const me = this.access.user(user);
@@ -118,25 +116,26 @@ export class HeritageTestRoles {
           );
           this.db.prepare("DELETE FROM heritage_teachers WHERE userId=?").run(user);
         }
-        const role = target.startsWith("leader:") ? "organization_leader" : "member";
+        const role = target.startsWith("leader:") ? "organization_leader" : target.startsWith("department:")?"department_leader":"member";
         // 同键真实任职已存在时不再托管插行，直接沿用真实身份。
         const exists = this.db
           .prepare(
-            "SELECT 1 FROM heritage_memberships WHERE userId=? AND organizationId=? AND departmentId IS NULL AND role=? AND endedAt IS NULL",
+            "SELECT 1 FROM heritage_memberships WHERE userId=? AND organizationId=? AND departmentId IS ? AND role=? AND endedAt IS NULL",
           )
-          .get(user, orgId, role);
+          .get(user, orgId, departmentId, role);
         if (!exists) {
           const membershipId = id();
           this.db
             .prepare(
-              "INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,role,startedAt) VALUES (?,?,?,NULL,?,?,?)",
+              "INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,role,startedAt) VALUES (?,?,?,?,?,?,?)",
             )
-            .run(membershipId, user, orgId, me.name, role, now());
+            .run(membershipId, user, orgId, departmentId, this.access.realName(user)==='未填写实名'?'测试身份':this.access.realName(user), role, now());
           insertLog.run(
             id(), user, target, "heritage_memberships", membershipId, null, now(),
           );
         }
       }
+      this.db.prepare("INSERT INTO heritage_test_role_state(userId,target) VALUES (?,?) ON CONFLICT(userId) DO UPDATE SET target=excluded.target").run(user,target);
       // target === "clear"：只归还，不补行，即恢复真实身份。
     })();
     return this.state(user);

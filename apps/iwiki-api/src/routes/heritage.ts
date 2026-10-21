@@ -79,6 +79,11 @@ export function createHeritageRouter(options: {
     next();
   });
   router.use(options.authMiddleware);
+  router.use((req,res,next)=>{
+    const original=res.json.bind(res);
+    res.json=((value:unknown)=>original(access.present(req.user?.id ?? '',value))) as typeof res.json;
+    next();
+  });
   router.post(
     "/records/:id/files",
     express.raw({ type: () => true, limit: MAX_UPLOAD }),
@@ -161,6 +166,11 @@ export function createHeritageRouter(options: {
   router.get('/archives/:id',run((req,res) => res.json(archive.detail(actor(req),req.params.id))));
   router.get('/archives/:id/accounts',run((req,res) => res.json(archive.bindingCandidates(actor(req),req.params.id,req.query))));
   router.post('/archives/:id/binding',run((req,res) => res.json(archive.bind(actor(req),req.params.id,req.body))));
+  router.get('/profile',run((req,res)=>res.json(membership.profile(actor(req)))));
+  router.put('/profile',run((req,res)=>res.json(membership.updateProfile(actor(req),req.body))));
+  router.post('/memberships/:id/leave',run((req,res)=>res.status(201).json(membership.leave(actor(req),req.params.id,req.body))));
+  router.delete('/organizations/:orgId/members/:id',run((req,res)=>res.json(structure.removeMember(actor(req),req.params.orgId,req.params.id,req.body))));
+  router.get('/records/:id/history',run((req,res)=>res.json(documents.history(actor(req),req.params.id))));
   router.get(
     "/bootstrap",
     run((req, res) => res.json(membership.bootstrap(actor(req)))),
@@ -168,7 +178,7 @@ export function createHeritageRouter(options: {
   router.get(
     "/organizations/:id",
     run((req, res) =>
-      res.json(membership.organization(actor(req), req.params.id)),
+      res.json(membership.organization(actor(req), req.params.id,req.query)),
     ),
   );
   router.put(

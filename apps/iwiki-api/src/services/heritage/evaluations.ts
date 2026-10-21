@@ -21,7 +21,7 @@ export class HeritageEvaluations {
       query.membershipId === undefined ? null : text(query.membershipId);
     const org =
       query.organizationId === undefined ? null : text(query.organizationId);
-    return this.db
+    return (this.db
       .prepare(
         `SELECT e.*,m.userId,m.organizationId,m.departmentId,m.role,u.name AS memberName FROM heritage_evaluations e JOIN heritage_memberships m ON e.membershipId=m.id JOIN users u ON m.userId=u.id WHERE (? OR m.userId=?) AND (? IS NULL OR e.membershipId=?) AND (? IS NULL OR m.organizationId=?) ORDER BY e.periodEnd DESC,e.id LIMIT ? OFFSET ?`,
       )
@@ -34,7 +34,7 @@ export class HeritageEvaluations {
         org,
         limit,
         offset,
-      );
+      ) as any[]).map(row=>this.access.present(user,row));
   }
   save(user: string, value: unknown) {
     if (!this.access.teacher(user)) fail(403, "只有已授权指导教师可以评价");
@@ -61,7 +61,7 @@ export class HeritageEvaluations {
       fail(400, "评价期间与任职期间没有交集");
     const rating = choice(b.rating, ["优秀", "称职", "不称职"]),
       comment = text(b.comment, 5000, true);
-    return this.db.transaction(() => {
+    return this.access.present(user,this.db.transaction(() => {
       const old = this.db
         .prepare(
           "SELECT * FROM heritage_evaluations WHERE membershipId=? AND periodStart=? AND periodEnd=?",
@@ -91,6 +91,6 @@ export class HeritageEvaluations {
       return this.db
         .prepare("SELECT * FROM heritage_evaluations WHERE id=?")
         .get(newId);
-    })();
+    })());
   }
 }

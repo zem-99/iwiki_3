@@ -178,6 +178,24 @@ export function initHeritageSchema(db: Database.Database) {
   ]) {
     if (!profileColumns.has(name)) db.exec(`ALTER TABLE heritage_archived_people ADD COLUMN ${name} ${definition}`);
   }
+  const additions: Record<string, Array<[string,string]>> = {
+    heritage_evaluation_reports:[['privacyVersion','INTEGER NOT NULL DEFAULT 0']],
+    heritage_memberships: [['version','INTEGER NOT NULL DEFAULT 1'],['nameVerified','INTEGER NOT NULL DEFAULT 0']],
+    heritage_applications: [['kind',"TEXT NOT NULL DEFAULT 'join'"],['membershipId','TEXT REFERENCES heritage_memberships(id)']],
+    heritage_archived_people: [['endedAt','TEXT']],
+  };
+  for (const [table, columns] of Object.entries(additions)) {
+    const existing = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as any[]).map(c=>c.name));
+    for (const [name,definition] of columns) if (!existing.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+  }
+  db.exec(`CREATE TABLE IF NOT EXISTS heritage_profiles(userId TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,realName TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS heritage_person_refs(userId TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,reference TEXT NOT NULL UNIQUE);
+    CREATE TABLE IF NOT EXISTS heritage_record_history(id TEXT PRIMARY KEY,recordId TEXT NOT NULL REFERENCES heritage_records(id),editorId TEXT NOT NULL REFERENCES users(id),editorName TEXT NOT NULL,editedAt TEXT NOT NULL,version INTEGER NOT NULL,title TEXT NOT NULL,content TEXT NOT NULL,reflection TEXT NOT NULL,tags TEXT NOT NULL,visibility TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS heritage_test_role_state(userId TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,target TEXT NOT NULL);
+  `);
+  // 旧任职姓名的来源无法追溯：仅当其与本人档案实名一致时才补记为可信，其余保持未核实状态。
+  db.exec("UPDATE heritage_memberships SET nameVerified=1 WHERE nameVerified=0 AND displayName<>'' AND displayName=(SELECT realName FROM heritage_profiles WHERE userId=heritage_memberships.userId)");
+  db.exec("DROP INDEX IF EXISTS heritage_application_pending; CREATE UNIQUE INDEX heritage_application_pending ON heritage_applications(userId,organizationId,COALESCE(departmentId,''),role,kind) WHERE status='pending'");
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS heritage_profile_account ON heritage_archived_people(organizationId,linkedUserId) WHERE linkedUserId IS NOT NULL');
   db.transaction(() => {
     if (db.prepare("SELECT 1 FROM heritage_meta WHERE key='seed-v1'").get())

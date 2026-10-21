@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { HeritageApiError, heritageApi, formatDate, nameColor } from './api';
 import { archiveLabel } from './archive-display';
 import EvaluationExport from './EvaluationExport.vue';
 import { useHeritageSession } from './store';
+import { departmentPath, departmentLeaderLabel } from './department-path';
 import { ROLE_LABEL } from './types';
 import type { ArchiveRatingSummary, ArchivedPerson, EvaluationView, OrganizationDetail, OrganizationMember, Rating, Role } from './types';
 
@@ -41,8 +42,12 @@ const notice = ref('');
 const RATINGS: Rating[] = ['优秀', '称职', '不称职'];
 const ROLE_ORDER: Record<Role, number> = { organization_leader: 0, department_leader: 1, member: 2 };
 
+let loadRevision = 0;
+onBeforeUnmount(() => { ++loadRevision; });
+
 /** 花名册、档案名录、评级与评价分开取：任一接口失败只影响对应板块，不整页报错。 */
 async function load() {
+  const revision = ++loadRevision;
   loading.value = true;
   error.value = '';
   try {
@@ -62,11 +67,12 @@ async function load() {
         evals,
       } : undefined] as const;
     }));
+    if (revision !== loadRevision) return;
     orgStates.value = Object.fromEntries(entries.filter((entry): entry is readonly [string, OrgState] => Boolean(entry[1])));
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '评测记录载入失败，请稍后重试。';
+    if (revision === loadRevision) error.value = cause instanceof Error ? cause.message : '评测记录载入失败，请稍后重试。';
   } finally {
-    loading.value = false;
+    if (revision === loadRevision) loading.value = false;
   }
 }
 onMounted(load);
@@ -103,7 +109,7 @@ const groups = computed<EvalsGroup[]>(() => session.state.organizations
     for (const member of [...state.detail.members].sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || a.name.localeCompare(b.name, 'zh-CN'))) {
       push(member.departmentId ?? '', {
         key: `m-${member.id}`, kind: 'live', name: member.name,
-        sub: ROLE_LABEL[member.role], leader: member.role !== 'member', member,
+        sub: [member.role === 'department_leader' ? departmentLeaderLabel(state.detail.departments, member.departmentId) : ROLE_LABEL[member.role], departmentPath(state.detail.departments, member.departmentId)].filter(Boolean).join(' · '), leader: member.role !== 'member', member,
       });
     }
     const liveKeys = new Set(state.detail.members.map(member => `${member.userId}|${member.departmentId ?? ''}`));
@@ -185,9 +191,10 @@ const formExisting = computed(() => allEvaluations.value.find(item =>
   && item.periodEnd === form.periodEnd));
 
 async function refreshOrgEvaluations(organizationId: string) {
+  const revision = loadRevision;
   const state = orgStates.value[organizationId];
   const evals = await heritageApi.listEvaluations({ organizationId });
-  if (state) orgStates.value = { ...orgStates.value, [organizationId]: { ...state, evals } };
+  if (state && revision === loadRevision) orgStates.value = { ...orgStates.value, [organizationId]: { ...state, evals } };
 }
 
 async function submitForm() {
@@ -202,6 +209,7 @@ async function submitForm() {
     return;
   }
   form.busy = true;
+  const revision = loadRevision;
   const wasUpdate = Boolean(formExisting.value);
   try {
     await heritageApi.createEvaluation({
@@ -212,10 +220,12 @@ async function submitForm() {
       comment: form.comment.trim(),
       expectedVersion: formExisting.value?.version,
     });
+    if (revision !== loadRevision) return;
     notice.value = wasUpdate ? '评价已更新。' : '评价已保存。';
     form.membershipId = '';
     await refreshOrgEvaluations(form.organizationId);
   } catch (cause) {
+    if (revision !== loadRevision) return;
     if (cause instanceof HeritageApiError && cause.status === 409) {
       form.error = '该期间的评价已存在且刚被修改，已刷新，请重新确认。';
       await refreshOrgEvaluations(form.organizationId);
@@ -227,19 +237,47 @@ async function submitForm() {
   }
 }
 
+const latestEvaluation = (membershipId: string) => [...evalsByMembership.value.get(membershipId) ?? []].sort((a, b) => b.periodEnd.localeCompare(a.periodEnd) || b.updatedAt.localeCompare(a.updatedAt))[0];
+async function rateLive(member: OrganizationMember, rating: Rating) {
+  if (ratingBusy.value || !RATINGS.includes(rating)) return;
+  ratingBusy.value = member.id; ratingError.value = '';
+  const existing = latestEvaluation(member.id);
+  const revision = loadRevision;
+  try {
+    await heritageApi.createEvaluation({ membershipId: member.id,
+      periodStart: existing?.periodStart || member.startedAt.slice(0, 10),
+      periodEnd: existing?.periodEnd || member.endedAt?.slice(0, 10) || today(),
+      rating, comment: existing?.comment ?? '', expectedVersion: existing?.version });
+    if (revision !== loadRevision) return;
+    await refreshOrgEvaluations(member.organizationId);
+    notice.value = `已为 ${member.name} 记录评级：${rating}。`;
+  } catch (cause) {
+    if (revision !== loadRevision) return;
+    ratingError.value = cause instanceof Error ? cause.message : '评级保存失败，请重试。';
+    if (cause instanceof HeritageApiError && cause.status === 409) await refreshOrgEvaluations(member.organizationId).catch(() => {});
+  } finally { ratingBusy.value = ''; }
+}
+
 // ---- 历届档案一键评级：与档案时间轴右上角同一接口，重复评级即覆盖 ----
 const ratingBusy = ref('');
 const ratingError = ref('');
+watch(() => [session.state.user.id, session.state.isTeacher, session.state.memberships], () => {
+  orgStates.value = {}; form.membershipId = ''; form.error = ''; notice.value = ''; ratingError.value = '';
+  void load();
+});
 async function rateArchive(person: ArchivedPerson, rating: Rating) {
   if (ratingBusy.value) return;
+  const revision = loadRevision;
   ratingBusy.value = person.id;
   ratingError.value = '';
   try {
     const state = await heritageApi.rateArchivePerson(person.id, rating);
+    if (revision !== loadRevision) return;
     const org = orgStates.value[person.organizationId];
     if (org) org.ratings = { ...org.ratings, [person.id]: { personId: person.id, mine: state.mine, evaluations: state.evaluations } };
     notice.value = `已为 ${person.name} 记录评级：${rating}。`;
   } catch (cause) {
+    if (revision !== loadRevision) return;
     ratingError.value = cause instanceof Error ? cause.message : '评级失败，请稍后重试。';
   } finally {
     ratingBusy.value = '';
@@ -253,7 +291,7 @@ async function rateArchive(person: ArchivedPerson, rating: Rating) {
       <div>
         <p class="bh-eyebrow">Teacher Evaluations</p>
         <h1 class="bh-heading">评测记录</h1>
-        <p class="bh-lead">全体学生按部门依次展示，包括还没有评价的：在册学生在本页填写考核期间评价，历届档案一键评级；也可点「时间轴」进入个人足迹页评价。每条在册评价都精确绑定任职与考核期间。</p>
+        <p class="bh-lead">按部门查看在册与历届成员，选择优秀、称职或不称职即可保存。已有考核期间与评语会保留；可展开期间设置或进入时间轴查看详情。</p>
       </div>
       <div class="evals-tools">
         <label class="evals-filter">
@@ -294,14 +332,13 @@ async function rateArchive(person: ArchivedPerson, rating: Rating) {
                 </template>
               </div>
               <div class="evals-actions">
-                <div v-if="row.kind === 'archive' && session.state.isTeacher" class="rate-seg" role="group" :aria-label="`给 ${row.name} 评级`">
-                  <button v-for="rating in RATINGS" :key="rating" type="button"
-                    :class="{ active: ratingsOf(group.organizationId, row.person!.id)?.mine?.rating === rating }"
-                    :disabled="ratingBusy === row.person!.id"
-                    @click="rateArchive(row.person!, rating)">{{ rating }}</button>
-                </div>
+                <select v-if="session.state.isTeacher" class="bh-input simple-rating" :aria-label="`给 ${row.name} 评级`"
+                  :value="row.kind === 'live' ? latestEvaluation(row.member!.id)?.rating || '' : ratingsOf(group.organizationId, row.person!.id)?.mine?.rating || ''"
+                  :disabled="Boolean(ratingBusy)" @change="row.kind === 'live' ? rateLive(row.member!, ($event.target as HTMLSelectElement).value as Rating) : rateArchive(row.person!, ($event.target as HTMLSelectElement).value as Rating)">
+                  <option value="" disabled>选择评级</option><option v-for="rating in RATINGS" :key="rating" :value="rating">{{ rating }}</option>
+                </select>
                 <button v-if="row.kind === 'live' && session.state.isTeacher" class="bh-button is-soft" @click="openForm(row.member!, group.organizationId)">
-                  {{ form.membershipId === row.member!.id ? '收起' : (evalsByMembership.get(row.member!.id)?.length ? '继续评价' : '评价') }}
+                  {{ form.membershipId === row.member!.id ? '收起' : '期间与评语' }}
                 </button>
                 <RouterLink v-if="row.kind === 'live' && row.member!.canViewTimeline" class="evals-timeline" :to="{ name: 'bluehub-person', params: { userId: row.member!.userId }, query: { org: group.organizationId } }">时间轴 ↗</RouterLink>
                 <RouterLink v-else-if="row.kind === 'archive' && row.person!.canViewTimeline" class="evals-timeline" :to="{ name: 'bluehub-archive-person', params: { personId: row.person!.id } }">时间轴 ↗</RouterLink>
@@ -319,7 +356,7 @@ async function rateArchive(person: ArchivedPerson, rating: Rating) {
                 </fieldset>
               </div>
               <p v-if="formExisting" class="evals-existing">该期间已有评价：{{ formExisting.rating }}。再次保存将更新它。</p>
-              <label class="evals-comment">评语<textarea v-model="form.comment" class="bh-input" rows="3" maxlength="5000" required placeholder="结合具体贡献、协作表现与改进方向。"></textarea></label>
+              <label class="evals-comment">评语<textarea v-model="form.comment" class="bh-input" rows="3" maxlength="5000" placeholder="结合具体贡献、协作表现与改进方向。"></textarea></label>
               <p v-if="form.error" class="bh-error" role="alert">{{ form.error }}</p>
               <button class="bh-button is-primary" :disabled="form.busy">{{ form.busy ? '正在保存…' : (formExisting ? '更新本期间评价' : '保存评价') }}</button>
             </form>
@@ -353,7 +390,7 @@ async function rateArchive(person: ArchivedPerson, rating: Rating) {
 </template>
 
 <style scoped>
-.evals-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.simple-rating{min-height:32px;padding:5px 8px;min-width:104px;font-size:12px}.evals-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .evals-filter select{min-width:180px}
 .evals-group{margin-bottom:34px}
 .evals-group h2{font-size:20px;margin-bottom:14px}
@@ -373,12 +410,6 @@ async function rateArchive(person: ArchivedPerson, rating: Rating) {
 .evals-rating[data-rating='优秀']{background:#e8f4ee;color:#1c6951}
 .evals-rating[data-rating='不称职']{background:#fff0ed;color:#9e3a30}
 .evals-pending{font-size:10px;color:#92a1af;border:1px dashed #c9d5e3;border-radius:7px;padding:3px 8px}
-.rate-seg{display:flex;flex-shrink:0;border:1px solid var(--bh-line);border-radius:8px;overflow:hidden}
-.rate-seg button{border:0;background:#fff;padding:6px 11px;font-size:12px;color:var(--bh-muted);cursor:pointer;border-left:1px solid var(--bh-line)}
-.rate-seg button:first-child{border-left:0}
-.rate-seg button:hover{background:#f2f7ff;color:var(--bh-blue)}
-.rate-seg button.active{background:var(--bh-blue);color:#fff;font-weight:600}
-.rate-seg button:disabled{opacity:0.6;cursor:default}
 .evals-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .evals-actions .bh-button{min-height:32px;padding:5px 12px;font-size:12px}
 .evals-timeline{font-size:12px;color:var(--bh-blue);text-decoration:none;white-space:nowrap}

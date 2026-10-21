@@ -23,7 +23,8 @@ const app = express();
 app.use("/api/heritage", createHeritageRouter({ db, privateRoot: join(directory, "private"), authMiddleware, isAdmin: id => id === "admin" }));
 for (const teacher of ["teacher", "teacher2"]) db.prepare("INSERT INTO heritage_teachers VALUES (?,?)").run(teacher, "admin");
 db.prepare("INSERT INTO heritage_departments(id,organizationId,name) VALUES ('report-dept','blue-hub','策划部'),('report-dept2','blue-hub','技术部')").run();
-const member = db.prepare("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,role,startedAt,endedAt) VALUES (?,'member',?,?,?, ?,?,?)");
+// 夹具里的 displayName 模拟审批时已确认的姓名（nameVerified=1）；未核实旧名的遮蔽行为由 v1-feedback 套件覆盖。
+const member = db.prepare("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,nameVerified,role,startedAt,endedAt) VALUES (?,'member',?,?,?,1,?,?,?)");
 member.run("active", "blue-hub", "report-dept", '=HYPERLINK("bad")<&\u0001', "member", "2026-09-01T08:00:00Z", null);
 member.run("ended", "blue-hub", "report-dept", "曾任", "department_leader", "2025-01-01", "2026-09-01T00:00:00Z");
 member.run("second", "blue-hub", "report-dept2", "第二任职", "member", "2026-09-01", null);
@@ -65,7 +66,7 @@ test("teacher evaluation report HTTP/SQLite workflow", async t => {
       const active = report.rows.find((r: any) => r.membershipId === "active");
       assert.equal(active.evaluation.id, "z");
       assert.equal(active.evaluation.periodStart, "2026-09-03");
-      assert.equal(active.evaluation.teacherName, "teacher2");
+      assert.equal(active.evaluation.teacherName, "未填写实名");
       assert.deepEqual(Object.keys(active).sort(), ["membershipId", "userId", "name", "organizationId", "organizationName", "departmentId", "departmentName", "role", "startedAt", "endedAt", "evaluation"].sort());
       assert.deepEqual(Object.keys(active.evaluation).sort(), ["id", "periodStart", "periodEnd", "rating", "comment", "teacherName", "updatedAt"].sort());
       assert.equal(report.rows.find((r: any) => r.membershipId === "second").evaluation, null);
@@ -89,7 +90,7 @@ test("teacher evaluation report HTTP/SQLite workflow", async t => {
       assert.equal(response.status, 201);
       saved = await response.json();
       assert.ok(saved.id);
-      assert.equal(saved.teacherName, "teacher");
+      assert.equal(saved.teacherName, "未填写实名");
     });
     await t.test("snapshots stay unchanged after source edits, history is paginated and reports are owner-only", async () => {
       assert.ok(saved);
@@ -164,7 +165,7 @@ test("teacher evaluation report HTTP/SQLite workflow", async t => {
     await t.test("ended appointment lookup includes exact owner and current teacher revocation blocks every operation", async () => {
       const ended = await json("/evaluation-memberships/ended");
       assert.equal(ended.id, "ended");
-      assert.equal(ended.userId, "member");
+      assert.match(ended.userId, /^person_/);
       assert.equal(ended.name, "曾任");
       assert.equal(ended.canViewTimeline, true);
       assert.ok(ended.endedAt);

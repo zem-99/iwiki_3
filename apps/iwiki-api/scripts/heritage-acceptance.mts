@@ -90,10 +90,18 @@ try {
   step('匿名访问 bootstrap 被拒', anon.status === 401);
   step('401 响应带 Cache-Control: private, no-store', anon.headers.get('cache-control') === 'private, no-store');
 
+  // 用本人组织实名引导；管理员不能使用集市昵称/账号 ID 搜索他人。
+  for (const [who,realName] of [['leader-li','李负责人'],['teacher-wang','王老师']]) {
+    step(`保存${realName}的组织实名`,(await call('/profile',who,'PUT',{realName})).status===200);
+  }
+  const leaderCandidates=await body(await call('/admin/users?q='+encodeURIComponent('李负责人'),'admin'));
+  const teacherCandidates=await body(await call('/admin/users?q='+encodeURIComponent('王老师'),'admin'));
+  const leaderRef=leaderCandidates[0].id,teacherRef=teacherCandidates[0].id;
+  step('管理员查询只返回不可反推人物引用',leaderRef.startsWith('person_')&&teacherRef.startsWith('person_'));
   // 2. 平台管理员引导：授予组织负责人与教师（真实 grants 接口）。
-  const grant = await call('/admin/grants', 'admin', 'POST', { userId: 'leader-li', role: 'organization_leader', organizationId: 'blue-hub' });
+  const grant = await call('/admin/grants', 'admin', 'POST', { userId: leaderRef, role: 'organization_leader', organizationId: 'blue-hub' });
   step('管理员授予组织负责人', grant.status === 200);
-  step('管理员授予教师', (await call('/admin/grants', 'admin', 'POST', { userId: 'teacher-wang', role: 'teacher' })).status === 200);
+  step('管理员授予教师', (await call('/admin/grants', 'admin', 'POST', { userId: teacherRef, role: 'teacher' })).status === 200);
 
   // 3. 组织负责人维护结构与介绍。
   const desc = await call('/organizations/blue-hub', 'leader-li', 'PUT', { name: 'Blue Hub', description: '创新实践共同体', expectedVersion: 1 });
@@ -110,7 +118,9 @@ try {
   step('两名成员提交申请', appChen.status === 201 && appZhou.status === 201);
   const inbox = await body(await call('/applications?organizationId=blue-hub', 'leader-li'));
   step('负责人审批台看到两条待审', Array.isArray(inbox) && inbox.length === 2, `实际 ${Array.isArray(inbox) ? inbox.length : '非数组'}`);
-  const chenApp = inbox.find((a: any) => a.userId === 'chen');
+  const chenApp = inbox.find((a: any) => a.applicantName === '陈同学');
+  const chenRef=chenApp.userId;
+  step('他人申请身份使用人物引用',chenRef.startsWith('person_') && chenRef!=='chen');
   const decision = await call(`/applications/${chenApp.id}/decision`, 'leader-li', 'POST', { decision: 'approved', expectedVersion: chenApp.version });
   step('审批通过陈同学的申请', decision.status === 200);
   const orgView = await body(await call('/organizations/blue-hub', 'leader-li'));
@@ -163,7 +173,7 @@ try {
   // 8. 组织/部门隔离。
   const crossOrg = await call('/organizations/student-union', 'chen');
   step('跨组织访问图谱被拒', crossOrg.status === 403);
-  const enumerate = await call(`/records?organizationId=blue-hub&userId=chen`, 'zhou');
+  const enumerate = await call(`/records?organizationId=blue-hub&userId=${chenRef}`, 'zhou');
   step('普通成员不能枚举他人完整时间轴', enumerate.status === 403, `实际 ${enumerate.status}`);
 
   // 9. 指导教师任职评价；撤权后立即失去评价权。
@@ -173,7 +183,7 @@ try {
   step('教师能查到该评价', evalList.some((e: any) => e.membershipId === chenMembership.id && e.rating === '优秀'));
   const leaderEval = await call('/evaluations', 'leader-li', 'POST', { membershipId: chenMembership.id, periodStart: '2026-10-01', periodEnd: '2026-12-31', rating: '称职' });
   step('组织负责人无教师评价权（403）', leaderEval.status === 403, `实际 ${leaderEval.status}`);
-  const revoke = await call('/admin/grants', 'admin', 'POST', { userId: 'teacher-wang', role: 'teacher', enabled: false });
+  const revoke = await call('/admin/grants', 'admin', 'POST', { userId: teacherRef, role: 'teacher', enabled: false });
   const evalAfterRevoke = await call('/evaluations', 'teacher-wang', 'POST', { membershipId: chenMembership.id, periodStart: '2027-01-01', periodEnd: '2027-03-31', rating: '称职' });
   step('撤销教师授权后评价被拒（403）', revoke.status === 200 && evalAfterRevoke.status === 403, `实际 ${evalAfterRevoke.status}`);
 

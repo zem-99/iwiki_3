@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import ArchiveAccountBinding from './ArchiveAccountBinding.vue';
 import { heritageApi } from './api';
+import { academicYearForDate, academicYearLabel } from './academic-year';
+import { departmentPath } from './department-path';
 import { archiveLabel, archiveContent } from './archive-display';
 import { useHeritageSession } from './store';
 import type { ArchivedEntry, ArchivedPerson, ArchivedEvaluationState, Rating } from './types';
@@ -18,6 +20,16 @@ const RATING_CHOICES: Rating[] = ['优秀', '称职', '不称职'];
 const evaluation = ref<ArchivedEvaluationState>();
 const ratingBusy = ref(false);
 const ratingError = ref('');
+const earliestActivityDate = computed(() => entries.value.map(item => item.date).filter((date): date is string => Boolean(date && academicYearForDate(date) !== null)).sort()[0]);
+const entryGroups = computed(() => {
+  const grouped = new Map<number | null, ArchivedEntry[]>();
+  for (const entry of entries.value) {
+    const year = academicYearForDate(entry.date ?? '');
+    grouped.set(year, [...grouped.get(year) ?? [], entry]);
+  }
+  return [...grouped.entries()].sort(([a], [b]) => a === null ? 1 : b === null ? -1 : b - a)
+    .map(([year, items]) => ({ key: year ?? 'unknown', label: year === null ? '日期待补' : academicYearLabel(year), items: [...items].sort((a,b) => (b.date ?? '').localeCompare(a.date ?? '')) }));
+});
 let requestId = 0;
 async function load() {
   const current = ++requestId;
@@ -45,7 +57,9 @@ async function rate(rating: Rating) {
   if (!person.value || ratingBusy.value) return;
   ratingBusy.value = true; ratingError.value = '';
   try {
-    evaluation.value = await heritageApi.rateArchivePerson(person.value.id, rating);
+    const revision = requestId;
+    const result = await heritageApi.rateArchivePerson(person.value.id, rating);
+    if (revision === requestId) evaluation.value = result;
   } catch (cause) {
     ratingError.value = cause instanceof Error ? cause.message : '评级失败，请稍后重试';
   } finally { ratingBusy.value = false; }
@@ -70,17 +84,11 @@ watch(() => route.params.personId, load, { immediate: true });
     <template v-else-if="person">
       <header class="archive-hero bh-card">
         <div v-if="evaluation" class="hero-rating">
-          <details v-if="evaluation.canRate" class="rate-menu">
-            <summary class="rate-trigger">
-              {{ evaluation.mine ? `我的评级：${evaluation.mine.rating}` : '评级' }}
-              <b aria-hidden="true">▾</b>
-            </summary>
-            <div class="rate-options" role="menu" aria-label="选择评级">
-              <button v-for="choice in RATING_CHOICES" :key="choice" type="button" role="menuitemradio"
-                :aria-checked="evaluation.mine?.rating === choice" :disabled="ratingBusy"
-                :class="{ active: evaluation.mine?.rating === choice }" @click="rate(choice)">{{ choice }}</button>
-            </div>
-          </details>
+          <label v-if="evaluation.canRate" class="archive-rating-label">教师评级
+            <select class="bh-input" :aria-label="`给 ${person.name} 评级`" :value="evaluation.mine?.rating || ''" :disabled="ratingBusy" @change="rate(($event.target as HTMLSelectElement).value as Rating)">
+              <option value="" disabled>选择评级</option><option v-for="choice in RATING_CHOICES" :key="choice" :value="choice">{{ choice }}</option>
+            </select>
+          </label>
           <p v-if="evaluation.evaluations.length" class="rate-summary">
             <span>教师评级</span>
             <b v-for="item in evaluation.evaluations" :key="item.teacherId">
@@ -89,14 +97,14 @@ watch(() => route.params.personId, load, { immediate: true });
           </p>
           <p v-if="ratingError" class="rate-error" role="alert">{{ ratingError }}</p>
         </div>
-        <p class="bh-eyebrow">成员档案 · {{ person.linkedUserId ? '已绑定账号' : '待绑定账号' }}</p>
+        <p class="bh-eyebrow">组织成员档案</p>
         <h1 class="bh-heading">{{ person.name }}的时间轴</h1>
-        <p>{{ session.organizationName(person.organizationId) }} · {{ archiveLabel(person.contextLabel) }}</p>
-        <small v-if="person.linkedUserId">已连接账号：{{ person.linkedUserName }}</small>
+        <dl class="archive-resume"><div><dt>组织</dt><dd>{{ session.organizationName(person.organizationId) }}</dd></div><div><dt>职位</dt><dd>{{ archiveLabel(person.roleTitle || person.contextLabel).replace(/成员\s*[·•]\s*组织级/g, '成员') }}</dd></div><div v-if="person.departmentId"><dt>部门</dt><dd>{{ departmentPath(session.state.departments, person.departmentId) }}</dd></div><div v-if="person.termLabel"><dt>任职期间</dt><dd>{{ archiveLabel(person.termLabel) }}</dd></div><div v-if="earliestActivityDate"><dt>最早活动</dt><dd>{{ earliestActivityDate.slice(0, 10) }}</dd></div></dl>
         <ArchiveAccountBinding :person="person" @bound="person={...person,...$event}; session.loadSession()" />
       </header>
       <section class="archive-timeline" aria-label="历史时间轴">
-        <article v-for="entry in entries" :key="entry.id" class="archive-entry bh-card">
+        <section v-for="group in entryGroups" :key="group.key" class="archive-year-group" :aria-label="group.label"><h2 class="archive-year-heading">{{ group.label }}</h2>
+        <article v-for="entry in group.items" :key="entry.id" class="archive-entry bh-card">
           <div class="archive-entry-meta"><time v-if="entry.date" :datetime="entry.date">{{ archiveLabel(entry.dateLabel) }}</time><span v-else>{{ archiveLabel(entry.dateLabel) }}</span></div>
           <h2>{{ archiveLabel(entry.title) }}</h2>
           <p class="archive-entry-content">{{ archiveContent(entry.content) }}</p>
@@ -111,25 +119,20 @@ watch(() => route.params.personId, load, { immediate: true });
             </li>
           </ul></details>
         </article>
+        </section>
       </section>
     </template>
   </div>
 </template>
 
 <style scoped>
+.archive-year-group{display:grid;gap:20px}.archive-year-heading{font-size:18px;margin:0}.archive-resume{display:grid;gap:8px;font-size:13px;margin:18px 0 0}.archive-resume>div{display:flex;gap:16px}.archive-resume dt{color:var(--bh-muted)}.archive-resume dd{margin:0}.archive-rating-label{display:grid;gap:5px;font-size:12px;color:var(--bh-muted)}.archive-rating-label select{min-width:120px}
 .archive-page { display: grid; gap: 24px; max-width: 1040px; margin: auto; }
 .back-link { justify-self: start; background: none; border: 0; padding: 0; font-size: 13px; color: #65728a; cursor: pointer; }
 .back-link:hover { color: #1f335c; }
-.archive-hero { padding: 32px; position: relative; }
-.hero-rating { position: absolute; top: 26px; right: 30px; display: grid; justify-items: end; gap: 8px; max-width: 46%; }
-.rate-menu { position: relative; }
-.rate-trigger { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; background: var(--bh-blue); color: #fff; font-size: 13px; font-weight: 600; }
-.rate-trigger::-webkit-details-marker { display: none; }
-.rate-options { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; display: grid; gap: 3px; min-width: 128px; padding: 5px; background: #fff; border: 1px solid #d9e4f6; border-radius: 12px; box-shadow: 0 14px 34px rgba(31, 51, 102, 0.16); }
-.rate-options button { border: 0; background: transparent; text-align: left; padding: 8px 11px; border-radius: 8px; cursor: pointer; font-size: 13px; color: #1f335c; }
-.rate-options button:hover { background: #eef4fd; }
-.rate-options button.active { background: var(--bh-blue); color: #fff; }
-.rate-options button:disabled { opacity: 0.6; cursor: default; }
+.archive-hero { padding: 32px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 24px; }
+.archive-hero > :not(.hero-rating) { grid-column: 1; }
+.hero-rating { grid-column: 2; grid-row: 1 / 5; display: grid; align-content: start; justify-items: end; gap: 8px; max-width: 260px; }
 .rate-summary { display: grid; gap: 3px; justify-items: end; text-align: right; font-size: 12px; color: #526a94; }
 .rate-summary b { font-weight: 600; color: #1f335c; }
 .rate-error { font-size: 12px; color: #a83a5e; }
@@ -148,5 +151,5 @@ li { overflow-wrap: anywhere; margin-top: 12px; }
 .source-doc strong { color: var(--bh-blue); }
 .source-doc:hover strong { text-decoration: underline; }
 .source-doc span { font-size: 11px; color: #65728a; }
-@media (max-width: 600px) { .archive-hero, .archive-entry { padding: 20px; } .hero-rating { top: 14px; right: 14px; max-width: 62%; } .archive-timeline { padding-left: 16px; } .archive-entry::before { left: -23px; } }
+@media (max-width: 600px) { .archive-hero{grid-template-columns:minmax(0,1fr)}.hero-rating{grid-column:1;grid-row:auto;max-width:none;justify-items:start;margin-bottom:18px}.archive-resume>div{flex-wrap:wrap;gap:4px 12px} .archive-hero, .archive-entry { padding: 20px; } .archive-timeline { padding-left: 16px; } .archive-entry::before { left: -23px; } }
 </style>

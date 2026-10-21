@@ -9,6 +9,7 @@ import '@/styles/course-topic.css';
 import '@/styles/topic-navigation.css';
 import './bluehub.css';
 import type { TestRolesState } from './types';
+import { departmentPath, departmentLeaderLabel } from './department-path';
 
 const session = useHeritageSession();
 const route = useRoute();
@@ -22,6 +23,7 @@ interface NavLink { name: string; label: string; icon: string }
 const links = computed<NavLink[]>(() => {
   if (session.state.isTeacher) {
     const teacherLinks: NavLink[] = [
+      { name: 'bluehub-profile', label: '个人主页', icon: 'people' },
       { name: 'bluehub-organizations', label: '所有组织', icon: 'graph' },
       { name: 'bluehub-library', label: '传承书房', icon: 'book' },
       { name: 'bluehub-evaluations', label: '评测记录', icon: 'people' },
@@ -29,7 +31,10 @@ const links = computed<NavLink[]>(() => {
     if (session.state.isPlatformAdmin) teacherLinks.push({ name: 'bluehub-admin-roles', label: '角色引导', icon: 'people' });
     return teacherLinks;
   }
-  const memberLinks: NavLink[] = [{ name: 'bluehub-library', label: '传承书房', icon: 'book' }];
+  const memberLinks: NavLink[] = [
+    { name: 'bluehub-profile', label: '个人主页', icon: 'people' },
+    { name: 'bluehub-library', label: '传承书房', icon: 'book' },
+  ];
   if (hasMembership.value) {
     memberLinks.push({ name: 'bluehub-atlas', label: '组织图谱', icon: 'graph' });
     memberLinks.push({ name: 'bluehub-person', label: '个人足迹', icon: 'people' });
@@ -58,7 +63,10 @@ const roleLabel = computed(() => {
   if (session.state.isTeacher) return '指导教师';
   const role = session.viewerRole.value;
   if (role === 'organization_leader') return '组织负责人';
-  if (role === 'department_leader') return '部门负责人';
+  if (role === 'department_leader') {
+    const leadership = session.activeMemberships.value.find(item => item.role === 'department_leader');
+    return departmentLeaderLabel(session.state.departments, leadership?.departmentId ?? null);
+  }
   if (role === 'member') return '成员';
   return session.state.isPlatformAdmin ? '平台管理员' : '未加入组织';
 });
@@ -75,6 +83,8 @@ const testOptions = computed(() => {
     ...orgs.flatMap(org => [
       { key: `leader:${org.id}`, label: `${org.name} · 组织负责人` },
       { key: `member:${org.id}`, label: `${org.name} · 成员` },
+      ...(testState.value?.departments ?? session.state.departments).filter(dept => dept.organizationId === org.id)
+        .map(dept => ({ key: `department:${dept.id}`, label: `${org.name} · ${departmentPath(session.state.departments, dept.id)} · ${departmentLeaderLabel(session.state.departments, dept.id)}` })),
     ]),
     { key: 'clear', label: '恢复真实身份' },
   ];
@@ -102,7 +112,13 @@ async function pickTestRole(key: string) {
     testState.value = await heritageApi.switchTestRole(key);
     await session.loadSession();
     testMenuOpen.value = false;
-    if (key.startsWith('leader:') || key.startsWith('member:')) {
+    if (key.startsWith('department:')) {
+      const department = session.state.departments.find(item => item.id === key.slice('department:'.length));
+      if (department) {
+        session.setCurrentOrganization(department.organizationId);
+        void router.push({ name: 'bluehub-atlas', params: { orgId: department.organizationId }, query: { department: department.id } });
+      }
+    } else if (key.startsWith('leader:') || key.startsWith('member:')) {
       // 测试负责人/成员直接落到对应组织的图谱，方便查看该角色视图。
       void router.push({ name: 'bluehub-atlas', params: { orgId: key.slice(key.indexOf(':') + 1) } });
     } else if (session.state.isTeacher) {
@@ -117,6 +133,12 @@ async function pickTestRole(key: string) {
   } finally {
     testBusy.value = '';
   }
+}
+
+function switchOrganization(organizationId: string) {
+  session.setCurrentOrganization(organizationId);
+  if (active.value === 'bluehub-atlas') void router.push({ name: 'bluehub-atlas', params: { orgId: organizationId } });
+  else if (active.value === 'bluehub-person') void router.push({ name: 'bluehub-person', params: { userId: route.params.userId }, query: { org: organizationId } });
 }
 
 watch(() => route.path, async () => {
@@ -139,7 +161,7 @@ onMounted(() => {
         <span class="bh-semester"><i/>{{ currentSemester() }}</span>
         <label v-if="session.state.memberships.length || session.state.isTeacher" class="bh-org">
           <span class="bh-sr-only">当前组织</span>
-          <select :value="session.state.currentOrganizationId" @change="session.setCurrentOrganization((($event.target) as HTMLSelectElement).value)">
+          <select :value="session.state.currentOrganizationId" @change="switchOrganization((($event.target) as HTMLSelectElement).value)">
             <option v-for="org in session.state.organizations" :key="org.id" :value="org.id">{{ org.name }}</option>
           </select>
         </label>
@@ -151,7 +173,7 @@ onMounted(() => {
           </button>
           <div v-if="testMenuOpen" class="bh-test-layer" @click.self="testMenuOpen = false" @keydown.escape="testMenuOpen = false">
             <div class="bh-test-menu" role="menu" aria-label="测试身份切换">
-              <p class="bh-test-heading">测试身份切换 · 切换为真实角色数据</p>
+              <p class="bh-test-heading">测试身份切换</p>
               <p v-if="testError" class="bh-test-note is-error" role="alert">{{ testError }}</p>
               <p v-else-if="!testState" class="bh-test-note" role="status">正在载入身份列表…</p>
               <button v-for="option in testOptions" :key="option.key" role="menuitemradio" :aria-checked="option.key === testActiveKey"

@@ -84,34 +84,31 @@ test('archived placement preserves its identity and timeline, with version and s
   } finally { db.close(); }
 });
 
-test('bound profiles move with their current appointment, and duplicate target appointments roll back', () => {
+test('archive movement preserves other appointments and independently checks archive versions', () => {
   const { db, structure, archive } = fixture();
   try {
     db.exec("INSERT INTO heritage_archived_people(id,name,organizationId,departmentId,contextLabel,importedBy,batchId,createdAt,linkedUserId) VALUES ('bound','历史同学','student-union',NULL,'活动策划','leader','batch','2024-01-01','member');");
     structure.moveMember('leader','student-union','bound',{kind:'archive',departmentId:'union-3',expectedDepartmentId:null,expectedVersion:1});
-    let active = db.prepare("SELECT * FROM heritage_memberships WHERE userId='member' AND endedAt IS NULL").get() as any;
-    assert.equal(active.departmentId,'union-3');
+    const active = db.prepare("SELECT * FROM heritage_memberships WHERE userId='member' AND endedAt IS NULL").get() as any;
+    assert.equal(active.departmentId,null);
     assert.equal(archive.detail('leader','bound').person.departmentId,'union-3');
-    db.prepare("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,role,startedAt) VALUES ('duplicate','member','student-union','union-4','member','2026-10-01')").run();
-    assert.throws(()=>structure.moveMember('leader','student-union','bound',{kind:'archive',departmentId:'union-4',expectedDepartmentId:'union-3',expectedVersion:2}),/已在目标部门/);
-    assert.equal(archive.detail('leader','bound').person.version,2);
-    assert.equal(archive.detail('leader','bound').person.departmentId,'union-3');
-    assert.equal((db.prepare('SELECT endedAt FROM heritage_memberships WHERE id=?').get(active.id) as any).endedAt,null);
-    const moved = structure.moveMember('leader','student-union',active.id,{kind:'membership',departmentId:null,expectedDepartmentId:'union-3'});
+    assert.throws(()=>structure.moveMember('leader','student-union','bound',{kind:'archive',departmentId:'union-4',expectedDepartmentId:'union-3',expectedVersion:1}),/刷新|变化/);
+    const moved=structure.moveMember('leader','student-union',active.id,{kind:'membership',departmentId:'union-4',expectedDepartmentId:null});
     assert.notEqual(moved.id,active.id);
-    assert.equal(archive.detail('leader','bound').person.departmentId,null);
-    assert.equal(archive.detail('leader','bound').person.version,3);
+    assert.equal(archive.detail('leader','bound').person.departmentId,'union-3');
+    assert.equal(archive.detail('leader','bound').person.version,2);
   } finally { db.close(); }
 });
 
-test('moving a bound live member keeps all current roles at that profile node together', () => {
+test('moving a bound live member preserves every other role at that profile node', () => {
   const { db, structure } = fixture();
   try {
     db.exec("UPDATE heritage_memberships SET departmentId='union-3' WHERE id='member'; INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,role,startedAt) VALUES ('member-lead','member','student-union','union-3','department_leader','2026-10-01'); INSERT INTO heritage_archived_people(id,name,organizationId,departmentId,contextLabel,importedBy,batchId,createdAt,linkedUserId) VALUES ('bound','历史同学','student-union','union-3','技术组','leader','batch','2024-01-01','member');");
     const moved = structure.moveMember('leader','student-union','member',{kind:'membership',departmentId:'union-4',expectedDepartmentId:'union-3'});
     const active = db.prepare("SELECT * FROM heritage_memberships WHERE userId='member' AND endedAt IS NULL").all() as any[];
     assert.equal(active.length,2);
-    assert.ok(active.every(m=>m.departmentId==='union-4'));
+    assert.equal(active.find(m=>m.role==='member').departmentId,'union-4');
+    assert.equal(active.find(m=>m.role==='department_leader').departmentId,'union-3');
     assert.equal((db.prepare('SELECT role FROM heritage_memberships WHERE id=?').get(moved.id) as any).role,'member');
   } finally {db.close();}
 });

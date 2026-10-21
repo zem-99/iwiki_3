@@ -41,8 +41,7 @@ export class HeritageStructure {
     this.access.scope(org, parent);
     if (old) this.access.requireLead(user, org, old.id);
     else this.access.requireLead(user, org, parent);
-    if (!this.access.orgLeader(user, org) && old && parent !== old.parentId)
-      fail(403, "移动部门需要组织总负责人权限");
+    if (old && parent !== old.parentId) this.access.requireLead(user,org,parent);
     let cursor = parent;
     while (cursor) {
       if (cursor === departmentId) fail(400, "不能将部门移入自身或子部门");
@@ -67,7 +66,7 @@ export class HeritageStructure {
   }
   /** Placement changes do not rewrite past appointments, records or evaluations. */
   moveMember(user: string, org: string, memberId: string, value: unknown) {
-    if (!this.access.orgLeader(user, org)) fail(403, "需要本组织总负责人权限");
+    if(!this.access.memberships(user).some(m=>m.organizationId===org && m.role!=='member')) fail(403,'需要对应负责人权限');
     const b = object(value, ["kind", "departmentId", "expectedDepartmentId", "expectedVersion"]);
     const kind = choice(b.kind, ["membership", "archive"]);
     if (b.departmentId === undefined || b.expectedDepartmentId === undefined)
@@ -75,6 +74,7 @@ export class HeritageStructure {
     const target = nullable(b.departmentId);
     const expectedDepartment = nullable(b.expectedDepartmentId);
     this.access.scope(org, target);
+    this.access.requireLead(user,org,target);
     return this.db.transaction(() => {
       const profile = kind === "archive"
         ? this.db.prepare("SELECT * FROM heritage_archived_people WHERE id=? AND organizationId=?").get(memberId, org) as any
@@ -84,14 +84,11 @@ export class HeritageStructure {
         : undefined;
       if (!profile && !membership) fail(409, "成员归属已变化，请刷新后重试");
       const current = profile ?? membership;
-      if (current.departmentId !== expectedDepartment || (profile && profile.version !== version(b.expectedVersion)))
+      this.access.requireLead(user,org,current.departmentId);
+      if (current.departmentId !== expectedDepartment || (b.expectedVersion!==undefined && current.version!==version(b.expectedVersion)) || (profile && b.expectedVersion===undefined))
         fail(409, "成员归属已变化，请刷新后重试");
-      // A bound archive and its current appointment must stay on the same node.
-      const boundProfile = profile ?? this.db.prepare("SELECT * FROM heritage_archived_people WHERE organizationId=? AND linkedUserId=? AND departmentId IS ?")
-        .get(org, membership.userId, membership.departmentId) as any;
-      const appointments: any[] = boundProfile?.linkedUserId
-        ? this.db.prepare("SELECT * FROM heritage_memberships WHERE userId=? AND organizationId=? AND departmentId IS ? AND endedAt IS NULL").all(boundProfile.linkedUserId, org, current.departmentId)
-        : membership ? [membership] : [];
+      // Each selection changes only that appointment or archive association.
+      const appointments: any[] = membership ? [membership] : [];
       for (const appointment of appointments) {
         if (appointment.role === "organization_leader") fail(400, "组织负责人保留在组织级，无需分配部门");
         if (appointment.role === "department_leader" && !target) fail(400, "部门负责人必须属于一个部门");
@@ -114,14 +111,26 @@ export class HeritageStructure {
         if (temporary) this.db.prepare("INSERT INTO heritage_test_role_log(id,userId,target,refTable,refId,original,active,createdAt) VALUES (?,?,?,'heritage_memberships',?,NULL,1,?)")
           .run(id(), appointment.userId, temporary.target, newId, stamp);
       }
-      // Keep bound profiles aligned when moving their live appointment as well.
-      if (membership) {
-        this.db.prepare("UPDATE heritage_archived_people SET departmentId=?,version=version+1 WHERE organizationId=? AND linkedUserId=? AND departmentId IS ?")
-          .run(target, org, membership.userId, membership.departmentId);
-      } else {
-        this.db.prepare("UPDATE heritage_archived_people SET departmentId=?,version=version+1 WHERE id=?").run(target, memberId);
-      }
+      if (profile) this.db.prepare("UPDATE heritage_archived_people SET departmentId=?,version=version+1 WHERE id=?").run(target,memberId);
       return { id: resultId, departmentId: target };
+    })();
+  }
+  removeMember(user:string,org:string,memberId:string,value:unknown) {
+    const b=object(value,['kind','expectedDepartmentId','expectedVersion']);
+    const kind=choice(b.kind,['membership','archive']);
+    if(b.expectedDepartmentId===undefined) fail(400,'需要当前部门，请刷新');
+    const dep=nullable(b.expectedDepartmentId);
+    this.access.scope(org,dep);
+    this.access.requireLead(user,org,dep);
+    return this.db.transaction(()=>{
+      const table=kind==='membership'?'heritage_memberships':'heritage_archived_people';
+      const row=this.db.prepare(`SELECT * FROM ${table} WHERE id=? AND organizationId=? AND endedAt IS NULL`).get(memberId,org) as any;
+      if(!row) fail(409,'成员任职已变化，请刷新');
+      this.access.requireLead(user,org,row.departmentId);
+      if(row.departmentId!==dep || (b.expectedVersion!==undefined && row.version!==version(b.expectedVersion))) fail(409,'成员归属已变化，请刷新');
+      if(kind==='archive' && b.expectedVersion===undefined) fail(400,'需要有效版本，请刷新');
+      this.db.prepare(`UPDATE ${table} SET endedAt=?,version=version+1 WHERE id=?`).run(now(),memberId);
+      return {id:memberId,removed:true};
     })();
   }
   remove(user: string, departmentId: string, expected: number) {

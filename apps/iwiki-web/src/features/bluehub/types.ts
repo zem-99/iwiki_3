@@ -32,6 +32,8 @@ export interface Membership {
 }
 
 export interface Application {
+  kind?: 'join' | 'leave';
+  membershipId?: string | null;
   applicantName: string;
   id: string;
   userId: string;
@@ -54,6 +56,7 @@ export interface Attachment {
 }
 
 export interface WorkRecord {
+  canDelete?: boolean;
   tags: string[];
   id: string;
   userId: string;
@@ -112,6 +115,7 @@ export interface EvaluationView extends Evaluation {
 }
 
 export interface BootstrapPayload {
+  realName?: string;
   user: { id: string; name: string };
   permissions: { isTeacher: boolean; isPlatformAdmin: boolean; testAccount?: boolean };
   organizations: Organization[];
@@ -125,18 +129,41 @@ export interface BootstrapPayload {
 export interface TestRolesState {
   current: string;
   organizations: Pick<Organization, 'id' | 'name'>[];
+  departments?: Department[];
 }
 
 export interface OrganizationMember extends Membership {
+  canManage?: boolean;
   name: string;
   canViewTimeline: boolean;
 }
 
 export interface OrganizationDetail {
+  academicYear?: number;
   rosterCount?: number;
   organization: Organization;
   departments: Department[];
   members: OrganizationMember[];
+}
+
+export interface PersonalProfile {
+  realName: string;
+  memberships: Membership[];
+  applications: Application[];
+}
+
+export interface RecordHistoryEntry {
+  id: string;
+  recordId: string;
+  editorId: string;
+  editorName: string;
+  editedAt: string;
+  version: number;
+  title: string;
+  content: string;
+  reflection: string;
+  tags: string[];
+  visibility: Visibility;
 }
 
 export interface ArchivedPerson {

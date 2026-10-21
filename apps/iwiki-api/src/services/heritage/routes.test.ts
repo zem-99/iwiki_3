@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import express from "express";
+import { HeritageAccess } from "./access.js";
 const directory = realpathSync(mkdtempSync(join(tmpdir(), "heritage-http-")));
 process.env.IWIKI_DATA_DIR = directory;
 const { db, initSchema } = await import("../../db/init.js");
@@ -22,6 +23,7 @@ const { createSession } = await import("../session.js");
 const { isPlatformAdmin } = await import("../platform-admin.js");
 const routes = await import("../../routes/heritage.js").catch(() => null);
 const tokens: Record<string, string> = {};
+const personRef=(id:string)=>new HeritageAccess(db).personRef(id);
 for (const id of [
   "admin",
   "leader",
@@ -114,12 +116,12 @@ test("real sessions, scoped approvals, document privacy and durable organization
       (o: any) => o.name === "图灵科竞协会",
     ).id;
     await json("/admin/grants", "admin", "POST", {
-      userId: "leader",
+      userId: personRef("leader"),
       role: "organization_leader",
       organizationId: org,
     });
     await json("/admin/grants", "admin", "POST", {
-      userId: "teacher",
+      userId: personRef("teacher"),
       role: "teacher",
     });
     const dep = await json("/departments", "leader", "POST", {
@@ -142,6 +144,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
         organizationId,
         departmentId,
         role,
+        applicantName:`实名${user}`,
       });
     const approve = (id: string, user = "leader") =>
       json(`/applications/${id}/decision`, user, "POST", {
@@ -445,12 +448,12 @@ test("real sessions, scoped approvals, document privacy and durable organization
           200,
         );
         assert.equal(
-          (await call(`/members/member/timeline?organizationId=${org}`, "peer"))
+          (await call(`/members/${personRef("member")}/timeline?organizationId=${org}`, "peer"))
             .status,
           403,
         );
         const timeline = await json(
-          `/members/member/timeline?organizationId=${org}`,
+          `/members/${personRef("member")}/timeline?organizationId=${org}`,
           "dept",
         );
         assert.equal(timeline.length, 2);
@@ -461,7 +464,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
         );
         assert.equal(
           (await json(`/organizations/${org}`, "peer")).members.find(
-            (m: any) => m.userId === "member",
+            (m: any) => m.userId === personRef("member"),
           ).canViewTimeline,
           false,
         );
@@ -487,12 +490,12 @@ test("real sessions, scoped approvals, document privacy and durable organization
           403,
         );
         assert.equal(
-          (await call(`/records?organizationId=${org}&userId=member`, "peer"))
+          (await call(`/records?organizationId=${org}&userId=${personRef("member")}`, "peer"))
             .status,
           403,
         );
         const limited = await json(
-          `/records?organizationId=${org}&userId=member`,
+          `/records?organizationId=${org}&userId=${personRef("member")}`,
           "dept",
         );
         assert.ok(!limited.some((r: any) => r.id === otherRecord.id));
@@ -570,7 +573,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
         await approve(application.id);
         const summary = (
           await json(`/organizations/${org}`, "leader")
-        ).members.find((m: any) => m.userId === "outsider");
+        ).members.find((m: any) => m.userId === personRef("outsider"));
         assert.equal(summary.name, "张同学");
         const tagged = await json("/records", "member", "POST", {
           membershipId: appointment.id,
@@ -618,7 +621,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
               departmentId: sibling.id,
               role: "member",
               applicantName: "",
-              userId: "leader",
+              userId: personRef("leader"),
             })
           ).status,
           400,
@@ -671,7 +674,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
           expectedVersion: 1,
         });
         await json("/admin/grants", "admin", "POST", {
-          userId: "teacher",
+          userId: personRef("teacher"),
           role: "teacher",
           enabled: false,
         });
@@ -717,7 +720,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
         assert.equal(
           (
             await call(`/records/${orgRecord.id}`, "member", "PUT", {
-              userId: "leader",
+              userId: personRef("leader"),
               title: "x",
               content: "",
               reflection: "",
@@ -836,7 +839,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
         );
         assert.equal(renamedOrg.description, "真实组织说明");
         await json("/admin/grants", "admin", "POST", {
-          userId: "leader",
+          userId: personRef("leader"),
           role: "organization_leader",
           organizationId: org,
           enabled: false,
@@ -852,7 +855,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
           403,
         );
         await json("/admin/grants", "admin", "POST", {
-          userId: "leader",
+          userId: personRef("leader"),
           role: "organization_leader",
           organizationId: org,
         });
@@ -871,7 +874,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
       assert.ok((db.prepare("SELECT endedAt FROM heritage_memberships WHERE id='placement-http'").get() as any).endedAt);
       assert.equal((await call(path,'leader','PUT',body)).status,409);
       const roster = await json(`/organizations/${org}`,'leader');
-      assert.ok(roster.members.some((m:any)=>m.userId==='placement-http' && m.departmentId===dep.id));
+      assert.ok(roster.members.some((m:any)=>m.userId===personRef('placement-http') && m.departmentId===dep.id));
     });
     await t.test("restart preserves documents and grants", async () => {
       const Database = (await import("better-sqlite3")).default;
@@ -940,12 +943,12 @@ test("auth failures are no-store, granting a missing user is 404", async () => {
       role: "teacher",
     });
     assert.equal(ghost.status, 404);
-    assert.equal((await ghost.json()).error, "用户不存在");
+    assert.equal((await ghost.json()).error, "人物引用不存在");
     // 已存在用户的正常授权不受影响。
     assert.equal(
       (
         await call("/admin/grants", "admin", "POST", {
-          userId: "peer",
+          userId: personRef("peer"),
           role: "teacher",
         })
       ).status,
@@ -984,17 +987,21 @@ test('historical archive HTTP requires real sessions and scoped access without c
     assert.equal((await call('/archives/archived-http-person','outsider')).status,404);
     assert.equal((await call('/archives?organizationId=student-union&unknown=x','admin')).status,400);
     assert.equal(db.prepare("SELECT 1 FROM users WHERE id='archived-http-person'").get(),undefined);
-    assert.equal((await call('/archives/archived-http-person/accounts?q=me','outsider')).status,403);
+    assert.equal((await call('/archives/archived-http-person/accounts?q=me','outsider')).status,200);
     const candidates=await call('/archives/archived-http-person/accounts?q=member','admin');
     assert.equal(candidates.status,200);
-    assert.ok((await candidates.json()).some((u:any)=>u.id==='member'));
+    assert.deepEqual(await candidates.json(),[]);
     assert.equal((await call('/archives/archived-http-person/binding','outsider','POST',{userId:'member',expectedVersion:1})).status,403);
-    const linked=await call('/archives/archived-http-person/binding','admin','POST',{userId:'member',expectedVersion:1});
+    assert.equal((await call('/archives/archived-http-person/binding','admin','POST',{userId:'member',expectedVersion:1})).status,403);
+    // Existing reviewed appointment confirms the real name before owner-side claim.
+    db.prepare("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,role,startedAt) VALUES ('reviewed-archive-member','member','student-union','union-3','历史同学','member','2026-10-01')").run();
+    db.prepare("INSERT INTO heritage_profiles(userId,realName) VALUES ('member','历史同学') ON CONFLICT(userId) DO UPDATE SET realName=excluded.realName").run();
+    const linked=await call('/archives/archived-http-person/binding','member','POST',{expectedVersion:1});
     assert.equal(linked.status,200);
     assert.equal(linked.headers.get('cache-control'),'private, no-store');
-    assert.equal((await linked.json()).linkedUserId,'member');
+    assert.equal((await linked.json()).linkedUserId,undefined);
     assert.equal((await call('/archives/archived-http-person','member')).status,200);
-    assert.equal((await call('/archives/archived-http-person/binding','admin','POST',{userId:'outsider',expectedVersion:1})).status,409);
+    assert.equal((await call('/archives/archived-http-person/binding','admin','POST',{userId:'outsider',expectedVersion:1})).status,403);
 
   } finally {
     server.closeAllConnections();
@@ -1118,7 +1125,7 @@ test('archived person evaluation: teachers rate, upsert is idempotent, viewers r
     const againBody=await again.json();
     assert.equal(againBody.mine.rating,'称职'); // 同一教师重复评价即覆盖
     assert.equal(againBody.evaluations.length,1);
-    assert.equal(againBody.evaluations[0].teacherName,'teacher');
+    assert.equal(againBody.evaluations[0].teacherName,'未填写实名');
     const viewer=await call('/archives/archived-http-person/evaluation','member');
     assert.equal((await viewer.json()).evaluations[0].rating,'称职'); // 可读时间轴者可见结果
     const rows=db.prepare('SELECT rating FROM heritage_archived_evaluations WHERE personId=?').all('archived-http-person') as any[];
