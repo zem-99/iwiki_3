@@ -113,8 +113,8 @@ try {
   const opId = (await body(op)).id;
 
   // 4. 申请 → 审批 → 任职入图。
-  const appChen = await call('/applications', 'chen', 'POST', { organizationId: 'blue-hub', departmentId: techId, role: 'member', applicantName: '陈同学' });
-  const appZhou = await call('/applications', 'zhou', 'POST', { organizationId: 'blue-hub', departmentId: opId, role: 'member', applicantName: '周同学' });
+  const appChen = await call('/applications', 'chen', 'POST', { organizationId: 'blue-hub', departmentId: techId, role: 'member', applicantName: '陈同学', admissionYear: 2025 });
+  const appZhou = await call('/applications', 'zhou', 'POST', { organizationId: 'blue-hub', departmentId: opId, role: 'member', applicantName: '周同学', admissionYear: 2024 });
   step('两名成员提交申请', appChen.status === 201 && appZhou.status === 201);
   const inbox = await body(await call('/applications?organizationId=blue-hub', 'leader-li'));
   step('负责人审批台看到两条待审', Array.isArray(inbox) && inbox.length === 2, `实际 ${Array.isArray(inbox) ? inbox.length : '非数组'}`);

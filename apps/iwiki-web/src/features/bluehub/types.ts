@@ -21,6 +21,7 @@ export interface Department {
 }
 
 export interface Membership {
+  admissionYear?: number | null;
   displayName: string;
   positionTitle?: string;
   version?: number;
@@ -34,6 +35,7 @@ export interface Membership {
 }
 
 export interface Application {
+  admissionYear?: number | null;
   kind?: 'join' | 'leave';
   membershipId?: string | null;
   applicantName: string;
@@ -92,6 +94,7 @@ export interface MemberRevocationPreview {
 }
 
 export interface ArchivedPersonInput {
+  admissionYear?: number | null;
   organizationId: string;
   departmentId: string | null;
   name: string;
@@ -160,6 +163,7 @@ export interface EvaluationView extends Evaluation {
 }
 
 export interface BootstrapPayload {
+  admissionYear?: number | null;
   realName?: string;
   user: { id: string; name: string };
   permissions: { isTeacher: boolean; isPlatformAdmin: boolean; testAccount?: boolean };
@@ -185,6 +189,9 @@ export interface OrganizationMember extends Membership {
 }
 
 export interface OrganizationDetail {
+  structureAcademicYear?: number;
+  structureCanManage?: boolean;
+  structureYears?: number[];
   academicYear?: number;
   rosterCount?: number;
   organization: Organization;
@@ -193,6 +200,7 @@ export interface OrganizationDetail {
 }
 
 export interface PersonalProfile {
+  admissionYear?: number | null;
   realName: string;
   memberships: Membership[];
   applications: Application[];
@@ -213,6 +221,7 @@ export interface RecordHistoryEntry {
 }
 
 export interface ArchivedPerson {
+  admissionYear?: number | null;
   personKey?: string;
   canRevokeAccess?: boolean;
   academicYears?: number[];

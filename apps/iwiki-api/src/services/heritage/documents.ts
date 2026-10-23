@@ -1,5 +1,6 @@
 import { HeritageAccess } from "./access.js";
 import { HeritageArchive } from "./archive.js";
+import { currentAcademicYear } from "./year-structures.js";
 import { sourceChronology, compareSourceChronology } from "./chronology.js";
 import {
   choice,
@@ -57,25 +58,25 @@ export class HeritageDocuments {
     const dep=query.departmentId===undefined?null:text(query.departmentId);
     if(org) this.access.organization(org);
     if(dep){const department=this.access.department(dep);if(org && department.organizationId!==org) fail(400,'部门不属于所选组织');}
-    let year:number|null=null;
-    if(query.academicYear!==undefined){if(typeof query.academicYear!=='string' || !/^\d{4}$/.test(query.academicYear) || Number(query.academicYear)<1900 || Number(query.academicYear)>=9999) fail(400,'学年无效');year=Number(query.academicYear);}
+    const year=this.access.academicYear(query.academicYear);
+    const inScope=(row:{organizationId:string;departmentId:string|null})=>!dep || this.access.descendant(row.organizationId,dep,row.departmentId,year??currentAcademicYear());
     const activityRows=(this.db.prepare('SELECT * FROM heritage_activities WHERE (? IS NULL OR organizationId=?) ORDER BY date DESC,id').all(org,org) as any[])
-      .filter(a=>this.access.canActivity(user,a) && (!dep || this.access.descendant(a.organizationId,dep,a.departmentId)))
+      .filter(a=>this.access.canActivity(user,a) && inScope(a))
       .map(a=>({id:`activity:${a.id}`,sourceType:'activity' as const,activityId:a.id,archiveDocId:null,title:a.title,organizationId:a.organizationId,departmentId:a.departmentId,...sourceChronology({activityDate:a.date})}));
     const archive=new HeritageArchive(this.access);
     const archiveRows:any[]=[];
     // Read through the existing document query so its visibility remains authoritative.
     for(let start=0;;start+=100){
-      const batch=archive.libraryDocuments(user,{...(org?{organizationId:org}:{}),...(dep?{departmentId:dep}:{}),limit:'100',offset:String(start)});
+      const batch=archive.libraryDocuments(user,{...(org?{organizationId:org}:{}),limit:'100',offset:String(start)});
       archiveRows.push(...batch);
       if(batch.length<100) break;
     }
     const seen=new Set<string>();
-    const historical=archiveRows.filter(doc=>{const key=doc.sha256||doc.id;if(seen.has(key))return false;seen.add(key);return true;})
+    const historical=archiveRows.filter(inScope).filter(doc=>{const key=doc.sha256||doc.id;if(seen.has(key))return false;seen.add(key);return true;})
       .map(doc=>({id:`archive:${doc.sha256||doc.id}`,sourceType:'archive' as const,activityId:null,archiveDocId:doc.id,title:doc.title,organizationId:doc.organizationId,departmentId:doc.departmentId,
         sourceDate:doc.sourceDate,sourceDateLabel:doc.sourceDateLabel,sourceAcademicYear:doc.sourceAcademicYear,sourceCalendarYear:doc.sourceCalendarYear,sourceTimePrecision:doc.sourceTimePrecision,sourceTimeSource:doc.sourceTimeSource}));
     const sourceGroups=new Map<string,{source:{file:string;sha256:string};entries:ReturnType<HeritageArchive['activitySourceEntries']>}>();
-    for(const entry of archive.activitySourceEntries(user,org,dep)) for(const source of entry.sources){
+    for(const entry of archive.activitySourceEntries(user,org,null).filter(inScope)) for(const source of entry.sources){
       const key=source.sha256 || entry.entryId;
       if(seen.has(key)) continue;
       if(!sourceGroups.has(key)) sourceGroups.set(key,{source,entries:[]});
@@ -105,7 +106,8 @@ export class HeritageDocuments {
     if (activityId && !old) fail(404, "活动不存在");
     const org = old ? old.organizationId : text(b.organizationId),
       dep = old ? old.departmentId : nullable(b.departmentId);
-    this.access.scope(org, dep);
+    if(old) this.access.scope(org,dep);
+    else this.access.scopeCurrent(org,dep);
     this.access.requireLead(user, org, dep);
     const title = text(b.title),
       content = text(b.content, 100000, true),

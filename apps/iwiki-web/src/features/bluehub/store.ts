@@ -18,6 +18,7 @@ interface HeritageSessionState {
   error: string;
   user: { id: string; name: string };
   realName: string;
+  admissionYear: number | null;
   isTeacher: boolean;
   isPlatformAdmin: boolean;
   /** 测试账号：右上角头像出现「测试身份切换」菜单。 */
@@ -37,6 +38,7 @@ const state = reactive<HeritageSessionState>({
   error: '',
   user: { id: '', name: '' },
   realName: '',
+  admissionYear: null as number | null,
   isTeacher: false,
   isPlatformAdmin: false,
   testAccount: false,
@@ -51,6 +53,7 @@ const state = reactive<HeritageSessionState>({
 function applyBootstrap(payload: BootstrapPayload) {
   state.user = payload.user;
   state.realName = payload.realName ?? payload.memberships.find(item => item.displayName)?.displayName ?? '';
+  state.admissionYear = payload.admissionYear ?? null;
   state.isTeacher = payload.permissions.isTeacher;
   state.isPlatformAdmin = payload.permissions.isPlatformAdmin;
   state.testAccount = payload.permissions.testAccount === true;

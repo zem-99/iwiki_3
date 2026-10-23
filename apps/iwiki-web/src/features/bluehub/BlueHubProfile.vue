@@ -15,7 +15,7 @@ const loading = ref(false);
 const error = ref('');
 const notice = ref('');
 const actionBusy = ref('');
-const nameForm = reactive({ name: '', editing: false, busy: false });
+const nameForm = reactive({ admissionYear: '' as number | '', name: '', editing: false, busy: false });
 const leaving = ref<Membership>();
 const leaveDialog = ref<HTMLDialogElement>();
 let generation = 0;
@@ -26,6 +26,8 @@ const historical = computed(() => memberships.value.filter(item => item.endedAt)
 const applications = computed(() => profile.value?.applications ?? session.state.applications);
 const displayName = computed(() => profile.value?.realName || session.state.realName || '请填写真实姓名');
 const hasManagement = computed(() => session.state.isPlatformAdmin || session.state.memberships.filter(item => !item.endedAt).some(item => item.role !== 'member'));
+const admissionYears = computed(() => [...new Set([...Array.from({length:10},(_,i)=>new Date().getFullYear()-i),...(profile.value?.admissionYear?[profile.value.admissionYear]:[])])].sort((a,b)=>b-a));
+const missingCohort = (item: Application) => item.kind!=='leave' && (!Number.isInteger(item.admissionYear) || Number(item.admissionYear)<1900 || Number(item.admissionYear)>2200);
 const statusLabels = {pending:'待审批',approved:'已通过',rejected:'未通过'};
 
 function position(item: Pick<Membership, 'role' | 'departmentId'> & { positionTitle?: string }) {
@@ -43,7 +45,7 @@ async function load() {
     if (current !== generation) return;
     const [mine, approvals] = await Promise.all([heritageApi.profile(),heritageApi.listApplications()]);
     if (current !== generation) return;
-    profile.value = mine; pending.value = approvals; nameForm.name = mine.realName;
+    profile.value = mine; pending.value = approvals; nameForm.name = mine.realName; nameForm.admissionYear = mine.admissionYear ?? "";
   } catch (cause) { if(current===generation) error.value = cause instanceof Error ? cause.message : '个人信息载入失败，请重试。'; }
   finally { if(current===generation) loading.value = false; }
 }
@@ -54,9 +56,9 @@ async function saveName() {
   const current = generation;
   nameForm.busy=true; error.value='';notice.value='';
   try {
-    const saved = await heritageApi.saveProfile(name);
+    const saved = await heritageApi.saveProfile(name,nameForm.admissionYear===''?null:Number(nameForm.admissionYear));
     if(current!==generation) return;
-    profile.value=saved; session.state.realName=saved.realName;nameForm.editing=false;
+    profile.value=saved; session.state.realName=saved.realName;session.state.admissionYear=saved.admissionYear??null;nameForm.editing=false;
     notice.value='个人信息已保存。';
   } catch(cause) {if(current===generation)error.value=cause instanceof Error?cause.message:'保存失败，请重试。';}
   finally {nameForm.busy=false;}
@@ -102,10 +104,10 @@ onBeforeUnmount(()=>{generation++;leaveDialog.value?.close();});
       <section class="bh-card profile-identity" aria-label="个人信息">
         <span class="profile-avatar" :style="{background:nameColor(displayName)}">{{profile?.realName?.slice(-2) || '我'}}</span>
         <div class="profile-identity-main"><h2>{{displayName}}</h2><p>{{session.state.isTeacher?'指导教师 · ':''}}{{active.length}} 份当前任职</p>
-          <p class="profile-account">我的登录账号：{{session.state.user.name}}</p>
+          <p>入学年级：{{profile?.admissionYear?`${profile.admissionYear}级`:'未填写'}}</p><p class="profile-account">我的登录账号：{{session.state.user.name}}</p>
         </div>
         <button v-if="!nameForm.editing" class="bh-button is-soft" @click="nameForm.editing=true">编辑个人信息</button>
-        <form v-else class="profile-name-form" @submit.prevent="saveName"><label class="bh-field">真实姓名<input v-model="nameForm.name" class="bh-input" required maxlength="50" autocomplete="name" :disabled="nameForm.busy"></label><div><button type="button" class="bh-button" :disabled="nameForm.busy" @click="nameForm.editing=false">取消</button><button class="bh-button is-primary" :disabled="nameForm.busy">保存姓名</button></div></form>
+        <form v-else class="profile-name-form" @submit.prevent="saveName"><label class="bh-field">真实姓名<input v-model="nameForm.name" class="bh-input" required maxlength="50" autocomplete="name" :disabled="nameForm.busy"></label><label class="bh-field">入学年级<select v-model="nameForm.admissionYear" class="bh-input" aria-label="入学年级" :disabled="nameForm.busy"><option value="">未填写</option><option v-for="year in admissionYears" :key="year" :value="year">{{year}}级</option></select><small>入学年份，与任职学年分别记录。</small></label><div><button type="button" class="bh-button" :disabled="nameForm.busy" @click="nameForm.editing=false">取消</button><button class="bh-button is-primary" :disabled="nameForm.busy">保存个人信息</button></div></form>
       </section>
 
       <template v-if="view==='home'">
@@ -123,8 +125,8 @@ onBeforeUnmount(()=>{generation++;leaveDialog.value?.close();});
       <template v-else>
         <RouterLink class="profile-back" :to="{name:'bluehub-profile'}">← 返回个人主页</RouterLink>
         <section v-if="view==='leave'" class="profile-section"><h2>申请退出任职</h2><p>退出需要负责人审批，通过后取消这份任职对应的权限，保留历史记录。</p><div v-if="!active.length" class="bh-empty">暂无可以退出的当前任职。</div><article v-for="item in active" :key="item.id" class="bh-card profile-request"><div><h3>{{scopeLabel(item)}}</h3><p>{{position(item)}} · {{formatDate(item.startedAt)}} 加入</p></div><button class="bh-button" :data-leave-membership="item.id" :disabled="Boolean(actionBusy)||applications.some(a=>a.kind==='leave'&&a.membershipId===item.id&&a.status==='pending')" @click="askLeave(item)">{{applications.some(a=>a.kind==='leave'&&a.membershipId===item.id&&a.status==='pending')?'退出审批中':'申请退出'}}</button></article></section>
-        <section v-else-if="view==='review'" class="profile-section"><h2>待我审批 <small>{{pending.length}}</small></h2><div v-if="!pending.length" class="bh-empty">暂无需要你审批的申请。</div><article v-for="item in pending" :key="item.id" class="bh-card profile-request"><div><h3>{{item.applicantName || item.name || '未填写姓名'}}</h3><p>{{item.kind==='leave'?'申请退出':'申请加入 / 任职'}} · {{scopeLabel(item)}}</p><p>{{position(item)}} · {{formatDate(item.createdAt)}}</p></div><div class="profile-request-actions"><button class="bh-button" :disabled="Boolean(actionBusy)" @click="decide(item,'rejected')">拒绝</button><button class="bh-button is-primary" :disabled="Boolean(actionBusy)" @click="decide(item,'approved')">通过</button></div></article></section>
-        <section v-else class="profile-section"><h2>我的申请</h2><div v-if="!applications.length" class="bh-empty">暂无申请记录。</div><article v-for="item in applications" :key="item.id" class="bh-card profile-request"><div><h3>{{scopeLabel(item)}}</h3><p>{{item.kind==='leave'?'退出':'加入 / 任职'}} · {{position(item)}} · {{formatDate(item.createdAt)}}</p></div><span class="bh-tag" :data-status="item.status">{{statusLabels[item.status]}}</span></article></section>
+        <section v-else-if="view==='review'" class="profile-section"><h2>待我审批 <small>{{pending.length}}</small></h2><div v-if="!pending.length" class="bh-empty">暂无需要你审批的申请。</div><article v-for="item in pending" :key="item.id" class="bh-card profile-request"><div><h3>{{item.applicantName || item.name || '未填写姓名'}}</h3><p>{{item.kind==='leave'?'申请退出':'申请加入 / 任职'}} · {{scopeLabel(item)}}</p><p>{{position(item)}} · {{item.admissionYear?`${item.admissionYear}级`:'未填写入学年级'}} · {{formatDate(item.createdAt)}}</p><p v-if="missingCohort(item)">此旧申请缺少入学年级，请拒绝后由申请人填写入学年级重新申请。</p></div><div class="profile-request-actions"><button class="bh-button" :disabled="Boolean(actionBusy)" @click="decide(item,'rejected')">拒绝</button><button class="bh-button is-primary" :disabled="Boolean(actionBusy)||missingCohort(item)" @click="decide(item,'approved')">通过</button></div></article></section>
+        <section v-else class="profile-section"><h2>我的申请</h2><div v-if="!applications.length" class="bh-empty">暂无申请记录。</div><article v-for="item in applications" :key="item.id" class="bh-card profile-request"><div><h3>{{scopeLabel(item)}}</h3><p>{{item.kind==='leave'?'退出':'加入 / 任职'}} · {{position(item)}} · {{formatDate(item.createdAt)}}</p><p v-if="item.status==='pending'&&missingCohort(item)">此旧申请缺少入学年级，请负责人拒绝后填写入学年级重新申请。</p><RouterLink v-if="item.status==='rejected'&&missingCohort(item)" class="bh-button is-soft" :to="{name:'bluehub-join',query:{org:item.organizationId,role:item.role}}">填写入学年级并重新申请</RouterLink></div><span class="bh-tag" :data-status="item.status">{{statusLabels[item.status]}}</span></article></section>
       </template>
     </template>
     <Teleport v-if="leaving" to="body"><dialog ref="leaveDialog" class="profile-confirm" aria-modal="true" aria-labelledby="leave-title" @cancel.prevent="cancelLeave"><h2 id="leave-title">确认申请退出？</h2><p>{{scopeLabel(leaving)}} · {{position(leaving)}}</p><p>审批通过后，这份任职及其负责人权限将被取消。其他任职和历史工作记录会保留。</p><p v-if="error" class="bh-error" role="alert">{{error}}</p><footer><button class="bh-button" :disabled="Boolean(actionBusy)" @click="cancelLeave">取消</button><button class="bh-button is-primary" :disabled="Boolean(actionBusy)" @click="requestLeave">确认申请退出</button></footer></dialog></Teleport>

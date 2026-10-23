@@ -1,5 +1,6 @@
+import { currentAcademicYear } from "./year-structures.js";
 import { HeritageAccess } from "./access.js";
-import { choice, fail, id, now, nullable, object, text, version } from "./contracts.js";
+import { admissionYear, choice, fail, id, now, nullable, object, text, version } from "./contracts.js";
 export class HeritageStructure {
   constructor(private access: HeritageAccess) {}
   get db() {
@@ -23,57 +24,50 @@ export class HeritageStructure {
     return this.access.organization(org);
   }
   save(user: string, value: unknown, departmentId?: string) {
-    const b = object(
-      value,
-      departmentId
-        ? ["name", "parentId", "expectedVersion"]
-        : ["name", "parentId", "organizationId"],
-    );
-    const old = departmentId ? this.access.department(departmentId) : null;
-    const org = old ? old.organizationId : text(b.organizationId);
-    // 更新时省略 parentId 表示“层级不变”；显式传 null 才是移到根级。
-    // 否则一次普通改名会被解释成移到根级：部门负责人被 403 挡住、总负责人则静默破坏层级。
-    const parent =
-      departmentId && b.parentId === undefined
-        ? old!.parentId
-        : nullable(b.parentId);
-    const name = old && b.name === undefined ? old.name : text(b.name);
-    this.access.scope(org, parent);
-    if (old) this.access.requireLead(user, org, old.id);
-    else this.access.requireLead(user, org, parent);
-    if (old && parent !== old.parentId) this.access.requireLead(user,org,parent);
-    let cursor = parent;
-    while (cursor) {
-      if (cursor === departmentId) fail(400, "不能将部门移入自身或子部门");
-      cursor = this.access.department(cursor).parentId;
-    }
-    if (old) {
-      const result = this.db
-        .prepare(
-          "UPDATE heritage_departments SET name=?,parentId=?,version=version+1 WHERE id=? AND version=?",
-        )
-        .run(name, parent, old.id, version(b.expectedVersion));
-      if (!result.changes) fail(409, "部门已更新，请刷新");
-      return this.access.department(old.id);
-    }
-    const newId = id();
-    this.db
-      .prepare(
-        "INSERT INTO heritage_departments(id,organizationId,parentId,name) VALUES (?,?,?,?)",
-      )
-      .run(newId, org, parent, name);
-    return this.access.department(newId);
+    const b=object(value,departmentId?['name','parentId','expectedVersion','academicYear']:['name','parentId','organizationId','academicYear']);
+    const registry=departmentId?this.access.department(departmentId):null;
+    const org=registry?registry.organizationId:text(b.organizationId);
+    this.access.organization(org);
+    const year=this.access.academicYear(b.academicYear)??currentAcademicYear();
+    if(year!==currentAcademicYear() && !this.access.orgLeader(user,org)) fail(403,'编辑往届架构需要组织总负责人权限');
+    return this.db.transaction(()=>{
+      const snapshot=this.access.structures.read(org,year);
+      const old=departmentId?snapshot.nodes.find(d=>d.id===departmentId):undefined;
+      if(departmentId && !old) fail(404,'所选学年不存在此部门');
+      const parent=old && b.parentId===undefined?old.parentId:nullable(b.parentId);
+      const name=old && b.name===undefined?old.name:text(b.name);
+      if(parent && !snapshot.nodes.some(d=>d.id===parent)) fail(400,'上级部门在所选学年不存在');
+      if(year===currentAcademicYear()) {
+        this.access.requireLead(user,org,old?.id??parent);
+        if(old && parent!==old.parentId) this.access.requireLead(user,org,parent);
+      }
+      let cursor=parent;
+      const visited=new Set<string>();
+      while(cursor) {
+        if(cursor===departmentId || visited.has(cursor)) fail(400,'不能将部门移入自身或子部门');
+        visited.add(cursor);cursor=snapshot.nodes.find(d=>d.id===cursor)?.parentId??null;
+      }
+      if(old && old.version!==version(b.expectedVersion)) fail(409,'部门已更新，请刷新');
+      const node={id:old?.id??id(),organizationId:org,parentId:parent,name,version:old?old.version+1:1};
+      const nodes=old?snapshot.nodes.map(d=>d.id===old.id?node:d):[...snapshot.nodes,node];
+      // Keep the stable registry for historical record references. Only the current
+      // year's edits update its compatibility projection; historical trees stay isolated.
+      if(!old) this.db.prepare('INSERT INTO heritage_departments(id,organizationId,parentId,name,version) VALUES (?,?,?,?,?)').run(node.id,org,parent,name,node.version);
+      else if(year===currentAcademicYear()) this.db.prepare('UPDATE heritage_departments SET name=?,parentId=?,version=? WHERE id=?').run(name,parent,node.version,node.id);
+      this.access.structures.write(org,year,nodes,snapshot.version);
+      return node;
+    })();
   }
   /** Placement changes do not rewrite past appointments, records or evaluations. */
   moveMember(user: string, org: string, memberId: string, value: unknown) {
     if(!this.access.memberships(user).some(m=>m.organizationId===org && m.role!=='member')) fail(403,'需要对应负责人权限');
-    const b = object(value, ["kind", "departmentId", "expectedDepartmentId", "expectedVersion"]);
+    const b = object(value, ["kind", "departmentId", "expectedDepartmentId", "expectedVersion", "admissionYear"]);
     const kind = choice(b.kind, ["membership", "archive"]);
     if (b.departmentId === undefined || b.expectedDepartmentId === undefined)
       fail(400, "需要目标部门和当前部门，请刷新后重试");
     const target = nullable(b.departmentId);
     const expectedDepartment = nullable(b.expectedDepartmentId);
-    this.access.scope(org, target);
+    this.access.scopeCurrent(org, target);
     this.access.requireLead(user,org,target);
     return this.db.transaction(() => {
       const profile = kind === "archive"
@@ -84,6 +78,7 @@ export class HeritageStructure {
         : undefined;
       if (!profile && !membership) fail(409, "成员归属已变化，请刷新后重试");
       const current = profile ?? membership;
+      const cohort=b.admissionYear===undefined?current.admissionYear??null:b.admissionYear===null?null:admissionYear(b.admissionYear);
       this.access.requireLead(user,org,current.departmentId);
       if (current.departmentId !== expectedDepartment || (b.expectedVersion!==undefined && current.version!==version(b.expectedVersion)) || (profile && b.expectedVersion===undefined))
         fail(409, "成员归属已变化，请刷新后重试");
@@ -96,14 +91,17 @@ export class HeritageStructure {
           .get(appointment.userId, org, target, appointment.role, appointment.id))
           fail(409, "该成员已在目标部门任职，请先核对成员归属");
       }
-      if (target === current.departmentId) return { id: memberId, departmentId: target };
+      if (target === current.departmentId) {
+        if(cohort!==current.admissionYear) this.db.prepare(`UPDATE ${profile?'heritage_archived_people':'heritage_memberships'} SET admissionYear=?,version=version+1 WHERE id=? AND version=?`).run(cohort,memberId,current.version);
+        return { id: memberId, departmentId: target, admissionYear:cohort };
+      }
       const stamp = now();
       let resultId = memberId;
       for (const appointment of appointments) {
         this.db.prepare("UPDATE heritage_memberships SET endedAt=?,version=version+1 WHERE id=? AND endedAt IS NULL").run(stamp, appointment.id);
         const newId = id();
-        this.db.prepare("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,role,startedAt,nameVerified,positionTitle) VALUES (?,?,?,?,?,?,?,?,?)")
-          .run(newId, appointment.userId, org, target, appointment.displayName, appointment.role, stamp,appointment.nameVerified,appointment.positionTitle);
+        this.db.prepare("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,role,startedAt,nameVerified,positionTitle,admissionYear) VALUES (?,?,?,?,?,?,?,?,?,?)")
+          .run(newId, appointment.userId, org, target, appointment.displayName, appointment.role, stamp,appointment.nameVerified,appointment.positionTitle,cohort);
         if (membership?.id === appointment.id) resultId = newId;
         // Temporary role switching must also own the replacement row, so restoring
         // the real identity removes every synthetic appointment after repeated moves.
@@ -111,21 +109,22 @@ export class HeritageStructure {
         if (temporary) this.db.prepare("INSERT INTO heritage_test_role_log(id,userId,target,refTable,refId,original,active,createdAt) VALUES (?,?,?,'heritage_memberships',?,NULL,1,?)")
           .run(id(), appointment.userId, temporary.target, newId, stamp);
       }
-      if (profile) this.db.prepare("UPDATE heritage_archived_people SET departmentId=?,version=version+1 WHERE id=?").run(target,memberId);
-      return { id: resultId, departmentId: target };
+      if (profile) this.db.prepare("UPDATE heritage_archived_people SET departmentId=?,admissionYear=?,version=version+1 WHERE id=?").run(target,cohort,memberId);
+      return { id: resultId, departmentId: target, admissionYear:cohort };
     })();
   }
   /** A role change is a new appointment; old records keep their original membership. */
   updateAppointment(user:string,org:string,memberId:string,value:unknown) {
-    const b=object(value,['departmentId','expectedDepartmentId','positionTitle','role','expectedVersion']);
+    const b=object(value,['departmentId','expectedDepartmentId','positionTitle','role','expectedVersion','admissionYear']);
     if(b.departmentId===undefined || b.expectedDepartmentId===undefined) fail(400,'需要当前部门和目标部门');
     const dep=nullable(b.departmentId), expectedDep=nullable(b.expectedDepartmentId);
     const role=choice(b.role,['member','department_leader','organization_leader']);
     const positionTitle=text(b.positionTitle,100,true);
-    this.access.scope(org,dep);
+    this.access.scopeCurrent(org,dep);
     return this.db.transaction(()=>{
       const old=this.db.prepare('SELECT * FROM heritage_memberships WHERE id=? AND organizationId=? AND endedAt IS NULL').get(memberId,org) as any;
       if(!old) fail(409,'任职已变化，请刷新');
+      const cohort=b.admissionYear===undefined?old.admissionYear??null:b.admissionYear===null?null:admissionYear(b.admissionYear);
       this.access.requireLead(user,org,old.departmentId);
       this.access.requireLead(user,org,dep);
       if(role==='organization_leader' && !this.access.orgLeader(user,org)) fail(403,'只有组织总负责人可调整总负责人权限');
@@ -134,15 +133,15 @@ export class HeritageStructure {
       if(this.db.prepare('SELECT 1 FROM heritage_memberships WHERE userId=? AND organizationId=? AND departmentId IS ? AND role=? AND endedAt IS NULL AND id<>?').get(old.userId,org,dep,role,old.id)) fail(409,'已有该部门权限角色，请核对独立任职');
       if(old.departmentId===dep && old.role===role) {
         // 范围不变的岗位名称补正原位生效：任职 id 与历史贡献的归属保持不变。
-        if(old.positionTitle===positionTitle) return this.access.present(user,old);
-        this.db.prepare('UPDATE heritage_memberships SET positionTitle=?,version=version+1 WHERE id=? AND version=? AND endedAt IS NULL')
-          .run(positionTitle,old.id,old.version);
+        if(old.positionTitle===positionTitle && old.admissionYear===cohort) return this.access.present(user,old);
+        this.db.prepare('UPDATE heritage_memberships SET positionTitle=?,admissionYear=?,version=version+1 WHERE id=? AND version=? AND endedAt IS NULL')
+          .run(positionTitle,cohort,old.id,old.version);
         return this.access.present(user,this.db.prepare('SELECT * FROM heritage_memberships WHERE id=?').get(old.id));
       }
       const stamp=now(),newId=id();
       this.db.prepare('UPDATE heritage_memberships SET endedAt=?,version=version+1 WHERE id=? AND version=? AND endedAt IS NULL').run(stamp,old.id,old.version);
-      this.db.prepare('INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,nameVerified,role,positionTitle,startedAt) VALUES (?,?,?,?,?,?,?,?,?)')
-        .run(newId,old.userId,org,dep,old.displayName,old.nameVerified,role,positionTitle,stamp);
+      this.db.prepare('INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,nameVerified,role,positionTitle,startedAt,admissionYear) VALUES (?,?,?,?,?,?,?,?,?,?)')
+        .run(newId,old.userId,org,dep,old.displayName,old.nameVerified,role,positionTitle,stamp,cohort);
       this.ownTemporaryReplacement(old,newId,stamp);
       return this.access.present(user,this.db.prepare('SELECT * FROM heritage_memberships WHERE id=?').get(newId));
     })();
@@ -219,29 +218,24 @@ export class HeritageStructure {
       return {id:memberId,removed:true,endedCount:1,endedAt:stamp,scope:{organizationId:org,departmentId:dep}};
     })();
   }
-  remove(user: string, departmentId: string, expected: number) {
-    const dep = this.access.department(departmentId);
-    this.access.requireLead(user, dep.organizationId, departmentId);
-    if (dep.version !== expected) fail(409, "部门已更新，请刷新");
-    for (const [table, column] of [
-      ["heritage_departments", "parentId"],
-      ["heritage_memberships", "departmentId"],
-      ["heritage_applications", "departmentId"],
-      ["heritage_activities", "departmentId"],
-      ["heritage_records", "departmentId"],
-      ["heritage_archived_people", "departmentId"],
-      ["heritage_archive_documents", "departmentId"],
-    ]) {
-      if (
-        this.db
-          .prepare(`SELECT 1 FROM ${table} WHERE ${column}=? LIMIT 1`)
-          .get(departmentId)
-      )
-        fail(409, "部门仍有成员、子部门或工作资料，不能删除");
-    }
-    this.db
-      .prepare("DELETE FROM heritage_departments WHERE id=?")
-      .run(departmentId);
-    return { deleted: true };
+  remove(user: string, departmentId: string, expected: number, academicYear?:unknown) {
+    const registry=this.access.department(departmentId), org=registry.organizationId;
+    const year=this.access.academicYear(academicYear)??currentAcademicYear();
+    if(year!==currentAcademicYear() && !this.access.orgLeader(user,org)) fail(403,'编辑往届架构需要组织总负责人权限');
+    if(year===currentAcademicYear()) this.access.requireLead(user,org,departmentId);
+    return this.db.transaction(()=>{
+      const snapshot=this.access.structures.read(org,year);
+      const dep=snapshot.nodes.find(d=>d.id===departmentId);
+      if(!dep) fail(404,'所选学年不存在此部门');
+      if(dep.version!==expected) fail(409,'部门已更新，请刷新');
+      const occupied=snapshot.nodes.some(d=>d.parentId===departmentId) ||
+        this.db.prepare(`SELECT 1 FROM heritage_memberships WHERE departmentId=? AND julianday(startedAt)<julianday(?) AND (endedAt IS NULL OR julianday(endedAt)>julianday(?)) LIMIT 1`).get(departmentId,`${year+1}-09-01`,`${year}-09-01`) ||
+        (this.db.prepare('SELECT * FROM heritage_archived_people WHERE departmentId=?').all(departmentId) as any[]).some(p=>this.access.archiveInYear(p,year===currentAcademicYear()?null:year));
+      const pending=year===currentAcademicYear() && this.db.prepare("SELECT 1 FROM heritage_applications WHERE departmentId=? AND status='pending' LIMIT 1").get(departmentId);
+      const activities=this.db.prepare("SELECT 1 FROM heritage_activities WHERE departmentId=? AND date>=? AND date<? LIMIT 1").get(departmentId,`${year}-09-01`,`${year+1}-09-01`);
+      if(occupied || pending || activities) fail(409,'部门仍有成员、子部门或工作资料，不能删除');
+      this.access.structures.write(org,year,snapshot.nodes.filter(d=>d.id!==departmentId),snapshot.version);
+      return {deleted:true};
+    })();
   }
 }

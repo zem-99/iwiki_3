@@ -82,7 +82,7 @@ function fresh() {
   Object.assign(s, {
     loaded: false, loading: false, error: '', user: { id: '', name: '' },
     isTeacher: false, isPlatformAdmin: false, testAccount: false,
-    realName: '',
+    realName: '', admissionYear:null,
     organizations: [], departments: [], memberships: [], applications: [], linkedProfiles: [],
     currentOrganizationId: '',
   });
@@ -722,7 +722,7 @@ test('编辑模式支持提升一级部门、组织级成员分配，保存后�
   on(url=>url.includes('/heritage/archives?'),()=>json([]));
   on((url,options)=>url.endsWith('/departments/child') && options.method==='PUT',(_url,options)=>{
     const body=JSON.parse(options.body);
-    assert.deepEqual(body,{parentId:null,expectedVersion:1});
+    assert.deepEqual(body,{parentId:null,expectedVersion:1,academicYear:new Date().getFullYear()-(new Date().getMonth()<8?1:0)});
     departments=departments.map(d=>d.id==='child'?{...d,parentId:null,version:2}:d);
     return json(departments[1]);
   });
@@ -1139,15 +1139,17 @@ test('申请页：组织→部门级联、部门负责人必须选部门、真�
     setSelect(roleSelect, 'department_leader');
     await nextTick();
     setInput(page.host.querySelector('.join-form input.bh-input'), '李四');
+    setSelect(page.host.querySelector('select[aria-label="入学年级"]'),'2025');
     page.button('提交申请').click();
     await nextTick();
     assert.ok(page.text().includes('申请部门负责人必须选择具体部门'), '未选部门被拦截');
     assert.equal(posts.length, 0, '未发请求');
     setSelect(page.host.querySelectorAll('.join-form select')[2], 'dept-blue-tech');
     setInput(page.host.querySelector('.join-form input.bh-input'), '李四');
+    setSelect(page.host.querySelector('select[aria-label="入学年级"]'),'2025');
     page.button('提交申请').click();
     await waitFor(() => posts.length === 1, '申请提交');
-    assert.deepEqual(posts[0], { organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', role: 'department_leader', applicantName: '李四' });
+    assert.deepEqual(posts[0], { organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', role: 'department_leader', applicantName: '李四', admissionYear:2025 });
     await waitFor(() => page.text().includes('申请已提交'), '提交反馈');
     await waitFor(() => bootCount() >= 2, '提交后刷新会话');
     await waitFor(() => page.text().includes('待审批'), '申请状态列表');
@@ -1570,7 +1572,7 @@ test('申请页行政班先选年级再选班级，切年级清空班级，子�
   try{
     await waitFor(()=>page.host.querySelector('.join-form select option[value="org-classes"]'),'班级组织');
     setSelect(page.host.querySelector('.join-form select'),'org-classes');await nextTick();
-    let grade=page.host.querySelector('select[aria-label="年级"]');assert.ok(grade);
+    let grade=page.host.querySelector('select[aria-label="班级所属年级"]');assert.ok(grade);
     setSelect(grade,'g24');await nextTick();
     let classSelect=page.host.querySelectorAll('.join-form select')[3];
     assert.ok([...classSelect.options].some(o=>o.value==='c24'));
@@ -1580,11 +1582,12 @@ test('申请页行政班先选年级再选班级，切年级清空班级，子�
     page.host.querySelector('.join-form form').dispatchEvent(new dom.Event('submit',{bubbles:true,cancelable:true}));await settle();
     assert.equal(posts.length,0,'未选有效班级不能提交');
     setSelect(page.host.querySelectorAll('.join-form select')[1],'subdepartment_leader');await nextTick();
-    grade=page.host.querySelector('select[aria-label="年级"]');setSelect(grade,'g24');await nextTick();
+    grade=page.host.querySelector('select[aria-label="班级所属年级"]');setSelect(grade,'g24');await nextTick();
     classSelect=page.host.querySelectorAll('.join-form select')[3];setSelect(classSelect,'c24');
+    setSelect(page.host.querySelector('select[aria-label="入学年级"]'),'2025');
     page.host.querySelector('.join-form form').dispatchEvent(new dom.Event('submit',{bubbles:true,cancelable:true}));
     await waitFor(()=>posts.length===1,'子部门负责人申请');
-    assert.deepEqual(posts[0],{organizationId:'org-classes',departmentId:'c24',role:'department_leader',applicantName:'李四'});
+    assert.deepEqual(posts[0],{organizationId:'org-classes',departmentId:'c24',role:'department_leader',applicantName:'李四',admissionYear:2025});
   }finally{await page.stop();}
 });
 
@@ -1594,14 +1597,14 @@ test('个人主页实名保存与审批使用选中的申请版本，不显示�
   let saved='',decision;
   on((url,options)=>url.endsWith('/heritage/profile')&&options.method==='PUT',(_url,options)=>{saved=JSON.parse(options.body).realName;return json({...mine,realName:saved});});
   on(url=>url.endsWith('/heritage/profile'),()=>json(mine));
-  const application={id:'app-branch',applicantName:'李四',userId:'person_opaque',organizationId:'org-bluehub',departmentId:'dept-blue-tech',role:'member',kind:'join',status:'pending',createdAt:'2026-10-01',version:3};
+  const application={id:'app-branch',admissionYear:2025,applicantName:'李四',userId:'person_opaque',organizationId:'org-bluehub',departmentId:'dept-blue-tech',role:'member',kind:'join',status:'pending',createdAt:'2026-10-01',version:3};
   let pending=true;
   on((url,options)=>url.includes('/heritage/applications')&&options.method==='GET',()=>json(pending?[application]:[]));
   on(url=>url.includes('/applications/app-branch/decision'),(_url,options)=>{decision=JSON.parse(options.body);pending=false;return json({...application,status:'approved',version:4});});
   const page=await mount('/bluehub/profile');
   try{
     await waitFor(()=>page.button('编辑个人信息'),'个人信息');assert.ok(!page.text().includes('载入失败'));
-    page.button('编辑个人信息').click();await nextTick();setInput(page.host.querySelector('.profile-name-form input'),'张同学');page.button('保存姓名').click();
+    page.button('编辑个人信息').click();await nextTick();setInput(page.host.querySelector('.profile-name-form input'),'张同学');page.button('保存个人信息').click();
     await waitFor(()=>saved==='张同学','保存实名');await waitFor(()=>page.text().includes('个人信息已保存'),'保存反馈');
     await page.router.push('/bluehub/profile?view=review');await nextTick();
     assert.ok(page.text().includes('李四'));assert.ok(!page.text().includes('person_opaque'));
@@ -1722,4 +1725,64 @@ test('离开活动页面后旧活动请求不能覆盖资料页身份',async()=>
   resolveOld();await settle();await settle();
   assert.equal(component.useHeritageSession().state.currentOrganizationId,'org-bluehub');
  }finally{await page.stop();}
+});
+
+test('所有组织加入与提权必填入学年级，提交整数并与行政班定位区分', async()=>{
+  fresh(); bootstrapHandler(GUEST_BOOT);
+  const posts=[];
+  on((url,options)=>url.endsWith('/heritage/applications')&&options.method==='POST',(_url,options)=>{posts.push(JSON.parse(options.body));return json({id:'cohort-app',status:'pending'},201);});
+  const page=await mount('/bluehub/join');
+  try {
+    await waitFor(()=>page.host.querySelector('.join-form select option[value="org-bluehub"]'),'组织选项');
+    setSelect(page.host.querySelector('.join-form select'),'org-bluehub');await nextTick();
+    setInput(page.host.querySelector('.join-form input'),'张同学');
+    page.host.querySelector('.join-form form').dispatchEvent(new dom.Event('submit',{bubbles:true,cancelable:true}));await settle();
+    assert.equal(posts.length,0,'缺入学年级不能发送加入申请');
+    assert.match(page.text(),/请选择入学年级/);
+    const cohort=page.host.querySelector('select[aria-label="入学年级"]');assert.ok(cohort,'所有组织都显示入学年级');
+    for(const year of ['2024','2025','2026']) assert.ok([...cohort.options].some(o=>o.value===year));
+    setSelect(cohort,'2025');setSelect(page.host.querySelectorAll('.join-form select')[1],'organization_leader');await nextTick();
+    assert.equal(cohort.value,'2025','切岗位不丢入学年级');
+    page.host.querySelector('.join-form form').dispatchEvent(new dom.Event('submit',{bubbles:true,cancelable:true}));
+    await waitFor(()=>posts.length===1,'带年级的负责人申请');
+    assert.equal(posts[0].admissionYear,2025);assert.equal(posts[0].role,'organization_leader');
+  } finally {await page.stop();}
+});
+
+test('个人资料可保存入学年级，旧待审批申请有明确拒绝重提路径', async()=>{
+  fresh();bootstrapHandler(LEADER_BOOT);
+  let saved;
+  const mine={realName:'张同学',admissionYear:null,memberships:LEADER_BOOT.memberships,applications:[]};
+  on((url,options)=>url.endsWith('/heritage/profile')&&options.method==='PUT',(_url,options)=>{saved=JSON.parse(options.body);return json({...mine,...saved});});
+  on(url=>url.endsWith('/heritage/profile'),()=>json(mine));
+  on((url,options)=>url.includes('/heritage/applications?')&&options.method==='GET',()=>json([{id:'legacy',applicantName:'旧同学',organizationId:'org-bluehub',departmentId:null,role:'member',kind:'join',status:'pending',createdAt:'2025-01-01',version:1,admissionYear:null}]));
+  const page=await mount('/bluehub/profile');
+  try {
+    await waitFor(()=>page.button('编辑个人信息'),'资料');page.button('编辑个人信息').click();await nextTick();
+    const cohort=page.host.querySelector('.profile-name-form select[aria-label="入学年级"]');assert.ok(cohort);
+    setSelect(cohort,'2024');page.host.querySelector('.profile-name-form').dispatchEvent(new dom.Event('submit',{bubbles:true,cancelable:true}));
+    await waitFor(()=>saved,'保存入学年级');assert.equal(saved.admissionYear,2024);
+    await page.router.push('/bluehub/profile?view=review');await settle();
+    assert.match(page.text(),/入学年级.*拒绝.*重新申请/);assert.equal(page.button('通过').disabled,true);
+  } finally {await page.stop();}
+});
+
+test('负责人编辑当前任职可补录入学年级并保留原岗位角色和部门', async()=>{
+  fresh();bootstrapHandler(LEADER_BOOT);
+  let person={...mem('cohort-member','member','dept-blue-tech','peer'),name:'旧同学',admissionYear:2024,positionTitle:'干事',version:4,canViewTimeline:true};
+  let posted;
+  on((url,options)=>url.endsWith('/heritage/organizations/org-bluehub')&&options.method==='GET',()=>json({organization:ORGS[4],departments:DEPTS.filter(d=>d.organizationId==='org-bluehub'),members:[person]}));
+  on(url=>url.includes('/heritage/archives?'),()=>json([]));
+  on((url,options)=>url.endsWith('/members/cohort-member/appointment')&&options.method==='PUT',(_url,options)=>{posted=JSON.parse(options.body);person={...person,...posted,version:5};return json(person);});
+  const page=await mount('/bluehub/atlas/org-bluehub?department=dept-blue-tech');
+  try {
+    await waitFor(()=>page.host.querySelector('[data-member-id="cohort-member"]'),'任职');page.button('进入编辑模式').click();await nextTick();
+    page.host.querySelector('[data-member-id="cohort-member"]').click();await nextTick();page.button('编辑岗位与权限').click();await nextTick();
+    const field=page.host.querySelector('.dialog-form select[aria-label="入学年级"]');assert.ok(field);assert.equal(field.value,'2024');
+    setSelect(field,'2025');page.host.querySelector('.dialog-form').dispatchEvent(new dom.Event('submit',{bubbles:true,cancelable:true}));
+    await waitFor(()=>posted,'补录任职年级');
+    assert.deepEqual(posted,{departmentId:'dept-blue-tech',positionTitle:'干事',role:'member',admissionYear:2025,expectedVersion:4,expectedDepartmentId:'dept-blue-tech'});
+    await waitFor(()=>!page.host.querySelector('.dialog-form'),'保存后关闭');
+    assert.ok(page.host.querySelector('[data-admission-year="2025"] [data-member-id="cohort-member"]'));
+  } finally {await page.stop();}
 });

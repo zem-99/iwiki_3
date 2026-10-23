@@ -180,9 +180,9 @@ export function initHeritageSchema(db: Database.Database) {
   }
   const additions: Record<string, Array<[string,string]>> = {
     heritage_evaluation_reports:[['privacyVersion','INTEGER NOT NULL DEFAULT 0']],
-    heritage_memberships: [['version','INTEGER NOT NULL DEFAULT 1'],['nameVerified','INTEGER NOT NULL DEFAULT 0'],['positionTitle',"TEXT NOT NULL DEFAULT ''"]],
-    heritage_applications: [['kind',"TEXT NOT NULL DEFAULT 'join'"],['membershipId','TEXT REFERENCES heritage_memberships(id)']],
-    heritage_archived_people: [['endedAt','TEXT']],
+    heritage_memberships: [['version','INTEGER NOT NULL DEFAULT 1'],['nameVerified','INTEGER NOT NULL DEFAULT 0'],['positionTitle',"TEXT NOT NULL DEFAULT ''"],['admissionYear','INTEGER']],
+    heritage_applications: [['kind',"TEXT NOT NULL DEFAULT 'join'"],['membershipId','TEXT REFERENCES heritage_memberships(id)'],['admissionYear','INTEGER']],
+    heritage_archived_people: [['endedAt','TEXT'],['admissionYear','INTEGER']],
     heritage_archive_documents: [['sourceDate','TEXT'],['sourceAcademicYear','INTEGER']],
   };
   for (const [table, columns] of Object.entries(additions)) {
@@ -195,6 +195,8 @@ export function initHeritageSchema(db: Database.Database) {
     CREATE TABLE IF NOT EXISTS heritage_record_history(id TEXT PRIMARY KEY,recordId TEXT NOT NULL REFERENCES heritage_records(id),editorId TEXT NOT NULL REFERENCES users(id),editorName TEXT NOT NULL,editedAt TEXT NOT NULL,version INTEGER NOT NULL,title TEXT NOT NULL,content TEXT NOT NULL,reflection TEXT NOT NULL,tags TEXT NOT NULL,visibility TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS heritage_test_role_state(userId TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,target TEXT NOT NULL);
   `);
+  if (!(db.prepare('PRAGMA table_info(heritage_profiles)').all() as any[]).some(c=>c.name==='admissionYear'))
+    db.exec('ALTER TABLE heritage_profiles ADD COLUMN admissionYear INTEGER');
   // 旧任职姓名的来源无法追溯：仅当其与本人档案实名一致时才补记为可信，其余保持未核实状态。
   db.exec("UPDATE heritage_memberships SET nameVerified=1 WHERE nameVerified=0 AND displayName<>'' AND displayName=(SELECT realName FROM heritage_profiles WHERE userId=heritage_memberships.userId)");
   db.exec("DROP INDEX IF EXISTS heritage_application_pending; CREATE UNIQUE INDEX heritage_application_pending ON heritage_applications(userId,organizationId,COALESCE(departmentId,''),role,kind) WHERE status='pending'");

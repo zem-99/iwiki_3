@@ -145,6 +145,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
         departmentId,
         role,
         applicantName:`实名${user}`,
+        admissionYear:2025,
       });
     const approve = (id: string, user = "leader") =>
       json(`/applications/${id}/decision`, user, "POST", {
@@ -169,6 +170,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
         assert.equal(
           (
             await call("/applications", "member", "POST", {
+              admissionYear:2025,
               organizationId: org,
               departmentId: dep.id,
               role: "member",
@@ -563,6 +565,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
       "applicant display names and bounded document tags persist without granting identity",
       async () => {
         const application = await json("/applications", "outsider", "POST", {
+          admissionYear:2025,
           organizationId: org,
           departmentId: dep.id,
           role: "member",

@@ -72,10 +72,13 @@ test('partial source dates retain historical people without treating import time
  assert.deepEqual(a.list('chief','student-union',{academicYear:'2024'}).map((p:any)=>p.id).sort(),['archive','dated-label']);
  assert.deepEqual(a.list('chief','student-union').map((p:any)=>p.id),['class-grade']);
 });
-test('departments with only historical source documents remain protected from deletion',()=>{
+test('removing an annual department preserves historical source documents and stable references',()=>{
  const {db,s}=fixture();
  db.exec("INSERT INTO heritage_departments(id,organizationId,name) VALUES ('retired','student-union','历史部门'); INSERT INTO heritage_archive_documents(id,organizationId,departmentId,title,content,fileKind,fileName,sha256,sizeBytes,createdBy,createdAt) VALUES ('source','student-union','retired','历史原件','','txt','a.txt','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',1,'chief','2026-10-21')");
- denied(()=>s.remove('chief','retired',1),409);
+ s.remove('chief','retired',1);
+ assert.ok(!new HeritageMembership(new HeritageAccess(db)).organization('chief','student-union').departments.some(d=>d.id==='retired'));
+ assert.equal((db.prepare("SELECT departmentId FROM heritage_archive_documents WHERE id='source'").get() as any).departmentId,'retired');
+ assert.ok(new HeritageArchive(new HeritageAccess(db)).libraryDocuments('chief',{organizationId:'student-union'}).some(d=>d.id==='source'));
  assert.ok(db.prepare("SELECT id FROM heritage_departments WHERE id='retired'").get());
 });
 test('roster uses opaque person keys without exposing bindings and keeps historical assessment roster',()=>{

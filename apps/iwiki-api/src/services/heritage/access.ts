@@ -1,12 +1,14 @@
 import type Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { fail } from "./contracts.js";
+import { HeritageYearStructures, currentAcademicYear } from "./year-structures.js";
 import { sourceChronology } from "./chronology.js";
 export class HeritageAccess {
+  readonly structures:HeritageYearStructures;
   constructor(
     public db: Database.Database,
     public isAdmin: (id: string) => boolean = () => false,
-  ) {}
+  ) { this.structures=new HeritageYearStructures(db); }
   user(userId: string) {
     const row = this.lookupUser(userId);
     if (!row) fail(401, "登录状态失效，请重新登录");
@@ -63,11 +65,20 @@ export class HeritageAccess {
   member(user: string, org: string) {
     return this.memberships(user).some((m) => m.organizationId === org);
   }
-  descendant(org: string, ancestor: string, department: string | null) {
+  currentDepartments() {
+    return (this.db.prepare('SELECT id FROM heritage_organizations ORDER BY name,id').all() as any[])
+      .flatMap(o=>this.structures.read(o.id).nodes);
+  }
+  scopeCurrent(org:string,departmentId:string|null) {
+    this.scope(org,departmentId);
+    if(departmentId && !this.structures.read(org).nodes.some(d=>d.id===departmentId)) fail(400,'请选择当前学年的有效部门');
+  }
+  descendant(org: string, ancestor: string, department: string | null, year=currentAcademicYear()) {
+    const nodes=new Map(this.structures.read(org,year).nodes.map(d=>[d.id,d]));
     const visited = new Set<string>();
     while (department && !visited.has(department)) {
       visited.add(department);
-      const d = this.db.prepare('SELECT * FROM heritage_departments WHERE id=? AND organizationId=?').get(department,org) as any;
+      const d=nodes.get(department);
       if (!d) return false;
       if (department === ancestor) return true;
       department = d.parentId;

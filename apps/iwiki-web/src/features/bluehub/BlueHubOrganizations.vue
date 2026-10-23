@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { academicYearForDate, academicYearLabel, academicYearOptions } from './academic-year';
 import { heritageApi } from './api';
 import { useHeritageSession } from './store';
-import type { Application } from './types';
+import type { Application, Department } from './types';
 import './library-shared.css';
 
 const session = useHeritageSession();
@@ -19,8 +19,8 @@ function setYear() {
 }
 const gradeByOrg = ref<Record<string, string>>({});
 const classByOrg = ref<Record<string, string>>({});
-const gradesFor = (id: string) => session.departmentsOf(id).filter(item => !item.parentId);
-const classesFor = (id: string) => session.departmentsOf(id).filter(item => item.parentId === gradeByOrg.value[id]);
+const gradesFor = (id: string) => (summaries.value.find(item=>item.id===id)?.departments ?? session.departmentsOf(id)).filter(item => !item.parentId);
+const classesFor = (id: string) => (summaries.value.find(item=>item.id===id)?.departments ?? session.departmentsOf(id)).filter(item => item.parentId === gradeByOrg.value[id]);
 const orgQuery = (id: string) => ({ academicYear: academicYear.value === undefined ? undefined : String(academicYear.value), department: classByOrg.value[id] || gradeByOrg.value[id] || undefined });
 
 interface OrgSummary {
@@ -29,6 +29,7 @@ interface OrgSummary {
   description: string;
   memberCount: number | null;
   departmentCount: number | null;
+  departments:Department[];
   pendingCount: number | null;
   error: string;
 }
@@ -41,15 +42,17 @@ async function load() {
   const current = ++revision;
   loading.value = true;
   error.value = '';
+  gradeByOrg.value={};classByOrg.value={};
   try {
     if (!session.state.loaded) await session.loadSession();
     // 教师总览：并行取回五个组织的结构与待审批数量；单个失败不阻塞其余。
     const items = await Promise.all(session.state.organizations.map(async org => {
-      const base: OrgSummary = { id: org.id, name: org.name, description: org.description, memberCount: null, departmentCount: null, pendingCount: null, error: '' };
+      const base: OrgSummary = { id: org.id, name: org.name, description: org.description, memberCount: null, departmentCount: null, departments:[], pendingCount: null, error: '' };
       try {
         const detail = await heritageApi.getOrganization(org.id, academicYear.value);
         base.memberCount = detail.rosterCount ?? detail.members.length;
         base.departmentCount = detail.departments.length;
+        base.departments=detail.departments;
       } catch (cause) {
         base.error = cause instanceof Error ? cause.message : '暂时无法载入该组织。';
       }

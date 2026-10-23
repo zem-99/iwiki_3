@@ -9,7 +9,26 @@ export interface AtlasNode {
   memberList: AtlasMember[];
   childCount: number;
 }
-export type AtlasBranch = ({ kind: 'department' } & AtlasNode) | { kind: 'member'; id: string; member: AtlasMember };
+export interface AtlasCohort {
+  kind: 'cohort';
+  id: string;
+  admissionYear: number | null;
+  memberList: AtlasMember[];
+}
+export type AtlasBranch = ({ kind: 'department' } & AtlasNode) | AtlasCohort;
+
+/** A cohort is one tree leaf; appointments inside it retain their own action targets. */
+export function groupAtlasMembers(members: readonly AtlasMember[]): AtlasCohort[] {
+  const groups = new Map<number | null, AtlasMember[]>();
+  for (const member of members) {
+    const value = member.admissionYear ?? member.profile?.admissionYear;
+    const year = Number.isInteger(value) ? value! : null;
+    const group = groups.get(year);
+    if (group) group.push(member); else groups.set(year, [member]);
+  }
+  return [...groups].sort(([a], [b]) => a === null ? 1 : b === null ? -1 : b - a)
+    .map(([admissionYear, memberList]) => ({ kind: 'cohort', id: `cohort:${admissionYear ?? 'unknown'}`, admissionYear, memberList }));
+}
 
 /** An activity assignment such as “宣讲负责人” is never an organization office. */
 export function isScopeLeader(member: AtlasMember, scopeId: string): boolean {

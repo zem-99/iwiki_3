@@ -24,7 +24,7 @@ export class HeritageTestRoles {
     return {
       /** 当前生效的测试身份；clear 表示真实身份。 */
       current: (row?.target as string) ?? "clear",
-      departments:this.db.prepare("SELECT * FROM heritage_departments ORDER BY name,id").all(),
+      departments:this.access.currentDepartments(),
       organizations: this.db
         .prepare("SELECT id,name FROM heritage_organizations ORDER BY name")
         .all(),
@@ -39,7 +39,7 @@ export class HeritageTestRoles {
     if (target !== "clear" && target !== "teacher") {
       const match = /^(leader|member|department):(.+)$/.exec(target);
       if (!match) fail(400, "未知的测试身份");
-      if(match[1]==='department') { const dep=this.access.department(match[2]); departmentId=dep.id; orgId=dep.organizationId; } else orgId = match[2];
+      if(match[1]==='department') { const dep=this.access.department(match[2]); this.access.scopeCurrent(dep.organizationId,dep.id); departmentId=dep.id; orgId=dep.organizationId; } else orgId = match[2];
       this.access.organization(orgId);
     }
     const me = this.access.user(user);

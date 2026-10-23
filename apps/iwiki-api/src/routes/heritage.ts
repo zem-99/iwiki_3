@@ -218,7 +218,7 @@ export function createHeritageRouter(options: {
     "/departments/:id",
     run((req, res) =>
       res.json(
-        structure.remove(actor(req), req.params.id, expected(req.query)),
+        structure.remove(actor(req), req.params.id, expected({expectedVersion:object(req.query,["expectedVersion","academicYear"]).expectedVersion}), req.query.academicYear),
       ),
     ),
   );

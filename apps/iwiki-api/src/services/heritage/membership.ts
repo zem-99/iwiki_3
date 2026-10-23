@@ -1,5 +1,6 @@
 import { HeritageAccess } from "./access.js";
 import {
+  admissionYear,
   choice,
   fail,
   id,
@@ -18,14 +19,16 @@ export class HeritageMembership {
   profile(user: string) {
     return this.access.present(user,{
       realName:(this.db.prepare('SELECT realName FROM heritage_profiles WHERE userId=?').get(user) as any)?.realName ?? '',
+      admissionYear:(this.db.prepare('SELECT admissionYear FROM heritage_profiles WHERE userId=?').get(user) as any)?.admissionYear ?? null,
       memberships:(this.db.prepare('SELECT * FROM heritage_memberships WHERE userId=? ORDER BY startedAt DESC,id').all(user) as any[]).map(m=>({...m,personKey:this.access.personRef(m.userId)})),
       applications:this.db.prepare('SELECT * FROM heritage_applications WHERE userId=? ORDER BY createdAt DESC,id').all(user),
     });
   }
   updateProfile(user: string,value:unknown) {
-    const b=object(value,['realName']); const realName=text(b.realName,50);
+    const b=object(value,['realName','admissionYear']); const realName=text(b.realName,50);
+    const cohort=b.admissionYear===undefined?(this.db.prepare('SELECT admissionYear FROM heritage_profiles WHERE userId=?').get(user) as any)?.admissionYear??null:b.admissionYear===null?null:admissionYear(b.admissionYear);
     if (['未填写实名','匿名','未填写','请选择','成员'].includes(realName)) fail(400,'请填写真实姓名');
-    this.db.prepare('INSERT INTO heritage_profiles VALUES (?,?) ON CONFLICT(userId) DO UPDATE SET realName=excluded.realName').run(user,realName);
+    this.db.prepare('INSERT INTO heritage_profiles(userId,realName,admissionYear) VALUES (?,?,?) ON CONFLICT(userId) DO UPDATE SET realName=excluded.realName,admissionYear=excluded.admissionYear').run(user,realName,cohort);
     return this.profile(user);
   }
   leave(user:string,membershipId:string,value:unknown) {
@@ -42,6 +45,7 @@ export class HeritageMembership {
     return {
       user: this.access.user(user),
       realName:(this.db.prepare('SELECT realName FROM heritage_profiles WHERE userId=?').get(user) as any)?.realName ?? '',
+      admissionYear:(this.db.prepare('SELECT admissionYear FROM heritage_profiles WHERE userId=?').get(user) as any)?.admissionYear ?? null,
       permissions: {
         isTeacher: this.access.teacher(user),
         isPlatformAdmin: this.access.isAdmin(user),
@@ -52,11 +56,9 @@ export class HeritageMembership {
       organizations: this.db
         .prepare("SELECT * FROM heritage_organizations ORDER BY name")
         .all(),
-      departments: this.db
-        .prepare("SELECT * FROM heritage_departments ORDER BY name")
-        .all(),
+      departments: this.access.currentDepartments(),
       memberships: this.access.memberships(user).map(m=>({...m,personKey:this.access.personRef(m.userId)})),
-      linkedProfiles: this.db.prepare('SELECT id,name,organizationId,departmentId,contextLabel,roleTitle,termLabel,linkedUserId,version FROM heritage_archived_people WHERE linkedUserId=? ORDER BY name,id').all(user) as any[],
+      linkedProfiles: this.db.prepare('SELECT id,name,organizationId,departmentId,contextLabel,roleTitle,termLabel,admissionYear,linkedUserId,version FROM heritage_archived_people WHERE linkedUserId=? ORDER BY name,id').all(user) as any[],
       applications: this.db
         .prepare(
           "SELECT * FROM heritage_applications WHERE userId=? ORDER BY createdAt DESC LIMIT 100",
@@ -74,6 +76,8 @@ export class HeritageMembership {
       !this.access.isAdmin(user)
     )
       fail(403, "加入组织后可查看组织成员");
+    const structure=this.access.structures.read(org,year??undefined);
+    const departmentMap=new Map(structure.nodes.map(d=>[d.id,d]));
     const memberships = this.db
       .prepare(
         `SELECT m.*,COALESCE(NULLIF(m.displayName,''),u.name) AS name FROM heritage_memberships m JOIN users u ON u.id=m.userId WHERE organizationId=? AND (? IS NULL AND endedAt IS NULL OR ? IS NOT NULL AND julianday(startedAt)<julianday(?) AND (endedAt IS NULL OR julianday(endedAt)>julianday(?))) ORDER BY startedAt DESC,m.id LIMIT 1000`,
@@ -88,16 +92,15 @@ export class HeritageMembership {
       rosterCount,
       academicYear:year,
       organization,
-      departments: this.db
-        .prepare(
-          "SELECT * FROM heritage_departments WHERE organizationId=? ORDER BY name",
-        )
-        .all(org),
+      structureAcademicYear:structure.academicYear,
+      structureCanManage:this.access.orgLeader(user,org) || (structure.academicYear===new Date().getFullYear()-(new Date().getMonth()<8?1:0) && this.access.memberships(user).some(m=>m.organizationId===org && m.role==='department_leader')),
+      structureYears:this.access.structures.years(org),
+      departments:structure.nodes,
       members: memberships.map((m) => this.access.present(user,({
         ...m,
         personKey:this.access.personRef(m.userId),
         name:this.access.realName(m.userId),
-        roleLabel:m.role==='department_leader' && m.departmentId && this.access.department(m.departmentId).parentId ? '子部门负责人' : m.role==='department_leader'?'部门负责人':m.role==='organization_leader'?'总负责人':'成员',
+        roleLabel:m.role==='department_leader' && m.departmentId && departmentMap.get(m.departmentId)?.parentId ? '子部门负责人' : m.role==='department_leader'?'部门负责人':m.role==='organization_leader'?'总负责人':'成员',
         canManage:!m.endedAt && this.access.leads(user,org,m.departmentId),
         canDelete:!m.endedAt && this.access.leads(user,org,m.departmentId),
         canViewTimeline: this.access.canHistory(
@@ -165,7 +168,9 @@ export class HeritageMembership {
       "role",
       "applicantName",
       "realName",
+      "admissionYear",
     ]);
+    const cohort = admissionYear(b.admissionYear);
     const org = text(b.organizationId),
       dep = nullable(b.departmentId);
     const role = choice(b.role, [
@@ -173,7 +178,7 @@ export class HeritageMembership {
       "department_leader",
       "organization_leader",
     ]);
-    this.access.scope(org, dep);
+    this.access.scopeCurrent(org, dep);
     if (
       (role === "department_leader" && !dep) ||
       (role === "organization_leader" && dep)
@@ -193,14 +198,14 @@ export class HeritageMembership {
     const saved=(this.db.prepare('SELECT realName FROM heritage_profiles WHERE userId=?').get(user) as any)?.realName;
     const applicantName=text(b.realName ?? b.applicantName ?? saved,50);
     if (['未填写实名','匿名','未填写','请选择','成员'].includes(applicantName)) fail(400,'请填写真实姓名');
-    this.updateProfile(user,{realName:applicantName});
+    this.updateProfile(user,{realName:applicantName,admissionYear:cohort});
     const applicationId = id();
     try {
       this.db
         .prepare(
-          "INSERT INTO heritage_applications(id,userId,organizationId,departmentId,role,createdAt,applicantName) VALUES (?,?,?,?,?,?,?)",
+          "INSERT INTO heritage_applications(id,userId,organizationId,departmentId,role,createdAt,applicantName,admissionYear) VALUES (?,?,?,?,?,?,?,?)",
         )
-        .run(applicationId, user, org, dep, role, now(), applicantName);
+        .run(applicationId, user, org, dep, role, now(), applicantName, cohort);
     } catch (e: any) {
       if (e.code?.startsWith("SQLITE_CONSTRAINT_UNIQUE"))
         fail(409, "已有待审批申请");
@@ -255,6 +260,9 @@ export class HeritageMembership {
           .run(now(),a.membershipId,a.userId,a.organizationId,a.departmentId);
         if(!changed.changes) fail(409,'任职已变化，请刷新');
       } else if (decision === "approved") {
+        if (!Number.isInteger(a.admissionYear) || a.admissionYear < 1900 || a.admissionYear > 2200)
+          fail(409, "此旧申请缺少有效入学年级，请拒绝后由申请人填写入学年级重新申请");
+        this.access.scopeCurrent(a.organizationId,a.departmentId);
         if (
           this.access
             .memberships(a.userId)
@@ -277,7 +285,7 @@ export class HeritageMembership {
             : 0;
         this.db
           .prepare(
-            "INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,role,startedAt,displayName,nameVerified) VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,role,startedAt,displayName,nameVerified,admissionYear) VALUES (?,?,?,?,?,?,?,?,?)",
           )
           .run(
             id(),
@@ -288,6 +296,7 @@ export class HeritageMembership {
             now(),
             a.applicantName,
             verified,
+            a.admissionYear,
           );
       }
       this.db

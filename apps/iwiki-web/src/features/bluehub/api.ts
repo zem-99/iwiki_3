@@ -80,7 +80,7 @@ const id = encodeURIComponent;
 export const heritageApi = {
   archivedPeople: (organizationId: string, academicYear?: number) => request<ArchivedPerson[]>(`/archives${query({ organizationId, academicYear })}`),
   createArchivedPerson: (body: ArchivedPersonInput) => request<ArchivedPerson>('/archives', { method: 'POST', body: JSON.stringify(body) }),
-  updateArchivedPerson: (personId: string, body: Omit<ArchivedPersonInput, 'organizationId'> & { organizationId?: string; expectedVersion: number }) => request<ArchivedPerson>(`/archives/${id(personId)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  updateArchivedPerson: (personId: string, body: Partial<Omit<ArchivedPersonInput, 'organizationId'>> & { organizationId?: string; expectedVersion: number }) => request<ArchivedPerson>(`/archives/${id(personId)}`, { method: 'PUT', body: JSON.stringify(body) }),
   archivedPeopleAll: (organizationId: string) => request<ArchivedPerson[]>(`/archives${query({ organizationId, scope: 'all' })}`),
   archiveRatings: (organizationId: string) => request<ArchiveRatingsState>(`/archives/ratings${query({ organizationId })}`),
   archivedTimeline: (personId: string) => request<{person: ArchivedPerson; entries: ArchivedEntry[]}>(`/archives/${id(personId)}`),
@@ -109,7 +109,7 @@ export const heritageApi = {
   // ---- 登录与组织 ----
   bootstrap: () => request<BootstrapPayload>('/bootstrap'),
   profile: () => request<PersonalProfile>('/profile'),
-  saveProfile: (realName: string) => request<PersonalProfile>('/profile', { method: 'PUT', body: JSON.stringify({ realName }) }),
+  saveProfile: (realName: string, admissionYear?: number | null) => request<PersonalProfile>('/profile', { method: 'PUT', body: JSON.stringify({ realName, admissionYear }) }),
   leaveMembership: (membershipId: string) => request<Application>(`/memberships/${id(membershipId)}/leave`, { method: 'POST', body: '{}' }),
   recordHistory: (recordId: string) => request<RecordHistoryEntry[]>(`/records/${id(recordId)}/history`),
   testRoles: () => request<TestRolesState>('/test/roles'),
@@ -117,9 +117,9 @@ export const heritageApi = {
   getOrganization: (organizationId: string, academicYear?: number) => request<OrganizationDetail>(`/organizations/${id(organizationId)}${query({ academicYear })}`),
   removeOrganizationMember: (organizationId: string, memberId: string, body: { kind: 'membership' | 'archive'; expectedDepartmentId: string | null; expectedVersion?: number }) =>
     request<{ removed: boolean }>(`/organizations/${id(organizationId)}/members/${id(memberId)}`, { method: 'DELETE', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
-  moveOrganizationMember: (organizationId: string, memberId: string, body: { kind: 'membership' | 'archive'; departmentId: string | null; expectedDepartmentId: string | null; expectedVersion?: number }) =>
+  moveOrganizationMember: (organizationId: string, memberId: string, body: { kind: 'membership' | 'archive'; departmentId: string | null; expectedDepartmentId: string | null; expectedVersion?: number; admissionYear?: number | null }) =>
     request<{id: string; departmentId: string | null}>(`/organizations/${id(organizationId)}/members/${id(memberId)}/department`, { method: 'PUT', body: JSON.stringify(body) }),
-  updateAppointment: (organizationId: string, memberId: string, body: { departmentId: string | null; positionTitle: string; role: Role; expectedVersion: number; expectedDepartmentId: string | null }) =>
+  updateAppointment: (organizationId: string, memberId: string, body: { departmentId: string | null; positionTitle: string; role: Role; expectedVersion: number; expectedDepartmentId: string | null; admissionYear?: number | null }) =>
     request<OrganizationMember>(`/organizations/${id(organizationId)}/members/${id(memberId)}/appointment`, { method: 'PUT', body: JSON.stringify(body) }),
   previewMemberRevocation: (organizationId: string, memberId: string, filter: { kind: 'membership' | 'archive'; departmentId?: string | null }) =>
     request<MemberRevocationPreview>(`/organizations/${id(organizationId)}/members/${id(memberId)}/revocation${query({ kind: filter.kind, departmentId: filter.departmentId ?? undefined })}`),
@@ -127,15 +127,15 @@ export const heritageApi = {
     request<{ endedCount: number }>(`/organizations/${id(organizationId)}/members/${id(memberId)}/revocation`, { method: 'POST', body: JSON.stringify(body) }),
   updateOrganization: (organizationId: string, body: { name: string; description: string; expectedVersion: number }) =>
     request<{ organization: Organization }>(`/organizations/${id(organizationId)}`, { method: 'PUT', body: JSON.stringify(body) }),
-  createDepartment: (body: { organizationId: string; parentId: string | null; name: string }) =>
+  createDepartment: (body: { organizationId: string; parentId: string | null; name: string; academicYear?: number }) =>
     request<Department>('/departments', { method: 'POST', body: JSON.stringify(body) }),
-  updateDepartment: (departmentId: string, body: { name?: string; parentId?: string | null; expectedVersion: number }) =>
+  updateDepartment: (departmentId: string, body: { name?: string; parentId?: string | null; expectedVersion: number; academicYear?: number }) =>
     request<Department>(`/departments/${id(departmentId)}`, { method: 'PUT', body: JSON.stringify(body) }),
-  deleteDepartment: (departmentId: string, expectedVersion: number) =>
-    request<{ deleted: boolean }>(`/departments/${id(departmentId)}?expectedVersion=${expectedVersion}`, { method: 'DELETE' }).then(() => undefined),
+  deleteDepartment: (departmentId: string, expectedVersion: number, academicYear?: number) =>
+    request<{ deleted: boolean }>(`/departments/${id(departmentId)}${query({expectedVersion, academicYear})}`, { method: 'DELETE' }).then(() => undefined),
 
   // ---- 申请、审批与管理员引导 ----
-  submitApplication: (body: { organizationId: string; departmentId: string | null; role: Role; applicantName?: string }) =>
+  submitApplication: (body: { organizationId: string; departmentId: string | null; role: Role; applicantName?: string; admissionYear: number }) =>
     request<Application>('/applications', { method: 'POST', body: JSON.stringify(body) }),
   async listApplications(organizationId?: string): Promise<Application[]> {
     const result: Application[] = [];

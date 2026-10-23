@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { HeritageAccess } from './access.js';
 import { sourceChronology, compareSourceChronology, validSourceDate } from './chronology.js';
-import { choice, fail, id, nullable, object, page, text, version, now } from './contracts.js';
+import { admissionYear, choice, fail, id, nullable, object, page, text, version, now } from './contracts.js';
 
 export const MAX_ARCHIVE_ORIGINAL = 50 * 1024 * 1024;
 export const ARCHIVE_FILE_KINDS = ['docx','doc','pdf','txt','md','other'] as const;
@@ -46,7 +46,7 @@ export class HeritageArchive {
   get db() { return this.access.db; }
   private person(personId: string) {
     const p = this.db.prepare(`SELECT p.id,p.name,p.organizationId,p.departmentId,p.contextLabel,
-      p.roleTitle,p.termLabel,p.linkedUserId,p.version,p.endedAt,u.name linkedUserName
+      p.roleTitle,p.termLabel,p.admissionYear,p.linkedUserId,p.version,p.endedAt,u.name linkedUserName
       FROM heritage_archived_people p LEFT JOIN users u ON u.id=p.linkedUserId WHERE p.id=?`).get(personId) as any;
     if (!p) fail(404,'成员档案不存在');
     return p;
@@ -80,7 +80,7 @@ export class HeritageArchive {
       fail(403,'加入组织后可查看组织成员');
     // Basic roster is visible to organization members; full timelines remain independently scoped.
     return (this.db.prepare(`SELECT p.id,p.name,p.organizationId,p.departmentId,p.contextLabel,
-      p.roleTitle,p.termLabel,p.linkedUserId,p.version,p.endedAt,u.name linkedUserName,count(e.id) recordCount
+      p.roleTitle,p.termLabel,p.admissionYear,p.linkedUserId,p.version,p.endedAt,u.name linkedUserName,count(e.id) recordCount
       FROM heritage_archived_people p LEFT JOIN users u ON u.id=p.linkedUserId
       LEFT JOIN heritage_archived_entries e ON e.personId=p.id
       WHERE p.organizationId=? GROUP BY p.id ORDER BY p.name,p.id`).all(organizationId) as any[])
@@ -100,28 +100,30 @@ export class HeritageArchive {
   /** Scoped roster maintenance creates real people, never accounts or permissions. */
   savePerson(user: string, input:unknown, personId?:string) {
     this.access.user(user);
-    const b=object(input,personId?['organizationId','departmentId','name','roleTitle','termLabel','contextLabel','expectedVersion']:['organizationId','departmentId','name','roleTitle','termLabel','contextLabel']);
+    const b=object(input,personId?['organizationId','departmentId','name','roleTitle','termLabel','contextLabel','admissionYear','expectedVersion']:['organizationId','departmentId','name','roleTitle','termLabel','contextLabel','admissionYear']);
     return this.db.transaction(()=>{
       const old=personId?this.person(personId):null;
       const org=old?old.organizationId:text(b.organizationId);
       if(old && b.organizationId!==undefined && text(b.organizationId)!==org) fail(400,'不能跨组织修改名录');
       const dep=b.departmentId===undefined&&old?old.departmentId:nullable(b.departmentId);
-      this.access.scope(org,dep);
+      if(old && dep===old.departmentId) this.access.scope(org,dep);
+      else this.access.scopeCurrent(org,dep);
       if(old) this.access.requireLead(user,org,old.departmentId);
       this.access.requireLead(user,org,dep);
       const name=b.name===undefined&&old?old.name:text(b.name,50);
       const roleTitle=b.roleTitle===undefined?old?.roleTitle??'':text(b.roleTitle,100,true);
       const termLabel=b.termLabel===undefined?old?.termLabel??'':text(b.termLabel,100,true);
       const contextLabel=b.contextLabel===undefined?old?.contextLabel??'':text(b.contextLabel,200,true);
+      const cohort=b.admissionYear===undefined?old?.admissionYear??null:b.admissionYear===null?null:admissionYear(b.admissionYear);
       let resultId=personId;
       if(old) {
         if(old.version!==version(b.expectedVersion)) fail(409,'人员名录已更新，请刷新');
-        this.db.prepare('UPDATE heritage_archived_people SET name=?,departmentId=?,roleTitle=?,termLabel=?,contextLabel=?,version=version+1 WHERE id=? AND version=?')
-          .run(name,dep,roleTitle,termLabel,contextLabel,personId,old.version);
+        this.db.prepare('UPDATE heritage_archived_people SET name=?,departmentId=?,roleTitle=?,termLabel=?,contextLabel=?,admissionYear=?,version=version+1 WHERE id=? AND version=?')
+          .run(name,dep,roleTitle,termLabel,contextLabel,cohort,personId,old.version);
       } else {
         resultId=id();
-        this.db.prepare('INSERT INTO heritage_archived_people(id,organizationId,departmentId,name,roleTitle,termLabel,contextLabel,importedBy,batchId,createdAt) VALUES (?,?,?,?,?,?,?,?,?,?)')
-          .run(resultId,org,dep,name,roleTitle,termLabel,contextLabel,user,'roster-maintenance',now());
+        this.db.prepare('INSERT INTO heritage_archived_people(id,organizationId,departmentId,name,roleTitle,termLabel,contextLabel,admissionYear,importedBy,batchId,createdAt) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+          .run(resultId,org,dep,name,roleTitle,termLabel,contextLabel,cohort,user,'roster-maintenance',now());
       }
       const person=this.person(resultId!);
       return this.access.present(user,{...person,...this.rosterIdentity(user,person),academicYears:this.access.archiveYears(person),periodStatus:this.access.archiveYears(person).length?'dated':'undated',isLinked:person.linkedUserId===user,canViewTimeline:this.canRead(user,person),canBind:this.canSelfBind(user,person),canManage:true});
@@ -294,10 +296,11 @@ export class HeritageArchive {
     const filters = [`(? OR EXISTS(SELECT 1 FROM heritage_memberships m
       WHERE m.userId=? AND m.organizationId=d.organizationId AND m.endedAt IS NULL))`];
     const values: (string | number)[] = [this.access.teacher(user) || this.access.isAdmin(user) ? 1 : 0,user];
-    for (const key of ['organizationId','departmentId']) if (query[key] !== undefined) {
-      filters.push(key==='departmentId'?`d.departmentId IN (WITH RECURSIVE subtree(id) AS (SELECT id FROM heritage_departments WHERE id=? UNION SELECT d.id FROM heritage_departments d JOIN subtree s ON d.parentId=s.id) SELECT id FROM subtree)`:`d.${key}=?`);
-      values.push(text(query[key]));
+    if(query.organizationId!==undefined) {
+      filters.push('d.organizationId=?');
+      values.push(text(query.organizationId));
     }
+    const department=query.departmentId===undefined?null:text(query.departmentId);
     if (query.search !== undefined) {
       if (typeof query.search !== 'string') fail(400,'搜索词无效');
       const search = query.search.trim().slice(0,100);
@@ -316,7 +319,7 @@ export class HeritageArchive {
         WHERE p.organizationId=d.organizationId AND json_extract(s.value,'$.sha256')=d.sha256) citedEntries
       FROM heritage_archive_documents d WHERE ${filters.join(' AND ')}
       ORDER BY d.id`).all(...values) as any[];
-    return docs.map(doc=>({...doc,...this.documentChronology(doc)})).sort(compareSourceChronology).slice(offset,offset+limit);
+    return docs.filter(doc=>!department || this.access.descendant(doc.organizationId,department,doc.departmentId)).map(doc=>({...doc,...this.documentChronology(doc)})).sort(compareSourceChronology).slice(offset,offset+limit);
   }
   documentDetail(user: string, docId: string) {
     this.access.user(user);

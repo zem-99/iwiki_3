@@ -27,9 +27,9 @@ test('ancestor leaders manage descendants, never siblings, and lose powers immed
  assert.equal(access.leads('parent','student-union','deep'),false);
 });
 test('real name is mandatory and profile is independent of Market nickname',()=>{
- const {m}=fixture(); denied(()=>m.apply('peer',{organizationId:'turing',role:'member'}),400);
+ const {m}=fixture(); denied(()=>m.apply('peer',{admissionYear:2025,organizationId:'turing',role:'member'}),400);
  m.updateProfile('peer',{realName:'张三'}); assert.equal(m.profile('peer').realName,'张三');
- assert.equal((m.apply('peer',{organizationId:'turing',role:'member'}) as any).applicantName,'张三');
+ assert.equal((m.apply('peer',{admissionYear:2025,organizationId:'turing',role:'member'}) as any).applicantName,'张三');
 });
 test('scoped remove and exit approval preserve other appointments and original records',()=>{
  const {m,s,db}=fixture();
@@ -72,12 +72,12 @@ test('leaders may edit shared descendant work, preserve version history and cann
 test('test self approval requires a whitelist and active simulated scope',()=>{
  const {m,roles,db}=fixture();
  db.exec("INSERT INTO heritage_test_accounts(userId,createdAt) VALUES ('parent','2026-01-01')");
- const a=m.apply('parent',{organizationId:'student-union',departmentId:'deep',role:'member',applicantName:'李四'}) as any;
+ const a=m.apply('parent',{admissionYear:2025,organizationId:'student-union',departmentId:'deep',role:'member',applicantName:'李四'}) as any;
  denied(()=>m.decide('parent',a.id,{decision:'approved',expectedVersion:1}),403);
  roles.switch('parent',{target:'department:union-3'});
  assert.ok(roles.state('parent').departments.some((x:any)=>x.id==='deep'));
  m.decide('parent',a.id,{decision:'approved',expectedVersion:1});
- const outside=m.apply('parent',{organizationId:'student-union',departmentId:'union-4',role:'member',applicantName:'李四'}) as any;
+ const outside=m.apply('parent',{admissionYear:2025,organizationId:'student-union',departmentId:'union-4',role:'member',applicantName:'李四'}) as any;
  denied(()=>m.decide('parent',outside.id,{decision:'approved',expectedVersion:1}),403);
 });
 test('archive removal retains historical evidence and self-claim does not enumerate accounts',()=>{
@@ -91,7 +91,7 @@ test('archive removal retains historical evidence and self-claim does not enumer
 test('revoking the simulated appointment immediately blocks test self approval',()=>{
  const {m,roles,db,s}=fixture();
  db.exec("INSERT INTO heritage_test_accounts(userId,createdAt) VALUES ('parent','2026-01-01')"); roles.switch('parent',{target:'department:union-3'});
- const application=m.apply('parent',{organizationId:'student-union',departmentId:'deep',role:'member',applicantName:'李四'}) as any;
+ const application=m.apply('parent',{admissionYear:2025,organizationId:'student-union',departmentId:'deep',role:'member',applicantName:'李四'}) as any;
  s.removeMember('chief','student-union','parent',{kind:'membership',expectedDepartmentId:'union-3'});
  denied(()=>m.decide('parent',application.id,{decision:'approved',expectedVersion:1}),403);
 });
@@ -185,7 +185,7 @@ test('admin grants cannot reveal the mapping from another actual account ID to i
 });
 test('legacy optional application nicknames are hidden in pending and decision responses',()=>{
  const {db,m}=fixture();
- db.exec("INSERT INTO heritage_applications(id,userId,organizationId,departmentId,role,applicantName,createdAt) VALUES ('legacy-app','member','student-union','nested','member','SECRET-OLD-MARKET-NAME','2025-01-01'); UPDATE users SET name='NEW-MARKET-NAME' WHERE id='member'");
+ db.exec("INSERT INTO heritage_applications(id,userId,organizationId,departmentId,role,applicantName,createdAt,admissionYear) VALUES ('legacy-app','member','student-union','nested','member','SECRET-OLD-MARKET-NAME','2025-01-01',2025); UPDATE users SET name='NEW-MARKET-NAME' WHERE id='member'");
  const pending=m.applications('chief',{}); assert.ok(!JSON.stringify(pending).includes('SECRET-OLD-MARKET-NAME'));
  const decided=m.decide('chief','legacy-app',{decision:'approved',expectedVersion:1}); assert.ok(!JSON.stringify(decided).includes('SECRET-OLD-MARKET-NAME'));
  assert.equal((db.prepare("SELECT applicantName FROM heritage_applications WHERE id='legacy-app'").get() as any).applicantName,'SECRET-OLD-MARKET-NAME');
@@ -220,7 +220,7 @@ test('record history enforces each old organization private and public visibilit
 });
 test('eligible selfclaim owner can reach the archive detail while unrelated same-name users cannot',()=>{
  const {db,m,a}=fixture();
- const app=m.apply('peer',{organizationId:'student-union',departmentId:'deep',role:'member',realName:'张三'}) as any;
+ const app=m.apply('peer',{admissionYear:2025,organizationId:'student-union',departmentId:'deep',role:'member',realName:'张三'}) as any;
  m.decide('chief',app.id,{decision:'approved',expectedVersion:1});
  db.exec("INSERT INTO heritage_archived_people(id,name,organizationId,departmentId,contextLabel,importedBy,batchId,createdAt) VALUES ('eligible-archive','张三','student-union','deep','','chief','batch','2024-01-01')");
  const item=a.list('peer','student-union').find((r:any)=>r.id==='eligible-archive')!; assert.equal(item.canBind,true); assert.equal(item.canViewTimeline,true);
