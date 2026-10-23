@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { SlMarkdownView } from '@sse/ui';
 import { HeritageApiError, heritageApi, formatDate, tagColor } from './api';
@@ -16,30 +16,37 @@ const loading = ref(false);
 const error = ref('');
 const errorStatus = ref(0);
 const notice = ref('');
+let loadRevision = 0;
 
 const edit = reactive({ open: false, title: '', content: '', date: '', busy: false, error: '' });
 
 async function load() {
+  const revision = ++loadRevision;
   const id = activityId.value;
+  const isCurrent = () => revision === loadRevision && activityId.value === id;
   if (!id) return;
   loading.value = true;
   error.value = '';
   errorStatus.value = 0;
   detail.value = undefined;
   try {
-    detail.value = await heritageApi.getActivity(id);
+    const result = await heritageApi.getActivity(id);
+    if (!isCurrent()) return;
+    detail.value = result;
     // 直接打开活动链接时，身份上下文跟随活动所属组织，而不是沿用旧的组织选择。
     if (detail.value && detail.value.organizationId && session.state.currentOrganizationId !== detail.value.organizationId) {
       session.setCurrentOrganization(detail.value.organizationId);
     }
   } catch (cause) {
+    if (!isCurrent()) return;
     errorStatus.value = cause instanceof HeritageApiError ? cause.status : 0;
     error.value = cause instanceof Error ? cause.message : '活动载入失败。';
   } finally {
-    loading.value = false;
+    if (isCurrent()) loading.value = false;
   }
 }
 watch(activityId, load, { immediate: true });
+onBeforeUnmount(() => { loadRevision += 1; });
 
 function openEdit() {
   if (!detail.value) return;

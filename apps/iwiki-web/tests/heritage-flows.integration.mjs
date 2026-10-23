@@ -1671,3 +1671,55 @@ test('直接活动链接载入后使用该活动组织的身份上下文',async(
   assert.match(page.host.querySelector('.bh-identity').textContent,/组织负责人/);
  }finally{await page.stop();}
 });
+
+const directDocument = (id, organizationId) => ({
+ id, organizationId, departmentId:null, userId:'u-self', membershipId:'mem-org',activityId:'act-1',
+ title:`资料-${id}`,content:'资料正文',reflection:'',visibility:'public',createdAt:'2026-10-01',updatedAt:'2026-10-01',
+ deletedAt:null,version:1,authorName:'张三',activityTitle:'活动',canManage:false,files:[],tags:[],
+});
+
+test('直接资料链接载入后使用该资料组织的身份上下文',async()=>{
+ fresh();bootstrapHandler({...LEADER_BOOT,memberships:[{...LEADER_BOOT.memberships[0],organizationId:'org-su'}]});
+ on(url=>url.includes('/heritage/records/direct-doc'),()=>json(directDocument('direct-doc','org-su')));
+ on(url=>url.includes('/heritage/library'),()=>json([]));
+ const session=component.useHeritageSession();session.setCurrentOrganization('org-turing');
+ const page=await mount('/bluehub/library/direct-doc');
+ try{
+  await waitFor(()=>page.text().includes('资料-direct-doc'),'资料载入');
+  assert.equal(session.state.currentOrganizationId,'org-su');
+  assert.match(page.host.querySelector('.bh-identity').textContent,/组织负责人/);
+ }finally{await page.stop();}
+});
+
+test('已离开的资料请求完成后不能覆盖新页面的组织身份',async()=>{
+ fresh();bootstrapHandler(LEADER_BOOT);
+ let resolveOld;
+ on(url=>url.includes('/heritage/records/slow-doc'),()=>new Promise(resolve=>{resolveOld=()=>resolve(json(directDocument('slow-doc','org-su')));}));
+ on(url=>url.includes('/heritage/records/current-doc'),()=>json(directDocument('current-doc','org-bluehub')));
+ on(url=>url.includes('/heritage/library'),()=>json([]));
+ const page=await mount('/bluehub/library/slow-doc');
+ try{
+  await waitFor(()=>resolveOld,'旧请求已发出');
+  await page.router.push('/bluehub/library/current-doc');
+  await waitFor(()=>page.text().includes('资料-current-doc'),'新资料载入');
+  resolveOld();await settle();await settle();
+  assert.equal(component.useHeritageSession().state.currentOrganizationId,'org-bluehub');
+  assert.ok(!page.text().includes('资料-slow-doc'));
+ }finally{await page.stop();}
+});
+
+test('离开活动页面后旧活动请求不能覆盖资料页身份',async()=>{
+ fresh();bootstrapHandler(LEADER_BOOT);
+ let resolveOld;
+ on(url=>url.includes('/heritage/activities/slow-activity'),()=>new Promise(resolve=>{resolveOld=()=>resolve(json({id:'slow-activity',organizationId:'org-su',departmentId:null,title:'旧活动',content:'',date:'2026-10-01',version:1,canManage:false,contributions:[]}));}));
+ on(url=>url.includes('/heritage/records/current-doc'),()=>json(directDocument('current-doc','org-bluehub')));
+ on(url=>url.includes('/heritage/library'),()=>json([]));
+ const page=await mount('/bluehub/activities/slow-activity');
+ try{
+  await waitFor(()=>resolveOld,'旧活动请求');
+  await page.router.push('/bluehub/library/current-doc');
+  await waitFor(()=>page.text().includes('资料-current-doc'),'新资料载入');
+  resolveOld();await settle();await settle();
+  assert.equal(component.useHeritageSession().state.currentOrganizationId,'org-bluehub');
+ }finally{await page.stop();}
+});
