@@ -239,6 +239,7 @@ export function createHeritageRouter(options: {
     "/test/roles",
     run((req, res) => res.json(testRoles.switch(actor(req), req.body))),
   );
+  router.get("/applications/pending-count",run((req,res)=>res.json(membership.pendingApprovalCount(actor(req)))));
   router.get(
     "/applications",
     run((req, res) => res.json(membership.applications(actor(req), req.query))),

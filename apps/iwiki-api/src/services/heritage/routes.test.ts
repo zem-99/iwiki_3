@@ -86,6 +86,8 @@ test("real sessions, scoped approvals, document privacy and durable organization
   try {
     await t.test("opaque sessions and server assigned roles", async () => {
       assert.equal((await fetch(base + "/bootstrap")).status, 401);
+      assert.equal((await fetch(base + "/applications/pending-count")).status,401);
+      assert.deepEqual(await json("/applications/pending-count"),{count:0});
       assert.equal((await call("/bootstrap", "member-id")).status, 401);
       const boot = await json("/bootstrap");
       assert.equal(boot.memberships.length, 0);
@@ -158,6 +160,9 @@ test("real sessions, scoped approvals, document privacy and durable organization
       "approval scope, self approval, duplicate and multi appointments",
       async () => {
         const a = await apply("member", dep.id);
+        assert.deepEqual(await json('/applications/pending-count','leader'),{count:1});
+        assert.deepEqual(await json('/applications/pending-count','dept'),{count:1});
+        assert.deepEqual(await json('/applications/pending-count','member'),{count:0});
         assert.equal(
           (
             await call(`/applications/${a.id}/decision`, "member", "POST", {
@@ -179,6 +184,8 @@ test("real sessions, scoped approvals, document privacy and durable organization
           409,
         );
         await approve(a.id, "dept");
+        assert.deepEqual(await json('/applications/pending-count','leader'),{count:0});
+        assert.equal((await json('/bootstrap','leader')).pendingApprovalCount,0);
         assert.equal(
           (
             await call(`/applications/${a.id}/decision`, "leader", "POST", {
@@ -189,6 +196,8 @@ test("real sessions, scoped approvals, document privacy and durable organization
           409,
         );
         const b = await apply("peer", sibling.id);
+        assert.deepEqual(await json('/applications/pending-count','leader'),{count:1});
+        assert.deepEqual(await json('/applications/pending-count','dept'),{count:0});
         assert.equal(
           (
             await call(`/applications/${b.id}/decision`, "dept", "POST", {

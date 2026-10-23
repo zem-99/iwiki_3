@@ -69,6 +69,7 @@ globalThis.fetch = async (url, options = {}) => {
     }
   }
   // 默认兜底：可审批申请列表按契约返回空数组，其余未匹配视为 404。
+  if (text.endsWith('/applications/pending-count')) return {ok:true,status:200,json:async()=>({count:0}),headers:{get:()=>null}};
   if (text.includes('/heritage/applications') && options.method !== 'POST' && !text.includes('/decision')) return {ok:true,status:200,json:async()=>[],headers:{get:()=>null}};
   if (text.includes('/heritage/library/archives')) return {ok:true,status:200,json:async()=>[],headers:{get:()=>null}};
   return { ok: false, status: 404, json: async () => ({ error: `测试未覆盖的请求：${text}` }), blob: async () => new Blob([]), headers: { get: () => null } };
@@ -82,7 +83,7 @@ function fresh() {
   Object.assign(s, {
     loaded: false, loading: false, error: '', user: { id: '', name: '' },
     isTeacher: false, isPlatformAdmin: false, testAccount: false,
-    realName: '', admissionYear:null,
+    realName: '', admissionYear:null, pendingApprovalCount:0,
     organizations: [], departments: [], memberships: [], applications: [], linkedProfiles: [],
     currentOrganizationId: '',
   });
@@ -678,7 +679,7 @@ test('图谱普通成员：可见简介，但无权者不出现“查看个人�
   } finally { await page.stop(); }
 });
 
-test('组织负责人：结构维护工具与审批台，通过申请走决策接口', async () => {
+test('组织负责人：保留结构维护工具，图谱不再承载审批操作', async () => {
   fresh();  bootstrapHandler(LEADER_BOOT);
   on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({
     organization: ORGS[4],
@@ -704,13 +705,10 @@ test('组织负责人：结构维护工具与审批台，通过申请走决策�
     for (const tool of ['改名', '移动', '删除']) {
       assert.ok([...page.host.querySelectorAll('.dept-tools button')].some(b => b.textContent.trim() === tool), `缺少工具：${tool}`);
     }
-    // 审批台
-    await waitFor(() => page.text().includes('审批台'), '审批台出现');
-    assert.ok(page.text().includes('赵新'));
-    const approve = page.button('通过');
-    approve.click();
-    await waitFor(() => page.text().includes('已通过'), '审批反馈');
-    assert.deepEqual(decisions, [{ decision: 'approved', expectedVersion: 3 }]);
+    assert.equal(page.host.querySelectorAll('.approval-inbox').length,0);
+    assert.equal(page.button('通过'),undefined);
+    assert.equal(decisions.length,0);
+    assert.equal(calls.filter(c=>c.url.includes('/heritage/applications?')).length,0,'图谱不拉取审批名单');
   } finally { await page.stop(); }
 });
 
@@ -1749,13 +1747,16 @@ test('所有组织加入与提权必填入学年级，提交整数并与行政�
   } finally {await page.stop();}
 });
 
-test('个人资料可保存入学年级，旧待审批申请有明确拒绝重提路径', async()=>{
+test('个人资料可保存入学年级，旧待审批申请可直接处理并同步数字角标', async()=>{
   fresh();bootstrapHandler(LEADER_BOOT);
   let saved;
   const mine={realName:'张同学',admissionYear:null,memberships:LEADER_BOOT.memberships,applications:[]};
   on((url,options)=>url.endsWith('/heritage/profile')&&options.method==='PUT',(_url,options)=>{saved=JSON.parse(options.body);return json({...mine,...saved});});
   on(url=>url.endsWith('/heritage/profile'),()=>json(mine));
-  on((url,options)=>url.includes('/heritage/applications?')&&options.method==='GET',()=>json([{id:'legacy',applicantName:'旧同学',organizationId:'org-bluehub',departmentId:null,role:'member',kind:'join',status:'pending',createdAt:'2025-01-01',version:1,admissionYear:null}]));
+  let decided=false;
+  on(url=>url.endsWith('/applications/pending-count'),()=>json({count:decided?0:1}));
+  on((url,options)=>url.endsWith('/applications/legacy/decision')&&options.method==='POST',(_url,options)=>{assert.deepEqual(JSON.parse(options.body),{decision:'approved',expectedVersion:1});decided=true;return json({status:'approved'});});
+  on((url,options)=>url.includes('/heritage/applications?')&&options.method==='GET',()=>json(decided?[]:[{id:'legacy',applicantName:'旧同学',organizationId:'org-bluehub',departmentId:null,role:'member',kind:'join',status:'pending',createdAt:'2025-01-01',version:1,admissionYear:null}]));
   const page=await mount('/bluehub/profile');
   try {
     await waitFor(()=>page.button('编辑个人信息'),'资料');page.button('编辑个人信息').click();await nextTick();
@@ -1763,7 +1764,12 @@ test('个人资料可保存入学年级，旧待审批申请有明确拒绝重�
     setSelect(cohort,'2024');page.host.querySelector('.profile-name-form').dispatchEvent(new dom.Event('submit',{bubbles:true,cancelable:true}));
     await waitFor(()=>saved,'保存入学年级');assert.equal(saved.admissionYear,2024);
     await page.router.push('/bluehub/profile?view=review');await settle();
-    assert.match(page.text(),/入学年级.*拒绝.*重新申请/);assert.equal(page.button('通过').disabled,true);
+    assert.doesNotMatch(page.text(),/请拒绝后/);assert.equal(page.button('通过').disabled,false);
+    assert.equal(page.host.querySelector('.bh-rail .bh-notification-badge')?.textContent.trim(),'1');
+    assert.equal(page.host.querySelector('[aria-label="个人信息"] .bh-notification-badge')?.textContent.trim(),'1');
+    page.button('通过').click();
+    await waitFor(()=>decided && page.text().includes('暂无需要你审批'),'旧申请可通过');
+    assert.equal(page.host.querySelectorAll('.bh-notification-badge').length,0,'处理完后角标消失');
   } finally {await page.stop();}
 });
 
@@ -1785,4 +1791,64 @@ test('负责人编辑当前任职可补录入学年级并保留原岗位角色�
     await waitFor(()=>!page.host.querySelector('.dialog-form'),'保存后关闭');
     assert.ok(page.host.querySelector('[data-admission-year="2025"] [data-member-id="cohort-member"]'));
   } finally {await page.stop();}
+});
+
+test('个人主页入口显示真实待审批数，失焦期间的新申请在重新聚焦后更新，撤销管理权后消失',async()=>{
+  fresh();let leader=true;let count=113;
+  bootstrapHandler(()=>({...LEADER_BOOT,pendingApprovalCount:leader?count:0,memberships:leader?LEADER_BOOT.memberships:MEMBER_BOOT.memberships}));
+  on(url=>url.endsWith('/applications/pending-count'),()=>json({count:leader?count:0}));
+  on(url=>url.endsWith('/heritage/profile'),()=>json({realName:'张三',memberships:LEADER_BOOT.memberships,applications:[]}));
+  on(url=>url.includes('/heritage/applications?'),()=>json([]));
+  const page=await mount('/bluehub/library');
+  try {
+    await waitFor(()=>page.host.querySelector('.bh-rail .bh-notification-badge'),'入口红点');
+    assert.equal(page.host.querySelector('.bh-rail .bh-notification-badge').textContent.trim(),'113','不按第一页数量或99+截断');
+    count=114;dom.dispatchEvent(new dom.Event('focus'));
+    await waitFor(()=>page.host.querySelector('.bh-rail .bh-notification-badge')?.textContent.trim()==='114','重新聚焦同步待办');
+    leader=false;await component.useHeritageSession().loadSession();await settle();
+    assert.equal(page.host.querySelectorAll('.bh-notification-badge').length,0,'普通成员不残留角标');
+  }finally{await page.stop();}
+});
+
+test('切换身份后迟到的待审批数量不得覆盖新身份',async()=>{
+  fresh();let leader=true;let resolveCount;
+  bootstrapHandler(()=>({...LEADER_BOOT,pendingApprovalCount:leader?2:0,memberships:leader?LEADER_BOOT.memberships:MEMBER_BOOT.memberships}));
+  on(url=>url.endsWith('/applications/pending-count'),()=>new Promise(resolve=>{resolveCount=resolve;}));
+  const session=component.useHeritageSession();await session.loadSession();
+  const request=session.refreshPendingApprovalCount();await waitFor(()=>resolveCount,'计数请求');
+  leader=false;await session.loadSession();
+  resolveCount(json({count:2}));await request;
+  assert.equal(session.state.pendingApprovalCount,0);
+});
+
+test('申请被另一位负责人处理后刷新审批列表和入口数量，不继续保留可点的旧申请',async()=>{
+  fresh();bootstrapHandler({...LEADER_BOOT,pendingApprovalCount:1});let stale=false;
+  on(url=>url.endsWith('/heritage/profile'),()=>json({realName:'张三',memberships:LEADER_BOOT.memberships,applications:[]}));
+  on(url=>url.endsWith('/applications/pending-count'),()=>json({count:stale?0:1}));
+  on((url,options)=>url.includes('/heritage/applications?')&&options.method==='GET',()=>json(stale?[]:[{id:'other-handled',applicantName:'同学',organizationId:'org-bluehub',role:'member',kind:'join',status:'pending',createdAt:'2026-10-23',version:1}]));
+  on((url,options)=>url.endsWith('/applications/other-handled/decision')&&options.method==='POST',()=>{stale=true;return json({error:'申请已处理，请刷新'},409);});
+  const page=await mount('/bluehub/profile?view=review');
+  try{
+    await waitFor(()=>page.button('通过'),'审批按钮');page.button('通过').click();
+    await waitFor(()=>page.text().includes('申请已处理，请刷新')&&page.text().includes('暂无需要你审批'),'冲突后刷新');
+    assert.equal(page.button('通过'),undefined);
+    assert.equal(page.host.querySelectorAll('.bh-notification-badge').length,0);
+  }finally{await page.stop();}
+});
+
+
+test('较慢的旧审批名单不会覆盖新计数，计数刷新缓慢也不阻塞个人信息',async()=>{
+  fresh();bootstrapHandler({...LEADER_BOOT,pendingApprovalCount:2});let resolveProfile;let resolveCounter;let countCalls=0;
+  on(url=>url.endsWith('/heritage/profile'),()=>new Promise(resolve=>{resolveProfile=resolve;}));
+  on(url=>url.includes('/heritage/applications?'),()=>json([{id:'earlier',applicantName:'同学',organizationId:'org-bluehub',role:'member',kind:'join',status:'pending',createdAt:'2026-10-23',version:1}]));
+  on(url=>url.endsWith('/applications/pending-count'),()=>++countCalls===1?json({count:2}):new Promise(resolve=>{resolveCounter=resolve;}));
+  const page=await mount('/bluehub/profile');
+  try{
+    await waitFor(()=>resolveProfile,'延迟资料请求');
+    const session=component.useHeritageSession();await session.refreshPendingApprovalCount();
+    assert.equal(session.state.pendingApprovalCount,2);
+    resolveProfile(json({realName:'张三',memberships:LEADER_BOOT.memberships,applications:[]}));
+    await waitFor(()=>page.button('编辑个人信息'),'计数未返回也先显示资料');
+    assert.equal(session.state.pendingApprovalCount,2,'旧名单一条不能把新计数二条覆盖');
+  }finally{resolveCounter?.(json({count:2}));await page.stop();}
 });

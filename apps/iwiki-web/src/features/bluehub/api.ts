@@ -137,6 +137,7 @@ export const heritageApi = {
   // ---- 申请、审批与管理员引导 ----
   submitApplication: (body: { organizationId: string; departmentId: string | null; role: Role; applicantName?: string; admissionYear: number }) =>
     request<Application>('/applications', { method: 'POST', body: JSON.stringify(body) }),
+  pendingApprovalCount: () => request<{ count: number }>('/applications/pending-count'),
   async listApplications(organizationId?: string): Promise<Application[]> {
     const result: Application[] = [];
     const limit = 100;

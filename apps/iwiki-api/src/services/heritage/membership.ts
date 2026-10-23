@@ -46,6 +46,7 @@ export class HeritageMembership {
       user: this.access.user(user),
       realName:(this.db.prepare('SELECT realName FROM heritage_profiles WHERE userId=?').get(user) as any)?.realName ?? '',
       admissionYear:(this.db.prepare('SELECT admissionYear FROM heritage_profiles WHERE userId=?').get(user) as any)?.admissionYear ?? null,
+      pendingApprovalCount: this.pendingApprovalCount(user).count,
       permissions: {
         isTeacher: this.access.teacher(user),
         isPlatformAdmin: this.access.isAdmin(user),
@@ -229,19 +230,17 @@ export class HeritageMembership {
     if (a.role === 'organization_leader') return this.access.isAdmin(user);
     return this.access.leads(user,a.organizationId,a.departmentId);
   }
+  private pendingApplications(user: string, org: string | null = null) {
+    return (this.db.prepare("SELECT a.*,COALESCE(NULLIF(a.applicantName,''),u.name) AS name FROM heritage_applications a JOIN users u ON a.userId=u.id WHERE a.status='pending' AND (? IS NULL OR a.organizationId=?) ORDER BY a.createdAt,a.id").all(org,org) as any[])
+      .filter(a=>this.canApprove(user,a));
+  }
+  pendingApprovalCount(user: string) {
+    return { count: this.pendingApplications(user).length };
+  }
   applications(user: string, query: Record<string, unknown>) {
     const { limit, offset } = page(query, ["organizationId"]);
-    const org =
-      query.organizationId === undefined ? null : text(query.organizationId);
-    return (
-      this.db
-        .prepare(
-          `SELECT a.*,COALESCE(NULLIF(a.applicantName,''),u.name) AS name FROM heritage_applications a JOIN users u ON a.userId=u.id WHERE a.status='pending' AND (? IS NULL OR a.organizationId=?) ORDER BY a.createdAt,a.id`,
-        )
-        .all(org, org) as any[]
-    )
-      .filter((a) => this.canApprove(user, a))
-      .slice(offset, offset + limit).map(a=>this.access.present(user,a));
+    const org = query.organizationId === undefined ? null : text(query.organizationId);
+    return this.pendingApplications(user,org).slice(offset,offset+limit).map(a=>this.access.present(user,a));
   }
   decide(user: string, applicationId: string, value: unknown) {
     const b = object(value, ["decision", "expectedVersion"]);
@@ -260,8 +259,9 @@ export class HeritageMembership {
           .run(now(),a.membershipId,a.userId,a.organizationId,a.departmentId);
         if(!changed.changes) fail(409,'任职已变化，请刷新');
       } else if (decision === "approved") {
-        if (!Number.isInteger(a.admissionYear) || a.admissionYear < 1900 || a.admissionYear > 2200)
-          fail(409, "此旧申请缺少有效入学年级，请拒绝后由申请人填写入学年级重新申请");
+        // 旧申请的年级允许留空，继续审批；新申请仍在 apply() 强制填写。
+        if (a.admissionYear !== null && (!Number.isInteger(a.admissionYear) || a.admissionYear < 1900 || a.admissionYear > 2200))
+          fail(409, "申请的入学年级无效，请刷新后重试");
         this.access.scopeCurrent(a.organizationId,a.departmentId);
         if (
           this.access

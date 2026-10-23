@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { currentSemester, heritageApi } from './api';
 import { useHeritageSession } from './store';
@@ -154,8 +154,21 @@ watch(() => route.path, async () => {
   window.scrollTo({ top: 0, behavior: 'instant' });
 });
 
+function refreshApprovals() {
+  if (document.visibilityState !== 'hidden') void session.refreshPendingApprovalCount();
+}
+let approvalTimer: ReturnType<typeof setInterval>;
+watch(() => route.fullPath, refreshApprovals);
 onMounted(() => {
   void session.loadSession();
+  approvalTimer = setInterval(refreshApprovals, 60_000);
+  window.addEventListener('focus', refreshApprovals);
+  document.addEventListener('visibilitychange', refreshApprovals);
+});
+onBeforeUnmount(() => {
+  clearInterval(approvalTimer);
+  window.removeEventListener('focus', refreshApprovals);
+  document.removeEventListener('visibilitychange', refreshApprovals);
 });
 </script>
 
@@ -201,7 +214,7 @@ onMounted(() => {
           <div><strong>学生组织传承库</strong><small>软件工程学院</small></div>
         </div>
         <nav class="bh-rail" aria-label="传承库导航">
-          <RouterLink v-for="link in links" :key="link.name" :to="linkTo(link)" :class="{ 'is-active': activeFor(link) }" :aria-current="activeFor(link) ? 'page' : undefined"><BlueHubIcon :name="link.icon" :size="17"/><span>{{ link.label }}</span></RouterLink>
+          <RouterLink v-for="link in links" :key="link.name" :to="linkTo(link)" :class="{ 'is-active': activeFor(link) }" :aria-current="activeFor(link) ? 'page' : undefined"><BlueHubIcon :name="link.icon" :size="17"/><span>{{ link.label }}</span><span v-if="link.name==='bluehub-profile' && session.state.pendingApprovalCount" class="bh-notification-badge" :aria-label="`${session.state.pendingApprovalCount} 条待审批`">{{session.state.pendingApprovalCount}}</span></RouterLink>
         </nav>
       </aside>
       <main id="bh-main" ref="main" tabindex="-1" class="bh-main">

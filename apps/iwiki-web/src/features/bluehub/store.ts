@@ -27,6 +27,7 @@ interface HeritageSessionState {
   departments: Department[];
   memberships: Membership[];
   applications: Application[];
+  pendingApprovalCount: number;
   linkedProfiles: ArchivedPerson[];
   /** 当前组织上下文：默认取第一个任职组织，可切换（PRD：多任职要选当前组织）。 */
   currentOrganizationId: string;
@@ -46,11 +47,26 @@ const state = reactive<HeritageSessionState>({
   departments: [],
   memberships: [],
   applications: [],
+  pendingApprovalCount: 0,
   linkedProfiles: [],
   currentOrganizationId: '',
 });
 
+let approvalCountGeneration = 0;
+function setPendingApprovalCount(count: number) {
+  approvalCountGeneration++;
+  state.pendingApprovalCount = Number.isSafeInteger(count) && count > 0 ? count : 0;
+}
+async function refreshPendingApprovalCount() {
+  if (!state.loaded) return;
+  const current = ++approvalCountGeneration;
+  try {
+    const result = await heritageApi.pendingApprovalCount();
+    if (current === approvalCountGeneration) setPendingApprovalCount(result.count);
+  } catch { /* 角标刷新失败时保留上次有效数量，不阻断当前页面。 */ }
+}
 function applyBootstrap(payload: BootstrapPayload) {
+  setPendingApprovalCount(payload.pendingApprovalCount ?? 0);
   state.user = payload.user;
   state.realName = payload.realName ?? payload.memberships.find(item => item.displayName)?.displayName ?? '';
   state.admissionYear = payload.admissionYear ?? null;
@@ -121,6 +137,7 @@ export function useHeritageSession() {
   return {
     state,
     loadSession,
+    refreshPendingApprovalCount,
     activeMemberships,
     viewerRole,
     organizationName,

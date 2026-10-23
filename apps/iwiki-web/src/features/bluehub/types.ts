@@ -163,6 +163,7 @@ export interface EvaluationView extends Evaluation {
 }
 
 export interface BootstrapPayload {
+  pendingApprovalCount?: number;
   admissionYear?: number | null;
   realName?: string;
   user: { id: string; name: string };

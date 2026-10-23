@@ -61,14 +61,36 @@ test('legacy unknown cohorts stay null across repeated migration and can be expl
   assert.equal((m.updateProfile('student',{realName:'张三'}) as any).admissionYear,2026);
   db.close();
 });
-test('legacy pending application missing admission year cannot be approved and can be rejected then resubmitted',()=>{
+test('legacy pending applications can be approved without inventing a cohort; new applications still require it',()=>{
   const {db,m}=fixture();
   db.exec("INSERT INTO heritage_applications(id,userId,organizationId,role,applicantName,createdAt) VALUES ('old','student','blue-hub','member','张同学','2025-01-01')");
-  assert.throws(()=>m.decide('chief','old',{decision:'approved',expectedVersion:1}),(e:any)=>e.status===409&&/入学年级/.test(e.message)&&/重新申请/.test(e.message));
-  assert.equal((db.prepare("SELECT status FROM heritage_applications WHERE id='old'").get() as any).status,'pending');
-  assert.equal((db.prepare("SELECT count(*) n FROM heritage_memberships WHERE userId='student'").get() as any).n,0);
-  m.decide('chief','old',{decision:'rejected',expectedVersion:1});
-  assert.equal((m.apply('student',{...application,admissionYear:2025}) as any).admissionYear,2025);
+  denied(()=>m.decide('student','old',{decision:'approved',expectedVersion:1}),403);
+  denied(()=>m.decide('peer','old',{decision:'approved',expectedVersion:1}),403);
+  m.decide('chief','old',{decision:'approved',expectedVersion:1});
+  assert.equal((db.prepare("SELECT status FROM heritage_applications WHERE id='old'").get() as any).status,'approved');
+  assert.equal((db.prepare("SELECT admissionYear FROM heritage_memberships WHERE userId='student'").get() as any).admissionYear,null);
+  denied(()=>m.decide('chief','old',{decision:'approved',expectedVersion:1}),409);
+  denied(()=>m.apply('peer',application),400);
+  db.close();
+});
+test('pending count includes every actionable application across pages and follows scope and decisions',()=>{
+  const {db,m}=fixture();
+  const insert=db.prepare("INSERT INTO heritage_applications(id,userId,organizationId,role,createdAt,admissionYear) VALUES (?,?,'blue-hub','member','2026-10-01',2025)");
+  for(let i=0;i<113;i++){
+    db.prepare('INSERT INTO users VALUES (?,?)').run('candidate'+i,'login'+i);
+    insert.run('app'+i,'candidate'+i);
+  }
+  insert.run('own','chief');
+  assert.equal(m.pendingApprovalCount('chief').count,113);
+  assert.equal((m.bootstrap('chief') as any).pendingApprovalCount,113);
+  assert.equal(m.applications('chief',{}).length,50);
+  assert.equal(m.pendingApprovalCount('peer').count,0);
+  assert.equal(m.pendingApprovalCount('student').count,0);
+  m.decide('chief','app0',{decision:'approved',expectedVersion:1});
+  m.decide('chief','app1',{decision:'rejected',expectedVersion:1});
+  assert.equal(m.pendingApprovalCount('chief').count,111);
+  db.exec("UPDATE heritage_memberships SET endedAt='2026-10-23' WHERE id='chief'");
+  assert.equal(m.pendingApprovalCount('chief').count,0);
   db.close();
 });
 
