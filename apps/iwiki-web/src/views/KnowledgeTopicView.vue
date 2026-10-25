@@ -39,7 +39,8 @@ watch(() => route.hash, (hash) => {
 });
 
 async function receiveTopicMessage(event: MessageEvent) {
-  if (event.source !== frame.value?.contentWindow || event.origin !== 'null') return;
+  // 不透明沙箱下 origin 是字符串 'null'；d783742 起沙箱带 allow-same-origin，origin 是同源真实地址——两者都放行
+  if (event.source !== frame.value?.contentWindow || (event.origin !== 'null' && event.origin !== location.origin)) return;
   const data = event.data;
   if (!data || typeof data !== 'object') return;
   if (data.type === 'iwiki-research-request') {
