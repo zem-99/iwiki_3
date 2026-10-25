@@ -944,6 +944,13 @@ function syncCaptionDraft() {
     captionTarget.value = null;
     return;
   }
+  // 点击图片常表现为「横跨图片节点」的文本选区（见 spannedAtomNode 注释）：同样视同选中图片
+  const spanned = spannedAtomNode();
+  if (spanned && spanned.node.type.name === 'image') {
+    captionTarget.value = 'image';
+    captionDraft.value = captionOf(spanned.node.attrs);
+    return;
+  }
   if (instance.isActive('image')) {
     captionTarget.value = 'image';
     captionDraft.value = captionOf(instance.getAttributes('image'));
@@ -961,30 +968,37 @@ function applyCaption() {
   const target = captionTarget.value;
   if (!target) return;
   const value = captionDraft.value.trim();
-  run(
-    () =>
-      editor.value?.chain().focus().updateAttributes(target, { caption: value || null }).run() ??
-      false
-  );
+  // 跨节点文本选区下 updateAttributes 找不到目标节点：先显式选中该原子块再写属性
+  const spanned = spannedAtomNode();
+  const spannedPos = spanned && spanned.node.type.name === target ? spanned.from : null;
+  run(() => {
+    const chain = editor.value?.chain().focus();
+    if (!chain) return false;
+    const withSelection = spannedPos !== null ? chain.setNodeSelection(spannedPos) : chain;
+    return withSelection.updateAttributes(target, { caption: value || null }).run() ?? false;
+  });
 }
 
-  /** 选区归一化：见 updateBubble 内注释。命中并派发 NodeSelection 时返回 true */
-  function normalizeAtomSelection(): boolean {
+  /** 把「横跨单个原子节点（图片、嵌入等）」的文本选区视同选中该节点。
+   *  点击这类块（contenteditable=false 区域）时，浏览器原生选中会被 PM 映射成这种
+   *  文本选区而不是 NodeSelection；若派发 NodeSelection 归一化，写回 DOM 后浏览器
+   *  又会改回去，来回打架导致图注框/格式气泡反复闪烁——所以在各判断处直接识别，
+   *  不派发。 */
+  function spannedAtomNode(): { node: { attrs: Record<string, unknown>; type: { name: string } }; from: number } | null {
     const instance = editor.value;
-    if (!instance || instance.isDestroyed) return false;
+    if (!instance || instance.isDestroyed) return null;
     const { selection } = instance.state;
-    if (selection.empty || selection instanceof NodeSelection) return false;
+    if (selection.empty || selection instanceof NodeSelection) return null;
     const { from, to } = selection;
     const $from = instance.state.doc.resolve(from);
     const $to = instance.state.doc.resolve(to);
-    if (!$from.sameParent($to)) return false;
+    if (!$from.sameParent($to)) return null;
     const child = $from.parent.childAfter($from.parentOffset);
     const node = child.node;
-    if (!node || node.isText || !node.isAtom) return false;
+    if (!node || node.isText || !node.isAtom) return null;
     const nodeFrom = from - $from.parentOffset + child.offset;
-    if (from !== nodeFrom || to !== nodeFrom + node.nodeSize) return false;
-    instance.view.dispatch(instance.state.tr.setSelection(NodeSelection.create(instance.state.doc, nodeFrom)));
-    return true;
+    if (from !== nodeFrom || to !== nodeFrom + node.nodeSize) return null;
+    return { node, from: nodeFrom };
   }
 
   function updateBubble() {
@@ -995,16 +1009,12 @@ function applyCaption() {
     bubbleVisible.value = false;
     return;
   }
-  // 点击/框选原子块（图片、嵌入等）时，浏览器原生选区会被映射成「横跨整个原子节点」
-  // 的文本选区——它不是 NodeSelection，会绕过下方守卫让格式气泡误弹、图注框失灵、
-  // 退格删除行为不稳定。统一归一化成 NodeSelection，归一化派发的新事务会重走本函数。
-  if (normalizeAtomSelection()) return;
-  // 选中整个原子块（PDF/图片/流程图…）时是 NodeSelection，它不是 empty，
-  // 但那是"选中节点"而不是"选中文字"，不该弹格式气泡（点工具栏时会误弹）。
-  if (instance.state.selection instanceof NodeSelection) {
-    bubbleVisible.value = false;
-    return;
-  }
+    // 选中整个原子块（PDF/图片/流程图…）：NodeSelection 与「横跨该节点的文本选区」
+    // 都视同选中节点——那是"选中块"而不是"选中文字"，不该弹格式气泡。
+    if (instance.state.selection instanceof NodeSelection || spannedAtomNode()) {
+      bubbleVisible.value = false;
+      return;
+    }
   bubbleUnlinkable.value = instance.isActive('link');
   const { from, to } = instance.state.selection;
   if (to <= from || !root.value) {
