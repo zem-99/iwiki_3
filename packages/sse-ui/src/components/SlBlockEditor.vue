@@ -2726,7 +2726,7 @@ const mobileToolsOpen = ref(false);
 .sl-block__canvas :deep(.selectedCell) { outline: none; }
 .sl-block__canvas :deep(.selectedCell)::after { border: 0; }
 .sl-block__canvas :deep(.column-resize-handle) { background: var(--iwiki-primary, #3370ff); width: 2px; }
-.sl-block__bubble { position: absolute; z-index: 10; display: flex; gap: .2rem; padding: .25rem; border: 1px solid #cbd5e1; border-radius: 6px; background: #0f172a; box-shadow: 0 5px 18px rgb(15 23 42 / 22%); }
+.sl-block__bubble { position: absolute; z-index: 10; display: flex; gap: .2rem; padding: .25rem; border: 1px solid #334155; border-radius: 6px; background: #0f172a; box-shadow: 0 5px 18px rgb(15 23 42 / 22%); }
 /* 插入流：行首「+」与插入面板（与富文档编辑器同一套观感） */
 .sl-block__plus { position: fixed; z-index: 9998; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 6px; background: transparent; color: #98a2b3; font-size: 1.0625rem; line-height: 1; cursor: pointer; transition: background-color .12s ease, color .12s ease; }
 .sl-block__plus:hover { background: var(--iwiki-muted, #f2f4f7); color: var(--iwiki-primary, #3370ff); }

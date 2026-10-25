@@ -2511,7 +2511,7 @@ const mobileToolsOpen = ref(false);
   display: none;
 }
 
-/* 选区浮动气泡：贴选区上方，风格与顶部工具栏一致（浅色卡片） */
+/* 选区浮动气泡：贴选区上方，统一为全站深色规范（同 AnnotationToolbar / SlBlockEditor） */
 .sl-live__bubble {
   position: absolute;
   z-index: 20;
@@ -2520,10 +2520,10 @@ const mobileToolsOpen = ref(false);
   gap: 2px;
   max-width: 220px;
   padding: 0.2rem 0.25rem;
-  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border: 1px solid #334155;
   border-radius: 8px;
-  background: var(--iwiki-card, #fff);
-  box-shadow: 0 6px 20px rgb(15 23 42 / 16%);
+  background: #0f172a;
+  box-shadow: 0 5px 18px rgb(15 23 42 / 35%);
 }
 /* wikilink 补全面板：Teleport 到 body + fixed 贴光标（坐标来自 getBoundingClientRect） */
 .sl-live__wl-suggest {
@@ -2580,24 +2580,24 @@ const mobileToolsOpen = ref(false);
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--iwiki-fg-secondary, #475569);
+  color: #f8fafc;
   font: inherit;
   font-size: 0.78rem;
   cursor: pointer;
 }
-.sl-live__bubble-btn:hover { background: var(--iwiki-muted, #f2f3f5); color: var(--iwiki-fg, #111827); }
-.sl-live__bubble-btn--on { background: var(--iwiki-primary-soft, #eef4ff); color: var(--iwiki-primary, #1d4ed8); }
+.sl-live__bubble-btn:hover { background: rgb(255 255 255 / 15%); color: #fff; }
+.sl-live__bubble-btn--on { background: rgb(255 255 255 / 22%); color: #fff; }
 .sl-live__bubble-btn--bold { font-weight: 600; }
 .sl-live__bubble-btn--italic { font-style: italic; }
 .sl-live__bubble-btn--strike { text-decoration: line-through; }
-.sl-live__bubble-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--iwiki-border-subtle, #e5e7eb); }
+.sl-live__bubble-sep { width: 1px; height: 16px; margin: 0 3px; background: rgb(255 255 255 / 25%); }
 .sl-live__bubble-select {
   height: 26px;
   max-width: 5.5rem;
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--iwiki-fg-secondary, #475569);
+  color: #fff;
   font: inherit;
   font-size: 0.72rem;
   cursor: pointer;

@@ -999,7 +999,7 @@ defineExpose({
 .sl-md-split__aligns { display: inline-flex; align-items: center; gap: 1px; margin-left: 4px; }
 .sl-md-split__btn--align { min-width: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; }
 .sl-md-split__btn--on { background: var(--iwiki-primary-soft, #eef4ff); color: var(--iwiki-primary, #1d4ed8); }
-/* 选区浮动气泡（源码栏内，按选区所在行定位） */
+/* 选区浮动气泡（源码栏内，按选区所在行定位）；统一为全站深色规范 */
 .sl-md-split__bubble {
   position: absolute;
   z-index: 5;
@@ -1009,10 +1009,10 @@ defineExpose({
   align-items: center;
   gap: 2px;
   padding: 0.2rem 0.25rem;
-  border: 1px solid var(--iwiki-border-subtle, #e5e7eb);
+  border: 1px solid #334155;
   border-radius: 8px;
-  background: var(--iwiki-card, #fff);
-  box-shadow: 0 6px 20px rgb(15 23 42 / 16%);
+  background: #0f172a;
+  box-shadow: 0 5px 18px rgb(15 23 42 / 35%);
 }
 /* wikilink 补全面板：光标行下方浮动，与选区气泡同层 */
 .sl-md-split__wl-suggest {
@@ -1069,15 +1069,15 @@ defineExpose({
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--iwiki-fg-secondary, #475569);
+  color: #f8fafc;
   font: inherit;
   font-size: 0.78rem;
   cursor: pointer;
 }
-.sl-md-split__bubble-btn:hover { background: var(--iwiki-muted, #f2f3f5); color: var(--iwiki-fg, #111827); }
+.sl-md-split__bubble-btn:hover { background: rgb(255 255 255 / 15%); color: #fff; }
 .sl-md-split__bubble-btn--bold { font-weight: 600; }
 .sl-md-split__bubble-btn--italic { font-style: italic; }
-.sl-md-split__bubble-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--iwiki-border-subtle, #e5e7eb); }
+.sl-md-split__bubble-sep { width: 1px; height: 16px; margin: 0 3px; background: rgb(255 255 255 / 25%); }
 .sl-md-split__hint {
   margin-left: auto;
   font-size: 0.72rem;
