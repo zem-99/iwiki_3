@@ -740,7 +740,7 @@
     if(portalSections.some(section=>section.id===route.kind)&&!route.id) {
       current={kind:route.kind,id:''};selected=null;activeComment=null;
       document.body.classList.add('portal-view');document.body.classList.remove('navigation-open','context-open');
-      $('#selection-toolbar').hidden=true;$('#entity-preview').hidden=true;
+      $('#selection-toolbar').hidden=true;$('#entity-preview').hidden=true;clearSelectionPaint();
       document.title=`${portalSections.find(section=>section.id===route.kind).title} · iWiki`;
       $('#document').innerHTML=['directions','teachers'].includes(route.kind)?directoryDocument():workspaceDocument(route.kind);
       renderNavigation();renderContext();
@@ -755,7 +755,7 @@
     }
     current={kind:route.kind,id:route.id};paperFilter='all';
     if(changed) { activeComment=null;selected=null;contextTab='discussion'; }
-    $('#selection-toolbar').hidden=true;$('#entity-preview').hidden=true;
+    $('#selection-toolbar').hidden=true;$('#entity-preview').hidden=true;clearSelectionPaint();
     document.title=`${getEntity(current.kind,current.id).name} · iWiki`;
     $('#document').innerHTML=({direction:directionDocument,teacher:teacherDocument,paper:paperDocument,course:courseDocument}[current.kind])(current.id);
     document.body.classList.remove('navigation-open');
@@ -862,10 +862,12 @@
     }
     else toast('引用内容已变化，原文位置需要重新确认。');
   }
+  /* 选区划词的蓝色高亮是 Highlight API 画上去的，与真实选区独立：真实选区塌掉/换页时必须显式清除 */
+  function clearSelectionPaint(){window.CSS?.highlights?.delete('wiki-selection');}
   function captureSelection() {
-    const selection=window.getSelection();if(!selection||selection.isCollapsed||!selection.rangeCount){$('#selection-toolbar').hidden=true;return;}
+    const selection=window.getSelection();if(!selection||selection.isCollapsed||!selection.rangeCount){$('#selection-toolbar').hidden=true;clearSelectionPaint();return;}
     const range=selection.getRangeAt(0),start=(range.startContainer.nodeType===1?range.startContainer:range.startContainer.parentElement)?.closest('[data-anchor]'),end=(range.endContainer.nodeType===1?range.endContainer:range.endContainer.parentElement)?.closest('[data-anchor]');
-    if(!start||start!==end||!$('#document').contains(start)){$('#selection-toolbar').hidden=true;return;}
+    if(!start||start!==end||!$('#document').contains(start)){$('#selection-toolbar').hidden=true;clearSelectionPaint();return;}
     const quote=selection.toString();if(!quote.trim())return;
     const prefix=range.cloneRange();prefix.selectNodeContents(start);prefix.setEnd(range.startContainer,range.startOffset);
     selected={page:currentKey(),anchor:start.dataset.anchor,quote,start:prefix.toString().length};
@@ -1009,8 +1011,8 @@
   let selectionTimer;
   document.addEventListener('selectionchange',()=>{clearTimeout(selectionTimer);if(!$('#main-dialog').open)selectionTimer=setTimeout(captureSelection,180);});
   $('#selection-toolbar').addEventListener('mousedown',event=>event.preventDefault());
-  document.addEventListener('mousedown',event=>{if(!event.target.closest('#selection-toolbar')&&!event.target.closest('#main-dialog'))$('#selection-toolbar').hidden=true;});
-  document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();openSearch();}if(event.key==='Escape'){document.body.classList.remove('navigation-open','context-open');$('#selection-toolbar').hidden=true;$('#entity-preview').hidden=true;}});
+  document.addEventListener('mousedown',event=>{if(!event.target.closest('#selection-toolbar')&&!event.target.closest('#main-dialog')){$('#selection-toolbar').hidden=true;clearSelectionPaint();}});
+  document.addEventListener('keydown',event=>{if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'){event.preventDefault();openSearch();}if(event.key==='Escape'){document.body.classList.remove('navigation-open','context-open');$('#selection-toolbar').hidden=true;$('#entity-preview').hidden=true;clearSelectionPaint();}});
   document.addEventListener('mouseover',event=>{
     const a=event.target.closest('a[data-entity]');if(!a||a.contains(event.relatedTarget))return;
     clearTimeout(previewTimer);previewTimer=setTimeout(()=>{const {kind,id}=splitKey(a.dataset.entity),e=getEntity(kind,id);if(!e)return;const p=$('#entity-preview'),rect=a.getBoundingClientRect();p.innerHTML=`<strong>${esc(e.name)}</strong><p>${esc(e.definition||e.summary||e.description||e.title||'')}</p><small>${typeLabels[kind]} · ${related(a.dataset.entity).length} 个关联</small>`;p.style.left=`${Math.max(10,Math.min(rect.left,innerWidth-285))}px`;p.style.top=`${Math.max(65,Math.min(rect.bottom+9,innerHeight-190))}px`;p.hidden=false;},330);
