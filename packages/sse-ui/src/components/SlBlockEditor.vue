@@ -933,49 +933,88 @@ onBeforeUnmount(() => {
 });
 
 /* ---------- 图注 / 表注 ---------- */
-/** 当前选中的可加注对象：图片或表格（null 表示没选中，输入框不出现） */
+/** 当前图注绑定的对象：图片或表格（null 表示未绑定，输入框不出现）。
+ *  绑定采用「驻留」模式：点选图片/表格时绑定并保持，直到点击其他位置或图片被删。
+ *  原因：浏览器会把 contenteditable=false 图片的原生选中改写成光标，选区状态天然
+ *  抖动——按选区实时推导图注框可见性会让它闪现即逝。 */
 const captionTarget = ref<'image' | 'table' | null>(null);
 const captionDraft = ref('');
+/** 图注绑定图片的锚点（位置 + src：用于写入图注与判断图片是否还在） */
+let captionAnchor: { pos: number; src: string; doc: unknown } | null = null;
 
-/** 选中图片 / 表格时把已有图注回填到工具栏输入框 */
+/** 选中图片 / 表格时绑定图注并回填输入框；未选中时保持现状（驻留不收起） */
 function syncCaptionDraft() {
   const instance = editor.value;
   if (!instance || instance.isDestroyed) {
     captionTarget.value = null;
+    captionAnchor = null;
     return;
   }
-  // 点击图片常表现为「横跨图片节点」的文本选区（见 spannedAtomNode 注释）：同样视同选中图片
+  // 绑定了图片且文档发生过变化：确认图片还在（被删除则收起）
+  if (captionTarget.value === 'image' && captionAnchor && instance.state.doc !== captionAnchor.doc) {
+    let exists = false;
+    instance.state.doc.descendants((n) => {
+      if (exists) return false;
+      if (n.type.name === 'image' && String(n.attrs.src ?? '') === captionAnchor!.src) {
+        exists = true;
+        return false;
+      }
+      return true;
+    });
+    if (!exists) {
+      captionTarget.value = null;
+      captionAnchor = null;
+      return;
+    }
+    captionAnchor.doc = instance.state.doc;
+  }
   const spanned = spannedAtomNode();
   if (spanned && spanned.node.type.name === 'image') {
     captionTarget.value = 'image';
+    captionAnchor = { pos: spanned.from, src: String(spanned.node.attrs.src ?? ''), doc: instance.state.doc };
     captionDraft.value = captionOf(spanned.node.attrs);
     return;
   }
   if (instance.isActive('image')) {
     captionTarget.value = 'image';
+    captionAnchor = { pos: instance.state.selection.from, src: String(instance.getAttributes('image').src ?? ''), doc: instance.state.doc };
     captionDraft.value = captionOf(instance.getAttributes('image'));
     return;
   }
   if (instance.isActive('table')) {
     captionTarget.value = 'table';
     captionDraft.value = captionOf(instance.getAttributes('table'));
-    return;
   }
-  captionTarget.value = null;
 }
+
+/** 图注驻留期间的收起：点击图片与图注输入框以外的地方 */
+function dismissCaptionOnPointerDown(event: PointerEvent) {
+  if (!captionTarget.value) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('.sl-image')) return;
+  if (target?.closest('.sl-block__caption')) return;
+  captionTarget.value = null;
+  captionAnchor = null;
+}
+onMounted(() => document.addEventListener('pointerdown', dismissCaptionOnPointerDown, true));
+onBeforeUnmount(() => document.removeEventListener('pointerdown', dismissCaptionOnPointerDown, true));
 
 function applyCaption() {
   const target = captionTarget.value;
   if (!target) return;
   const value = captionDraft.value.trim();
-  // 跨节点文本选区下 updateAttributes 找不到目标节点：先显式选中该原子块再写属性
-  const spanned = spannedAtomNode();
-  const spannedPos = spanned && spanned.node.type.name === target ? spanned.from : null;
   run(() => {
     const chain = editor.value?.chain().focus();
     if (!chain) return false;
-    const withSelection = spannedPos !== null ? chain.setNodeSelection(spannedPos) : chain;
-    return withSelection.updateAttributes(target, { caption: value || null }).run() ?? false;
+    // 图片块按绑定锚点写入：跨节点文本选区下 updateAttributes 找不到目标节点，先显式选中
+    if (target === 'image' && captionAnchor) {
+      const nodeAt = editor.value!.state.doc.nodeAt(captionAnchor.pos);
+      if (nodeAt?.type.name === 'image' && String(nodeAt.attrs.src ?? '') === captionAnchor.src) {
+        return chain.setNodeSelection(captionAnchor.pos)
+          .updateAttributes('image', { caption: value || null }).run() ?? false;
+      }
+    }
+    return chain.updateAttributes(target, { caption: value || null }).run() ?? false;
   });
 }
 
