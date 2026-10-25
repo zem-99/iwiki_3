@@ -454,9 +454,18 @@ export const useWikiStore = defineStore('wiki', () => {
   }
 
   function getPersonalSpace() {
-    return spaces.value.find(
+    const mine = spaces.value.filter(
       (s) => isPersonalSpace(s) && s.ownerId === currentUser.value.id
     );
+    if (!mine.length) return undefined;
+    /*
+     * 个人空间是整棵个人树的根：它的子空间同样带 isPersonal 标记（用于继承私密语义，
+     * 见后端 backfillPersonalSubSpaces）。bootstrap 按 updated_at DESC 返回空间，
+     * 子空间里改过文档就会排到根前面，直接取第一个会把「日常计划」这类子空间当成
+     * 个人文档根目录，导致「我的文档」只显示该子空间的内容。这里固定取根空间。
+     */
+    const canonicalId = `space-personal-${currentUser.value.id}`;
+    return mine.find((s) => s.id === canonicalId) ?? mine.find((s) => !s.parentId) ?? mine[0];
   }
 
   function getSharedSpaces() {
