@@ -166,8 +166,10 @@ function sameMarkdown(a: string, b: string): boolean {
 }
 const toolbar = ref<HTMLElement | null>(null);
 const canvasRef = ref<HTMLElement | null>(null);
-const bubbleVisible = ref(false);
-const bubbleStyle = ref<Record<string, string>>({});
+  const bubbleVisible = ref(false);
+  const bubbleStyle = ref<Record<string, string>>({});
+  /** 选区是否带链接标记：气泡里据此显示「取消链接」 */
+  const bubbleUnlinkable = ref(false);
 const inTable = ref(false);
 const fullscreen = ref(false);
 const language = ref('plaintext');
@@ -506,7 +508,9 @@ const editor = useEditor({
   editable: !props.readonly,
   extensions: [
     // 结构化协同模式下用 yUndoPlugin 管撤销，关闭本地 undoRedo（会跨远端操作误撤销）
-    StarterKit.configure({ codeBlock: false, undoRedo: props.collabFragment ? false : undefined }),
+    // link 由下方显式注册（StarterKit v3 已内置 Link，这里必须关掉，否则重复注册：
+    // 控制台会刷 Duplicate extension names found: ['link']，链接标记行为也会异常）
+    StarterKit.configure({ codeBlock: false, undoRedo: props.collabFragment ? false : undefined, link: false }),
     fallbackDocFontExtension,
     yCollabExtension,
     commentAnchorExtension,
@@ -964,7 +968,26 @@ function applyCaption() {
   );
 }
 
-function updateBubble() {
+  /** 选区归一化：见 updateBubble 内注释。命中并派发 NodeSelection 时返回 true */
+  function normalizeAtomSelection(): boolean {
+    const instance = editor.value;
+    if (!instance || instance.isDestroyed) return false;
+    const { selection } = instance.state;
+    if (selection.empty || selection instanceof NodeSelection) return false;
+    const { from, to } = selection;
+    const $from = instance.state.doc.resolve(from);
+    const $to = instance.state.doc.resolve(to);
+    if (!$from.sameParent($to)) return false;
+    const child = $from.parent.childAfter($from.parentOffset);
+    const node = child.node;
+    if (!node || node.isText || !node.isAtom) return false;
+    const nodeFrom = from - $from.parentOffset + child.offset;
+    if (from !== nodeFrom || to !== nodeFrom + node.nodeSize) return false;
+    instance.view.dispatch(instance.state.tr.setSelection(NodeSelection.create(instance.state.doc, nodeFrom)));
+    return true;
+  }
+
+  function updateBubble() {
   const instance = editor.value;
   inTable.value = Boolean(instance?.isActive('table'));
   syncCaptionDraft();
@@ -972,12 +995,17 @@ function updateBubble() {
     bubbleVisible.value = false;
     return;
   }
+  // 点击/框选原子块（图片、嵌入等）时，浏览器原生选区会被映射成「横跨整个原子节点」
+  // 的文本选区——它不是 NodeSelection，会绕过下方守卫让格式气泡误弹、图注框失灵、
+  // 退格删除行为不稳定。统一归一化成 NodeSelection，归一化派发的新事务会重走本函数。
+  if (normalizeAtomSelection()) return;
   // 选中整个原子块（PDF/图片/流程图…）时是 NodeSelection，它不是 empty，
   // 但那是"选中节点"而不是"选中文字"，不该弹格式气泡（点工具栏时会误弹）。
   if (instance.state.selection instanceof NodeSelection) {
     bubbleVisible.value = false;
     return;
   }
+  bubbleUnlinkable.value = instance.isActive('link');
   const { from, to } = instance.state.selection;
   if (to <= from || !root.value) {
     bubbleVisible.value = false;
@@ -1648,6 +1676,15 @@ function confirmLink() {
     return chain.insertContent([{ type: 'text', text, marks: [{ type: 'link', attrs: { href } }] }]).run();
   });
 }
+/** 弹层里点输入框要聚焦（不能 preventDefault），其余区域拦下默认行为保住编辑器选区 */
+function onLinkpopMousedown(event: MouseEvent) {
+  if ((event.target as HTMLElement | null)?.tagName !== 'INPUT') event.preventDefault();
+}
+/** 气泡「取消链接」：仅当选区带链接标记时出现，一键移除 */
+function unsetLinkSelection() {
+  bubbleVisible.value = false;
+  run(() => editor.value?.chain().focus().unsetLink().run() ?? false);
+}
 
 type TableOp =
   | 'addRowBefore' | 'addRowAfter' | 'deleteRow'
@@ -2200,6 +2237,7 @@ const mobileToolsOpen = ref(false);
       <button type="button" @click="toggleMark('italic')">斜体</button>
       <button type="button" @click="toggleMark('code')">行内码</button>
       <button type="button" @click="openLinkDialog">链接</button>
+      <button v-if="bubbleUnlinkable" type="button" title="移除选中文字的链接" @click="unsetLinkSelection">取消链接</button>
       <button v-if="commentsEnabled" type="button" title="对选中文字发起评论" @click="emitCommentSelection">评论</button>
       <span class="sl-block__bubble-sep" aria-hidden="true" />
       <!-- 对齐（选区覆盖）：只改选中的那一段，覆盖全文兜底 -->
@@ -2230,7 +2268,8 @@ const mobileToolsOpen = ref(false);
       </select>
     </div>
     <!-- 链接弹层：顶栏＝插入/转换，气泡＝转换选中文本；地址留空提交＝移除链接 -->
-    <div v-if="linkPopover" class="sl-block__linkpop" @mousedown.prevent>
+    <div v-if="linkPopover" class="sl-block__linkpop" @mousedown="onLinkpopMousedown">
+      <!-- 点击输入框必须放行默认行为才能聚焦；拦掉的是弹层其余区域（保住编辑器选区不被清掉） -->
       <input
         v-model="linkPopover.text"
         class="sl-block__linkpop-input"
@@ -2679,7 +2718,9 @@ const mobileToolsOpen = ref(false);
   line-height: 1.5;
   text-align: center;
 }
-.sl-block__canvas :deep(ul), .sl-block__canvas :deep(ol) { padding-left: 1.35rem; margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
+.sl-block__canvas :deep(ul) { padding-left: 1.35rem; margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
+/* 有序列表标记右对齐、向左伸展：两位数序号（"10."）比 1.35rem 宽，画布左右内边距为 0 时会被左缘裁掉（"10."→"0."），多留一档 */
+.sl-block__canvas :deep(ol) { padding-left: 2rem; margin: 0 0 var(--sl-prose-para-gap, 0.4rem); }
 .sl-block__canvas :deep(li) { margin-bottom: .2rem; line-height: var(--sl-prose-line-height, 1.45); }
 
 /* 引用 / 分隔线：与阅读端同一套几何，逐段等高 */
@@ -2771,7 +2812,8 @@ const mobileToolsOpen = ref(false);
   .sl-block__canvas :deep(h2) { font-size: var(--sl-doc-h2-mobile, 1.25rem); margin: 1.75rem 0 0.625rem; }
   .sl-block__canvas :deep(h3) { font-size: var(--sl-doc-h3-mobile, 1.0625rem); margin: 1.35rem 0 0.5rem; }
   .sl-block__canvas :deep(h4) { font-size: var(--sl-doc-h4-mobile, 1rem); }
-  .sl-block__canvas :deep(ul), .sl-block__canvas :deep(ol) { padding-left: 1.15rem; }
+  .sl-block__canvas :deep(ul) { padding-left: 1.15rem; }
+  .sl-block__canvas :deep(ol) { padding-left: 2rem; }
   .sl-block__canvas :deep(blockquote) { padding: 0.625rem 0.75rem; }
 }
 

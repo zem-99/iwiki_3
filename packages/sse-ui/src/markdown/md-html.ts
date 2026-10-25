@@ -199,6 +199,8 @@ export function markdownToEditableHtml(src: string): string {
   let codeBuf: string[] = [];
   let listType: 'ul' | 'ol' | null = null;
   let listItems: string[] = [];
+  /** 有序列表首行的真实编号：列表被空行拆散时逐段还原编号，不能全部从 1 重排 */
+  let listStart: number | null = null;
   let tableBuf: string[] = [];
   let quoteBuf: string[] = [];
   let paraBuf: string[] = [];
@@ -206,11 +208,13 @@ export function markdownToEditableHtml(src: string): string {
   const flushList = () => {
     if (!listType) return;
     const tag = listType;
+    const startAttr = tag === 'ol' && listStart !== null && listStart !== 1 ? ` start="${listStart}"` : '';
     out.push(
-      `<${tag}>${listItems.map((t) => `<li>${inlineMd(t)}</li>`).join('')}</${tag}>`
+      `<${tag}${startAttr}>${listItems.map((t) => `<li>${inlineMd(t)}</li>`).join('')}</${tag}>`
     );
     listType = null;
     listItems = [];
+    listStart = null;
   };
 
   const flushTable = () => {
@@ -314,13 +318,17 @@ export function markdownToEditableHtml(src: string): string {
     }
     flushQuote();
 
-    const ol = line.match(/^\d+\.\s+(.*)$/);
+    const ol = line.match(/^(\d+)\.\s+(.*)$/);
     const ul = line.match(/^[-*+]\s+(.*)$/);
     if (ol || ul) {
       flushPara();
       const nextType = ol ? 'ol' : 'ul';
-      const text = (ol ? ol[1] : ul![1]) as string;
+      const text = (ol ? ol[2] : ul![1]) as string;
       if (listType && listType !== nextType) flushList();
+      // 首个条目记下真实编号（"10. xxx" 拆段后仍还原为 10 起），连续条目沿用
+      if (nextType === 'ol' && (listType === null || listStart === null)) {
+        listStart = Number.parseInt(ol![1], 10);
+      }
       listType = nextType;
       listItems.push(text);
       continue;
