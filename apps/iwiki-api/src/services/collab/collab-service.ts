@@ -25,7 +25,7 @@ import { enqueueWrite } from './write-queue.js';
 import { setPublished } from '../page-state.js';
 import { MAX_LINES } from './types.js';
 import { hasStructuredConfig, normalizePageConfig, PAGE_TYPES, type PageType } from '../page-types.js';
-import { broadcastCatalogChange, broadcastPageMetaChange } from '../../websocket-server-new.js';
+import { broadcastCatalogChange, broadcastPageContentChange, broadcastPageMetaChange } from '../../websocket-server-new.js';
 
 function assertEditable(pageId: string, userId: string, userRole?: string) {
   const row = db.prepare('SELECT * FROM pages WHERE id = ?').get(pageId) as
@@ -301,6 +301,9 @@ export function savePageWithMerge(input: SavePageInput): Promise<SavePageResult>
     if (input.pageType !== undefined || input.pageConfig !== undefined) {
       broadcastPageMetaChange(input.pageId);
     }
+    // 正文已变更：打开该文档的其他端重拉正文。meta 广播里不含正文，
+    // 普通文档（不走协同通道）的阅读页只认这条，缺了它会一直渲染旧缓存。
+    broadcastPageContentChange(updated.id, newRevNo, 'collab-save');
 
     return { code: 0, msg: '保存成功', newRevNo, page: updated };
     });
@@ -396,6 +399,7 @@ export function resolveConflictSave(
           broadcastCatalogChange(updated.spaceId, updated.parentId ?? null);
         }
       }
+      broadcastPageContentChange(updated.id, newRevNo, 'conflict-resolved');
       return { kind: 'saved' as const, result: { code: 0 as const, msg: '冲突处理完成，保存成功', newRevNo, page: updated } };
     });
     if (outcome.kind === 'new-conflict') {
