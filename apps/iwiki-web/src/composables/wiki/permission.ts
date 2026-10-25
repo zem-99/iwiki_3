@@ -87,7 +87,9 @@ export function canViewPage(
   // 否则会出现「后端已放行、前端仍显示无权查看」的前后端判权劈叉。
   const isGranted = ctx.grantedPageIds.includes(page.id);
   if (isPersonalSpace(space) && space.ownerId !== userId && !isGranted && !pageAllowsSelf) return false;
-  if (!isGranted && !canViewSpace(space, ctx, userId) && !explicitlyAllowed) return false;
+  // 个人空间例外（与后端 canViewPageCore 的 !space.isPersonal 一致）：
+  // 页面 public（拿到链接的人可查看）时凭链接可看，否则前端拦下、申请又被告知已有权限。
+  if (!isPersonalSpace(space) && !isGranted && !canViewSpace(space, ctx, userId) && !explicitlyAllowed) return false;
   // 平台管理员放行**非个人空间**：个人空间保持对所有人（含管理员）私密，
   // 与后端 canViewPageCore 把管理员放行排在个人空间闸门之后一致。
   if (ctx.isPlatformAdmin && space && !isPersonalSpace(space)) return true;
