@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useWikiStore } from '@/stores/wiki';
+import { isPersonalSpace } from '@/composables/wiki/permission';
 import {
   NAV_ICON_DOCUMENTS,
   NAV_ICON_HOME,
@@ -18,6 +20,7 @@ import {
  */
 const route = useRoute();
 const router = useRouter();
+const wiki = useWikiStore();
 
 interface TabItem {
   key: string;
@@ -28,6 +31,15 @@ interface TabItem {
 
 const DOC_ROUTES = ['spaces', 'space', 'space-catalog', 'page', 'page-edit', 'page-conflict'];
 
+/** 当前文档路由是否落在个人私密空间：是则高亮「我的文档」而非「知识库」（与 AppRail 同规则） */
+const routeInPersonalSpace = computed(() => {
+  if (!DOC_ROUTES.includes(String(route.name))) return false;
+  const spaceId = route.params.spaceId;
+  if (typeof spaceId !== 'string') return false;
+  const space = wiki.spaces.find((s) => s.id === spaceId);
+  return Boolean(space && isPersonalSpace(space));
+});
+
 const items = computed<TabItem[]>(() => [
   { key: 'home', label: '首页', to: 'home', icon: NAV_ICON_HOME },
   { key: 'spaces', label: '知识库', to: 'spaces', icon: NAV_ICON_SPACES },
@@ -37,7 +49,8 @@ const items = computed<TabItem[]>(() => [
 ]);
 
 function isActive(item: TabItem) {
-  if (item.key === 'spaces') return DOC_ROUTES.includes(String(route.name));
+  if (item.key === 'spaces') return DOC_ROUTES.includes(String(route.name)) && !routeInPersonalSpace.value;
+  if (item.key === 'my-documents') return route.name === 'my-documents' || routeInPersonalSpace.value;
   return route.name === item.to;
 }
 

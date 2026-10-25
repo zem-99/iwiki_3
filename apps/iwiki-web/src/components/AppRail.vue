@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
+import { isPersonalSpace } from '@/composables/wiki/permission';
 import { IWIKI_LOGO_URL } from '@/config/brand';
 import {
   NAV_ICON_ASSIGNMENTS,
@@ -53,8 +54,18 @@ const DOC_ROUTES = ['spaces', 'space', 'space-catalog', 'growth-experience', 'pa
 /** 作业相关路由（全局入口与空间内作业页）都算「作业」的激活态 */
 const ASSIGNMENT_ROUTES = ['my-assignments', 'space-assignments'];
 
+/** 当前文档路由是否落在个人私密空间：是则高亮「我的文档」，避免被误读成文档归到了知识库 */
+const routeInPersonalSpace = computed(() => {
+  if (!DOC_ROUTES.includes(String(route.name))) return false;
+  const spaceId = route.params.spaceId;
+  if (typeof spaceId !== 'string') return false;
+  const space = wiki.spaces.find((s) => s.id === spaceId);
+  return Boolean(space && isPersonalSpace(space));
+});
+
 const isActive = (item: RailItem) => {
-  if (item.key === 'spaces') return DOC_ROUTES.includes(String(route.name));
+  if (item.key === 'spaces') return DOC_ROUTES.includes(String(route.name)) && !routeInPersonalSpace.value;
+  if (item.key === 'my-documents') return route.name === 'my-documents' || routeInPersonalSpace.value;
   if (item.key === 'assignments') return ASSIGNMENT_ROUTES.includes(String(route.name));
   return route.name === item.to;
 };
