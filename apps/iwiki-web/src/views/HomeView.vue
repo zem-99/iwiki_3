@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
+import { isPersonalSpace } from '@/composables/wiki/permission';
 import { HOME_SECTIONS, resolveHomeDestination, type HomeSection } from '@/constants/home-sections';
 import { useStartNewDocument } from '@/composables/wiki/useStartNewDocument';
 import { emptyPortalFeed, loadPortalFeeds, portalEntries, type PortalFeed, type PortalRow } from '@/services/home-portal';
@@ -23,6 +24,13 @@ const personalSpace = computed(() => wiki.getPersonalSpace());
 const canCreatePersonalDocument = computed(() =>
   personalSpace.value ? wiki.canCreatePageInSpace(personalSpace.value) : false
 );
+
+/** 最近编辑是跨空间的（我最后编辑过的可见文档）：小字如实标注归属，个人空间之外的文档不再误标「个人文档」 */
+function recentDocLabel(spaceId: string) {
+  const space = wiki.getSpace(spaceId);
+  if (!space || !isPersonalSpace(space)) return space?.name ?? '知识库文档';
+  return '个人文档';
+}
 
 const sectionDestinations = computed(() => Object.fromEntries(
   HOME_SECTIONS.map(section => [
@@ -269,7 +277,7 @@ onMounted(async () => {
             @click="openPage(page.spaceId, page.id)"
           >
             <b>{{ page.title || '无标题文档' }}</b>
-            <small>{{ page.updatedAt.slice(0, 10) }} · 个人文档</small>
+            <small>{{ page.updatedAt.slice(0, 10) }} · {{ recentDocLabel(page.spaceId) }}</small>
             <span aria-hidden="true">›</span>
           </button>
           <p v-if="!personalDocuments.length" class="portal-recent__empty">还没有最近编辑的文档</p>
