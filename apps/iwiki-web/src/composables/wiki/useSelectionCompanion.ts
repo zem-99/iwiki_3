@@ -30,6 +30,14 @@ export const COMPANION_LANGS = [
   '繁体中文',
 ] as const;
 
+/** 工具条动作清单：SelectionCompanion 自渲染用它，并入批注气泡时 PageView 也复用同一份 */
+export const COMPANION_ACTIONS: { task: CompanionTask; label: string }[] = [
+  { task: 'continue', label: '续写' },
+  { task: 'polish', label: '润色' },
+  { task: 'translate', label: '翻译' },
+  { task: 'table', label: '改成表格' },
+];
+
 export interface CompanionPopupState {
   open: boolean;
   task: CompanionTask;

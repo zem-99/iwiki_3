@@ -6,6 +6,8 @@ const emit = defineEmits<{
   comment: [];
   copy: [];
   cut: [];
+  /** 并入的额外动作（如 AI 伴写），回传动作 id 由挂载方处理 */
+  extra: [id: string];
 }>();
 </script>
 
@@ -30,14 +32,26 @@ const emit = defineEmits<{
         复制
       </button>
       <button
+        v-if="state.canCut"
         type="button"
         class="anno-toolbar__btn"
-        :disabled="!state.canCut"
-        :title="state.canCut ? '剪切选中文本（会改写原文）' : '没有编辑权限，无法剪切'"
+        title="剪切选中文本（会改写原文）"
         @click="emit('cut')"
       >
         剪切
       </button>
+      <template v-if="state.extraActions.length">
+        <span class="anno-toolbar__divider" aria-hidden="true" />
+        <button
+          v-for="action in state.extraActions"
+          :key="action.id"
+          type="button"
+          class="anno-toolbar__btn"
+          @click="emit('extra', action.id)"
+        >
+          {{ action.label }}
+        </button>
+      </template>
     </div>
   </Teleport>
 </template>
@@ -70,10 +84,11 @@ const emit = defineEmits<{
   background: rgba(255, 255, 255, 0.16);
   color: #fff;
 }
-.anno-toolbar__btn:disabled {
-  color: #94a3b8;
-  opacity: 0.6;
-  cursor: not-allowed;
+.anno-toolbar__divider {
+  width: 1px;
+  align-self: stretch;
+  margin: 3px 4px;
+  background: rgba(248, 250, 252, 0.22);
 }
 
 @media(max-width:640px){.anno-toolbar{max-width:calc(100vw - 16px);flex-wrap:wrap;box-sizing:border-box}.anno-toolbar__btn{min-height:44px;min-width:44px}}

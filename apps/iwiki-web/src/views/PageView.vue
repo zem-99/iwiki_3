@@ -37,6 +37,7 @@ import { type OutlineItem } from '@/components/DocOutlinePanel.vue';
 import { publishMobileOutline } from '@/composables/wiki/mobile-outline';
 import AnnotationToolbar from '@/components/AnnotationToolbar.vue';
 import { useAnnotationSelection } from '@/composables/wiki/useAnnotationSelection';
+import { COMPANION_ACTIONS, type CompanionTask } from '@/composables/wiki/useSelectionCompanion';
 import { removeQuoteFromSource } from '@/utils/annotation-dom';
 import type { PageAnnotation, SelectionInfo } from '@/types/comment';
 import CanvasViewer from '@/components/CanvasViewer.vue';
@@ -494,6 +495,9 @@ async function removeDocAnnotation(annotationId: string) {
   }
 }
 
+/** 读者划词时并入批注气泡的 AI 伴写动作（与 SelectionCompanion 共用同一份清单） */
+const COMPANION_EXTRA_ACTIONS = COMPANION_ACTIONS.map(({ task, label }) => ({ id: task, label }));
+
 const annotationLayer = useAnnotationSelection({
   container: docBodyRef,
   annotations: pageLevelAnnotations,
@@ -504,7 +508,16 @@ const annotationLayer = useAnnotationSelection({
   // 「评论」按钮是否可用在每次选区时判断（页面异步加载后 commentsVisible 才为 true）
   onComment: (selection) => onToolbarComment(selection),
   canComment: () => commentsVisible.value,
+  // 读者划词：AI 伴写动作并入本气泡，避免两条工具条叠加；编辑者不并入（伴写组件本就不挂载）
+  extraActions: () => (canView.value && !canEdit.value ? COMPANION_EXTRA_ACTIONS : []),
 });
+
+/** 合并气泡里的伴写动作：收起气泡 → 交给伴写组件发起流式任务 */
+const companionRef = ref<InstanceType<typeof SelectionCompanion> | null>(null);
+function onToolbarExtraAction(id: string) {
+  annotationLayer.hideToolbar();
+  companionRef.value?.runTask(id as CompanionTask, { title: page.value?.title });
+}
 
 /** 由批注 mark 构造选区信息（用于在红虚线上冒气泡后发起评论/复制） */
 function selectionInfoFromMark(mark: HTMLElement): SelectionInfo | null {
@@ -2501,8 +2514,14 @@ function formatReadTime(readAt: string): string {
     </button>
 
 
-    <!-- 选中文本伴写（仅阅读页，§6）：选区浮动工具条 + 流式结果小窗（组件内部 Teleport 到 body） -->
-    <SelectionCompanion v-if="canView && !canEdit" :title="page.title" :page-id="page.id" />
+    <!-- 选中文本伴写（仅阅读页读者，§6）：工具条并入上方批注气泡，本组件保留流式结果小窗（组件内部 Teleport 到 body） -->
+    <SelectionCompanion
+      ref="companionRef"
+      v-if="canView && !canEdit"
+      hide-toolbar
+      :title="page.title"
+      :page-id="page.id"
+    />
 
     <SlModal v-model="featuredModalOpen" title="精华帖子收录" width="480px">
       <div class="featured-curation">
@@ -2659,13 +2678,14 @@ function formatReadTime(readAt: string): string {
     </ResourceNotFound>
   </div>
 
-  <!-- 查看页选区气泡：普通文档的编辑者阅读自己的文档时同样需要（协同编辑态用编辑器内气泡） -->
+  <!-- 查看页选区气泡：普通文档的编辑者阅读自己的文档时同样需要（协同编辑态用编辑器内气泡）；读者场景右侧并入 AI 伴写动作 -->
   <AnnotationToolbar
     v-if="page && canView && !(canEdit && isCollabDoc)"
     :state="annotationLayer.toolbar"
     @comment="annotationLayer.commentSelection"
     @copy="annotationLayer.copySelection"
     @cut="annotationLayer.cutSelection"
+    @extra="onToolbarExtraAction"
   />
   <CourseContributionModal v-model:open="contributionOpen" :client="api" :library="courseContext?.library ?? null"
     :courses="contributionCourses" :teachers="contributionTeachers" :initial-course-id="courseContext?.courseId ?? undefined"

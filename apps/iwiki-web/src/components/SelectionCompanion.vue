@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { watch } from 'vue';
 import {
+  COMPANION_ACTIONS,
   COMPANION_LANGS,
   useSelectionCompanion,
   type CompanionTask,
@@ -9,12 +10,15 @@ import {
 /**
  * 阅读页选中文本伴写工具条 + 流式结果小窗（§6）。
  * 仅在 PageView（阅读页）挂载；编辑页伴写由编辑器侧另行处理，不在本组件范围。
+ * PageView 合并模式下（hide-toolbar），自带工具条不再弹出，伴写动作并入批注气泡，本组件保留流式结果小窗。
  */
 const props = defineProps<{
   /** 当前文档标题（作为任务上下文传给后端 prompt） */
   title?: string;
   /** 切换文档时收起工具条/弹窗 */
   pageId?: string;
+  /** 自带工具条并入批注气泡时置真：只隐藏工具条，选区追踪与结果小窗照常 */
+  hideToolbar?: boolean;
 }>();
 
 const {
@@ -35,12 +39,7 @@ watch(
   () => closePopup()
 );
 
-const ACTIONS: { task: CompanionTask; label: string }[] = [
-  { task: 'continue', label: '续写' },
-  { task: 'polish', label: '润色' },
-  { task: 'translate', label: '翻译' },
-  { task: 'table', label: '改成表格' },
-];
+const ACTIONS = COMPANION_ACTIONS;
 
 const TASK_LABELS: Record<CompanionTask, string> = {
   continue: '续写',
@@ -52,13 +51,16 @@ const TASK_LABELS: Record<CompanionTask, string> = {
 function onRun(task: CompanionTask) {
   runTask(task, { title: props.title });
 }
+
+/** 合并模式下由 PageView 转发批注气泡里的伴写动作 */
+defineExpose({ runTask });
 </script>
 
 <template>
   <Teleport to="body">
-    <!-- 选区浮动工具条：mousedown.prevent 保住选区不被点击清除 -->
+    <!-- 选区浮动工具条：mousedown.prevent 保住选区不被点击清除；合并模式下不渲染（动作在批注气泡里） -->
     <div
-      v-if="showToolbar && toolbarPos"
+      v-if="showToolbar && toolbarPos && !hideToolbar"
       class="selc-toolbar"
       :style="{ left: `${toolbarPos.x}px`, top: `${toolbarPos.y}px` }"
       @mousedown.prevent

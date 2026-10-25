@@ -14,6 +14,8 @@ export interface AnnotationToolbarState {
   canCut: boolean;
   /** 是否可对选中文字发起评论（文档开放评论时才可用） */
   canComment: boolean;
+  /** 并入气泡的额外动作（如读者场景的 AI 伴写按钮），显示在主按钮组右侧 */
+  extraActions: { id: string; label: string }[];
 }
 
 interface Options {
@@ -32,9 +34,14 @@ interface Options {
    * 跟随主列表一起重绘高亮，但不出现在选区交互判断里。
    */
   extraAnnotations?: Ref<PageAnnotation[]>;
+  /** 每次选区时求值，返回要并入气泡的额外动作（空数组 = 不并入）；点击时 emit extra(id) */
+  extraActions?: () => { id: string; label: string }[];
 }
 
 const TOOLBAR_H = 40;
+/** 气泡宽度估算（仅用于视口内定位钳制）：按钮按字数估宽，宁宽勿窄 */
+const BTN_W = 48;
+const BTN_W_LONG = 72;
 
 /**
  * 文本选区 → 浮动气泡（评论 / 复制 / 剪切）+ 高亮渲染。
@@ -48,11 +55,22 @@ export function useAnnotationSelection(options: Options) {
     y: 0,
     canCut: false,
     canComment: false,
+    extraActions: [],
   });
   const pending = ref<SelectionInfo | null>(null);
 
   function hideToolbar() {
     toolbar.visible = false;
+  }
+
+  /** 当前渲染按钮估算出的气泡宽度，用于水平居中与视口钳制 */
+  function estimateToolbarWidth(): number {
+    const main = (toolbar.canComment ? BTN_W : 0) + BTN_W + (toolbar.canCut ? BTN_W : 0);
+    const extras = toolbar.extraActions.reduce(
+      (w, a) => w + (a.label.length > 2 ? BTN_W_LONG : BTN_W) + 2,
+      0
+    );
+    return 10 + main + (toolbar.extraActions.length ? 12 + extras : 0);
   }
 
   /** 当前选区落在容器内且非空 → 在选区上方显示气泡 */
@@ -68,6 +86,9 @@ export function useAnnotationSelection(options: Options) {
       return;
     }
     pending.value = selection;
+    toolbar.extraActions = options.extraActions?.() ?? [];
+    toolbar.canCut = options.canCut();
+    toolbar.canComment = options.canComment ? options.canComment() : Boolean(options.onComment);
     const domSelection = window.getSelection();
     const rect =
       domSelection && domSelection.rangeCount > 0
@@ -75,7 +96,8 @@ export function useAnnotationSelection(options: Options) {
         : null;
     if (rect && rect.width > 0) {
       // 定位到选区上方（延续编辑器黑色气泡的位置语义）；贴近顶栏时翻到下方
-      toolbar.x = Math.max(8, Math.min(rect.left + rect.width / 2 - 110, window.innerWidth - 232));
+      const width = estimateToolbarWidth();
+      toolbar.x = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 12));
       toolbar.y =
         rect.top > TOOLBAR_H + 56
           ? rect.top - TOOLBAR_H - 8
@@ -84,8 +106,6 @@ export function useAnnotationSelection(options: Options) {
       toolbar.x = Math.max(8, window.innerWidth / 2 - 110);
       toolbar.y = 96;
     }
-    toolbar.canCut = options.canCut();
-    toolbar.canComment = options.canComment ? options.canComment() : Boolean(options.onComment);
     toolbar.visible = true;
   }
 
@@ -108,14 +128,16 @@ export function useAnnotationSelection(options: Options) {
   /** 在指定矩形处强制显示气泡（点击正文里的评论锚点红虚线时用），并预置该段文字为待操作选区 */
   function showAtRange(range: Range, selection: SelectionInfo) {
     pending.value = selection;
+    toolbar.extraActions = options.extraActions?.() ?? [];
+    toolbar.canCut = options.canCut();
+    toolbar.canComment = options.canComment ? options.canComment() : Boolean(options.onComment);
     const rect = range.getBoundingClientRect();
-    toolbar.x = Math.max(8, Math.min(rect.left + rect.width / 2 - 110, window.innerWidth - 232));
+    const width = estimateToolbarWidth();
+    toolbar.x = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 12));
     toolbar.y =
       rect.top > TOOLBAR_H + 56
         ? rect.top - TOOLBAR_H - 8
         : Math.min(rect.bottom + 8, window.innerHeight - TOOLBAR_H - 12);
-    toolbar.canCut = options.canCut();
-    toolbar.canComment = options.canComment ? options.canComment() : Boolean(options.onComment);
     toolbar.visible = true;
   }
 
@@ -186,6 +208,7 @@ export function useAnnotationSelection(options: Options) {
   return {
     toolbar,
     onMouseUp: showForCurrentSelection,
+    hideToolbar,
     copySelection,
     cutSelection,
     commentSelection,
