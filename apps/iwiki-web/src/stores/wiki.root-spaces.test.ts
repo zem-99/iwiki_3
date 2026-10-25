@@ -80,3 +80,23 @@ test('legacy missing flags use parent structure without promoting children or du
     .map(({ isRoot: _unused, ...space }) => space);
   assert.deepEqual(storeFor(rows).getRootSharedSpaces().map(s => s.id), ['synthetic-root']);
 });
+
+test('personal space is the tree root even when a recent subspace is listed first', () => {
+  const rootId = `space-personal-${viewer}`;
+  const shared = {
+    description: '个人私密文稿', visibility: 'private' as const,
+    allowedUserIds: [viewer], allowedTeams: [], ownerId: viewer, isPersonal: true,
+  };
+  // bootstrap returns spaces by updated_at DESC: the subspace recently edited comes first.
+  const subspace = {
+    ...shared, id: 'synthetic-personal-folder', name: '日常计划',
+    parentId: rootId, isRoot: false, updatedAt: '2026-10-15',
+  } as WikiSpace;
+  const root = {
+    ...shared, id: rootId, name: '迷路的小朋友',
+    parentId: null, isRoot: true, updatedAt: '2026-10-02',
+  } as WikiSpace;
+  const store = storeFor([subspace, root]);
+  assert.equal(store.getPersonalSpace()?.id, rootId);
+  assert.equal(store.getSharedSpaces().length, 0);
+});
