@@ -82,7 +82,7 @@ export function getUserMembership(
   orgId: string
 ): { orgId: string; role: OrganizationRole } | undefined {
   const row = db
-    .prepare('SELECT org_id, role FROM organization_members WHERE user_id = ? AND org_id = ?')
+    .prepare('SELECT org_id, role FROM org_members WHERE user_id = ? AND org_id = ?')
     .get(userId, orgId) as { org_id: string; role: OrganizationRole } | undefined;
   return row ? { orgId: row.org_id, role: normalizeRole(row.role) } : undefined;
 }
@@ -95,7 +95,7 @@ export function listUserOrganizations(userId: string): OrganizationMembership[] 
   const rows = db
     .prepare(
       `SELECT o.*, m.role
-       FROM organization_members m
+       FROM org_members m
        JOIN organizations o ON o.id = m.org_id
        WHERE m.user_id = ?
        ORDER BY o.is_default DESC, o.created_at ASC`
@@ -106,7 +106,7 @@ export function listUserOrganizations(userId: string): OrganizationMembership[] 
 
 export function getUserOrganizationIds(userId: string): string[] {
   return (
-    db.prepare('SELECT org_id FROM organization_members WHERE user_id = ?').all(userId) as {
+    db.prepare('SELECT org_id FROM org_members WHERE user_id = ?').all(userId) as {
       org_id: string;
     }[]
   ).map((row) => row.org_id);
@@ -124,7 +124,7 @@ export function resolveActiveOrganizationId(
   const membership = db
     .prepare(
       `SELECT m.org_id
-       FROM organization_members m JOIN organizations o ON o.id = m.org_id
+       FROM org_members m JOIN organizations o ON o.id = m.org_id
        WHERE m.user_id = ?
        ORDER BY o.is_default DESC, m.created_at ASC
        LIMIT 1`
@@ -154,7 +154,7 @@ export function ensureUserInOrganization(
   role: OrganizationRole = 'member'
 ): void {
   db.prepare(
-    `INSERT OR IGNORE INTO organization_members (org_id, user_id, role, created_at)
+    `INSERT OR IGNORE INTO org_members (org_id, user_id, role, created_at)
      VALUES (?, ?, ?, ?)`
   ).run(orgId, userId, role, new Date().toISOString());
   db.prepare('UPDATE users SET org_id = COALESCE(NULLIF(org_id, \'\'), ?) WHERE id = ?').run(
@@ -172,7 +172,7 @@ export function addOrganizationMember(
   const user = db.prepare('SELECT id FROM users WHERE id = ?').get(userId);
   if (!user) throw new Error('用户不存在');
   db.prepare(
-    `INSERT INTO organization_members (org_id, user_id, role, created_at)
+    `INSERT INTO org_members (org_id, user_id, role, created_at)
      VALUES (?, ?, ?, ?)
      ON CONFLICT(org_id, user_id) DO UPDATE SET role = excluded.role`
   ).run(orgId, userId, normalizeRole(role), new Date().toISOString());
@@ -183,13 +183,13 @@ export function removeOrganizationMember(orgId: string, userId: string): void {
   if (!membership) return;
   if (membership.role === 'owner') {
     const owners = db
-      .prepare("SELECT COUNT(*) AS c FROM organization_members WHERE org_id = ? AND role = 'owner'")
+      .prepare("SELECT COUNT(*) AS c FROM org_members WHERE org_id = ? AND role = 'owner'")
       .get(orgId) as { c: number };
     if (owners.c <= 1 && !isPlatformAdmin(userId)) {
       throw new Error('至少保留一名组织所有者');
     }
   }
-  db.prepare('DELETE FROM organization_members WHERE org_id = ? AND user_id = ?').run(orgId, userId);
+  db.prepare('DELETE FROM org_members WHERE org_id = ? AND user_id = ?').run(orgId, userId);
 }
 
 export function setOrganizationMemberRole(
@@ -204,7 +204,7 @@ export function listOrganizationMembers(orgId: string) {
   const rows = db
     .prepare(
       `SELECT u.id, u.name, u.email, u.avatar_url, u.oauth_id, u.sso_sub, m.role, m.created_at
-       FROM organization_members m JOIN users u ON u.id = m.user_id
+       FROM org_members m JOIN users u ON u.id = m.user_id
        WHERE m.org_id = ?
        ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
                 u.name COLLATE NOCASE ASC`
@@ -235,7 +235,7 @@ export function listAllOrganizations() {
   const rows = db
     .prepare(
       `SELECT o.*,
-              (SELECT COUNT(*) FROM organization_members m WHERE m.org_id = o.id) AS member_count,
+              (SELECT COUNT(*) FROM org_members m WHERE m.org_id = o.id) AS member_count,
               (SELECT COUNT(*) FROM spaces s WHERE s.org_id = o.id) AS space_count
        FROM organizations o ORDER BY o.is_default DESC, o.created_at ASC`
     )
@@ -424,7 +424,7 @@ export function createOrganization(input: CreateOrganizationInput) {
 
     // 创建者默认成为组织所有者；其他用户由管理员后续添加
     db.prepare(
-      `INSERT INTO organization_members (org_id, user_id, role, created_at)
+      `INSERT INTO org_members (org_id, user_id, role, created_at)
        VALUES (?, ?, 'owner', ?)`
     ).run(id, input.createdBy, now);
 

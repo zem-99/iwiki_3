@@ -47,15 +47,15 @@ export function ensureOrganizationSchema(db: DB) {
       updated_at TEXT NOT NULL
     );
 
-    CREATE TABLE IF NOT EXISTS organization_members (
+    CREATE TABLE IF NOT EXISTS org_members (
       org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'admin', 'member')),
       created_at TEXT NOT NULL,
       PRIMARY KEY (org_id, user_id)
     );
-    CREATE INDEX IF NOT EXISTS idx_org_members_user ON organization_members(user_id);
-    CREATE INDEX IF NOT EXISTS idx_org_members_org ON organization_members(org_id, role);
+    CREATE INDEX IF NOT EXISTS idx_org_membership_user ON org_members(user_id);
+    CREATE INDEX IF NOT EXISTS idx_org_membership_org ON org_members(org_id, role);
 
     /* OAuth/OIDC 授权请求（state、nonce、PKCE verifier） */
     CREATE TABLE IF NOT EXISTS sso_auth_requests (
@@ -122,7 +122,7 @@ export function ensureOrganizationSchema(db: DB) {
   // 所有历史用户 → SSE 成员；主组织字段补齐
   db.prepare(`UPDATE users SET org_id = ? WHERE org_id IS NULL OR org_id = ''`).run(DEFAULT_ORG_ID);
   db.prepare(
-    `INSERT OR IGNORE INTO organization_members (org_id, user_id, role, created_at)
+    `INSERT OR IGNORE INTO org_members (org_id, user_id, role, created_at)
      SELECT ?, id, 'member', ? FROM users`
   ).run(DEFAULT_ORG_ID, now);
 

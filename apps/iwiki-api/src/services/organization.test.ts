@@ -18,6 +18,17 @@ process.env.IWIKI_ENV_FILE = join(dataDir, 'empty.env');
 writeFileSync(process.env.IWIKI_ENV_FILE, '');
 
 const { db, initSchema } = await import('../db/init.js');
+// 旧库中「学生组织工作」模块已占用 organization_members（字段完全不同）。
+// 租户体系必须用自己的表名，否则 CREATE TABLE IF NOT EXISTS 会被静默跳过，
+// 后续在旧表上建 org_id 索引时直接让服务启动失败。
+db.exec(
+  `CREATE TABLE IF NOT EXISTS organization_members (
+     user_id TEXT PRIMARY KEY REFERENCES users(id),
+     enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+     updated_by TEXT,
+     updated_at TEXT NOT NULL
+   )`
+);
 initSchema();
 const {
   createOrganization,

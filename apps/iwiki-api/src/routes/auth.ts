@@ -346,7 +346,7 @@ router.get('/users', authMiddleware, requirePlatformAdmin, (req, res) => {
     ? db
         .prepare(
           `SELECT u.id, u.name, u.role, u.oauth_id AS oauthId, u.sso_sub AS ssoSub
-           FROM users u JOIN organization_members m ON m.user_id = u.id
+           FROM users u JOIN org_members m ON m.user_id = u.id
            WHERE m.org_id = ? ORDER BY u.name COLLATE NOCASE`
         )
         .all(orgId)
@@ -371,7 +371,7 @@ router.get('/users/search', authMiddleware, (req, res) => {
   const orgId = req.organizationId ?? '';
   const limit = 50;
   const orgFilter = orgId
-    ? 'AND u.id IN (SELECT user_id FROM organization_members WHERE org_id = ?)'
+    ? 'AND u.id IN (SELECT user_id FROM org_members WHERE org_id = ?)'
     : '';
   const orgFilterParam = orgId ? [orgId] : [];
 

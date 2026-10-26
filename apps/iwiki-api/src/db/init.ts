@@ -1319,7 +1319,7 @@ export function resetDatabase() {
     'user_sessions',
     'pending_org_logins',
     'sso_auth_requests',
-    'organization_members',
+    'org_members',
     'organizations',
     'api_tokens',
     'email_action_tokens',

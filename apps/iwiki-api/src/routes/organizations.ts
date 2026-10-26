@@ -165,7 +165,7 @@ router.delete('/:orgId', authMiddleware, (req, res) => {
     return;
   }
   db.transaction(() => {
-    db.prepare('DELETE FROM organization_members WHERE org_id = ?').run(org.id);
+    db.prepare('DELETE FROM org_members WHERE org_id = ?').run(org.id);
     db.prepare('DELETE FROM organizations WHERE id = ?').run(org.id);
   })();
   res.json({ ok: true });
