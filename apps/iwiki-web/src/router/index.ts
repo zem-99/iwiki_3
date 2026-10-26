@@ -68,6 +68,13 @@ const router = createRouter({
       meta: { public: true },
     },
     {
+      // 新用户没有组织：搜索组织、提交加入申请、等待管理员审批
+      path: '/join-org',
+      name: 'join-org',
+      component: () => import('@/views/JoinOrganizationView.vue'),
+      meta: { public: true },
+    },
+    {
       path: '/',
       redirect: (to) => {
         if (hasOAuthCallbackParams(to.fullPath.split('?')[1] ?? '')) {

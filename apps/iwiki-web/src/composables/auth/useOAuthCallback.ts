@@ -68,6 +68,13 @@ export function useOAuthCallback() {
         return;
       }
 
+      // 尚未加入任何组织：先去搜索/申请加入，审批通过后才能进工作区
+      if (result.requiresOrganizationJoin) {
+        clearOAuthPending();
+        await router.replace({ name: 'join-org' });
+        return;
+      }
+
       if (!result.user) throw new Error('登录状态写入失败');
       auth.user = result.user;
 

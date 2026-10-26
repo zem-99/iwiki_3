@@ -76,6 +76,29 @@ export function ensureOrganizationSchema(db: DB) {
       expires_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_pending_org_login_expiry ON pending_org_logins(expires_at);
+
+    /* 加入组织的申请：新用户不再自动进 SSE，必须申请并由组织管理员审批 */
+    CREATE TABLE IF NOT EXISTS org_join_requests (
+      id TEXT PRIMARY KEY,
+      org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      message TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+      created_at TEXT NOT NULL,
+      decided_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+      decided_at TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_org_join_pending
+      ON org_join_requests(org_id, user_id) WHERE status = 'pending';
+    CREATE INDEX IF NOT EXISTS idx_org_join_org ON org_join_requests(org_id, status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_org_join_user ON org_join_requests(user_id, created_at);
+
+    /* 一次性迁移标记：历史数据回填只跑一次，避免重启后把新用户又塞回 SSE */
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      name TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    );
   `);
 
   // users：SSO 身份与默认组织
@@ -119,24 +142,45 @@ export function ensureOrganizationSchema(db: DB) {
     now
   );
 
-  // 所有历史用户 → SSE 成员；主组织字段补齐
-  db.prepare(`UPDATE users SET org_id = ? WHERE org_id IS NULL OR org_id = ''`).run(DEFAULT_ORG_ID);
-  db.prepare(
-    `INSERT OR IGNORE INTO org_members (org_id, user_id, role, created_at)
-     SELECT ?, id, 'member', ? FROM users`
-  ).run(DEFAULT_ORG_ID, now);
-
-  // 历史团队 / 空间 → SSE
-  db.prepare(`UPDATE teams SET org_id = ? WHERE org_id IS NULL OR org_id = ''`).run(DEFAULT_ORG_ID);
-  db.prepare(`UPDATE spaces SET org_id = ? WHERE org_id IS NULL OR org_id = ''`).run(DEFAULT_ORG_ID);
-
-  // 旧会话没有组织：回落到用户主组织
-  if (tableExists(db, 'user_sessions')) {
+  /*
+   * 历史数据回填只做一次。
+   * 以前每次启动都会把所有 org_id 为空的用户塞进 SSE，这在「新用户必须申请加入组织」
+   * 之后会违反业务规则（重启一次就把未审批的新用户放进 SSE）。
+   */
+  const backfillDone = db
+    .prepare('SELECT 1 FROM schema_migrations WHERE name = ?')
+    .get('org-sse-backfill-v1');
+  if (!backfillDone) {
+    // 所有历史用户 → SSE 成员；主组织字段补齐
+    db.prepare(`UPDATE users SET org_id = ? WHERE org_id IS NULL OR org_id = ''`).run(
+      DEFAULT_ORG_ID
+    );
     db.prepare(
-      `UPDATE user_sessions
-       SET org_id = COALESCE((SELECT u.org_id FROM users u WHERE u.id = user_sessions.user_id), ?)
-       WHERE org_id IS NULL OR org_id = ''`
-    ).run(DEFAULT_ORG_ID);
+      `INSERT OR IGNORE INTO org_members (org_id, user_id, role, created_at)
+       SELECT ?, id, 'member', ? FROM users`
+    ).run(DEFAULT_ORG_ID, now);
+
+    // 历史团队 / 空间 → SSE
+    db.prepare(`UPDATE teams SET org_id = ? WHERE org_id IS NULL OR org_id = ''`).run(
+      DEFAULT_ORG_ID
+    );
+    db.prepare(`UPDATE spaces SET org_id = ? WHERE org_id IS NULL OR org_id = ''`).run(
+      DEFAULT_ORG_ID
+    );
+
+    // 旧会话没有组织：回落到用户主组织
+    if (tableExists(db, 'user_sessions')) {
+      db.prepare(
+        `UPDATE user_sessions
+         SET org_id = COALESCE((SELECT u.org_id FROM users u WHERE u.id = user_sessions.user_id), ?)
+         WHERE org_id IS NULL OR org_id = ''`
+      ).run(DEFAULT_ORG_ID);
+    }
+
+    db.prepare('INSERT OR IGNORE INTO schema_migrations (name, applied_at) VALUES (?, ?)').run(
+      'org-sse-backfill-v1',
+      now
+    );
   }
 
   // 清理过期短期凭证

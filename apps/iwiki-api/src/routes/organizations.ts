@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { authMiddleware } from '../middleware/auth.js';
 import { db } from '../db/init.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
@@ -6,17 +6,24 @@ import { getUserById } from '../services/permission.js';
 import {
   addOrganizationMember,
   canManageOrganization,
+  cancelOrgJoinRequest,
   createOrganization,
+  createOrgJoinRequest,
+  decideOrgJoinRequest,
   getOrganization,
   getOrganizationHome,
   getUserMembership,
   listAllOrganizations,
   listOrganizationMembers,
+  listOrgJoinRequests,
+  listUserJoinRequests,
   listUserOrganizations,
   removeOrganizationMember,
   resolveActiveOrganizationId,
+  searchJoinableOrganizations,
   setOrganizationMemberRole,
   updateOrganization,
+  type OrgJoinRequestStatus,
   type OrganizationRole,
 } from '../services/organization.js';
 
@@ -76,6 +83,87 @@ router.post('/', authMiddleware, (req, res) => {
     res.status(message.includes('已被占用') ? 409 : 400).json({ error: message });
   }
 });
+
+/** 可搜索、可申请加入的组织（登录即可，未加入组织的用户也能用） */
+router.get('/joinable', authMiddleware, (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q : '';
+  res.json({ organizations: searchJoinableOrganizations(req.user!.id, q) });
+});
+
+/** 我的加入申请（含审批状态） */
+router.get('/join-requests/mine', authMiddleware, (req, res) => {
+  res.json({ requests: listUserJoinRequests(req.user!.id) });
+});
+
+/** 撤销自己尚未审批的申请 */
+router.post('/join-requests/:requestId/cancel', authMiddleware, (req, res) => {
+  const ok = cancelOrgJoinRequest(req.params.requestId, req.user!.id);
+  if (!ok) {
+    res.status(404).json({ error: '申请不存在或已处理' });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+/** 提交加入申请 */
+router.post('/:orgId/join-requests', authMiddleware, (req, res) => {
+  const orgId = req.params.orgId;
+  if (!getOrganization(orgId)) {
+    res.status(404).json({ error: '组织不存在' });
+    return;
+  }
+  const message = typeof (req.body as { message?: unknown }).message === 'string'
+    ? (req.body as { message: string }).message
+    : '';
+  try {
+    const request = createOrgJoinRequest(orgId, req.user!.id, message);
+    res.status(201).json({ request });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '提交申请失败';
+    res.status(msg.includes('已经是') || msg.includes('等待') ? 409 : 400).json({ error: msg });
+  }
+});
+
+/** 组织管理员查看加入申请 */
+router.get('/:orgId/join-requests', authMiddleware, (req, res) => {
+  const orgId = req.params.orgId;
+  if (!getOrganization(orgId)) {
+    res.status(404).json({ error: '组织不存在' });
+    return;
+  }
+  if (!canManageOrganization(req.user!.id, orgId)) {
+    res.status(403).json({ error: '无权查看该组织的加入申请' });
+    return;
+  }
+  const raw = String(req.query.status ?? 'pending');
+  const status: OrgJoinRequestStatus =
+    raw === 'approved' || raw === 'rejected' || raw === 'cancelled' ? raw : 'pending';
+  res.json({ requests: listOrgJoinRequests(orgId, status) });
+});
+
+/** 审批通过 / 拒绝 */
+function decideHandler(approve: boolean) {
+  return (req: Request, res: Response) => {
+    const orgId = req.params.orgId;
+    if (!getOrganization(orgId)) {
+      res.status(404).json({ error: '组织不存在' });
+      return;
+    }
+    if (!canManageOrganization(req.user!.id, orgId)) {
+      res.status(403).json({ error: '无权管理该组织成员' });
+      return;
+    }
+    try {
+      const request = decideOrgJoinRequest(orgId, req.params.requestId, req.user!.id, approve);
+      res.json({ request });
+    } catch (e) {
+      res.status(400).json({ error: e instanceof Error ? e.message : '处理申请失败' });
+    }
+  };
+}
+
+router.post('/:orgId/join-requests/:requestId/approve', authMiddleware, decideHandler(true));
+router.post('/:orgId/join-requests/:requestId/reject', authMiddleware, decideHandler(false));
 
 /** 组织详情（成员可见；含主页面/根页面/根空间配置） */
 router.get('/:orgId', authMiddleware, (req, res) => {
@@ -278,10 +366,11 @@ router.delete('/:orgId/members/:userId', authMiddleware, (req, res) => {
   }
   try {
     removeOrganizationMember(orgId, req.params.userId);
-    // 被移除的用户如果把这个组织设为主组织，回退到默认组织
+    // 被移除的用户如果把这个组织设为主组织，回退到仍属于的组织；一个都不剩则清空
+    const remaining = resolveActiveOrganizationId(req.params.userId) ?? null;
     db.prepare(
       `UPDATE users SET org_id = ? WHERE id = ? AND (org_id IS NULL OR org_id = '' OR org_id = ?)`
-    ).run(resolveActiveOrganizationId(req.params.userId) ?? '', req.params.userId, orgId);
+    ).run(remaining, req.params.userId, orgId);
     res.json({ ok: true });
   } catch (e) {
     res.status(400).json({ error: e instanceof Error ? e.message : '移除成员失败' });

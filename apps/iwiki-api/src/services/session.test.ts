@@ -31,6 +31,8 @@ const { createApiToken } = await import('./api-token.js');
 const VICTIM = 'user-oauth-561';
 const ATTACKER = 'user-oauth-562';
 const LIFECYCLE = 'user-oauth-563';
+const { ensureUserInOrganization } = await import('./organization.js');
+const { DEFAULT_ORG_ID } = await import('../constants/organization.js');
 for (const id of [VICTIM, ATTACKER, LIFECYCLE]) {
   db.prepare('INSERT INTO users (id, name, role, oauth_id) VALUES (?, ?, ?, ?)').run(
     id,
@@ -38,6 +40,8 @@ for (const id of [VICTIM, ATTACKER, LIFECYCLE]) {
     '编辑者',
     id.replace('user-oauth-', '')
   );
+  // 业务用户必须有组织，否则内容接口会按未归属用户 403
+  ensureUserInOrganization(id, DEFAULT_ORG_ID);
 }
 
 after(() => {

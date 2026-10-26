@@ -17,7 +17,11 @@ export function isOAuthPending() {
 export function isPublicPath(path: string) {
   // 学生组织传承库（/bluehub）已接入真实账号体系：不再作为公开演示路径，
   // 与其他业务路由一样要求登录。Keep the segment boundary so other routes remain protected.
-  return path.startsWith('/oauth/callback') || path === '/login';
+  return (
+    path.startsWith('/oauth/callback') ||
+    path === '/login' ||
+    path.startsWith('/join-org')
+  );
 }
 
 export function hasOAuthCallbackParams(search = location.search) {

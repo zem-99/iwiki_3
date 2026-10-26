@@ -72,6 +72,27 @@ export function resolveUser(bearer: string): User | undefined {
   return resolveCredential(bearer)?.user;
 }
 
+/**
+ * 未加入任何组织的用户只能访问「登录 / 选择组织 / 申请加入」这几类接口。
+ * 其余内容接口一律 403，避免未归属用户借用默认组织看到 SSE 数据。
+ */
+const ORG_FREE_PATH = [/^\/api\/auth(?:\/|$)/, /^\/api\/orgs(?:\/|$)/];
+
+export function isOrgFreePath(path: string): boolean {
+  return ORG_FREE_PATH.some((re) => re.test(path));
+}
+
+export function requireActiveOrganization(req: Request, res: Response, next: NextFunction) {
+  if (!req.organizationId) {
+    res.status(403).json({
+      error: '你还没有加入任何组织，请先申请加入并等待管理员审批',
+      code: 'ORG_REQUIRED',
+    });
+    return;
+  }
+  next();
+}
+
 export function authMiddleware(req: Request, res: Response, next: NextFunction) {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) {
@@ -107,6 +128,13 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
   req.authKind = credential.kind;
   req.organizationId = credential.organizationId;
   req.sessionId = credential.sessionId;
+  if (!req.organizationId && !isOrgFreePath(req.originalUrl || req.path)) {
+    res.status(403).json({
+      error: '你还没有加入任何组织，请先申请加入并等待管理员审批',
+      code: 'ORG_REQUIRED',
+    });
+    return;
+  }
   next();
 }
 

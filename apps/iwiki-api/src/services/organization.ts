@@ -132,9 +132,9 @@ export function resolveActiveOrganizationId(
     .get(userId) as { org_id: string } | undefined;
   if (membership) return membership.org_id;
 
-  // 历史/异常数据兜底：至少进默认组织，避免登录后无首页可去
-  ensureUserInOrganization(userId, DEFAULT_ORG_ID);
-  return DEFAULT_ORG_ID;
+  // 没有任何组织：保持未归属状态。
+  // 新用户必须通过「申请加入组织 + 管理员审批」获得成员身份，不能自动进 SSE。
+  return undefined;
 }
 
 export function canManageOrganization(userId: string, orgId: string): boolean {
@@ -539,7 +539,8 @@ export function isSpaceInOrganization(spaceId: string, orgId: string | undefined
     .get(spaceId) as { org_id: string | null; is_personal: number | null } | undefined;
   if (!row) return false;
   if (row.is_personal) return true;
-  if (!orgId) return true;
+  // 没有当前组织 = 未归属用户：不给他看任何组织内容（失败关闭）
+  if (!orgId) return false;
   return (row.org_id || DEFAULT_ORG_ID) === orgId;
 }
 
@@ -553,7 +554,8 @@ export function listOrganizationSpaceIds(orgId: string | undefined): Set<string>
     .all() as { id: string; org_id: string | null; is_personal: number | null }[];
   const ids = new Set<string>();
   for (const row of rows) {
-    if (row.is_personal || !orgId || (row.org_id || DEFAULT_ORG_ID) === orgId) {
+    // 未归属用户只能看个人空间；组织空间一个都不给
+    if (row.is_personal || (orgId && (row.org_id || DEFAULT_ORG_ID) === orgId)) {
       ids.add(row.id);
     }
   }
@@ -565,7 +567,7 @@ export function isTeamInOrganization(teamId: string, orgId: string | undefined):
     | { org_id: string | null }
     | undefined;
   if (!row) return false;
-  if (!orgId) return true;
+  if (!orgId) return false;
   return (row.org_id || DEFAULT_ORG_ID) === orgId;
 }
 
@@ -622,4 +624,305 @@ export function consumePendingOrgLogin(token: string): string | null {
   db.prepare('DELETE FROM pending_org_logins WHERE token_hash = ?').run(hashToken(token));
   if (new Date(row.expires_at).getTime() <= Date.now()) return null;
   return row.user_id;
+}
+// ---------------------------------------------------------------------------
+// 申请加入组织（新用户不再自动进 SSE，必须由组织管理员审批）
+// ---------------------------------------------------------------------------
+
+export type OrgJoinRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+export type JoinableOrganization = Organization & {
+  memberCount: number;
+  isMember: boolean;
+  pendingRequestId: string | null;
+  role?: OrganizationRole;
+};
+
+export type UserJoinRequest = {
+  id: string;
+  orgId: string;
+  orgName: string;
+  orgSlug: string;
+  orgThemeColor: string;
+  message: string;
+  status: OrgJoinRequestStatus;
+  createdAt: string;
+  decidedAt: string | null;
+};
+
+export type OrgJoinRequestForAdmin = UserJoinRequest & {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  userAvatarUrl: string;
+};
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+/** 可申请加入的组织（登录即可搜索；不含需要保密的内部字段） */
+export function searchJoinableOrganizations(
+  userId: string,
+  query = ''
+): JoinableOrganization[] {
+  const keyword = query.trim();
+  const like = `%${escapeLike(keyword)}%`;
+  const rows = db
+    .prepare(
+      `SELECT o.*,
+              (SELECT COUNT(*) FROM org_members m WHERE m.org_id = o.id) AS member_count,
+              (SELECT m.role FROM org_members m
+                WHERE m.org_id = o.id AND m.user_id = ? LIMIT 1) AS my_role,
+              (SELECT r.id FROM org_join_requests r
+                WHERE r.org_id = o.id AND r.user_id = ? AND r.status = 'pending'
+                LIMIT 1) AS pending_request_id
+       FROM organizations o
+       WHERE ? = ''
+          OR o.name LIKE ? ESCAPE '\\'
+          OR o.slug LIKE ? ESCAPE '\\'
+          OR o.description LIKE ? ESCAPE '\\'
+       ORDER BY o.is_default DESC, o.name COLLATE NOCASE ASC
+       LIMIT 100`
+    )
+    .all(userId, userId, keyword, like, like, like) as (OrganizationRow & {
+    member_count: number;
+    my_role: string | null;
+    pending_request_id: string | null;
+  })[];
+
+  return rows.map((row) => ({
+    ...mapOrganization(row),
+    memberCount: row.member_count,
+    isMember: Boolean(row.my_role),
+    pendingRequestId: row.pending_request_id,
+    ...(row.my_role ? { role: normalizeRole(row.my_role) } : {}),
+  }));
+}
+
+export function getOrgJoinRequest(requestId: string) {
+  return db
+    .prepare(
+      `SELECT r.*, o.name AS org_name, o.slug AS org_slug, o.theme_color AS org_theme_color,
+              u.name AS user_name, u.email AS user_email, u.avatar_url AS user_avatar_url
+       FROM org_join_requests r
+       JOIN organizations o ON o.id = r.org_id
+       JOIN users u ON u.id = r.user_id
+       WHERE r.id = ?`
+    )
+    .get(requestId) as
+    | {
+        id: string;
+        org_id: string;
+        user_id: string;
+        message: string;
+        status: OrgJoinRequestStatus;
+        created_at: string;
+        decided_by: string | null;
+        decided_at: string | null;
+        org_name: string;
+        org_slug: string;
+        org_theme_color: string;
+        user_name: string;
+        user_email: string;
+        user_avatar_url: string;
+      }
+    | undefined;
+}
+
+/** 提交加入申请；已是成员或已有待审批申请时拒绝 */
+export function createOrgJoinRequest(
+  orgId: string,
+  userId: string,
+  message = ''
+): UserJoinRequest {
+  const org = getOrganization(orgId);
+  if (!org) throw new Error('组织不存在');
+  if (isOrganizationMember(userId, orgId)) throw new Error('你已经是该组织成员');
+  const pending = db
+    .prepare(
+      `SELECT id FROM org_join_requests
+       WHERE org_id = ? AND user_id = ? AND status = 'pending'`
+    )
+    .get(orgId, userId) as { id: string } | undefined;
+  if (pending) throw new Error('你已提交过申请，请等待管理员审批');
+
+  const id = `join-${nanoid(10)}`;
+  const now = new Date().toISOString();
+  try {
+    db.prepare(
+      `INSERT INTO org_join_requests (id, org_id, user_id, message, status, created_at)
+       VALUES (?, ?, ?, ?, 'pending', ?)`
+    ).run(id, orgId, userId, message.trim().slice(0, 500), now);
+  } catch (e) {
+    if (String(e).includes('UNIQUE')) throw new Error('你已提交过申请，请等待管理员审批');
+    throw e;
+  }
+  return {
+    id,
+    orgId,
+    orgName: org.name,
+    orgSlug: org.slug,
+    orgThemeColor: org.themeColor,
+    message: message.trim().slice(0, 500),
+    status: 'pending',
+    createdAt: now,
+    decidedAt: null,
+  };
+}
+
+export function listUserJoinRequests(userId: string): UserJoinRequest[] {
+  const rows = db
+    .prepare(
+      `SELECT r.id, r.org_id, r.message, r.status, r.created_at, r.decided_at,
+              o.name AS org_name, o.slug AS org_slug, o.theme_color AS org_theme_color
+       FROM org_join_requests r JOIN organizations o ON o.id = r.org_id
+       WHERE r.user_id = ?
+       ORDER BY r.created_at DESC
+       LIMIT 50`
+    )
+    .all(userId) as {
+    id: string;
+    org_id: string;
+    message: string;
+    status: OrgJoinRequestStatus;
+    created_at: string;
+    decided_at: string | null;
+    org_name: string;
+    org_slug: string;
+    org_theme_color: string;
+  }[];
+  return rows.map((row) => ({
+    id: row.id,
+    orgId: row.org_id,
+    orgName: row.org_name,
+    orgSlug: row.org_slug,
+    orgThemeColor: row.org_theme_color,
+    message: row.message,
+    status: row.status,
+    createdAt: row.created_at,
+    decidedAt: row.decided_at,
+  }));
+}
+
+/** 申请人撤销自己的待审批申请 */
+export function cancelOrgJoinRequest(requestId: string, userId: string): boolean {
+  const result = db
+    .prepare(
+      `UPDATE org_join_requests
+       SET status = 'cancelled', decided_at = ?
+       WHERE id = ? AND user_id = ? AND status = 'pending'`
+    )
+    .run(new Date().toISOString(), requestId, userId);
+  return result.changes > 0;
+}
+
+export function listOrgJoinRequests(
+  orgId: string,
+  status: OrgJoinRequestStatus = 'pending'
+): OrgJoinRequestForAdmin[] {
+  const rows = db
+    .prepare(
+      `SELECT r.id, r.org_id, r.user_id, r.message, r.status, r.created_at, r.decided_at,
+              o.name AS org_name, o.slug AS org_slug, o.theme_color AS org_theme_color,
+              u.name AS user_name, u.email AS user_email, u.avatar_url AS user_avatar_url
+       FROM org_join_requests r
+       JOIN organizations o ON o.id = r.org_id
+       JOIN users u ON u.id = r.user_id
+       WHERE r.org_id = ? AND r.status = ?
+       ORDER BY r.created_at ASC
+       LIMIT 200`
+    )
+    .all(orgId, status) as {
+    id: string;
+    org_id: string;
+    user_id: string;
+    message: string;
+    status: OrgJoinRequestStatus;
+    created_at: string;
+    decided_at: string | null;
+    org_name: string;
+    org_slug: string;
+    org_theme_color: string;
+    user_name: string;
+    user_email: string;
+    user_avatar_url: string;
+  }[];
+  return rows.map((row) => ({
+    id: row.id,
+    orgId: row.org_id,
+    orgName: row.org_name,
+    orgSlug: row.org_slug,
+    orgThemeColor: row.org_theme_color,
+    message: row.message,
+    status: row.status,
+    createdAt: row.created_at,
+    decidedAt: row.decided_at,
+    userId: row.user_id,
+    userName: row.user_name,
+    userEmail: row.user_email,
+    userAvatarUrl: row.user_avatar_url,
+  }));
+}
+
+/**
+ * 审批加入申请。通过后：加入组织 + 主组织为空时设为该组织 +
+ * 把尚未绑定组织的会话切到该组织，这样申请人刷新即进入。
+ */
+export function decideOrgJoinRequest(
+  orgId: string,
+  requestId: string,
+  actorId: string,
+  approve: boolean
+): UserJoinRequest {
+  return db.transaction(() => {
+    const request = db
+      .prepare(
+        `SELECT r.*, o.name AS org_name, o.slug AS org_slug, o.theme_color AS org_theme_color
+         FROM org_join_requests r JOIN organizations o ON o.id = r.org_id
+         WHERE r.id = ? AND r.org_id = ?`
+      )
+      .get(requestId, orgId) as
+      | {
+          id: string;
+          org_id: string;
+          user_id: string;
+          message: string;
+          status: OrgJoinRequestStatus;
+          created_at: string;
+          org_name: string;
+          org_slug: string;
+          org_theme_color: string;
+        }
+      | undefined;
+    if (!request) throw new Error('申请不存在');
+    if (request.status !== 'pending') throw new Error('该申请已处理');
+
+    const now = new Date().toISOString();
+    if (approve) {
+      addOrganizationMember(orgId, request.user_id, 'member');
+      db.prepare(
+        `UPDATE users SET org_id = ? WHERE id = ? AND (org_id IS NULL OR org_id = '')`
+      ).run(orgId, request.user_id);
+      db.prepare(
+        `UPDATE user_sessions SET org_id = ?
+         WHERE user_id = ? AND (org_id IS NULL OR org_id = '')`
+      ).run(orgId, request.user_id);
+    }
+    db.prepare(
+      `UPDATE org_join_requests SET status = ?, decided_by = ?, decided_at = ? WHERE id = ?`
+    ).run(approve ? 'approved' : 'rejected', actorId, now, requestId);
+
+    return {
+      id: request.id,
+      orgId: request.org_id,
+      orgName: request.org_name,
+      orgSlug: request.org_slug,
+      orgThemeColor: request.org_theme_color,
+      message: request.message,
+      status: (approve ? 'approved' : 'rejected') as OrgJoinRequestStatus,
+      createdAt: request.created_at,
+      decidedAt: now,
+    };
+  })();
 }

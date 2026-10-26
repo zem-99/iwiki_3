@@ -15,7 +15,6 @@ import {
   getUserMembership,
   listUserOrganizations,
   peekPendingOrgLogin,
-  resolveActiveOrganizationId,
 } from '../services/organization.js';
 import {
   createSession,
@@ -37,7 +36,7 @@ const router = Router();
  * 返回的是随机不透明 token（不是 user id！）：user id 可枚举，当凭证用等于没有鉴权。
  * 会话同时绑定「进入的组织」，切换组织只影响当前设备。
  */
-function issueSession(req: Request, userId: string, orgId: string): string {
+function issueSession(req: Request, userId: string, orgId?: string): string {
   return createSession(userId, {
     userAgent: String(req.headers['user-agent'] ?? ''),
     ip: req.ip ?? '',
@@ -95,12 +94,15 @@ type LoginResult = {
   token?: string;
   user?: ReturnType<typeof mapUser>;
   requiresOrgSelection?: boolean;
+  /** 新用户尚未加入任何组织：会话可用，但只能去「申请加入组织」页面 */
+  requiresOrganizationJoin?: boolean;
   pendingToken?: string;
   organizations?: ReturnType<typeof listUserOrganizations>;
 };
 
 /**
  * 登录收尾：
+ * - 没有组织 → 签发一个未绑定组织的会话，前端引导去申请加入（内容接口会 403）；
  * - 只有一个组织 → 直接签发会话进入；
  * - 多个组织 → 不签发会话，返回短期 pendingToken 与组织列表，由前端选择后再换取 token。
  *
@@ -119,7 +121,17 @@ function finishLogin(req: Request, userId: string): LoginResult {
     };
   }
 
-  const orgId = organizations[0]?.id ?? resolveActiveOrganizationId(user.id, user.organizationId)!;
+  if (organizations.length === 0) {
+    const token = issueSession(req, user.id);
+    return {
+      token,
+      user: mapUser(user),
+      organizations: [],
+      requiresOrganizationJoin: true,
+    };
+  }
+
+  const orgId = organizations[0].id;
   const token = issueSession(req, user.id, orgId);
   return { token, user: mapUser(user, orgId), organizations };
 }

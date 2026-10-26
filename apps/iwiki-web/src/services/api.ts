@@ -18,6 +18,32 @@ import { getToken, notifySessionExpired } from './auth-token';
 
 export type OrganizationRole = 'owner' | 'admin' | 'member';
 export type OrganizationHomeMode = 'portal' | 'page';
+export type OrganizationJoinStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+export type JoinableOrganization = OrganizationSummary & {
+  memberCount: number;
+  isMember: boolean;
+  pendingRequestId: string | null;
+};
+
+export type OrganizationJoinRequest = {
+  id: string;
+  orgId: string;
+  orgName: string;
+  orgSlug: string;
+  orgThemeColor: string;
+  message: string;
+  status: OrganizationJoinStatus;
+  createdAt: string;
+  decidedAt: string | null;
+};
+
+export type OrganizationJoinRequestForAdmin = OrganizationJoinRequest & {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  userAvatarUrl: string;
+};
 
 export type OrganizationSummary = {
   id: string;
@@ -363,6 +389,8 @@ export const api = {
       token?: string;
       /** 用户属于多个组织时：先不签发会话，等用户选择组织 */
       requiresOrgSelection?: boolean;
+      /** 新用户尚未加入任何组织：需先申请并等待审批 */
+      requiresOrganizationJoin?: boolean;
       pendingToken?: string;
       organizations?: OrganizationSummary[];
       user?: {
@@ -571,6 +599,51 @@ export const api = {
     return request<{ ok: boolean }>(
       `/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`,
       { method: 'DELETE' }
+    );
+  },
+
+  /** 可搜索、可申请加入的组织（未归属用户也能访问） */
+  searchJoinableOrganizations(query = '') {
+    return request<{ organizations: JoinableOrganization[] }>(
+      `/orgs/joinable?q=${encodeURIComponent(query)}`
+    );
+  },
+
+  applyToOrganization(orgId: string, message = '') {
+    return request<{ request: OrganizationJoinRequest }>(
+      `/orgs/${encodeURIComponent(orgId)}/join-requests`,
+      { method: 'POST', body: JSON.stringify({ message }) }
+    );
+  },
+
+  getMyJoinRequests() {
+    return request<{ requests: OrganizationJoinRequest[] }>('/orgs/join-requests/mine');
+  },
+
+  cancelJoinRequest(requestId: string) {
+    return request<{ ok: boolean }>(
+      `/orgs/join-requests/${encodeURIComponent(requestId)}/cancel`,
+      { method: 'POST' }
+    );
+  },
+
+  listOrganizationJoinRequests(orgId: string, status: OrganizationJoinStatus = 'pending') {
+    return request<{ requests: OrganizationJoinRequestForAdmin[] }>(
+      `/orgs/${encodeURIComponent(orgId)}/join-requests?status=${status}`
+    );
+  },
+
+  approveOrganizationJoinRequest(orgId: string, requestId: string) {
+    return request<{ request: OrganizationJoinRequest }>(
+      `/orgs/${encodeURIComponent(orgId)}/join-requests/${encodeURIComponent(requestId)}/approve`,
+      { method: 'POST' }
+    );
+  },
+
+  rejectOrganizationJoinRequest(orgId: string, requestId: string) {
+    return request<{ request: OrganizationJoinRequest }>(
+      `/orgs/${encodeURIComponent(orgId)}/join-requests/${encodeURIComponent(requestId)}/reject`,
+      { method: 'POST' }
     );
   },
 

@@ -59,6 +59,7 @@ export const useAuthStore = defineStore('auth', () => {
           profile: info.profile,
           oauth: tokenRes,
           requiresOrgSelection: true as const,
+          requiresOrganizationJoin: false as const,
           organizations,
         };
       }
@@ -70,6 +71,7 @@ export const useAuthStore = defineStore('auth', () => {
         profile: info.profile,
         oauth: tokenRes,
         requiresOrgSelection: false as const,
+        requiresOrganizationJoin: Boolean(info.requiresOrganizationJoin),
         organizations: info.user.organizations ?? [],
       };
     } finally {

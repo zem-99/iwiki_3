@@ -44,7 +44,16 @@ const {
   isSpaceInOrganization,
   isTeamInOrganization,
   updateOrganization,
+  searchJoinableOrganizations,
+  createOrgJoinRequest,
+  listUserJoinRequests,
+  listOrgJoinRequests,
+  decideOrgJoinRequest,
+  cancelOrgJoinRequest,
+  isOrganizationMember,
+  listOrganizationSpaceIds,
 } = await import('./organization.js');
+const { upsertSsoUser } = await import('./oauth-user.js');
 const { DEFAULT_ORG_ID } = await import('../constants/organization.js');
 const { ensureOrganizationSchema } = await import('../db/organization-schema.js');
 
@@ -58,6 +67,8 @@ for (const id of ['user-owner', 'user-member', 'user-late']) {
 }
 
 test('历史用户、团队、空间默认归入 SSE 组织', () => {
+  // 模拟升级前的旧库：用户先于本次迁移存在，回填只跑一次
+  db.prepare("DELETE FROM schema_migrations WHERE name = 'org-sse-backfill-v1'").run();
   ensureOrganizationSchema(db);
 
   const user = db.prepare('SELECT org_id FROM users WHERE id = ?').get('user-owner') as {
@@ -171,6 +182,113 @@ test('移除成员后不能再用该组织作为当前组织', () => {
   removeOrganizationMember(org.id, 'user-member');
   assert.equal(resolveActiveOrganizationId('user-member', org.id), DEFAULT_ORG_ID);
   assert.equal(getOrganization(org.id)?.id, org.id);
+});
+
+test('新 SSO 用户不自动加入 SSE；重启回填也不能再把他塞进去', () => {
+  const user = upsertSsoUser({
+    sub: 'sso-new-1',
+    ssoSub: 'sso-new-1',
+    internal: false,
+    name: '新同学',
+    roles: [],
+  });
+  assert.equal(listUserOrganizations(user.id).length, 0);
+  assert.equal(resolveActiveOrganizationId(user.id), undefined);
+  const row = db.prepare('SELECT org_id FROM users WHERE id = ?').get(user.id) as {
+    org_id: string | null;
+  };
+  assert.equal(row.org_id, null);
+
+  // 再跑一次迁移（等价于服务重启）：不能把未归属用户回填进 SSE
+  ensureOrganizationSchema(db);
+  assert.equal(listUserOrganizations(user.id).length, 0);
+});
+
+test('申请加入组织：搜索 → 申请 → 管理员审批 → 成为成员', () => {
+  const org = createOrganization({ name: '审批测试组织', createdBy: 'user-owner' }).organization;
+  const applicant = upsertSsoUser({
+    sub: 'sso-applicant',
+    ssoSub: 'sso-applicant',
+    internal: false,
+    name: '申请人',
+    roles: [],
+  });
+
+  const found = searchJoinableOrganizations(applicant.id, '审批测试');
+  const target = found.find((o) => o.id === org.id);
+  assert.ok(target);
+  assert.equal(target.isMember, false);
+  assert.equal(target.pendingRequestId, null);
+
+  const request = createOrgJoinRequest(org.id, applicant.id, '想加入');
+  assert.equal(request.status, 'pending');
+  assert.throws(() => createOrgJoinRequest(org.id, applicant.id, '再申请'), /等待管理员审批/);
+
+  const withPending = searchJoinableOrganizations(applicant.id, '审批测试').find(
+    (o) => o.id === org.id
+  );
+  assert.equal(withPending?.pendingRequestId, request.id);
+  assert.equal(listUserJoinRequests(applicant.id)[0]?.status, 'pending');
+
+  const pending = listOrgJoinRequests(org.id, 'pending');
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].userId, applicant.id);
+
+  const approved = decideOrgJoinRequest(org.id, request.id, 'user-owner', true);
+  assert.equal(approved.status, 'approved');
+  assert.equal(isOrganizationMember(applicant.id, org.id), true);
+  assert.deepEqual(
+    listUserOrganizations(applicant.id).map((o) => o.id),
+    [org.id]
+  );
+  assert.throws(() => createOrgJoinRequest(org.id, applicant.id, '我是成员了'), /已经是/);
+});
+
+test('申请拒绝后可重新申请，待审批申请可自行撤销', () => {
+  const org = createOrganization({ name: '拒绝测试组织', createdBy: 'user-owner' }).organization;
+  const applicant = upsertSsoUser({
+    sub: 'sso-applicant-2',
+    ssoSub: 'sso-applicant-2',
+    internal: false,
+    name: '申请人二',
+    roles: [],
+  });
+
+  const first = createOrgJoinRequest(org.id, applicant.id);
+  const rejected = decideOrgJoinRequest(org.id, first.id, 'user-owner', false);
+  assert.equal(rejected.status, 'rejected');
+  assert.equal(isOrganizationMember(applicant.id, org.id), false);
+
+  const second = createOrgJoinRequest(org.id, applicant.id);
+  assert.equal(second.status, 'pending');
+  assert.equal(cancelOrgJoinRequest(second.id, applicant.id), true);
+  assert.equal(listUserJoinRequests(applicant.id).find((r) => r.id === second.id)?.status, 'cancelled');
+
+  const third = createOrgJoinRequest(org.id, applicant.id);
+  assert.equal(third.status, 'pending');
+  assert.equal(decideOrgJoinRequest(org.id, third.id, 'user-owner', true).status, 'approved');
+  assert.throws(
+    () => decideOrgJoinRequest(org.id, third.id, 'user-owner', true),
+    /已处理/
+  );
+});
+
+test('未归属组织时按失败关闭：只有个人空间可见', () => {
+  const org = createOrganization({ name: '失败关闭测试', createdBy: 'user-owner' }).organization;
+  assert.equal(isSpaceInOrganization(org.rootSpaceId!, undefined), false);
+  const ids = listOrganizationSpaceIds(undefined);
+  assert.equal(ids.has(org.rootSpaceId!), false);
+
+  const user = upsertSsoUser({
+    sub: 'sso-personal-only',
+    ssoSub: 'sso-personal-only',
+    internal: false,
+    name: '个人空间用户',
+    roles: [],
+  });
+  const personalId = `space-personal-${user.id}`;
+  assert.equal(isSpaceInOrganization(personalId, undefined), true);
+  assert.equal(listOrganizationSpaceIds(undefined).has(personalId), true);
 });
 
 after(() => {

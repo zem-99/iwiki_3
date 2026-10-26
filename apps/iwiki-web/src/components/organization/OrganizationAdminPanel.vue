@@ -4,6 +4,7 @@ import {
   api,
   type OrganizationHome,
   type OrganizationHomeMode,
+  type OrganizationJoinRequestForAdmin,
   type OrganizationRole,
   type OrganizationSummary,
 } from '@/services/api';
@@ -27,6 +28,9 @@ const org = ref<OrganizationSummary | null>(null);
 const home = ref<OrganizationHome | null>(null);
 const canManage = ref(false);
 const members = ref<Member[]>([]);
+const joinRequests = ref<OrganizationJoinRequestForAdmin[]>([]);
+const joinRequestsLoading = ref(false);
+const joinRequestBusyId = ref('');
 const loading = ref(true);
 const error = ref('');
 const notice = ref('');
@@ -86,7 +90,7 @@ async function load() {
     home.value = detail.home;
     canManage.value = detail.canManage;
     resetForm();
-    if (detail.canManage) await loadMembers();
+    if (detail.canManage) await Promise.all([loadMembers(), loadJoinRequests()]);
   } catch (e) {
     error.value = e instanceof Error ? e.message : '加载组织信息失败';
   } finally {
@@ -103,6 +107,39 @@ async function loadMembers() {
     error.value = e instanceof Error ? e.message : '加载成员失败';
   } finally {
     membersLoading.value = false;
+  }
+}
+
+async function loadJoinRequests() {
+  if (!canManage.value) return;
+  joinRequestsLoading.value = true;
+  try {
+    joinRequests.value = (await api.listOrganizationJoinRequests(props.orgId)).requests;
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '加载加入申请失败';
+  } finally {
+    joinRequestsLoading.value = false;
+  }
+}
+
+async function decideJoinRequest(request: OrganizationJoinRequestForAdmin, approve: boolean) {
+  if (joinRequestBusyId.value) return;
+  joinRequestBusyId.value = request.id;
+  error.value = '';
+  notice.value = '';
+  try {
+    if (approve) {
+      await api.approveOrganizationJoinRequest(props.orgId, request.id);
+      notice.value = `已同意 ${request.userName} 加入组织。`;
+    } else {
+      await api.rejectOrganizationJoinRequest(props.orgId, request.id);
+      notice.value = `已拒绝 ${request.userName} 的加入申请。`;
+    }
+    await Promise.all([loadJoinRequests(), loadMembers()]);
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '处理申请失败';
+  } finally {
+    joinRequestBusyId.value = '';
   }
 }
 
@@ -318,6 +355,43 @@ onMounted(load);
           </div>
         </section>
       </div>
+
+      <section v-if="canManage" class="org-admin__card org-admin__members">
+        <h3 class="org-admin__card-title">加入申请（{{ joinRequests.length }}）</h3>
+        <p class="org-admin__hint">
+          新用户登录后不会自动进入任何组织。同意后对方立即成为成员，其当前设备会自动进入本组织。
+        </p>
+        <p v-if="joinRequestsLoading" class="org-admin__muted">加载申请…</p>
+        <p v-else-if="!joinRequests.length" class="org-admin__muted">暂无待审批的申请。</p>
+        <ul v-else class="org-admin__member-list">
+          <li v-for="request in joinRequests" :key="request.id" class="org-admin__member">
+            <div class="org-admin__member-main">
+              <strong>{{ request.userName }}</strong>
+              <span>
+                {{ request.userEmail || request.userId }}
+                · {{ new Date(request.createdAt).toLocaleString() }}
+              </span>
+              <span v-if="request.message">申请说明：{{ request.message }}</span>
+            </div>
+            <button
+              type="button"
+              class="org-admin__btn org-admin__btn--primary"
+              :disabled="Boolean(joinRequestBusyId)"
+              @click="decideJoinRequest(request, true)"
+            >
+              同意
+            </button>
+            <button
+              type="button"
+              class="org-admin__btn org-admin__btn--danger"
+              :disabled="Boolean(joinRequestBusyId)"
+              @click="decideJoinRequest(request, false)"
+            >
+              拒绝
+            </button>
+          </li>
+        </ul>
+      </section>
 
       <section v-if="canManage" class="org-admin__card org-admin__members">
         <h3 class="org-admin__card-title">组织成员（{{ members.length }}）</h3>

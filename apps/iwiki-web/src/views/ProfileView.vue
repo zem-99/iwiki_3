@@ -378,6 +378,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <button
+        type="button"
+        class="profile-head__admin"
+        @click="router.push({ name: 'join-org' })"
+      >
+        申请加入组织
+      </button>
+      <button
         v-if="canManageActiveOrg"
         type="button"
         class="profile-head__admin"

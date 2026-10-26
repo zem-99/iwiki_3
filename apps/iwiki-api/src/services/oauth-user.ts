@@ -20,7 +20,8 @@ function safeUserIdForSub(sub: string): string {
  * - `sub` / `sso_sub` 是稳定主键；绝不用 email 自动关联。
  * - `sse_sub` 是账号绑定的 SSE Market 用户 id，只作为**显式 id 关联**，
  *   用来把改造前的老用户（users.oauth_id）接上 SSO，不改变其历史数据归属。
- * - 首次出现的 SSO 用户默认加入 SSE 组织，保持“现有用户都在 SSE”的语义。
+ * - 首次出现的 SSO 用户**不自动加入任何组织**：必须自己申请、由组织管理员审批。
+ *   只有通过 `sse_sub` 关联上的历史用户继续保留 SSE 成员身份。
  */
 export function upsertSsoUser(identity: SsoIdentity): User {
   const ssoSub = identity.sub;
@@ -31,12 +32,14 @@ export function upsertSsoUser(identity: SsoIdentity): User {
   let existing = db.prepare('SELECT id FROM users WHERE sso_sub = ?').get(ssoSub) as
     | { id: string }
     | undefined;
+  let linkedLegacy = false;
 
   // 兼容改造前的 SSE 用户：只按 SSO 返回的 sse_sub 精确关联
   if (!existing && identity.sseSub) {
     existing = db
       .prepare('SELECT id FROM users WHERE oauth_id = ? OR sse_sub = ?')
       .get(identity.sseSub, identity.sseSub) as { id: string } | undefined;
+    linkedLegacy = Boolean(existing);
   }
 
   invalidateUserNameMap();
@@ -50,7 +53,9 @@ export function upsertSsoUser(identity: SsoIdentity): User {
        WHERE id = ?`
     ).run(name, email, avatarUrl, ssoSub, identity.sseSub ?? '', ssoSub, existing.id);
     const user = getUserById(existing.id)!;
-    ensureUserInOrganization(user.id, DEFAULT_ORG_ID);
+    // 只有通过 sse_sub 认领的历史用户继续属于 SSE；
+    // 其他已有用户（含已被移出所有组织的人）保持原状，走申请加入流程。
+    if (linkedLegacy) ensureUserInOrganization(user.id, DEFAULT_ORG_ID);
     ensurePersonalSpace(user.id, user.name);
     return getUserById(existing.id)!;
   }
@@ -76,10 +81,10 @@ export function upsertSsoUser(identity: SsoIdentity): User {
     identity.sseSub ?? null,
     email,
     avatarUrl,
-    DEFAULT_ORG_ID
+    // 新用户不归属任何组织：先申请、由组织管理员审批
+    null
   );
 
-  ensureUserInOrganization(id, DEFAULT_ORG_ID);
   const user = getUserById(id)!;
   ensurePersonalSpace(user.id, user.name);
   return user;

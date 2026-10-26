@@ -31,7 +31,7 @@
 | GET | `/api/auth/oauth/config` | UniSSO 登录配置（前端展示用） |
 | GET | `/api/auth/oauth/login-url` | 获取 UniSSO 授权 URL（PKCE S256 + 一次性 state） |
 | POST | `/api/auth/oauth/token` | code + state 换 sessionId（服务端换 token、验 id_token） |
-| POST | `/api/auth/oauth/userinfo` | sessionId 换本地用户；多组织时返回 `requiresOrgSelection` + `pendingToken` |
+| POST | `/api/auth/oauth/userinfo` | sessionId 换本地用户；多组织返回 `requiresOrgSelection` + `pendingToken`，无组织返回 `requiresOrganizationJoin` |
 | POST | `/api/auth/oauth/callback` | 一步完成登录（兼容脚本），返回会话 token |
 | POST | `/api/auth/org/select` | 多组织登录：选择组织后签发会话 token |
 | POST | `/api/auth/org/switch` | 已登录会话切换进入的组织（只影响当前设备） |
@@ -58,11 +58,18 @@
 
 ### 2.2 组织（租户）
 
-知识空间、用户组和会话都带组织归属；默认组织是 SSE，改造前的用户与内容全部归入其中。
+知识空间、用户组和会话都带组织归属；默认组织是 SSE，改造前的用户与内容全部归入其中。新 SSO 用户不会自动加入组织，需提交申请并由组织管理员审批。
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/orgs` | 我的组织；`?all=1` 且为平台管理员时返回全部 |
+| GET | `/api/orgs/joinable?q=` | 可搜索、可申请加入的组织（含成员数、是否已是成员、待审批申请） |
+| GET | `/api/orgs/join-requests/mine` | 我的加入申请与审批状态 |
+| POST | `/api/orgs/:orgId/join-requests` | 提交加入申请（已是成员/已有待审批申请时 409） |
+| POST | `/api/orgs/join-requests/:requestId/cancel` | 撤销自己的待审批申请 |
+| GET | `/api/orgs/:orgId/join-requests?status=` | 组织 owner/admin 查看加入申请（默认 pending） |
+| POST | `/api/orgs/:orgId/join-requests/:requestId/approve` | 同意申请：成为成员并自动进入组织 |
+| POST | `/api/orgs/:orgId/join-requests/:requestId/reject` | 拒绝申请（之后可重新申请） |
 | POST | `/api/orgs` | 新建组织（**仅平台管理员**） |
 | GET | `/api/orgs/:orgId` | 组织详情 + 首页配置 + `canManage` |
 | PUT | `/api/orgs/:orgId` | 修改名称/主题色/首页模式/主页面/根页面/根空间（组织 owner/admin） |
