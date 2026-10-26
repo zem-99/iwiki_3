@@ -2,6 +2,9 @@ import { Router } from 'express';
 import { nanoid } from 'nanoid';
 import { db } from '../db/init.js';
 import { authMiddleware } from '../middleware/auth.js';
+import { enforcePageOrganization } from '../middleware/org-scope.js';
+import { DEFAULT_ORG_ID } from '../constants/organization.js';
+import { isSpaceInOrganization, listOrganizationSpaceIds } from '../services/organization.js';
 import {
   buildAccessContext,
   canCreateInSpace,
@@ -60,6 +63,10 @@ import { getOutgoingLinks, getBacklinks, reindexPageLinks } from '../services/li
 import { assertManagedPageMutation, runHostPageAccessMutation, assertManagedIndexHistoryReadable } from '../services/course-resources/managed-page-policy.js';
 
 const router = Router();
+
+// 组织隔离：URL 里的 pageId 必须属于当前组织（个人文档跟人走）
+router.use(authMiddleware, enforcePageOrganization);
+
 function allowManagedMutation(res: import('express').Response, pageId: string, operation: Parameters<typeof assertManagedPageMutation>[1]): boolean {
   try {assertManagedPageMutation(pageId,operation);return true;}
   catch (error) {res.status(409).json({error:(error as Error).message});return false;}
@@ -70,7 +77,10 @@ function applyHostAccessChange(res: import('express').Response,actor: {userId:st
   catch (error) {res.status((error as {status?:number}).status??500).json({error:(error as Error).message});return false;}
 }
 router.get('/trash', authMiddleware, (req, res) => {
-  res.json({ pages: listTrashedPages(req.user!.id) });
+  const orgSpaceIds = listOrganizationSpaceIds(req.organizationId ?? DEFAULT_ORG_ID);
+  res.json({
+    pages: listTrashedPages(req.user!.id).filter((p) => orgSpaceIds.has(p.spaceId)),
+  });
 });
 
 router.post('/:pageId/restore', authMiddleware, (req, res) => {
@@ -95,14 +105,17 @@ function allPages() {
   return db.prepare('SELECT * FROM pages').all() as Parameters<typeof mapPage>[0][];
 }
 
-function accessiblePages(user: { id: string; role: string }) {
+function accessiblePages(user: { id: string; role: string }, orgId?: string) {
   // 批量装配：一次加载空间/授权/编辑者映射，避免逐页 N+1（搜索、列表、热门共用）
   const ctx = buildAccessContext(user);
+  const orgSpaceIds = listOrganizationSpaceIds(orgId);
   return allPages()
     .map((row) => mapPageForList(row, ctx))
     .filter((p) => {
       const space = ctx.spaceMap.get(p.spaceId);
       if (!space) return false;
+      // 先按组织隔离，再判权限：别组织的公开文档也不能出现在搜索结果里
+      if (!orgSpaceIds.has(space.id)) return false;
       return canViewPageInContext(p, space, ctx);
     });
 }
@@ -121,13 +134,15 @@ function pageMetaRows() {
 }
 
 /** 与 accessiblePages 相同的权限过滤，但不加载正文（正文由 attachContents 按需补齐） */
-function accessiblePageMetas(user: { id: string; role: string }) {
+function accessiblePageMetas(user: { id: string; role: string }, orgId?: string) {
   const ctx = buildAccessContext(user);
+  const orgSpaceIds = listOrganizationSpaceIds(orgId);
   return pageMetaRows()
     .map((row) => mapPageMetaForList(row, ctx))
     .filter((p) => {
       const space = ctx.spaceMap.get(p.spaceId);
       if (!space) return false;
+      if (!orgSpaceIds.has(space.id)) return false;
       return canViewPageInContext(p, space, ctx);
     });
 }
@@ -173,12 +188,12 @@ function loadMatchedContents(tokens: string[]): Map<string, string> {
 }
 
 router.get('/', authMiddleware, (req, res) => {
-  res.json({ pages: accessiblePages(req.user!) });
+  res.json({ pages: accessiblePages(req.user!, req.organizationId) });
 });
 
 /** 当前用户创建的全部可见文档，独立于目录懒加载，供「我的文档」使用。 */
 router.get('/mine', authMiddleware, (req, res) => {
-  const pages = accessiblePageMetas(req.user!)
+  const pages = accessiblePageMetas(req.user!, req.organizationId)
     .filter((page) => page.editorId === req.user!.id)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   res.json({ pages: attachContents(pages) });
@@ -187,7 +202,7 @@ router.get('/mine', authMiddleware, (req, res) => {
 router.get('/hot', authMiddleware, (req, res) => {
   // 只给最终展示的 8 篇补正文，避免为排序把整库正文读进内存
   const pages = attachContents(
-    accessiblePageMetas(req.user!)
+    accessiblePageMetas(req.user!, req.organizationId)
       .sort((a, b) => b.viewCount - a.viewCount)
       .slice(0, 8)
   );
@@ -279,7 +294,9 @@ router.get('/search', authMiddleware, (req, res) => {
   const contentById = q && !inlineContent ? loadMatchedContents(tokens) : null;
 
   // 1) 权限过滤 + 空间范围（含子空间）
-  let candidates = inlineContent ? accessiblePages(req.user!) : accessiblePageMetas(req.user!);
+  let candidates = inlineContent
+    ? accessiblePages(req.user!, req.organizationId)
+    : accessiblePageMetas(req.user!, req.organizationId);
   if (spaceId) {
     const spaceIds = new Set(collectSpaceTreeIds(spaceId));
     candidates = candidates.filter((p) => spaceIds.has(p.spaceId));
@@ -382,11 +399,13 @@ router.get('/picker', authMiddleware, (req, res) => {
     updatedAt: string;
     spaceName: string;
   }[] = [];
+  const orgSpaceIds = listOrganizationSpaceIds(req.organizationId);
 
   for (const row of metaRows) {
     if (spaceFilter && !spaceFilter.has(row.space_id)) continue;
     const space = spaceCache.get(row.space_id);
     if (!space) continue;
+    if (!orgSpaceIds.has(space.id)) continue;
     if (!canViewPage(mapPageTreeMeta(
         row,
         allowedByPage.get(row.id) ?? [],
@@ -502,6 +521,7 @@ router.get('/recent', authMiddleware, (req, res) => {
     for (const row of pageRows) byId.set(row.id, row);
   }
 
+  const orgSpaceIds = listOrganizationSpaceIds(req.organizationId);
   const records = rows
     .map((r) => {
       const row = byId.get(r.page_id);
@@ -509,6 +529,7 @@ router.get('/recent', authMiddleware, (req, res) => {
       const page = mapPageForList(row, ctx);
       const space = ctx.spaceMap.get(page.spaceId);
       if (!space) return null;
+      if (!orgSpaceIds.has(space.id)) return null;
       // 与 canViewPage 逻辑一致，只是复用预加载的权限数据
       if (!canViewPageInContext(page, space, ctx)) return null;
       return {
@@ -560,10 +581,12 @@ router.post('/batch-content', authMiddleware, (req, res) => {
   const editorIdsByPage = getPageEditorIdsByPage();
   const spaceCache = getSpacesMap();
   const out: { id: string; content: string; updatedAt: string }[] = [];
+  const orgSpaceIds = listOrganizationSpaceIds(req.organizationId);
 
   for (const row of rows) {
     const space = spaceCache.get(row.space_id);
     if (!space) continue;
+    if (!orgSpaceIds.has(space.id)) continue;
     const page = {
       id: row.id,
       spaceId: row.space_id,
@@ -836,6 +859,7 @@ router.get('/favorites', authMiddleware, (req, res) => {
     for (const row of pageRows) byId.set(row.id, row);
   }
 
+  const orgSpaceIds = listOrganizationSpaceIds(req.organizationId);
   const favorites = rows
     .map((r) => {
       const row = byId.get(r.page_id);
@@ -843,6 +867,7 @@ router.get('/favorites', authMiddleware, (req, res) => {
       const page = mapPageForList(row, ctx);
       const space = ctx.spaceMap.get(page.spaceId);
       if (!space) return null;
+      if (!orgSpaceIds.has(space.id)) return null;
       if (!canViewPageInContext(page, space, ctx)) return null;
       return {
         record: {
@@ -1132,7 +1157,7 @@ router.post('/', authMiddleware, (req, res) => {
     return;
   }
   const spaceRow = getSpaceRow(spaceId);
-  if (!spaceRow) {
+  if (!spaceRow || !isSpaceInOrganization(spaceRow.id, req.organizationId)) {
     res.status(404).json({ error: '空间不存在' });
     return;
   }
@@ -1785,7 +1810,7 @@ router.patch('/:pageId/move', authMiddleware, (req, res) => {
   const nextSpaceId = targetSpaceId?.trim() || page.spaceId;
   if (nextSpaceId !== page.spaceId) {
     const targetSpaceRow = getSpaceRow(nextSpaceId);
-    if (!targetSpaceRow) {
+    if (!targetSpaceRow || !isSpaceInOrganization(targetSpaceRow.id, req.organizationId)) {
       res.status(404).json({ error: '目标空间不存在' });
       return;
     }
@@ -1865,6 +1890,12 @@ router.post('/:pageId/publish-to-space', authMiddleware, (req, res) => {
   };
   if (!targetSpaceId?.trim()) {
     res.status(400).json({ error: '缺少 targetSpaceId' });
+    return;
+  }
+  // 只能发布到当前组织的共享空间
+  const targetSpaceRow = getSpaceRow(targetSpaceId.trim());
+  if (!targetSpaceRow || !isSpaceInOrganization(targetSpaceRow.id, req.organizationId)) {
+    res.status(404).json({ error: '目标空间不存在' });
     return;
   }
   try {

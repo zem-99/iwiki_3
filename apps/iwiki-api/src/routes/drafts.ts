@@ -2,6 +2,7 @@ import { assertManagedPageMutation } from '../services/course-resources/managed-
 import { Router } from 'express';
 import { db } from '../db/init.js';
 import { authMiddleware } from '../middleware/auth.js';
+import { enforcePageOrganization } from '../middleware/org-scope.js';
 import {
   canEditPage,
   getSpaceRow,
@@ -16,6 +17,9 @@ import { normalizePageConfig, parsePageConfig, PAGE_TYPES } from '../services/pa
 import { savePageWithMerge } from '../services/collab/collab-service.js';
 
 const router = Router({ mergeParams: true });
+
+// 草稿挂在文档下：文档必须属于当前组织
+router.use(authMiddleware, enforcePageOrganization);
 
 /** 容错解析草稿里的用户组授权 JSON（历史行可能为空/脏） */
 function safeParseTeams(raw?: string): { teamId: string; role: 'viewer' | 'editor' }[] {

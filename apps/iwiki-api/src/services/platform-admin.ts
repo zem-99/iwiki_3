@@ -28,9 +28,12 @@ export function ensureBootstrapAdmins() {
 
 export function isPlatformAdmin(userId: string): boolean {
   const user = getUserById(userId);
-  if (!user?.oauthId) return false;
-  return Boolean(
-    db.prepare('SELECT 1 FROM platform_admins WHERE oauth_id = ?').get(user.oauthId)
+  if (!user) return false;
+  // 历史 SSE 用户按 oauth_id 识别；SSO 新身份按 sso_sub 识别
+  const ids = [user.oauthId, user.ssoSub].filter((v): v is string => Boolean(v));
+  if (!ids.length) return false;
+  return ids.some((id) =>
+    Boolean(db.prepare('SELECT 1 FROM platform_admins WHERE oauth_id = ?').get(id))
   );
 }
 
@@ -47,8 +50,10 @@ export function listPlatformAdmins() {
 
   return rows.map((row) => {
     const user = db
-      .prepare('SELECT id, name, avatar_url FROM users WHERE oauth_id = ?')
-      .get(row.oauth_id) as { id: string; name: string; avatar_url: string } | undefined;
+      .prepare('SELECT id, name, avatar_url FROM users WHERE oauth_id = ? OR sso_sub = ?')
+      .get(row.oauth_id, row.oauth_id) as
+      | { id: string; name: string; avatar_url: string }
+      | undefined;
     return {
       oauthId: row.oauth_id,
       userId: user?.id,

@@ -102,7 +102,7 @@ function getExtraTeamAccess(space: Space, userId: string): SpaceAccessRole | und
 
 export function getUserById(id: string): User | undefined {
   const row = db.prepare(
-    'SELECT id, name, role, email, avatar_url, oauth_id, onboarding_completed, onboarding_step FROM users WHERE id = ?'
+    'SELECT id, name, role, email, avatar_url, oauth_id, sso_sub, sse_sub, org_id, onboarding_completed, onboarding_step FROM users WHERE id = ?'
   ).get(id) as
     | {
         id: string;
@@ -111,6 +111,9 @@ export function getUserById(id: string): User | undefined {
         email?: string;
         avatar_url?: string;
         oauth_id?: string;
+        sso_sub?: string;
+        sse_sub?: string;
+        org_id?: string;
         onboarding_completed?: number;
         onboarding_step?: number;
       }
@@ -123,6 +126,9 @@ export function getUserById(id: string): User | undefined {
     email: row.email,
     avatarUrl: row.avatar_url?.trim() || undefined,
     oauthId: row.oauth_id,
+    ssoSub: row.sso_sub || undefined,
+    sseSub: row.sse_sub || undefined,
+    organizationId: row.org_id || undefined,
     onboardingCompleted: Boolean(row.onboarding_completed),
     onboardingStep: Math.max(0, Math.min(6, Math.trunc(row.onboarding_step ?? 0))),
   };

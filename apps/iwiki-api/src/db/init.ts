@@ -8,6 +8,7 @@ import { initResearchMeetingSchema } from '../services/research-meetings.js';
 import { initOrganizationSchema } from '../services/organization-work/schema.js';
 import { ensureResearchSpaceSchema } from './research-space-schema.js';
 import { initMilitarySchema } from '../services/military-resources/schema.js';
+import { ensureOrganizationSchema } from './organization-schema.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.IWIKI_DATA_DIR ?? join(__dirname, '../../data');
@@ -347,6 +348,8 @@ export function initSchema() {
   ensureEmailActionTokensTable();
   ensureApiTokensTable();
   ensureUserSessionsTable();
+  // 组织体系依赖 users / teams / spaces / user_sessions，必须放在这些表补齐之后
+  ensureOrganizationSchema(db);
   ensureCodeWikiTables();
   ensureCodeWikiQuotaRequestTable();
   ensureCodeWikiProUsageTable();
@@ -1314,6 +1317,10 @@ export function resetDatabase() {
     'page_favorites',
     'page_views',
     'user_sessions',
+    'pending_org_logins',
+    'sso_auth_requests',
+    'organization_members',
+    'organizations',
     'api_tokens',
     'email_action_tokens',
     'code_wiki_quota_requests',
@@ -1356,6 +1363,7 @@ export function resetDatabase() {
     db.exec(`DELETE FROM ${table}`);
   }
   db.exec('PRAGMA foreign_keys = ON');
+  ensureOrganizationSchema(db);
   initOrganizationSchema(db);
   initMilitarySchema(db);
   console.log('Database cleared.');

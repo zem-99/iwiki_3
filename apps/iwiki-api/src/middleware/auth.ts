@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { getUserById } from '../services/permission.js';
 import { isApiToken, verifyApiToken, type ApiTokenScope } from '../services/api-token.js';
 import { verifySession } from '../services/session.js';
+import { resolveActiveOrganizationId } from '../services/organization.js';
 import type { User } from '../types.js';
 
 declare global {
@@ -10,6 +11,10 @@ declare global {
       user?: User;
       /** 本次请求的凭证类型：session=浏览器登录态，api=iwk_ API Token */
       authKind?: 'session' | 'api';
+      /** 本次请求所属组织（浏览器会话按登录时选择的组织；API Token 用用户主组织） */
+      organizationId?: string;
+      /** 浏览器会话 id（API Token 请求没有） */
+      sessionId?: string;
     }
   }
 }
@@ -23,6 +28,8 @@ export type Credential = {
   sessionId?: string;
   /** 原始 Bearer 值，退出登录时吊销当前会话要用 */
   bearer: string;
+  /** 当前请求进入的组织 */
+  organizationId?: string;
 };
 
 /**
@@ -40,13 +47,24 @@ export function resolveCredential(bearer: string): Credential | undefined {
     const hit = verifyApiToken(bearer);
     if (!hit) return undefined;
     const user = getUserById(hit.userId);
-    return user ? { user, kind: 'api', scope: hit.scope, bearer } : undefined;
+    if (!user) return undefined;
+    const organizationId = resolveActiveOrganizationId(user.id, user.organizationId);
+    return { user, kind: 'api', scope: hit.scope, bearer, organizationId };
   }
 
   const hit = verifySession(bearer);
   if (!hit) return undefined;
   const user = getUserById(hit.userId);
-  return user ? { user, kind: 'session', scope: 'full', sessionId: hit.sessionId, bearer } : undefined;
+  if (!user) return undefined;
+  const organizationId = resolveActiveOrganizationId(user.id, hit.orgId ?? user.organizationId);
+  return {
+    user,
+    kind: 'session',
+    scope: 'full',
+    sessionId: hit.sessionId,
+    bearer,
+    organizationId,
+  };
 }
 
 /** 只要用户（WebSocket / Yjs / MCP 等只需身份的场景用） */
@@ -87,14 +105,20 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
   }
   req.user = credential.user;
   req.authKind = credential.kind;
+  req.organizationId = credential.organizationId;
+  req.sessionId = credential.sessionId;
   next();
 }
 
 export function optionalAuth(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization;
   if (header?.startsWith('Bearer ')) {
-    const user = resolveUser(header.slice(7).trim());
-    if (user) req.user = user;
+    const credential = resolveCredential(header.slice(7).trim());
+    if (credential) {
+      req.user = credential.user;
+      req.organizationId = credential.organizationId;
+      req.authKind = credential.kind;
+    }
   }
   next();
 }

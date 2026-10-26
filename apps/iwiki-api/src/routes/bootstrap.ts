@@ -13,6 +13,7 @@ import { isPlatformAdmin } from '../services/platform-admin.js';
 import { ensurePersonalSpace, repairPersonalSpaces } from '../services/personal-space.js';
 import { countVisiblePagesByRoot } from '../services/space-tree.js';
 import { db } from '../db/init.js';
+import { DEFAULT_ORG_ID } from '../constants/organization.js';
 
 const router = Router();
 
@@ -23,9 +24,15 @@ router.get('/bootstrap', authMiddleware, (req, res) => {
   ensurePersonalSpace(userId, req.user!.name);
   const grantedPageIds = getGrantedPageIds(userId);
 
-  const spaceRows = db.prepare('SELECT * FROM spaces ORDER BY updated_at DESC').all() as Parameters<
-    typeof mapSpace
-  >[0][];
+  // 只装配当前组织的内容（个人空间跟人走，任何组织下都可见）
+  const orgId = req.organizationId ?? DEFAULT_ORG_ID;
+  const spaceRows = db
+    .prepare(
+      `SELECT * FROM spaces
+       WHERE is_personal = 1 OR COALESCE(NULLIF(org_id, ''), ?) = ?
+       ORDER BY updated_at DESC`
+    )
+    .all(DEFAULT_ORG_ID, orgId) as Parameters<typeof mapSpace>[0][];
   const spaces = spaceRows
     .map(mapSpace)
     .filter((s) => canViewSpace(s, userId))
@@ -50,6 +57,7 @@ router.get('/bootstrap', authMiddleware, (req, res) => {
       avatarUrl: req.user!.avatarUrl,
       oauthId: req.user!.oauthId,
       isPlatformAdmin: isPlatformAdmin(req.user!.id),
+      organizationId: req.organizationId,
     },
     spaces: spaces.map((s) => ({ ...s, pageCount: countBySpace.get(s.id) ?? 0 })),
     pages: [],
