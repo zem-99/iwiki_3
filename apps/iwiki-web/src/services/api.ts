@@ -16,6 +16,58 @@ const API_BASE = (import.meta.env.VITE_API_BASE as string) || '/api';
 export { getToken, setToken, clearToken } from './auth-token';
 import { getToken, notifySessionExpired } from './auth-token';
 
+export type OrganizationRole = 'owner' | 'admin' | 'member';
+export type OrganizationHomeMode = 'portal' | 'page';
+export type OrganizationJoinStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+export type JoinableOrganization = OrganizationSummary & {
+  memberCount: number;
+  isMember: boolean;
+  pendingRequestId: string | null;
+};
+
+export type OrganizationJoinRequest = {
+  id: string;
+  orgId: string;
+  orgName: string;
+  orgSlug: string;
+  orgThemeColor: string;
+  message: string;
+  status: OrganizationJoinStatus;
+  createdAt: string;
+  decidedAt: string | null;
+};
+
+export type OrganizationJoinRequestForAdmin = OrganizationJoinRequest & {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  userAvatarUrl: string;
+};
+
+export type OrganizationSummary = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  themeColor: string;
+  homeMode: OrganizationHomeMode;
+  homePageId: string | null;
+  rootPageId: string | null;
+  rootSpaceId: string | null;
+  isDefault: boolean;
+  role?: OrganizationRole;
+  memberCount?: number;
+  spaceCount?: number;
+};
+
+export type OrganizationHome = {
+  homePage: { id: string; title: string; spaceId: string; content: string } | null;
+  rootPage: { id: string; title: string; spaceId: string } | null;
+  rootSpace: { id: string; name: string; description: string } | null;
+  rootSpaces: { id: string; name: string; description: string }[];
+};
+
 export class ApiError extends Error {
   status: number;
 
@@ -334,14 +386,23 @@ export const api = {
 
   oauthFetchUserInfo(sessionId: string) {
     return request<{
-      token: string;
-      user: {
+      token?: string;
+      /** 用户属于多个组织时：先不签发会话，等用户选择组织 */
+      requiresOrgSelection?: boolean;
+      /** 新用户尚未加入任何组织：需先申请并等待审批 */
+      requiresOrganizationJoin?: boolean;
+      pendingToken?: string;
+      organizations?: OrganizationSummary[];
+      user?: {
         id: string;
         name: string;
         email?: string;
         avatarUrl?: string;
         oauthId?: string;
         isPlatformAdmin?: boolean;
+        organizationId?: string;
+        organization?: OrganizationSummary | null;
+        organizations?: OrganizationSummary[];
       };
       profile: {
         userId: string | number;
@@ -350,6 +411,12 @@ export const api = {
         avatarUrl?: string;
         intro?: string;
         identity?: string;
+        identityKind?: string;
+        ssoSub?: string;
+        sseSub?: string;
+        username?: string;
+        studentId?: string;
+        roles?: string[];
       };
     }>('/auth/oauth/userinfo', { method: 'POST', body: JSON.stringify({ sessionId }) });
   },
@@ -375,11 +442,209 @@ export const api = {
         email?: string;
         avatarUrl?: string;
         oauthId?: string;
+        ssoSub?: string;
         isPlatformAdmin?: boolean;
         onboardingCompleted?: boolean;
         onboardingStep?: number;
+        organizationId?: string;
+        organization?: OrganizationSummary | null;
+        organizations?: OrganizationSummary[];
+      };
+      organization?: {
+        activeOrganizationId?: string;
+        organizations: OrganizationSummary[];
       };
     }>('/auth/me');
+  },
+
+  /** 我加入的组织 */
+  getMyOrganizations() {
+    return request<{ organizations: OrganizationSummary[]; activeOrganizationId?: string }>(
+      '/auth/orgs'
+    );
+  },
+
+  /** 多组织登录：选择要进入的组织，换取正式会话 */
+  selectOrganization(pendingToken: string, organizationId: string) {
+    return request<{
+      token: string;
+      user: {
+        id: string;
+        name: string;
+        email?: string;
+        avatarUrl?: string;
+        oauthId?: string;
+        isPlatformAdmin?: boolean;
+        onboardingCompleted?: boolean;
+        onboardingStep?: number;
+        organizationId?: string;
+        organization?: OrganizationSummary | null;
+        organizations?: OrganizationSummary[];
+      };
+      organization?: OrganizationSummary;
+      organizations: OrganizationSummary[];
+    }>('/auth/org/select', {
+      method: 'POST',
+      body: JSON.stringify({ pendingToken, organizationId }),
+    });
+  },
+
+  /** 切换当前会话进入的组织（只影响这台设备） */
+  switchOrganization(organizationId: string) {
+    return request<{
+      ok: boolean;
+      user: {
+        id: string;
+        name: string;
+        email?: string;
+        avatarUrl?: string;
+        oauthId?: string;
+        isPlatformAdmin?: boolean;
+        onboardingCompleted?: boolean;
+        onboardingStep?: number;
+        organizationId?: string;
+        organization?: OrganizationSummary | null;
+        organizations?: OrganizationSummary[];
+      };
+      organization?: OrganizationSummary;
+      organizations: OrganizationSummary[];
+    }>('/auth/org/switch', {
+      method: 'POST',
+      body: JSON.stringify({ organizationId }),
+    });
+  },
+
+  /** 全部组织（平台管理员管理页） */
+  listOrganizations() {
+    return request<{ organizations: (OrganizationSummary & { memberCount: number; spaceCount: number })[]; mine: OrganizationSummary[] }>(
+      '/orgs?all=1'
+    );
+  },
+
+  getOrganization(orgId: string) {
+    return request<{
+      organization: OrganizationSummary;
+      membership: { orgId: string; role: OrganizationRole } | null;
+      home: OrganizationHome;
+      canManage: boolean;
+    }>(`/orgs/${encodeURIComponent(orgId)}`);
+  },
+
+  createOrganization(input: {
+    name: string;
+    slug?: string;
+    description?: string;
+    themeColor?: string;
+    createRootSpace?: boolean;
+  }) {
+    return request<{ organization: OrganizationSummary; rootSpaceCreated: boolean }>('/orgs', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateOrganization(
+    orgId: string,
+    input: {
+      name?: string;
+      description?: string;
+      themeColor?: string;
+      homeMode?: OrganizationHomeMode;
+      homePageId?: string | null;
+      rootPageId?: string | null;
+      rootSpaceId?: string | null;
+      createRootSpace?: boolean;
+    }
+  ) {
+    return request<{ organization: OrganizationSummary; home: OrganizationHome }>(
+      `/orgs/${encodeURIComponent(orgId)}`,
+      { method: 'PUT', body: JSON.stringify(input) }
+    );
+  },
+
+  deleteOrganization(orgId: string) {
+    return request<{ ok: boolean }>(`/orgs/${encodeURIComponent(orgId)}`, { method: 'DELETE' });
+  },
+
+  listOrganizationMembers(orgId: string) {
+    return request<{
+      members: {
+        id: string;
+        name: string;
+        email?: string;
+        avatarUrl?: string;
+        oauthId?: string;
+        ssoSub?: string;
+        role: OrganizationRole;
+        joinedAt: string;
+      }[];
+    }>(`/orgs/${encodeURIComponent(orgId)}/members`);
+  },
+
+  addOrganizationMember(orgId: string, userId: string, role: OrganizationRole = 'member') {
+    return request<{ ok: boolean; added: number }>(
+      `/orgs/${encodeURIComponent(orgId)}/members`,
+      { method: 'POST', body: JSON.stringify({ userId, role }) }
+    );
+  },
+
+  setOrganizationMemberRole(orgId: string, userId: string, role: OrganizationRole) {
+    return request<{ ok: boolean }>(
+      `/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`,
+      { method: 'PUT', body: JSON.stringify({ role }) }
+    );
+  },
+
+  removeOrganizationMember(orgId: string, userId: string) {
+    return request<{ ok: boolean }>(
+      `/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  /** 可搜索、可申请加入的组织（未归属用户也能访问） */
+  searchJoinableOrganizations(query = '') {
+    return request<{ organizations: JoinableOrganization[] }>(
+      `/orgs/joinable?q=${encodeURIComponent(query)}`
+    );
+  },
+
+  applyToOrganization(orgId: string, message = '') {
+    return request<{ request: OrganizationJoinRequest }>(
+      `/orgs/${encodeURIComponent(orgId)}/join-requests`,
+      { method: 'POST', body: JSON.stringify({ message }) }
+    );
+  },
+
+  getMyJoinRequests() {
+    return request<{ requests: OrganizationJoinRequest[] }>('/orgs/join-requests/mine');
+  },
+
+  cancelJoinRequest(requestId: string) {
+    return request<{ ok: boolean }>(
+      `/orgs/join-requests/${encodeURIComponent(requestId)}/cancel`,
+      { method: 'POST' }
+    );
+  },
+
+  listOrganizationJoinRequests(orgId: string, status: OrganizationJoinStatus = 'pending') {
+    return request<{ requests: OrganizationJoinRequestForAdmin[] }>(
+      `/orgs/${encodeURIComponent(orgId)}/join-requests?status=${status}`
+    );
+  },
+
+  approveOrganizationJoinRequest(orgId: string, requestId: string) {
+    return request<{ request: OrganizationJoinRequest }>(
+      `/orgs/${encodeURIComponent(orgId)}/join-requests/${encodeURIComponent(requestId)}/approve`,
+      { method: 'POST' }
+    );
+  },
+
+  rejectOrganizationJoinRequest(orgId: string, requestId: string) {
+    return request<{ request: OrganizationJoinRequest }>(
+      `/orgs/${encodeURIComponent(orgId)}/join-requests/${encodeURIComponent(requestId)}/reject`,
+      { method: 'POST' }
+    );
   },
 
   /** 退出登录：吊销服务端会话（会话是有状态的，只清本地等于还挂在别人设备上） */

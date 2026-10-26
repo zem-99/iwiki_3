@@ -161,7 +161,8 @@ test('production_composition_starts_and_stops_cleanly_with_only_synthetic_data',
         assert.equal((await unauthorized.json()).error.code, 'FORBIDDEN');
         const { default: Database } = await import('better-sqlite3');
         const childDb = new Database(join(data, 'iwiki.db'));
-        childDb.prepare('INSERT INTO users(id,name) VALUES (?,?)').run('synthetic-json-user', 'Synthetic JSON actor');
+        childDb.prepare('INSERT INTO users(id,name,org_id) VALUES (?,?,?)').run('synthetic-json-user', 'Synthetic JSON actor', 'org-sse');
+        childDb.prepare("INSERT OR IGNORE INTO org_members(org_id,user_id,role,created_at) VALUES('org-sse',?, 'member',?)").run('synthetic-json-user', new Date().toISOString());
         // 子进程库同样只认会话凭证：给这个合成用户 pin 一个固定会话
         pinTestSession(childDb, 'synthetic-json-user');
         childDb.close();

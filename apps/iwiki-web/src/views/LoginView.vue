@@ -29,7 +29,7 @@ const fromCallback = route.query.from === 'callback';
 
       <div v-else class="login-page__loading">
         <SlSpinner size="lg" />
-        <p>正在跳转 SSE Market 授权…</p>
+        <p>正在跳转 UniSSO 统一身份认证…</p>
       </div>
     </div>
   </div>

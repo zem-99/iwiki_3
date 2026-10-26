@@ -61,6 +61,20 @@ const router = createRouter({
       meta: { public: true },
     },
     {
+      // 多组织用户登录后先选组织，选择完成才签发会话
+      path: '/select-org',
+      name: 'select-org',
+      component: () => import('@/views/SelectOrgView.vue'),
+      meta: { public: true },
+    },
+    {
+      // 新用户没有组织：搜索组织、提交加入申请、等待管理员审批
+      path: '/join-org',
+      name: 'join-org',
+      component: () => import('@/views/JoinOrganizationView.vue'),
+      meta: { public: true },
+    },
+    {
       path: '/',
       redirect: (to) => {
         if (hasOAuthCallbackParams(to.fullPath.split('?')[1] ?? '')) {
@@ -106,6 +120,12 @@ const router = createRouter({
           component: () => import('@/views/TeamJoinView.vue'),
         },
         { path: 'me', name: 'profile', component: () => import('@/views/ProfileView.vue') },
+        {
+          // 组织管理员（owner/admin）与平台管理员配置本组织的首页/根页面/成员
+          path: 'org/:orgId/settings',
+          name: 'org-settings',
+          component: () => import('@/views/OrganizationSettingsView.vue'),
+        },
         {
           path: 'notifications',
           name: 'notifications',

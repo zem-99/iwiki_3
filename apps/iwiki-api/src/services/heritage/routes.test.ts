@@ -19,6 +19,8 @@ const { db, initSchema } = await import("../../db/init.js");
 initSchema();
 const { authMiddleware } = await import("../../middleware/auth.js");
 const { createSession } = await import("../session.js");
+const { ensureUserInOrganization } = await import("../organization.js");
+const { DEFAULT_ORG_ID } = await import("../../constants/organization.js");
 const { isPlatformAdmin } = await import("../platform-admin.js");
 const routes = await import("../../routes/heritage.js").catch(() => null);
 const tokens: Record<string, string> = {};
@@ -36,6 +38,7 @@ for (const id of [
     id,
     id === "admin" ? "admin-oauth" : id,
   );
+  ensureUserInOrganization(id, DEFAULT_ORG_ID);
   tokens[id] = createSession(id);
 }
 db.prepare(
@@ -1201,6 +1204,7 @@ test("test-account switching swaps real role rows and restores originals exactly
   assert.ok(routes, "Heritage router implementation is required");
   // 专属测试账号：自然身份=教师（grantedBy=admin），无任职；名单内才可切换。
   db.prepare("INSERT INTO users(id,name,oauth_id) VALUES ('switcher','switcher','switcher-oauth')").run();
+  ensureUserInOrganization("switcher", DEFAULT_ORG_ID);
   const switcherToken = createSession("switcher");
   db.prepare("INSERT INTO heritage_teachers(userId,grantedBy) VALUES ('switcher','admin')").run();
   db.prepare("INSERT INTO heritage_test_accounts(userId,note,createdAt) VALUES ('switcher','ui e2e',?)").run(new Date().toISOString());

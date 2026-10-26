@@ -62,12 +62,12 @@ export function useAppBootstrap() {
       return false;
     }
 
-    if (auth.user) return true;
+    if (auth.user) return !redirectIfNoOrganization();
 
     const cached = loadPersistedUser();
     if (cached) {
       auth.user = cached;
-      return true;
+      return !redirectIfNoOrganization();
     }
 
     const ok = await auth.restoreSession();
@@ -79,7 +79,17 @@ export function useAppBootstrap() {
       return false;
     }
 
-    return true;
+    return !redirectIfNoOrganization();
+  }
+
+  /** 未加入任何组织的用户不能进工作区，先去申请页 */
+  function redirectIfNoOrganization(): boolean {
+    const organizations = auth.user?.organizations;
+    if (Array.isArray(organizations) && organizations.length === 0) {
+      void router.replace({ name: 'join-org' });
+      return true;
+    }
+    return false;
   }
 
   async function ensureWikiReady() {
@@ -120,6 +130,7 @@ export function useAppBootstrap() {
         auth.user = merged;
         const token = getToken();
         if (token) persistAuth(token, merged);
+        if (redirectIfNoOrganization()) return;
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);

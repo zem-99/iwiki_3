@@ -92,8 +92,9 @@ writeFileSync(
 .env 要点:
   IWIKI_DATA_DIR    指向本目录下 data（容器内默认 /app/data）
   IWIKI_UPLOAD_DIR  指向本目录下 upload（容器内默认 /app/upload，需 volume 持久化）
-  OAUTH_REDIRECT_URI  路径模式: https://ssemarket.cn/iwiki/oauth/callback
-  OAUTH_REDIRECT_URIS  追加子域: https://iwiki.ssemarket.cn/oauth/callback（OAuth 控制台须登记）
+  UNISSO_CLIENT_ID / UNISSO_CLIENT_SECRET  UniSSO 应用管理里注册应用后填写（密钥只放服务端）
+  UNISSO_REDIRECT_URI  路径模式: https://ssemarket.cn/iwiki/oauth/callback
+  UNISSO_REDIRECT_URIS  追加子域: https://iwiki.ssemarket.cn/oauth/callback（UniSSO 应用须登记）
   PUBLIC_WEB_URL       邮件链接根地址，迁移子域后改为 https://iwiki.ssemarket.cn
 
 健康检查: curl http://127.0.0.1:3001/api/health
@@ -131,8 +132,8 @@ Nginx 部署:
   3. sudo cp nginx.conf /etc/nginx/conf.d/iwiki.conf
   4. sudo nginx -t && sudo systemctl reload nginx
 
-OAuth:
-  OAUTH_REDIRECT_URI 填 https://你的前端域名/oauth/callback
+UniSSO:
+  UNISSO_REDIRECT_URI 填 https://你的前端域名/oauth/callback（须与应用登记值完全一致）
 
 注意: 前端请求走同域 /api，由 Nginx 转发到后端，无需改前端代码。
 `,

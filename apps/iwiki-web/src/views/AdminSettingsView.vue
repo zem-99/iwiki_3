@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import OrganizationCertificates from '@/components/organization-work/OrganizationCertificates.vue';
+import AdminOrganizationsSection from '@/components/organization/AdminOrganizationsSection.vue';
 import { ref, watch } from 'vue';
 import { useAdminSettings } from '@/composables/admin/useAdminSettings';
 import { useAuditLogs } from '@/composables/admin/useAuditLogs';
@@ -117,6 +118,7 @@ const {
 /** 管理配置域：左侧分组导航，一屏内切换，避免长滚动 */
 type SectionKey =
   | 'users'
+  | 'organizations'
   | 'admins'
   | 'ai'
   | 'rag'
@@ -134,6 +136,7 @@ const navGroups: { label: string; items: { key: SectionKey; label: string }[] }[
     label: '用户与权限',
     items: [
       { key: 'users', label: '已登录用户' },
+      { key: 'organizations', label: '组织管理' },
       { key: 'admins', label: '平台管理员' },
       { key: 'organization-members', label: '组织工作成员认证' },
     ],
@@ -207,6 +210,9 @@ watch(activeSection, (section) => {
 
       <div class="admin-content">
         <section v-if="activeSection === 'organization-members'" class="admin-section iwiki-surface"><OrganizationCertificates /></section>
+        <section v-if="activeSection === 'organizations'" class="admin-section iwiki-surface">
+          <AdminOrganizationsSection />
+        </section>
         <section v-show="activeSection === 'users'" class="admin-section iwiki-surface">
           <header class="admin-section__head">
             <h2 class="admin-section__title">已登录用户</h2>

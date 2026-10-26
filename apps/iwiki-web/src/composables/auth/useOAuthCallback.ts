@@ -53,13 +53,29 @@ export function useOAuthCallback() {
       profile.value = {
         name: result.profile.name,
         email: result.profile.email,
-        userId: result.user.id,
-        avatarUrl: normalizeAvatarUrl(result.profile.avatarUrl ?? result.user.avatarUrl),
-        identity: result.profile.identity,
+        userId: result.user?.id ?? String(result.profile.userId ?? ''),
+        avatarUrl: normalizeAvatarUrl(result.profile.avatarUrl ?? result.user?.avatarUrl),
+        identity: result.profile.identityKind,
         scope: result.oauth.scope,
       };
 
       setStep('userinfo', `欢迎，${result.profile.name}`);
+
+      // 多组织：先去选组织，选完再签发会话、加载工作区
+      if (result.requiresOrgSelection) {
+        clearOAuthPending();
+        await router.replace({ name: 'select-org' });
+        return;
+      }
+
+      // 尚未加入任何组织：先去搜索/申请加入，审批通过后才能进工作区
+      if (result.requiresOrganizationJoin) {
+        clearOAuthPending();
+        await router.replace({ name: 'join-org' });
+        return;
+      }
+
+      if (!result.user) throw new Error('登录状态写入失败');
       auth.user = result.user;
 
       if (!getToken()) {

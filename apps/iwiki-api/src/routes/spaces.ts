@@ -3,6 +3,9 @@ import { Router } from 'express';
 import { nanoid } from 'nanoid';
 import { db } from '../db/init.js';
 import { authMiddleware } from '../middleware/auth.js';
+import { enforceSpaceOrganization } from '../middleware/org-scope.js';
+import { DEFAULT_ORG_ID } from '../constants/organization.js';
+import { isSpaceInOrganization, isTeamInOrganization } from '../services/organization.js';
 import { broadcastCatalogChange } from '../websocket-server-new.js';
 import { getDefaultTeamId } from '../services/default-team.js';
 import {
@@ -41,6 +44,10 @@ import { getSpaceQuotaInfo, setSpaceQuota } from '../services/space-quota.js';
 import type { SpaceMemberAccess, Visibility } from '../types.js';
 
 const router = Router();
+
+// 组织隔离：先鉴权（拿到 req.organizationId），再校验 URL 里的 spaceId 属于当前组织
+router.use(authMiddleware, enforceSpaceOrganization);
+
 const DEFAULT_CATALOG_LIMIT = 12;
 const MAX_CATALOG_LIMIT = 100;
 const DEFAULT_DOC_LIST_LIMIT = 20;
@@ -49,9 +56,15 @@ const MAX_DOC_LIST_LIMIT = 100;
 const MAX_DOC_SCAN = 5000;
 
 router.get('/', authMiddleware, (req, res) => {
-  const rows = db.prepare('SELECT * FROM spaces ORDER BY updated_at DESC').all() as Parameters<
-    typeof mapSpace
-  >[0][];
+  // 只列当前组织的共享空间 + 本人可见的个人空间；历史空值归 SSE
+  const orgId = req.organizationId ?? DEFAULT_ORG_ID;
+  const rows = db
+    .prepare(
+      `SELECT * FROM spaces
+       WHERE is_personal = 1 OR COALESCE(NULLIF(org_id, ''), ?) = ?
+       ORDER BY updated_at DESC`
+    )
+    .all(DEFAULT_ORG_ID, orgId) as Parameters<typeof mapSpace>[0][];
   const spaces = rows.map(mapSpace).filter((s) => canViewSpace(s, req.user!.id));
 
   // 可见文档数：一次聚合查询，避免前端为「空间卡片」拉取整棵文档树。
@@ -100,9 +113,13 @@ router.get('/:spaceId/catalog', authMiddleware, (req, res) => {
   if (!parentPageId) {
     const childRows = db
       .prepare(
-        `SELECT * FROM spaces WHERE parent_id = ? ORDER BY name COLLATE NOCASE ASC`
+        `SELECT * FROM spaces
+         WHERE parent_id = ? AND (is_personal = 1 OR COALESCE(NULLIF(org_id, ''), ?) = ?)
+         ORDER BY name COLLATE NOCASE ASC`
       )
-      .all(space.id) as Parameters<typeof mapSpace>[0][];
+      .all(space.id, DEFAULT_ORG_ID, req.organizationId ?? DEFAULT_ORG_ID) as Parameters<
+      typeof mapSpace
+    >[0][];
     childSpaces = childRows.map(mapSpace).filter((s) => canViewSpace(s, userId));
   }
 
@@ -200,7 +217,12 @@ router.get('/:spaceId/documents', authMiddleware, (req, res) => {
   const offset = Number.isFinite(offsetRaw) ? Math.max(0, Math.floor(offsetRaw)) : 0;
 
   // 可见子空间（含自身）：既限定查询范围，也用于逐篇按所属空间判权
-  const spaceRows = db.prepare('SELECT * FROM spaces').all() as Parameters<typeof mapSpace>[0][];
+  const spaceRows = db
+    .prepare(
+      `SELECT * FROM spaces
+       WHERE is_personal = 1 OR COALESCE(NULLIF(org_id, ''), ?) = ?`
+    )
+    .all(DEFAULT_ORG_ID, req.organizationId ?? DEFAULT_ORG_ID) as Parameters<typeof mapSpace>[0][];
   const visibleByParent = new Map<string, ReturnType<typeof mapSpace>[]>();
   for (const row of spaceRows) {
     const s = mapSpace(row);
@@ -460,7 +482,12 @@ router.get('/:spaceId/tree', authMiddleware, (req, res) => {
   const granted = getGrantedPageIds(userId);
 
   // 当前用户可见的全部空间，按 parentId 分组，用于递归收集后代子空间
-  const spaceRows = db.prepare('SELECT * FROM spaces').all() as Parameters<
+  const spaceRows = db
+    .prepare(
+      `SELECT * FROM spaces
+       WHERE is_personal = 1 OR COALESCE(NULLIF(org_id, ''), ?) = ?`
+    )
+    .all(DEFAULT_ORG_ID, req.organizationId ?? DEFAULT_ORG_ID) as Parameters<
     typeof mapSpace
   >[0][];
   const visibleByParent = new Map<string, ReturnType<typeof mapSpace>[]>();
@@ -565,7 +592,8 @@ router.post('/', authMiddleware, (req, res) => {
 
   if (parent_id) {
     const parentRow = getSpaceRow(parent_id);
-    if (!parentRow) {
+    // 深链防护：父空间必须属于当前组织（个人空间例外）
+    if (!parentRow || !isSpaceInOrganization(parent_id, req.organizationId)) {
       res.status(404).json({ error: '父空间不存在' });
       return;
     }
@@ -612,15 +640,21 @@ router.post('/', authMiddleware, (req, res) => {
     res.status(404).json({ error: '用户组不存在' });
     return;
   }
+  // 用户组也必须属于当前组织：不能把空间挂到别的组织的用户组下
+  if (requestedTeamId && !isTeamInOrganization(teamId, req.organizationId)) {
+    res.status(404).json({ error: '用户组不存在' });
+    return;
+  }
   const id = `space-${nanoid(8)}`;
   const now = new Date().toISOString().slice(0, 10);
+  const orgId = req.organizationId ?? DEFAULT_ORG_ID;
   const effectiveMemberAccess: SpaceMemberAccess = memberAccess === 'viewer' ? 'viewer' : 'editor';
   // 开放共建只对管理员/用户组管理员创建的共享空间生效（个人/子空间一律忽略）
   const effectiveOpenEdit = openEdit && !parent_id && !isPersonal ? 1 : 0;
   db.prepare(
     `INSERT INTO spaces
-       (id, team_id, name, description, visibility, updated_at, parent_id, owner_id, is_personal, is_root, member_access, open_edit)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, team_id, name, description, visibility, updated_at, parent_id, owner_id, is_personal, is_root, member_access, open_edit, org_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     teamId,
@@ -633,7 +667,8 @@ router.post('/', authMiddleware, (req, res) => {
     isPersonal,
     isRootFlag && !parent_id ? 1 : 0,
     effectiveMemberAccess,
-    effectiveOpenEdit
+    effectiveOpenEdit,
+    orgId
   );
 
   const allowed =
@@ -820,7 +855,7 @@ router.post('/:spaceId/move', authMiddleware, (req, res) => {
   let targetParentId: string | null = null;
   if (targetSpaceId && targetSpaceId.trim()) {
     const targetRow = getSpaceRow(targetSpaceId.trim());
-    if (!targetRow) {
+    if (!targetRow || !isSpaceInOrganization(targetRow.id, req.organizationId)) {
       res.status(404).json({ error: '目标空间不存在' });
       return;
     }

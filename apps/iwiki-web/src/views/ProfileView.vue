@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { useAuthStore } from '@/stores/auth';
 import AddDocButton from '@/components/AddDocButton.vue';
 import RecycleBin from '@/components/RecycleBin.vue';
 import CodeWikiRegisterModal from '@/components/CodeWikiRegisterModal.vue';
@@ -24,6 +25,44 @@ import { FONT_PREFS, loadFontPref, saveFontPref, type FontPref } from '@/service
 import { getApiBase } from '@/config/app-base';
 
 const router = useRouter();
+const auth = useAuthStore();
+const switchingOrgId = ref('');
+const orgSwitchError = ref('');
+
+function orgRoleLabel(role?: string) {
+  return role === 'owner' ? '所有者' : role === 'admin' ? '管理员' : '成员';
+}
+
+const canManageActiveOrg = computed(
+  () =>
+    Boolean(auth.user?.isPlatformAdmin) ||
+    auth.activeOrganization?.role === 'owner' ||
+    auth.activeOrganization?.role === 'admin'
+);
+
+function openOrgSettings() {
+  const orgId = auth.user?.organizationId || auth.activeOrganization?.id;
+  if (orgId) void router.push({ name: 'org-settings', params: { orgId } });
+}
+
+async function changeOrganization(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const orgId = select.value;
+  if (!orgId || orgId === auth.user?.organizationId) return;
+  switchingOrgId.value = orgId;
+  orgSwitchError.value = '';
+  try {
+    await auth.switchOrganization(orgId);
+    // 整页重载，确保所有按组织缓存的数据都按新组织重新拉取
+    window.location.reload();
+  } catch (e) {
+    orgSwitchError.value = e instanceof Error ? e.message : '切换组织失败';
+    select.value = auth.user?.organizationId || '';
+  } finally {
+    switchingOrgId.value = '';
+  }
+}
+
 const {
   wiki,
   activeTab,
@@ -313,7 +352,46 @@ onBeforeUnmount(() => {
       <div class="profile-head__info">
         <h1 class="profile-head__name">{{ wiki.currentUser.name }}</h1>
         <p v-if="wiki.currentUser.email" class="profile-head__email">{{ wiki.currentUser.email }}</p>
+        <div class="profile-org">
+          <span
+            class="profile-org__dot"
+            :style="{ background: auth.activeOrganization?.themeColor || 'var(--iwiki-primary)' }"
+            aria-hidden="true"
+          />
+          <span class="profile-org__label">
+            当前组织：<strong>{{ auth.activeOrganization?.name || '未加入组织' }}</strong>
+          </span>
+          <label v-if="auth.organizations.length > 1" class="profile-org__switch">
+            <span class="profile-org__switch-text">切换</span>
+            <select
+              :value="auth.user?.organizationId || ''"
+              :disabled="Boolean(switchingOrgId)"
+              @change="changeOrganization"
+            >
+              <option v-for="org in auth.organizations" :key="org.id" :value="org.id">
+                {{ org.name }}（{{ orgRoleLabel(org.role) }}）
+              </option>
+            </select>
+          </label>
+          <span v-if="switchingOrgId" class="profile-org__hint">正在切换…</span>
+          <span v-else-if="orgSwitchError" class="profile-org__error">{{ orgSwitchError }}</span>
+        </div>
       </div>
+      <button
+        type="button"
+        class="profile-head__admin"
+        @click="router.push({ name: 'join-org' })"
+      >
+        申请加入组织
+      </button>
+      <button
+        v-if="canManageActiveOrg"
+        type="button"
+        class="profile-head__admin"
+        @click="openOrgSettings"
+      >
+        管理组织
+      </button>
       <button
         v-if="wiki.isPlatformAdmin"
         type="button"
@@ -929,6 +1007,40 @@ onBeforeUnmount(() => {
   color: var(--iwiki-muted-fg);
   margin: 0;
 }
+.profile-org {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.5rem;
+  margin-top: 0.375rem;
+  font-size: 0.75rem;
+  color: var(--iwiki-muted-fg);
+}
+.profile-org__dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.profile-org__label strong { color: var(--iwiki-fg); font-weight: 600; }
+.profile-org__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.profile-org__switch-text { color: var(--iwiki-muted-fg); }
+.profile-org__switch select {
+  font: inherit;
+  padding: 0.1rem 0.3rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 6px;
+  background: var(--iwiki-surface);
+  color: var(--iwiki-fg);
+  cursor: pointer;
+}
+.profile-org__switch select:disabled { cursor: progress; opacity: 0.6; }
+.profile-org__hint { color: var(--iwiki-muted-fg); }
+.profile-org__error { color: var(--iwiki-danger, #dc2626); }
 .profile-head__admin {
   border: 1px solid var(--iwiki-border-subtle);
   background: transparent;

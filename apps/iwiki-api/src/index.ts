@@ -46,7 +46,8 @@ import notificationsRoutes from './routes/notifications.js';
 import { createFeedbackRouter } from './routes/feedback.js';
 import commentsRoutes from './routes/comments.js';
 import glossaryRoutes from './routes/glossary.js';
-import { oauthConfig } from './config/oauth.js';
+import { isSsoConfigured, ssoConfig } from './config/sso.js';
+import organizationsRoutes from './routes/organizations.js';
 import { runCollabMaintenance } from './services/collab/maintenance.js';
 import { countStaleChunks, pruneOrphanRagVectors, syncPageIndexes, syncFileIndexes } from './services/rag-index.js';
 import { startRagOutbox } from './services/rag-outbox.js';
@@ -183,6 +184,8 @@ app.use('/api', auditMiddleware);
 
 // 设置路由
 app.use('/api/auth', authRoutes);
+// 组织（租户）管理：创建组织、成员、首页/根页面配置
+app.use('/api/orgs', organizationsRoutes);
 app.use('/api/counselor-guide', counselorGuideRoutes);
 app.use('/api/spaces', spacesRoutes);
 app.use('/api/teams', teamsRoutes);
@@ -238,10 +241,10 @@ const server = app.listen(PORT, () => {
   if (staticDir && existsSync(staticDir)) {
     console.log(`Static web: ${staticDir}`);
   }
-  console.log(`OAuth appId: ${oauthConfig.appId || '(未配置)'}`);
-  console.log(`OAuth redirect: ${oauthConfig.redirectUri}`);
-  console.log(`OAuth 授权页: ${oauthConfig.webBaseUrl}${oauthConfig.authorizePath}`);
-  console.log(`OAuth API:    ${oauthConfig.apiBaseUrl}/api/auth/connect/*`);
+  console.log(
+    `UniSSO: ${isSsoConfigured() ? ssoConfig.issuer : '(未配置，请设置 UNISSO_CLIENT_ID / UNISSO_CLIENT_SECRET)'}`
+  );
+  console.log(`UniSSO redirect: ${ssoConfig.redirectUri}`);
   
   // 启动维护任务
   runCollabMaintenance();

@@ -33,7 +33,7 @@ const MAX_ACTIVE_SESSIONS_PER_USER = 20;
 /** 兜底：异常超长输入直接拒绝，避免无意义的哈希与日志噪音 */
 const MAX_TOKEN_LEN = 256;
 
-export type SessionMeta = { userAgent?: string; ip?: string };
+export type SessionMeta = { userAgent?: string; ip?: string; orgId?: string };
 
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -63,6 +63,7 @@ type SessionRow = {
   revoked_at: string | null;
   user_agent: string;
   ip: string;
+  org_id: string | null;
 };
 
 function insertSession(
@@ -75,8 +76,8 @@ function insertSession(
   const now = Date.now();
   const id = `sess-${nanoid(8)}`;
   database.prepare(
-    `INSERT INTO user_sessions (id, user_id, token_hash, created_at, last_used_at, expires_at, user_agent, ip)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO user_sessions (id, user_id, token_hash, created_at, last_used_at, expires_at, user_agent, ip, org_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     userId,
@@ -85,7 +86,8 @@ function insertSession(
     iso(now),
     iso(now + ttl),
     String(meta.userAgent ?? '').slice(0, 300),
-    String(meta.ip ?? '').slice(0, 100)
+    String(meta.ip ?? '').slice(0, 100),
+    meta.orgId ?? null
   );
   // 超出上限：按 created_at 淘汰最旧的（刚插入的这条最晚，不会被淘汰）
   const active = database
@@ -142,13 +144,19 @@ export function pinSessionToken(
  */
 export function verifySession(
   token: string
-): { userId: string; sessionId: string } | null {
+): { userId: string; sessionId: string; orgId: string | null } | null {
   if (!token || token.length > MAX_TOKEN_LEN) return null;
   const row = db
     .prepare(
-      'SELECT id, user_id, expires_at, last_used_at FROM user_sessions WHERE token_hash = ? AND revoked_at IS NULL'
+      'SELECT id, user_id, org_id, expires_at, last_used_at FROM user_sessions WHERE token_hash = ? AND revoked_at IS NULL'
     )
-    .get(hashToken(token)) as { id: string; user_id: string; expires_at: string; last_used_at: string | null } | undefined;
+    .get(hashToken(token)) as {
+    id: string;
+    user_id: string;
+    org_id: string | null;
+    expires_at: string;
+    last_used_at: string | null;
+  } | undefined;
   if (!row) return null;
 
   const now = Date.now();
@@ -170,7 +178,15 @@ export function verifySession(
     db.prepare('UPDATE user_sessions SET last_used_at = ? WHERE id = ?').run(iso(now), row.id);
   }
 
-  return { userId: row.user_id, sessionId: row.id };
+  return { userId: row.user_id, sessionId: row.id, orgId: row.org_id };
+}
+
+/** 切换当前会话进入的组织（只影响这一个设备/会话） */
+export function setSessionOrganization(sessionId: string, orgId: string): boolean {
+  const result = db
+    .prepare('UPDATE user_sessions SET org_id = ? WHERE id = ? AND revoked_at IS NULL')
+    .run(orgId, sessionId);
+  return result.changes > 0;
 }
 
 /** 吊销当前会话（退出登录）。token 不存在或已吊销返回 false。 */

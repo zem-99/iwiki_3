@@ -14,7 +14,14 @@ export interface User {
   role: string;
   email?: string;
   avatarUrl?: string;
+  /** SSE Market 历史身份；新用户可能是 SSO sub */
   oauthId?: string;
+  /** UniSSO 稳定身份（OIDC sub） */
+  ssoSub?: string;
+  /** 账号绑定的 SSE Market 用户 id（可选） */
+  sseSub?: string;
+  /** 主组织（默认进入的组织） */
+  organizationId?: string;
   onboardingCompleted: boolean;
   onboardingStep: number;
 }
