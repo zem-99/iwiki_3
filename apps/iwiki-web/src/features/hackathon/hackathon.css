@@ -423,7 +423,7 @@
 }
 @media (max-width: 640px) {
   .hackathon-page {
-    padding: 12px 2px 28px;
+    padding: 12px 16px 28px;
   }
   .hackathon-heading__line {
     align-items: flex-start;
