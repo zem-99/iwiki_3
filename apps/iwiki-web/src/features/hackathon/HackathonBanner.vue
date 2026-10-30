@@ -27,14 +27,14 @@ const featured = computed(
       data-hackathon-banner
     >
       <span class="hackathon-banner__eyebrow"
-        ><span aria-hidden="true">✦</span> 黑客松 · 优秀作品</span
+        ><span aria-hidden="true">A↗</span> 黑客松 · 优秀作品展</span
       >
-      <strong>把灵感做成作品</strong>
+      <strong>从灵感，到作品</strong>
       <span class="hackathon-banner__description"
         >看见同学们的创意，也试试他们的成果。</span
       >
       <span class="hackathon-banner__button"
-        >探索优秀作品 <span aria-hidden="true">↗</span></span
+        >浏览作品档案 <span aria-hidden="true">↗</span></span
       >
     </RouterLink>
     <RouterLink
@@ -84,9 +84,9 @@ const featured = computed(
   margin-top: 18px;
   overflow: hidden;
   border-radius: var(--iwiki-radius);
-  background:
-    radial-gradient(ellipse at 100% 20%, #326fc6, transparent 60%), #2353a0;
-  color: #fff;
+  border: 1px solid #dfe7f7;
+  background: #f8faff;
+  color: #16253b;
 }
 .hackathon-banner__intro {
   display: flex;
@@ -101,10 +101,10 @@ const featured = computed(
   align-items: center;
   gap: 7px;
   font-size: 11px;
-  color: #dce9ff;
+  color: #52657f;
 }
 .hackathon-banner__eyebrow > span {
-  color: #9ce5f3;
+  color: #315ed4;
   font-size: 17px;
 }
 .hackathon-banner__intro strong {
@@ -117,7 +117,7 @@ const featured = computed(
 .hackathon-banner__description {
   margin-top: 6px;
   font-size: 12px;
-  color: #dce9ff;
+  color: #52657f;
 }
 .hackathon-banner__button {
   display: inline-flex;
@@ -126,13 +126,13 @@ const featured = computed(
   margin-top: 13px;
   border-radius: 4px;
   padding: 7px 12px;
-  background: #fff;
-  color: #2353a0;
+  background: #315ed4;
+  color: #fff;
   font-size: 12px;
   font-weight: 600;
 }
 .hackathon-banner__intro:hover .hackathon-banner__button {
-  background: #e7f4ff;
+  background: #244cb9;
 }
 .hackathon-banner__featured {
   display: block;
@@ -142,17 +142,17 @@ const featured = computed(
   text-decoration: none;
 }
 .hackathon-banner__window {
-  border: 1px solid #ffffff40;
+  border: 1px solid #dfe7f7;
   border-radius: 5px;
   overflow: hidden;
-  box-shadow: 0 10px 24px #102d6c30;
+  box-shadow: 0 4px 14px #193d7a08;
 }
 .hackathon-banner__window-top {
   display: flex;
   justify-content: space-between;
   padding: 3px 9px;
-  background: #ffffff22;
-  color: #cbe1ff;
+  background: #eaf0ff;
+  color: #607797;
   font-size: 9px;
 }
 .hackathon-banner__window :deep(.hackathon-cover) {
@@ -164,11 +164,11 @@ const featured = computed(
   margin-top: 7px;
   font-size: 10px;
   align-items: center;
-  color: #dce9ff;
+  color: #52657f;
 }
 .hackathon-banner__caption b {
   font-weight: 500;
-  color: #fff;
+  color: #16253b;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -181,22 +181,22 @@ const featured = computed(
   gap: 14px;
   align-items: center;
   align-self: stretch;
-  background-image: radial-gradient(#ffffff25 1px, transparent 1px);
-  background-size: 14px 14px;
+  border-left: 1px solid #e5ebf5;
+  padding-left: 20px;
   font-size: 12px;
   line-height: 1.9;
-  color: #dce9ff;
+  color: #52657f;
 }
 .hackathon-banner__placeholder b {
   font-weight: 500;
-  color: #fff;
+  color: #16253b;
 }
 .hackathon-banner__spark {
   font-size: 57px;
-  color: #a9e3f3;
+  color: #315ed4;
 }
 .hackathon-banner a:focus-visible {
-  outline: 2px solid #a9e3f3;
+  outline: 2px solid #82a1f5;
   outline-offset: -4px;
 }
 @media (max-width: 900px) {

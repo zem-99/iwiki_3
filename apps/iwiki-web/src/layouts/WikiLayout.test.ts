@@ -33,6 +33,8 @@ async function render(path: string) {
       { path: '/student-work', name: 'student-work', component: { render: () => null } },
       { path: '/growth', name: 'growth', component: { render: () => null } },
       { path: '/military', name: 'military', component: { render: () => null } },
+      { path: '/hackathon', name: 'hackathon', component: { render: () => null } },
+      { path: '/hackathon/:slug', name: 'hackathon-project', component: { render: () => null } },
       { path: '/space/:spaceId', name: 'space', component: { render: () => null } },
     ],
   });
@@ -51,6 +53,16 @@ test('growth home uses the same full-bleed canvas as the knowledge home', async 
 test('ordinary library pages keep their existing layout padding', async () => {
   const html = await render('/space/library-root');
   assert.doesNotMatch(html, /class="iwiki-main iwiki-main--flush/);
+});
+
+test('work archive has one dedicated header and an uninterrupted reading canvas', async () => {
+  for (const path of ['/hackathon', '/hackathon/campus-map']) {
+    const html = await render(path);
+    assert.match(html, /iwiki-main--archive/);
+    for (const component of ['AppRail.vue', 'WikiHeader.vue', 'ModuleReturnBar.vue', 'MobileTabBar.vue']) {
+      assert.ok(!html.includes(`data-layout-component="${component}"`));
+    }
+  }
 });
 
 

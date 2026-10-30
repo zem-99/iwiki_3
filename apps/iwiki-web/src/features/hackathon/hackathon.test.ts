@@ -231,6 +231,51 @@ test("empty gallery explains collection state and never shows fixture projects",
   }
 });
 
+test("archive chapter links follow the current project and omit unavailable material", async () => {
+  const page = await mount("Project", "/hackathon/campus-map?q=地图");
+  try {
+    const nav = page.host.querySelector('nav[aria-label="章节目录"]');
+    assert.ok(nav, "the work has a chapter navigation");
+    const links = [...nav.querySelectorAll("a")];
+    assert.deepEqual(
+      links.map(
+        (link) =>
+          new URL(link.getAttribute("href")!, "https://example.test").hash,
+      ),
+      [
+        "#project-visual",
+        "#project-intro",
+        "#project-section-0",
+        "#project-document",
+        "#project-resources",
+      ],
+    );
+    assert.ok(
+      links.every((link) =>
+        link.getAttribute("href")?.startsWith("/hackathon/campus-map?"),
+      ),
+    );
+    for (const link of links) {
+      const hash = new URL(link.getAttribute("href")!, "https://example.test")
+        .hash;
+      assert.ok(page.host.querySelector(hash), `chapter exists: ${hash}`);
+    }
+    await page.router.push("/hackathon/reading");
+    await nextTick();
+    assert.equal(page.host.querySelector("#project-visual"), null);
+    assert.equal(page.host.querySelector("#project-document"), null);
+    assert.equal(page.host.querySelector("#project-resources"), null);
+    assert.equal(
+      page.host
+        .querySelector('nav[aria-label="章节目录"] a')
+        ?.getAttribute("href"),
+      "/hackathon/reading#project-intro",
+    );
+  } finally {
+    page.stop();
+  }
+});
+
 test("detail exposes only available actions, uses internal router links and updates when slug changes", async () => {
   const page = await mount("Project", "/hackathon/campus-map?q=地图");
   try {
@@ -287,6 +332,41 @@ function respond(body: unknown, status = 200) {
     headers: { "Content-Type": "application/json" },
   });
 }
+test("a chapter deep link scrolls after the API supplies its content", async () => {
+  const originalFetch = globalThis.fetch;
+  const prototype = dom.HTMLElement.prototype;
+  const originalScroll = prototype.scrollIntoView;
+  const scrolled: string[] = [];
+  prototype.scrollIntoView = function () {
+    scrolled.push(this.id);
+  };
+  let resolveDetail!: (response: Response) => void;
+  globalThis.fetch = () =>
+    new Promise<Response>((resolve) => {
+      resolveDetail = resolve;
+    });
+  const page = await mount(
+    "Project",
+    "/hackathon/campus-map#project-document",
+    null,
+  );
+  try {
+    assert.deepEqual(scrolled, []);
+    resolveDetail(respond(record));
+    await flush();
+    assert.deepEqual(scrolled, ["project-document"]);
+    assert.equal(
+      page.host
+        .querySelector('[aria-current="location"]')
+        ?.getAttribute("href"),
+      "/hackathon/campus-map#project-document",
+    );
+  } finally {
+    page.stop();
+    globalThis.fetch = originalFetch;
+    prototype.scrollIntoView = originalScroll;
+  }
+});
 test("runtime gallery loads the API, separates failure from empty and retries with manager access", async () => {
   const original = globalThis.fetch;
   let attempt = 0;

@@ -79,6 +79,7 @@ const showSidebar = computed(() =>
 
 const isOrganizationWork = computed(() => route.name === 'student-work');
 const isMilitary = computed(() => route.name === 'military');
+const isHackathonArchive = computed(() => ['hackathon', 'hackathon-project'].includes(String(route.name)));
 const isGrowthHome = computed(() => route.name === 'growth');
 const hasTopicCanvas = computed(() => showBusinessShell.value || isOrganizationWork.value || isGrowthHome.value);
 const showModuleShell = computed(() => hasTopicCanvas.value || isMilitary.value);
@@ -94,6 +95,7 @@ const isKnowledgeTopic = computed(() => ['research', 'postgraduate', 'career'].i
 const showMobileTabBar = computed(
   () =>
     !showModuleShell.value &&
+    !isHackathonArchive.value &&
     !ui.searchOpen &&
     !['page', 'page-edit', 'page-conflict', 'research', 'postgraduate', 'career'].includes(String(route.name))
 );
@@ -103,7 +105,7 @@ const showMobileTabBar = computed(
   <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar, 'iwiki-app--course': showModuleShell }">
     <div class="iwiki-shell">
       <MilitaryNavigation v-if="isMilitary" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
-      <AppRail v-else />
+      <AppRail v-else-if="!isHackathonArchive" />
       <WikiTreeSidebar v-if="showSidebar" />
       <div
         v-if="(showSidebar || showModuleShell) && ui.sidebarMobileOpen"
@@ -114,12 +116,13 @@ const showMobileTabBar = computed(
         @click="ui.closeSidebarMobile()"
       />
       <div class="iwiki-column">
-        <WikiHeader :show-sidebar-toggle="showSidebar || showModuleShell" :business-shell="isMilitary" :topic-title="showBusinessShell ? '课程教学资源库' : undefined" :topic-navigation="topicNavigation" :organization-shell="isOrganizationWork" :military-shell="isMilitary" :course-root-space-id="courseRootSpaceId ?? undefined" @ask-ai="aiPanel?.open()" />
-        <ModuleReturnBar v-if="route.name !== 'home'" />
+        <WikiHeader v-if="!isHackathonArchive" :show-sidebar-toggle="showSidebar || showModuleShell" :business-shell="isMilitary" :topic-title="showBusinessShell ? '课程教学资源库' : undefined" :topic-navigation="topicNavigation" :organization-shell="isOrganizationWork" :military-shell="isMilitary" :course-root-space-id="courseRootSpaceId ?? undefined" @ask-ai="aiPanel?.open()" />
+        <ModuleReturnBar v-if="route.name !== 'home' && !isHackathonArchive" />
         <main
           class="iwiki-main"
           :class="{
             'iwiki-main--flush': isGrowthHome,
+            'iwiki-main--archive': isHackathonArchive,
             'iwiki-main--home': route.name === 'home',
             'iwiki-main--topic': isKnowledgeTopic,
             'iwiki-main--doc': isDocPage,
@@ -212,6 +215,7 @@ const showMobileTabBar = computed(
   padding: 0;
   background: var(--iwiki-card);
 }
+.iwiki-main--archive { padding: 0; background: #fff; }
 .iwiki-main--home {
   padding: 0;
   background: var(--iwiki-card);
