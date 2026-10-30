@@ -48,6 +48,7 @@ import commentsRoutes from './routes/comments.js';
 import glossaryRoutes from './routes/glossary.js';
 import { isSsoConfigured, ssoConfig } from './config/sso.js';
 import organizationsRoutes from './routes/organizations.js';
+import { createHackathonRouter } from './routes/hackathon.js';
 import { runCollabMaintenance } from './services/collab/maintenance.js';
 import { countStaleChunks, pruneOrphanRagVectors, syncPageIndexes, syncFileIndexes } from './services/rag-index.js';
 import { startRagOutbox } from './services/rag-outbox.js';
@@ -158,7 +159,7 @@ const hostJsonParser = express.json({ limit: '2mb' });
 app.use((req, res, next) => {
   // Private module requests keep concurrency/audit protection below, then use their
   // authenticated parser/error boundaries. Ordinary routes retain the host parser.
-  if (/^\/api\/(?:course-resources|organization-work|military-resources|heritage)(?:\/|$)/i.test(req.path)) next();
+  if (/^\/api\/(?:course-resources|organization-work|military-resources|heritage|hackathon)(?:\/|$)/i.test(req.path)) next();
   else hostJsonParser(req, res, next);
 });
 
@@ -186,6 +187,7 @@ app.use('/api', auditMiddleware);
 app.use('/api/auth', authRoutes);
 // 组织（租户）管理：创建组织、成员、首页/根页面配置
 app.use('/api/orgs', organizationsRoutes);
+app.use('/api/hackathon', createHackathonRouter({ db }));
 app.use('/api/counselor-guide', counselorGuideRoutes);
 app.use('/api/spaces', spacesRoutes);
 app.use('/api/teams', teamsRoutes);

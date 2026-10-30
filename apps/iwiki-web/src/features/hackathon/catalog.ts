@@ -1,5 +1,3 @@
-import source from "./projects.json";
-
 export interface HackathonProject {
   slug: string;
   name: string;
@@ -90,6 +88,12 @@ export function filterProjects(
   );
 }
 
-export const hackathonProjects: readonly HackathonProject[] =
-  source satisfies HackathonProject[];
-validateProjects(hackathonProjects);
+export interface HackathonRecord extends HackathonProject {
+  status: "draft" | "published" | "archived";
+  sortOrder: number;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+export type HackathonInput = HackathonProject &
+  Pick<HackathonRecord, "status" | "sortOrder">;

@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
-import { hackathonProjects, type HackathonProject } from "./catalog";
+import { type HackathonProject } from "./catalog";
+import { api } from "@/services/api";
+import { useHackathonResource } from "./useHackathonResource";
 import HackathonCover from "./HackathonCover.vue";
-const props = withDefaults(
-  defineProps<{ projects?: readonly HackathonProject[] }>(),
-  { projects: () => hackathonProjects },
+const props = defineProps<{ projects?: readonly HackathonProject[] }>();
+const { data, loading, error, reload } = useHackathonResource(
+  () =>
+    props.projects !== undefined
+      ? Promise.resolve(undefined)
+      : api.listHackathonProjects(),
+  () => props.projects,
 );
+const projects = computed(() => props.projects ?? data.value?.projects ?? []);
 const featured = computed(
-  () => props.projects.find((project) => project.featured) ?? props.projects[0],
+  () => projects.value.find((project) => project.featured) ?? projects.value[0],
 );
 </script>
 
@@ -46,6 +53,21 @@ const featured = computed(
         ><span aria-hidden="true">→</span></span
       >
     </RouterLink>
+    <div
+      v-else-if="loading && props.projects === undefined"
+      class="hackathon-banner__placeholder hackathon-banner__state"
+      role="status"
+    >
+      正在加载推荐作品…
+    </div>
+    <div
+      v-else-if="error"
+      class="hackathon-banner__placeholder hackathon-banner__state"
+      role="alert"
+    >
+      <span>{{ error }}</span
+      ><button class="hackathon-button" data-retry @click="reload">重试</button>
+    </div>
     <div v-else class="hackathon-banner__placeholder" aria-hidden="true">
       <div class="hackathon-banner__spark">✦</div>
       <span>从一个想法<br /><b>到一个可以体验的作品。</b></span>
@@ -199,6 +221,10 @@ const featured = computed(
   .hackathon-banner__featured,
   .hackathon-banner__placeholder {
     display: none;
+  }
+  .hackathon-banner__state {
+    display: flex;
+    padding: 12px 20px;
   }
 }
 </style>

@@ -1,24 +1,27 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
-import {
-  filterProjects,
-  hackathonProjects,
-  type HackathonProject,
-} from "./catalog";
+import { filterProjects, type HackathonProject } from "./catalog";
+import { api } from "@/services/api";
+import { useHackathonResource } from "./useHackathonResource";
 import HackathonCover from "./HackathonCover.vue";
 import "./hackathon.css";
-const props = withDefaults(
-  defineProps<{ projects?: readonly HackathonProject[] }>(),
-  { projects: () => hackathonProjects },
+const props = defineProps<{ projects?: readonly HackathonProject[] }>();
+const { data, loading, error, reload } = useHackathonResource(
+  () =>
+    props.projects !== undefined
+      ? Promise.resolve(undefined)
+      : api.listHackathonProjects(),
+  () => props.projects,
 );
+const projects = computed(() => props.projects ?? data.value?.projects ?? []);
 const route = useRoute();
 const router = useRouter();
 const editions = computed(() => [
-  ...new Set(props.projects.map((project) => project.edition)),
+  ...new Set(projects.value.map((project) => project.edition)),
 ]);
 const categories = computed(() => [
-  ...new Set(props.projects.map((project) => project.category)),
+  ...new Set(projects.value.map((project) => project.category)),
 ]);
 const q = computed(() =>
   typeof route.query.q === "string" ? route.query.q : "",
@@ -36,7 +39,7 @@ const category = computed(() =>
     : "",
 );
 const filtered = computed(() =>
-  filterProjects(props.projects, {
+  filterProjects(projects.value, {
     q: q.value,
     edition: edition.value,
     category: category.value,
@@ -73,7 +76,26 @@ function resetFilters() {
         <span></span>
       </div>
     </header>
-    <template v-if="projects.length">
+    <RouterLink
+      v-if="data?.canManage"
+      class="hackathon-button"
+      data-manage-link
+      :to="{ name: 'hackathon-manage' }"
+      >管理作品</RouterLink
+    >
+    <div
+      v-if="loading && props.projects === undefined"
+      class="hackathon-empty"
+      role="status"
+    >
+      正在加载作品…
+    </div>
+    <div v-else-if="error" class="hackathon-empty" role="alert">
+      <h2>作品暂时无法加载</h2>
+      <p>{{ error }}</p>
+      <button class="hackathon-button" data-retry @click="reload">重试</button>
+    </div>
+    <template v-else-if="projects.length">
       <form class="hackathon-filters" role="search" @submit.prevent>
         <div class="hackathon-filter-group">
           <label v-if="editions.length > 1" class="hackathon-edition"

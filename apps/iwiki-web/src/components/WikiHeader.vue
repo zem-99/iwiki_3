@@ -110,6 +110,7 @@ const ROUTE_TITLES: Record<string, string> = {
   'student-work': '组织工作传承库',
   military: '军理学习',
   hackathon: '黑客松优秀作品',
+  'hackathon-manage': '管理黑客松作品',
   'hackathon-project': '黑客松作品',
   postgraduate: '保研专题',
   career: '实习与求职',

@@ -19,12 +19,15 @@ for (const name of [
   "location",
   "navigator",
   "history",
+  "localStorage",
+  "sessionStorage",
 ] as const) {
   Object.defineProperty(globalThis, name, {
     configurable: true,
     value: name === "window" ? dom : dom[name as keyof Window],
   });
 }
+const { createPinia } = await import("pinia");
 const { createApp, nextTick } = await import("vue");
 const { createMemoryHistory, createRouter } = await import("vue-router");
 const { compileScript, parse } = await import("@vue/compiler-sfc");
@@ -39,7 +42,10 @@ async function loadViews() {
   const result = await build({
     stdin: {
       contents:
-        "export {default as Gallery} from './HackathonGalleryView.vue'; export {default as Project} from './HackathonProjectView.vue'; export {default as Banner} from './HackathonBanner.vue'",
+        (existsSync(resolve(root, "HackathonManageView.vue"))
+          ? "export {default as Manage} from './HackathonManageView.vue'; "
+          : "") +
+        "export {useAuthStore} from '@/stores/auth'; export {default as Gallery} from './HackathonGalleryView.vue'; export {default as Project} from './HackathonProjectView.vue'; export {default as Banner} from './HackathonBanner.vue'",
       resolveDir: root,
     },
     bundle: true,
@@ -52,7 +58,15 @@ async function loadViews() {
       {
         name: "hackathon-views",
         setup(builder) {
-          builder.onResolve({ filter: /^(vue|vue-router)$/ }, (args) => ({
+          builder.onResolve({ filter: /^@sse\/ui$/ }, () => ({
+            path: "sse",
+            namespace: "stub",
+          }));
+          builder.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
+            contents: "export const setFileBasePath = () => {};",
+            loader: "js",
+          }));
+          builder.onResolve({ filter: /^(vue|vue-router|pinia)$/ }, (args) => ({
             path: import.meta.resolve(args.path),
             external: true,
           }));
@@ -109,12 +123,21 @@ const projects: HackathonProject[] = [
     sections: [],
   },
 ];
-async function mount(view: string, path: string, data = projects) {
+async function mount(
+  view: string,
+  path: string,
+  data: HackathonProject[] | null = projects,
+) {
   const modules = await loadViews();
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: "/home", name: "home", component: { render: () => null } },
+      {
+        path: "/hackathon/manage",
+        name: "hackathon-manage",
+        component: { render: () => null },
+      },
       { path: "/hackathon", name: "hackathon", component: modules.Gallery },
       {
         path: "/hackathon/:slug",
@@ -131,13 +154,16 @@ async function mount(view: string, path: string, data = projects) {
   await router.push(path);
   const host = document.createElement("div");
   document.body.append(host);
-  const app = createApp(modules[view], { projects: data });
+  const app = createApp(modules[view], data === null ? {} : { projects: data });
   app.use(router);
+  const pinia = createPinia();
+  app.use(pinia);
   app.mount(host);
   await nextTick();
   return {
     host,
     router,
+    auth: modules.useAuthStore(pinia),
     stop() {
       app.unmount();
       host.remove();
@@ -240,5 +266,306 @@ test("detail exposes only available actions, uses internal router links and upda
     );
   } finally {
     page.stop();
+  }
+});
+
+const record = {
+  ...projects[0],
+  status: "published",
+  sortOrder: 0,
+  version: 3,
+  createdAt: "2026-10-30",
+  updatedAt: "2026-10-30",
+};
+const flush = async () => {
+  await new Promise((r) => setTimeout(r, 20));
+  await nextTick();
+};
+function respond(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+test("runtime gallery loads the API, separates failure from empty and retries with manager access", async () => {
+  const original = globalThis.fetch;
+  let attempt = 0;
+  globalThis.fetch = async (url) => {
+    assert.ok(String(url).endsWith("/hackathon/projects"));
+    return ++attempt === 1
+      ? respond({ error: "暂时不可用" }, 503)
+      : respond({ projects: [record], canManage: true });
+  };
+  const page = await mount("Gallery", "/hackathon", null);
+  try {
+    await flush();
+    assert.match(page.host.textContent!, /暂时不可用/);
+    assert.doesNotMatch(page.host.textContent!, /作品正在整理中/);
+    (
+      page.host.querySelector("[data-retry]") as unknown as HTMLButtonElement
+    ).click();
+    await flush();
+    assert.match(page.host.textContent!, /校园地图/);
+    assert.equal(
+      page.host.querySelector("[data-manage-link]")?.getAttribute("href"),
+      "/hackathon/manage",
+    );
+  } finally {
+    page.stop();
+    globalThis.fetch = original;
+  }
+});
+test("runtime banner uses API recommendations and member gallery hides management", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () =>
+    respond({ projects: [record], canManage: false });
+  const banner = await mount("Banner", "/home", null);
+  const gallery = await mount("Gallery", "/hackathon", null);
+  try {
+    await flush();
+    assert.match(banner.host.textContent!, /校园地图/);
+    assert.equal(gallery.host.querySelector("[data-manage-link]"), null);
+  } finally {
+    banner.stop();
+    gallery.stop();
+    globalThis.fetch = original;
+  }
+});
+test("runtime detail requests the slug, distinguishes 404 and ignores late previous slug responses", async () => {
+  const original = globalThis.fetch;
+  let resolveOld: (value: Response) => void = () => {};
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith("campus-map"))
+      return new Promise<Response>((resolve) => {
+        resolveOld = resolve;
+      });
+    if (String(url).endsWith("reading"))
+      return respond({ error: "详情加载失败" }, 503);
+    return respond({ error: "不存在" }, 404);
+  };
+  const page = await mount("Project", "/hackathon/campus-map", null);
+  try {
+    assert.match(page.host.textContent!, /加载/);
+    await page.router.push("/hackathon/reading");
+    await flush();
+    resolveOld(respond(record));
+    await flush();
+    assert.match(page.host.textContent!, /详情加载失败/);
+    assert.doesNotMatch(page.host.textContent!, /未找到这件作品/);
+    await page.router.push("/hackathon/missing");
+    await flush();
+    assert.match(page.host.textContent!, /未找到这件作品/);
+  } finally {
+    page.stop();
+    globalThis.fetch = original;
+  }
+});
+
+function field(host: Element, name: string) {
+  const element = host.querySelector(`[data-field="${name}"]`);
+  assert.ok(element, `form field ${name}`);
+  return element as unknown as HTMLInputElement;
+}
+async function input(host: Element, name: string, value: string) {
+  const element = field(host, name);
+  element.value = value;
+  element.dispatchEvent(new Event("input", { bubbles: true }));
+  element.dispatchEvent(new Event("change", { bubbles: true }));
+  await nextTick();
+}
+test("management denies members before exposing editable data", async () => {
+  const modules = await loadViews();
+  assert.ok(modules.Manage, "management view must exist");
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    assert.ok(String(url).endsWith("/hackathon/access"));
+    return respond({ canManage: false });
+  };
+  const page = await mount("Manage", "/hackathon/manage", null);
+  try {
+    await flush();
+    assert.match(page.host.textContent!, /没有.*管理权限/);
+    assert.equal(page.host.querySelector("form"), null);
+  } finally {
+    page.stop();
+    globalThis.fetch = original;
+  }
+});
+test("manager edits full record with expectedVersion and resolves conflict by rereading latest", async () => {
+  const modules = await loadViews();
+  assert.ok(modules.Manage, "management view must exist");
+  const original = globalThis.fetch;
+  let latest = { ...record };
+  let saved: any;
+  let conflict = false;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/access")) return respond({ canManage: true });
+    if (init?.method === "PUT") {
+      saved = JSON.parse(String(init.body));
+      assert.ok(String(url).endsWith("/projects/campus-map"));
+      if (conflict) {
+        latest = { ...latest, version: 8, name: "其他管理员的新名称" };
+        return respond({ error: "版本冲突" }, 409);
+      }
+      latest = { ...latest, ...saved, version: 4 };
+      delete (latest as any).expectedVersion;
+      return respond(latest);
+    }
+    assert.ok(String(url).endsWith("/projects?manage=1"));
+    return respond({ projects: [latest], canManage: true });
+  };
+  const page = await mount("Manage", "/hackathon/manage", null);
+  try {
+    await flush();
+    (
+      page.host.querySelector(
+        "[data-edit-project]",
+      ) as unknown as HTMLButtonElement
+    ).click();
+    await nextTick();
+    assert.equal(field(page.host, "slug").disabled, true);
+    await input(page.host, "name", "校园导航");
+    await input(page.host, "status", "archived");
+    await input(page.host, "sortOrder", "12");
+    await input(page.host, "technologies", "Vue\nTypeScript");
+    page.host
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await flush();
+    assert.equal(saved.expectedVersion, 3);
+    assert.equal(saved.status, "archived");
+    assert.equal(saved.sortOrder, 12);
+    assert.deepEqual(saved.technologies, ["Vue", "TypeScript"]);
+    assert.equal(saved.name, "校园导航");
+    assert.deepEqual(saved.sections, [
+      { title: "项目介绍", paragraphs: ["帮助同学找到教室。"] },
+    ]);
+    assert.match(page.host.textContent!, /已保存/);
+    conflict = true;
+    await input(page.host, "name", "未提交的名称");
+    page.host
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await flush();
+    assert.equal(saved.expectedVersion, 4);
+    assert.match(page.host.textContent!, /其他管理员|版本冲突/);
+    assert.equal(field(page.host, "name").value, "未提交的名称");
+    (
+      page.host.querySelector(
+        "[data-reload-latest]",
+      ) as unknown as HTMLButtonElement
+    ).click();
+    await flush();
+    assert.equal(field(page.host, "name").value, "其他管理员的新名称");
+    assert.match(page.host.textContent!, /版本 8/);
+  } finally {
+    page.stop();
+    globalThis.fetch = original;
+  }
+});
+test("manager creates a draft using structured section and screenshot controls", async () => {
+  const modules = await loadViews();
+  assert.ok(modules.Manage, "management view must exist");
+  const original = globalThis.fetch;
+  let saved: any;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/access")) return respond({ canManage: true });
+    if (init?.method === "POST") {
+      saved = JSON.parse(String(init.body));
+      return respond(
+        { ...saved, version: 1, createdAt: "now", updatedAt: "now" },
+        201,
+      );
+    }
+    return respond({ projects: [], canManage: true });
+  };
+  const page = await mount("Manage", "/hackathon/manage", null);
+  try {
+    await flush();
+    (
+      page.host.querySelector(
+        "[data-new-project]",
+      ) as unknown as HTMLButtonElement
+    ).click();
+    await nextTick();
+    for (const [key, value] of Object.entries({
+      slug: "new-project",
+      name: "新作品",
+      team: "创作队",
+      edition: "2026",
+      category: "工具",
+      summary: "真实简介",
+    }))
+      await input(page.host, key, value);
+    (
+      page.host.querySelector(
+        "[data-add-section]",
+      ) as unknown as HTMLButtonElement
+    ).click();
+    await nextTick();
+    await input(page.host, "section-title-0", "介绍");
+    await input(page.host, "section-paragraphs-0", "第一段\n\n第二段");
+    (
+      page.host.querySelector(
+        "[data-add-screenshot]",
+      ) as unknown as HTMLButtonElement
+    ).click();
+    await nextTick();
+    await input(
+      page.host,
+      "screenshot-src-0",
+      "https://example.com/screen.png",
+    );
+    await input(page.host, "screenshot-caption-0", "首页");
+    page.host
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await flush();
+    assert.equal(saved.status, "draft");
+    assert.equal(saved.expectedVersion, undefined);
+    assert.deepEqual(saved.sections, [
+      { title: "介绍", paragraphs: ["第一段", "第二段"] },
+    ]);
+    assert.deepEqual(saved.screenshots, [
+      { src: "https://example.com/screen.png", caption: "首页" },
+    ]);
+    assert.match(page.host.textContent!, /已保存/);
+  } finally {
+    page.stop();
+    globalThis.fetch = original;
+  }
+});
+
+test("changing organization clears prior recommendations without shared cache", async () => {
+  const original = globalThis.fetch;
+  let resolveNext: (value: Response) => void = () => {};
+  let count = 0;
+  globalThis.fetch = async () =>
+    ++count === 1
+      ? respond({ projects: [record], canManage: true })
+      : new Promise<Response>((resolve) => {
+          resolveNext = resolve;
+        });
+  const page = await mount("Banner", "/home", null);
+  try {
+    await flush();
+    assert.match(page.host.textContent!, /校园地图/);
+    page.auth.user = {
+      id: "other-user",
+      name: "其他账号",
+      organizationId: "other-org",
+    };
+    await nextTick();
+    assert.doesNotMatch(page.host.textContent!, /校园地图/);
+    assert.match(page.host.textContent!, /加载/);
+    resolveNext(
+      respond({ projects: [{ ...record, ...projects[1] }], canManage: false }),
+    );
+    await flush();
+    assert.match(page.host.textContent!, /阅读助手/);
+    assert.doesNotMatch(page.host.textContent!, /校园地图/);
+  } finally {
+    page.stop();
+    globalThis.fetch = original;
   }
 });

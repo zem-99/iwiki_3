@@ -1,3 +1,4 @@
+import type { HackathonInput, HackathonRecord } from '@/features/hackathon/catalog';
 import type { TopicComment, TopicCommentInput, QaQuestion, QaDirectory, QaGuide, ResearchModuleId, ResearchModuleResponse } from '../types/qa';
 import type { CommentType } from '../types/comment';
 import type { PlazaQuery, PlazaResult } from '../types/course-resources';
@@ -356,6 +357,21 @@ async function wikiCollabFetch<T>(path: string, options: RequestInit = {}): Prom
 }
 
 export const api = {
+  listHackathonProjects(manage = false) {
+    return request<{ projects: HackathonRecord[]; canManage: boolean }>(`/hackathon/projects${manage ? '?manage=1' : ''}`);
+  },
+  getHackathonProject(slug: string) {
+    return request<HackathonRecord>(`/hackathon/projects/${encodeURIComponent(slug)}`);
+  },
+  getHackathonAccess() {
+    return request<{ canManage: boolean }>('/hackathon/access');
+  },
+  createHackathonProject(input: HackathonInput) {
+    return request<HackathonRecord>('/hackathon/projects', { method: 'POST', body: JSON.stringify(input) });
+  },
+  updateHackathonProject(slug: string, input: HackathonInput & { expectedVersion: number }) {
+    return request<HackathonRecord>(`/hackathon/projects/${encodeURIComponent(slug)}`, { method: 'PUT', body: JSON.stringify(input) });
+  },
   ...courseApi,
   // Compatibility with the already published T1 injection contract.
   listTeachers: courseApi.listCourseTeachers,

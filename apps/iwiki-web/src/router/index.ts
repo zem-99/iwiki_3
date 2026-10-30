@@ -97,6 +97,7 @@ const router = createRouter({
         { path: 'qa', name: 'qa', component: () => import('@/views/QaView.vue') },
         { path: 'home', name: 'home', component: () => import('@/views/HomeView.vue') },
         { path: 'hackathon', name: 'hackathon', component: () => import('@/features/hackathon/HackathonGalleryView.vue') },
+        { path: 'hackathon/manage', name: 'hackathon-manage', component: () => import('@/features/hackathon/HackathonManageView.vue') },
         { path: 'hackathon/:slug', name: 'hackathon-project', component: () => import('@/features/hackathon/HackathonProjectView.vue') },
         { path: 'counselor/:topic?', name: 'counselor', component: () => import('@/views/CounselorGuideView.vue') },
         { path: 'military', name: 'military', component: () => import('@/views/MilitaryView.vue') },

@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
-import { hackathonProjects, safeLink, type HackathonProject } from "./catalog";
+import { safeLink, type HackathonProject } from "./catalog";
+import { api } from "@/services/api";
+import { useHackathonResource } from "./useHackathonResource";
 import HackathonCover from "./HackathonCover.vue";
 import "./hackathon.css";
-const props = withDefaults(
-  defineProps<{ projects?: readonly HackathonProject[] }>(),
-  { projects: () => hackathonProjects },
-);
+const props = defineProps<{ projects?: readonly HackathonProject[] }>();
 const route = useRoute();
 const returnQuery = computed(() =>
   Object.fromEntries(
@@ -16,8 +15,17 @@ const returnQuery = computed(() =>
     ),
   ),
 );
+const { data, loading, error, status, reload } = useHackathonResource(
+  () =>
+    props.projects !== undefined
+      ? Promise.resolve(undefined)
+      : api.getHackathonProject(String(route.params.slug)),
+  () => [route.params.slug, props.projects],
+);
 const project = computed(() =>
-  props.projects.find((item) => item.slug === route.params.slug),
+  props.projects !== undefined
+    ? props.projects.find((item) => item.slug === route.params.slug)
+    : data.value,
 );
 const actions = computed(() =>
   project.value
@@ -50,7 +58,23 @@ const actions = computed(() =>
       data-gallery-back
       >← 全部作品</RouterLink
     >
-    <template v-if="project">
+    <div
+      v-if="loading && projects === undefined"
+      class="hackathon-empty"
+      role="status"
+    >
+      正在加载作品…
+    </div>
+    <div
+      v-else-if="error && status !== 404"
+      class="hackathon-empty"
+      role="alert"
+    >
+      <h1>作品暂时无法加载</h1>
+      <p>{{ error }}</p>
+      <button class="hackathon-button" data-retry @click="reload">重试</button>
+    </div>
+    <template v-else-if="project">
       <header class="hackathon-project__heading">
         <p class="hackathon-eyebrow">
           {{ project.edition }} / {{ project.category }}
