@@ -46,7 +46,7 @@ const bundle = await build({
         resolveDir: resolve('apps/iwiki-web/src/composables/wiki'),
       }));
       builder.onLoad({ filter: /\.vue$/ }, args => {
-        if (!args.path.endsWith('HomeView.vue')) return { contents: 'export default { name: "Stub", render: () => null }', loader: 'js', resolveDir: dirname(args.path) };
+        if (!args.path.endsWith('HomeView.vue') && !args.path.includes('/features/hackathon/')) return { contents: 'export default { name: "Stub", render: () => null }', loader: 'js', resolveDir: dirname(args.path) };
         const { descriptor } = parse(readFileSync(args.path, 'utf8'), { filename: args.path });
         return { contents: compileScript(descriptor, { id: args.path, inlineTemplate: true }).content, loader: 'ts', resolveDir: dirname(args.path) };
       });
@@ -70,6 +70,8 @@ const routes = [
   { path: '/space/:spaceId', name: 'space', component: { render: () => null } },
   { path: '/growth', name: 'growth', component: { render: () => null } },
   { path: '/student-work', name: 'student-work', component: { render: () => null } },
+  { path: '/hackathon', name: 'hackathon', component: { render: () => null } },
+  { path: '/hackathon/:slug', name: 'hackathon-project', component: { render: () => null } },
   { path: '/military', name: 'military', component: { render: () => null } },
   { path: '/qa', name: 'qa', component: { render: () => null } },
   { path: '/my-docs', name: 'my-documents', component: { render: () => null } },
@@ -124,15 +126,15 @@ async function mountHome(questionContent = '如何复习数据结构？', organi
   };
 }
 
-test('portal home retains military and restores the latest motion hero', async () => {
+test('portal home opens the hackathon gallery above the knowledge directory', async () => {
   const page = await mountHome();
   try {
     assert.match(page.host.textContent!, /软件改变世界/);
-    assert.match(page.host.textContent!, /军理学习/);
-    const banner = page.host.querySelector('[data-military-banner]');
+    assert.match(page.host.textContent!, /黑客松/);
+    const banner = page.host.querySelector('[data-hackathon-banner]');
     const directory = page.host.querySelector('[data-knowledge-directory]');
-    assert.ok(banner, 'military banner must be present');
-    assert.equal(banner.getAttribute('href'), '/military');
+    assert.ok(banner, 'hackathon banner must be present');
+    assert.equal(banner.getAttribute('href'), '/hackathon');
     assert.ok(directory, 'knowledge directory must be present');
     assert.ok((banner.compareDocumentPosition(directory) & Node.DOCUMENT_POSITION_FOLLOWING), 'banner must precede the knowledge directory');
     assert.ok(page.host.querySelector('[data-hero-orbit]'), 'latest metal orbit is present');

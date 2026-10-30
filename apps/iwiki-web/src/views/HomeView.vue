@@ -12,6 +12,7 @@ import { qaSearchText } from '@/utils/qa-search';
 import type { QaQuestion } from '@/types/qa';
 import CounselorPortalCard from '@/components/CounselorPortalCard.vue';
 import ProductRulesBanner from '@/components/ProductRulesBanner.vue';
+import HackathonBanner from '@/features/hackathon/HackathonBanner.vue';
 
 const router = useRouter();
 const wiki = useWikiStore();
@@ -247,18 +248,7 @@ function openOrgPage(spaceId: string, pageId: string) {
       </div>
     </section>
 
-    <RouterLink class="military-banner" data-military-banner :to="{ name: 'military' }">
-      <span class="military-banner__mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 3 20 6v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z" /><path d="m12 7 1.3 2.8 3.1.4-2.2 2.1.5 3-2.7-1.4-2.7 1.4.5-3-2.2-2.1 3.1-.4L12 7Z" />
-        </svg>
-      </span>
-      <span class="military-banner__copy">
-        <strong>军理学习</strong>
-        <small>选择题刷题 · 历年真题 · 复习资料</small>
-      </span>
-      <span class="military-banner__cta" aria-hidden="true">进入模块<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span>
-    </RouterLink>
+    <HackathonBanner />
 
     <div class="portal-main">
       <section class="portal-directory" data-knowledge-directory aria-labelledby="portal-directory-title">
@@ -544,73 +534,6 @@ function openOrgPage(spaceId: string, pageId: string) {
   background: #fff;
 }
 
-.military-banner {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  width: 100%;
-  min-height: 104px;
-  margin-top: 24px;
-  padding: 22px 28px;
-  border: 1px solid #cadcf8;
-  border-radius: 6px;
-  background: linear-gradient(112deg, #3567d5 0%, #4d7ee2 48%, #28549f 100%);
-  color: #fff;
-  text-decoration: none;
-  box-shadow: 0 14px 32px rgb(40 84 159 / 16%);
-  transition: transform .2s ease, box-shadow .2s ease;
-}
-.military-banner:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 18px 42px rgb(40 84 159 / 21%);
-}
-.military-banner__mark {
-  display: grid;
-  place-items: center;
-  width: 58px;
-  height: 58px;
-  flex: none;
-  border: 1px solid rgb(255 255 255 / 32%);
-  border-radius: 8px;
-  background: rgb(255 255 255 / 14%);
-}
-.military-banner__mark svg {
-  width: 32px;
-  height: 32px;
-}
-.military-banner__copy {
-  min-width: 0;
-}
-.military-banner__copy strong {
-  display: block;
-  font-family: var(--iwiki-font-display);
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -.03em;
-}
-.military-banner__copy small {
-  display: block;
-  margin-top: 5px;
-  opacity: .88;
-  font-size: 13px;
-}
-.military-banner__cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  margin-left: auto;
-  flex: none;
-  padding: 10px 18px;
-  border-radius: 5px;
-  background: #fff;
-  color: #28549f;
-  font-size: 13px;
-  font-weight: 600;
-}
-.military-banner__cta svg {
-  width: 17px;
-  height: 17px;
-}
 
 .portal-main {
   display: grid;
@@ -977,19 +900,10 @@ function openOrgPage(spaceId: string, pageId: string) {
 @media (max-width: 430px) {
   .portal-spaces { grid-template-columns: minmax(0, 1fr); }
   .portal-space h3 { white-space: normal; }
-  .military-banner { gap: 14px; min-height: 98px; padding: 18px; }
-  .military-banner__mark { width: 46px; height: 46px; }
-  .military-banner__mark svg { width: 25px; height: 25px; }
-  .military-banner__copy strong { font-size: 22px; }
-  .military-banner__cta { padding: 9px 12px; font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .military-banner,
   .portal-space {
     transition: none;
-  }
-  .military-banner:hover {
-    transform: none;
   }
 }
 /* Adapted from the supplied HomeView: grid light, metal orbit, editorial content. */
@@ -1085,7 +999,7 @@ function openOrgPage(spaceId: string, pageId: string) {
 .portal-empty { color:#8a97aa; padding:14px 0; font-size:12px; line-height:1.8; }
 .portal-load-error { margin-top:18px; font-size:12px; color:#8a6e3c; }
 .portal-load-error button { border:0; background:none; color:var(--iwiki-primary); cursor:pointer; }
-@media(min-width:901px){ .portal-hero{min-height:222px} .portal-main{gap:26px;margin-top:23px} .portal-section-head h2{font-size:19px} .military-banner{min-height:76px;padding:14px 24px;margin-top:18px;gap:16px} .military-banner__mark{width:42px;height:42px}.military-banner__mark svg{width:26px;height:26px}.military-banner__copy strong{font-size:22px}.military-banner__copy small{font-size:11px} }
+@media(min-width:901px){ .portal-hero{min-height:222px} .portal-main{gap:26px;margin-top:23px} .portal-section-head h2{font-size:19px} }
 @media(max-width:1150px) and (min-width:901px){.portal-main{grid-template-columns:minmax(0,1fr) 250px;gap:20px}.portal-spaces .portal-space h3{font-size:13px}.portal-spaces.has-expanded .portal-space:not(.is-expanded) h3{font-size:12px;white-space:normal}.portal-personal{padding:16px}.portal-personal h2{font-size:17px}.portal-personal .portal-text-link{font-size:10px}}
 @media(max-width:900px){.portal-spaces .portal-space{width:auto;height:auto;left:auto;top:auto}.portal-spaces .portal-space.is-expanded .portal-space__content{overflow:visible}.portal-spaces .portal-space{min-height:216px}}
 @media(max-width:700px){.portal-updates small{display:none}.portal-hero h1{max-width:calc(100% - 75px)}.portal-hero__lead{max-width:calc(100% - 65px)}.portal-section-head h2{font-size:19px}.portal-secondary{margin-top:22px}}
