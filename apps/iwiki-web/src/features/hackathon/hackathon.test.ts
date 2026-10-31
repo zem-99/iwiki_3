@@ -231,58 +231,33 @@ test("empty gallery explains collection state and never shows fixture projects",
   }
 });
 
-test("archive chapter links follow the current project and omit unavailable material", async () => {
-  const page = await mount("Project", "/hackathon/campus-map?q=地图");
+test("archive only has an event sidebar and the posters link to their details", async () => {
+  const page = await mount("Gallery", "/hackathon");
   try {
-    const nav = page.host.querySelector('nav[aria-label="章节目录"]');
-    assert.ok(nav, "the work has a chapter navigation");
-    const links = [...nav.querySelectorAll("a")];
-    assert.deepEqual(
-      links.map(
-        (link) =>
-          new URL(link.getAttribute("href")!, "https://example.test").hash,
-      ),
-      [
-        "#project-visual",
-        "#project-intro",
-        "#project-section-0",
-        "#project-document",
-        "#project-resources",
-      ],
-    );
-    assert.ok(
-      links.every((link) =>
-        link.getAttribute("href")?.startsWith("/hackathon/campus-map?"),
-      ),
-    );
-    for (const link of links) {
-      const hash = new URL(link.getAttribute("href")!, "https://example.test")
-        .hash;
-      assert.ok(page.host.querySelector(hash), `chapter exists: ${hash}`);
-    }
-    await page.router.push("/hackathon/reading");
-    await nextTick();
-    assert.equal(page.host.querySelector("#project-visual"), null);
-    assert.equal(page.host.querySelector("#project-document"), null);
-    assert.equal(page.host.querySelector("#project-resources"), null);
+    assert.equal(page.host.querySelectorAll("aside").length, 1);
+    assert.ok(page.host.querySelector('nav[aria-label="赛事"]'));
+    assert.equal(page.host.querySelector('nav[aria-label="章节目录"]'), null);
+    assert.equal(page.host.querySelector(".archive-document-nav"), null);
+    assert.equal(page.host.querySelector(".archive-topbar"), null);
+    assert.equal(page.host.querySelectorAll("[data-project-card]").length, 2);
     assert.equal(
-      page.host
-        .querySelector('nav[aria-label="章节目录"] a')
-        ?.getAttribute("href"),
-      "/hackathon/reading#project-intro",
+      page.host.querySelector("[data-project-card] a")?.getAttribute("href"),
+      "/hackathon/campus-map",
     );
   } finally {
     page.stop();
+  }
+  const detail = await mount("Project", "/hackathon/campus-map");
+  try {
+    assert.equal(detail.host.querySelector('nav[aria-label="章节目录"]'), null);
+  } finally {
+    detail.stop();
   }
 });
 
 test("detail exposes only available actions, uses internal router links and updates when slug changes", async () => {
   const page = await mount("Project", "/hackathon/campus-map?q=地图");
   try {
-    assert.equal(
-      page.host.querySelector("[data-gallery-back]")?.getAttribute("href"),
-      "/hackathon?q=%E5%9C%B0%E5%9B%BE",
-    );
     assert.equal(
       page.host.querySelector("[data-demo-link]")?.getAttribute("href"),
       "https://example.com/demo",
@@ -305,10 +280,6 @@ test("detail exposes only available actions, uses internal router links and upda
     await page.router.push("/hackathon/missing");
     await nextTick();
     assert.match(page.host.textContent!, /未找到.*作品/);
-    assert.equal(
-      page.host.querySelector("[data-gallery-back]")?.getAttribute("href"),
-      "/hackathon",
-    );
   } finally {
     page.stop();
   }
@@ -332,7 +303,7 @@ function respond(body: unknown, status = 200) {
     headers: { "Content-Type": "application/json" },
   });
 }
-test("a chapter deep link scrolls after the API supplies its content", async () => {
+test("existing gallery and detail deep links scroll after API content loads", async () => {
   const originalFetch = globalThis.fetch;
   const prototype = dom.HTMLElement.prototype;
   const originalScroll = prototype.scrollIntoView;
@@ -340,33 +311,42 @@ test("a chapter deep link scrolls after the API supplies its content", async () 
   prototype.scrollIntoView = function () {
     scrolled.push(this.id);
   };
-  let resolveDetail!: (response: Response) => void;
-  globalThis.fetch = () =>
-    new Promise<Response>((resolve) => {
-      resolveDetail = resolve;
-    });
-  const page = await mount(
-    "Project",
-    "/hackathon/campus-map#project-document",
-    null,
-  );
   try {
-    assert.deepEqual(scrolled, []);
-    resolveDetail(respond(record));
-    await flush();
-    assert.deepEqual(scrolled, ["project-document"]);
-    assert.equal(
-      page.host
-        .querySelector('[aria-current="location"]')
-        ?.getAttribute("href"),
-      "/hackathon/campus-map#project-document",
-    );
+    for (const [view, path, response, target] of [
+      [
+        "Project",
+        "/hackathon/campus-map#project-document",
+        record,
+        "project-document",
+      ],
+      [
+        "Gallery",
+        "/hackathon#gallery-works",
+        { projects: [record], canManage: false },
+        "gallery-works",
+      ],
+    ] as const) {
+      scrolled.length = 0;
+      let resolveData!: (response: Response) => void;
+      globalThis.fetch = () =>
+        new Promise<Response>((resolve) => {
+          resolveData = resolve;
+        });
+      const page = await mount(view, path, null);
+      try {
+        resolveData(respond(response));
+        await flush();
+        assert.equal(scrolled.at(-1), target);
+      } finally {
+        page.stop();
+      }
+    }
   } finally {
-    page.stop();
     globalThis.fetch = originalFetch;
     prototype.scrollIntoView = originalScroll;
   }
 });
+
 test("runtime gallery loads the API, separates failure from empty and retries with manager access", async () => {
   const original = globalThis.fetch;
   let attempt = 0;

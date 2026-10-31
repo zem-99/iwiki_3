@@ -82,7 +82,6 @@ function number(id: string) {
     :editions="project ? [project.edition] : []"
     :edition="project?.edition"
     :selected-name="project?.name || '作品档案'"
-    :selected-category="project?.category"
     :chapters="chapters"
     :gallery-query="returnQuery"
   >

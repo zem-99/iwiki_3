@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
 import { api } from "@/services/api";
 import { getToken } from "@/services/auth-token";
 import {
@@ -222,9 +221,6 @@ async function save() {
 
 <template>
   <div class="hackathon-page hackathon-manage">
-    <RouterLink :to="{ name: 'hackathon' }" class="hackathon-back"
-      >← 返回作品展厅</RouterLink
-    >
     <header class="hackathon-heading">
       <p class="hackathon-eyebrow">iWiki / 黑客松 / 管理</p>
       <h1>维护优秀作品</h1>

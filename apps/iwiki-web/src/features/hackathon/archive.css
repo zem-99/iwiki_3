@@ -1,24 +1,10 @@
-/* The supplied work archive: blue navigation, white reading canvas and numbered chapters. */
+/* iWiki navigation and one event column around the work posters and details. */
 .hackathon-archive {
-  --iwiki-primary: #315ed4;
-  --iwiki-primary-hover: #244cb9;
-  --iwiki-primary-soft: #eaf0ff;
-  --iwiki-primary-border: #bccbf0;
-  --iwiki-primary-fg: #fff;
-  --iwiki-fg: #16253b;
-  --iwiki-fg-secondary: #46566c;
-  --iwiki-muted-fg: #607797;
-  --iwiki-card: #fff;
-  --iwiki-border: #e8edf4;
-  --iwiki-border-subtle: #e8edf4;
-  --iwiki-font:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-  --iwiki-font-display: var(--iwiki-font);
   flex: 1;
   min-width: 0;
-  background: #fff;
+  background: var(--iwiki-card);
   color: var(--iwiki-fg);
-  font: 500 16px/1.85 var(--iwiki-font);
+  font: 400 14px/1.7 var(--iwiki-font);
 }
 .hackathon-archive * {
   box-sizing: border-box;
@@ -32,228 +18,87 @@
   cursor: pointer;
 }
 .hackathon-archive :is(a, button, input, select):focus-visible {
-  outline: 3px solid #82a1f5;
+  outline: 2px solid var(--iwiki-primary);
   outline-offset: 3px;
-}
-.archive-topbar {
-  height: 76px;
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 50px;
-  padding: 0 32px;
-  border-bottom: 1px solid var(--iwiki-border);
-  background: #fffffff5;
-}
-.archive-brand {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  flex: none;
-  white-space: nowrap;
-  font-size: 19px;
-  font-weight: 750;
-}
-.archive-brandmark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 33px;
-  height: 33px;
-  border-radius: 8px;
-  background: var(--iwiki-primary);
-  color: #fff;
-  font-size: 21px;
-}
-.archive-brandmark span {
-  font-size: 13px;
-}
-.archive-brand__en {
-  margin-left: 7px;
-  color: #94a1b5;
-  font-size: 10px;
-  letter-spacing: 1.5px;
-}
-.archive-breadcrumb {
-  flex: 1;
-  min-width: 0;
-  color: #52657f;
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.archive-breadcrumb > span {
-  padding: 0 16px;
-  color: #c6cfdd;
-}
-.archive-topbar__actions {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  margin-left: auto;
-  flex: none;
-  font-size: 13px;
-}
-.hackathon-archive .archive-home {
-  color: #52657f;
-}
-.hackathon-archive .archive-share {
-  border: 1px solid var(--iwiki-border);
-  border-radius: 7px;
-  padding: 7px 13px;
-  background: #fff;
-  color: #36517a;
-  font-size: 13px;
-  font-weight: 600;
-}
-.archive-share:hover {
-  color: var(--iwiki-primary);
-  border-color: #bccbf0;
 }
 .archive-canvas {
   display: grid;
-  grid-template-columns: 354px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
   align-items: start;
-  min-height: calc(100vh - 76px);
+  min-height: calc(100dvh - var(--iwiki-header-h) - 40px);
 }
 .archive-sidebar {
   position: sticky;
-  top: 76px;
-  height: calc(100vh - 76px);
-  height: calc(100dvh - 76px);
-  display: grid;
-  grid-template-columns: 144px minmax(0, 210px);
+  top: calc(var(--iwiki-header-h) + 40px);
+  height: calc(100dvh - var(--iwiki-header-h) - 40px);
   overflow: auto;
-  border-right: 1px solid var(--iwiki-border);
-  background: #f8faff;
+  border-right: 1px solid var(--iwiki-border-subtle);
+  background: #fafbfd;
 }
 .archive-competitions {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
-  padding: 32px 12px;
-  border-right: 1px solid #e5ebf5;
+  padding: 27px 17px;
 }
 .archive-nav-label {
   display: block;
-  color: #536780;
+  margin: 0 10px 14px;
+  color: var(--iwiki-fg-secondary);
   font-size: 12px;
-  font-weight: 650;
-}
-.archive-competitions > .archive-nav-label {
-  margin: 0 10px 16px;
+  font-weight: 600;
 }
 .hackathon-archive .archive-competition {
   display: block;
   width: 100%;
   border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 10px 11px;
+  border-radius: var(--iwiki-radius);
+  padding: 10px 12px;
   background: transparent;
-  color: #3d506a;
+  color: var(--iwiki-fg-secondary);
   text-align: left;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.7;
-  font-weight: 600;
   overflow-wrap: anywhere;
 }
-.archive-competition.active {
-  background: #fff;
-  border-color: #dfe7f7;
+.hackathon-archive .archive-competition.active {
+  background: var(--iwiki-primary-soft);
   color: var(--iwiki-primary);
-  box-shadow: 0 2px 5px #193d7a03;
+  font-weight: 600;
 }
 .archive-competition:hover {
-  border-color: #cad8f1;
+  background: var(--iwiki-muted-hover);
 }
-.archive-document-nav {
-  min-width: 0;
-  padding: 28px 16px;
-}
-.archive-selected-work {
+.archive-tools {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 27px;
-  border-radius: 8px;
-  padding: 10px 8px;
-  background: #eaf0ff;
-  overflow-wrap: anywhere;
+  justify-content: flex-end;
+  padding: 16px 32px 0;
 }
-.archive-tiny-icon {
-  flex: none;
-  border-radius: 7px;
-  padding: 0 9px;
-  background: #fff;
-  color: var(--iwiki-primary);
-  font-size: 17px;
-  font-weight: 800;
-}
-.archive-selected-work strong {
-  display: block;
-  color: #365bbd;
-  font-size: 14px;
-  line-height: 1.6;
-}
-.archive-selected-work small {
-  display: block;
-  color: #48618b;
+.hackathon-archive .archive-share {
+  min-height: 30px;
+  padding: 5px 10px;
+  color: var(--iwiki-fg-secondary);
   font-size: 12px;
-}
-.archive-document-nav > .archive-nav-label {
-  padding-left: 10px;
-}
-.archive-document-nav nav {
-  display: grid;
-  gap: 6px;
-  margin-top: 10px;
-}
-.archive-document-nav nav a {
-  display: flex;
-  align-items: baseline;
-  gap: 13px;
-  border-radius: 5px;
-  padding: 9px 10px;
-  color: #3c506d;
-  font-size: 14px;
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-}
-.archive-document-nav nav a > span {
-  flex: none;
-  color: #607797;
-  font-size: 12px;
-}
-.archive-document-nav nav a.active {
-  background: #eaf0ff;
-  color: var(--iwiki-primary);
-  font-weight: 600;
-}
-.archive-document-nav nav a:hover {
-  background: #eef2fa;
 }
 .archive-content {
   min-width: 0;
 }
 .hackathon-archive .hackathon-page {
-  max-width: 1110px;
-  margin: 0;
-  padding: 42px 72px 60px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 16px 32px 56px;
 }
 .hackathon-archive h1 {
-  font-size: 50px;
+  font-size: 32px;
   font-weight: 780;
   line-height: 1.15;
-  letter-spacing: -2px;
+  letter-spacing: -0.04em;
 }
 .archive-title-sub {
   display: block;
-  margin-top: 16px;
-  font-size: 28px;
+  margin-top: 8px;
+  font-size: 18px;
   letter-spacing: -1px;
   line-height: 1.5;
 }
@@ -261,7 +106,7 @@
   display: flex;
   justify-content: space-between;
   gap: 20px;
-  margin-bottom: 30px;
+  margin-bottom: 20px;
   color: #52657f;
   font-size: 13px;
 }
@@ -277,7 +122,7 @@
 .archive-team {
   margin: 25px 0 20px;
   color: #283a52;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 650;
 }
 .archive-team > span {
@@ -312,7 +157,7 @@
   padding: 34px 0;
 }
 .hackathon-archive :is(.archive-section, #gallery-intro, #gallery-works) {
-  scroll-margin-top: 96px;
+  scroll-margin-top: calc(var(--iwiki-header-h) + 56px);
 }
 .archive-section-heading {
   display: flex;
@@ -328,7 +173,7 @@
 .archive-section-heading h2 {
   margin: 0;
   color: var(--iwiki-fg);
-  font-size: 26px;
+  font-size: 20px;
   font-weight: 750;
   line-height: 1.5;
   letter-spacing: -0.7px;
@@ -345,8 +190,8 @@
 }
 .archive-section > .archive-intro {
   color: #26374d;
-  font-size: 18px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 600;
 }
 .archive-project-visual {
   max-width: 620px;
@@ -356,7 +201,7 @@
   overflow: hidden;
 }
 .archive-technologies {
-  margin-top: 24px;
+  margin-top: 12px;
 }
 .archive-technologies > span {
   display: block;
@@ -487,14 +332,14 @@
   align-items: flex-start;
 }
 .hackathon-archive .hackathon-eyebrow {
-  margin-bottom: 30px;
+  margin-bottom: 20px;
   color: #52657f;
   font-size: 13px;
   letter-spacing: 0;
 }
 .hackathon-archive .hackathon-lead {
-  margin-top: 24px;
-  font-size: 16px;
+  margin-top: 12px;
+  font-size: 14px;
 }
 .hackathon-archive .hackathon-heading__rule {
   margin-top: 30px;
@@ -541,230 +386,93 @@
 .hackathon-archive .hackathon-card__footer small {
   font-size: 11px;
 }
-@media (min-width: 1800px) {
-  .hackathon-archive .hackathon-page {
-    max-width: 1200px;
-    padding-inline: 90px;
-  }
-}
-@media (max-width: 1150px) {
-  .archive-brand__en,
-  .archive-breadcrumb {
-    display: none;
-  }
-  .archive-canvas {
-    grid-template-columns: 304px minmax(0, 1fr);
-  }
-  .archive-sidebar {
-    grid-template-columns: 126px minmax(0, 178px);
-  }
-  .archive-competitions {
-    padding: 28px 8px;
-  }
-  .hackathon-archive .archive-competition {
-    font-size: 13px;
-    padding: 9px;
-  }
-  .archive-document-nav {
-    padding: 26px 12px;
-  }
-  .archive-tiny-icon {
-    display: none;
-  }
-  .archive-selected-work strong,
-  .archive-document-nav nav a {
-    font-size: 13px;
-  }
-  .archive-selected-work small {
-    font-size: 11px;
-  }
-  .archive-document-nav nav a {
-    padding: 8px;
-    gap: 10px;
-  }
-  .hackathon-archive .hackathon-page {
-    padding: 35px 40px 40px;
-  }
-  .hackathon-archive h1 {
-    font-size: 43px;
-  }
-  .archive-title-sub {
-    font-size: 25px;
-  }
-  .hackathon-archive .hackathon-heading__line {
-    flex-direction: column;
-    gap: 20px;
-  }
-}
-@media (max-width: 900px) and (min-width: 761px) {
-  .hackathon-archive .hackathon-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 760px) {
-  .archive-topbar {
-    height: 62px;
-    padding: 0 18px;
-    gap: 10px;
-  }
-  .archive-brand {
-    font-size: 16px;
-    gap: 9px;
-  }
-  .archive-brandmark {
-    width: 29px;
-    height: 29px;
-  }
-  .archive-topbar__actions {
-    gap: 12px;
-  }
-  .hackathon-archive .archive-share {
-    padding: 5px 9px;
-    font-size: 11px;
-  }
-  .archive-home {
-    font-size: 11px;
-  }
+
+@media (max-width: 900px) {
   .archive-canvas {
     display: block;
-    min-height: calc(100vh - 62px);
   }
   .archive-sidebar {
-    display: block;
-    top: 62px;
     z-index: 20;
-    width: 100%;
     height: auto;
-    overflow: visible;
     padding: 0 16px;
     border-right: 0;
-    border-bottom: 1px solid var(--iwiki-border);
-    background: #fbfcfff5;
+    border-bottom: 1px solid var(--iwiki-border-subtle);
   }
   .archive-competitions {
     flex-direction: row;
+    align-items: center;
     overflow: auto;
-    gap: 9px;
-    padding: 7px 0 5px;
-    border: 0;
+    gap: 8px;
+    padding: 10px 0;
   }
-  .archive-competitions > .archive-nav-label {
-    display: none;
+  .archive-nav-label {
+    flex: none;
+    margin: 0 6px 0 0;
   }
   .hackathon-archive .archive-competition {
     flex: none;
     width: auto;
-    max-width: 240px;
-    padding: 4px 11px;
+    max-width: 250px;
+    padding: 6px 10px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: 13px;
-  }
-  .archive-document-nav {
-    padding: 0;
-  }
-  .archive-selected-work,
-  .archive-document-nav > .archive-nav-label {
-    display: none;
-  }
-  .archive-document-nav nav {
-    display: flex;
-    overflow: auto;
-    gap: 18px;
-    margin: 0;
-    scrollbar-width: none;
-  }
-  .archive-document-nav nav a {
-    flex: none;
-    padding: 7px 0 10px;
-    border-radius: 0;
-    border-bottom: 2px solid transparent;
-    font-size: 13px;
-  }
-  .archive-document-nav nav a > span {
-    display: none;
-  }
-  .archive-document-nav nav a.active {
-    border-color: var(--iwiki-primary);
-    background: transparent;
   }
   .hackathon-archive .hackathon-page {
-    padding: 27px 22px 40px;
+    padding: 16px 24px 40px;
+  }
+  .archive-tools {
+    padding-inline: 24px;
   }
   .hackathon-archive :is(.archive-section, #gallery-intro, #gallery-works) {
-    scroll-margin-top: 174px;
-  }
-  .hackathon-archive h1 {
-    font-size: 39px;
-    letter-spacing: -1px;
-  }
-  .archive-title-sub {
-    font-size: 24px;
-  }
-  .archive-document-meta {
-    margin-bottom: 27px;
-  }
-  .archive-team {
-    font-size: 20px;
-  }
-  .archive-authors {
-    font-size: 14px;
-  }
-  .archive-section {
-    padding: 29px 0;
-  }
-  .archive-section-heading h2 {
-    font-size: 24px;
-  }
-  .archive-section > .archive-intro {
-    font-size: 17px;
-  }
-  .archive-document-card {
-    padding: 19px 16px;
-    gap: 14px;
-  }
-  .archive-document-card h3 {
-    font-size: 17px;
-  }
-  .archive-resource {
-    padding: 16px;
-  }
-  .archive-resource h3 {
-    font-size: 19px;
-  }
-  .archive-resource__kicker {
-    font-size: 10px;
-  }
-  .hackathon-archive .hackathon-filter-group {
-    flex-basis: auto;
-  }
-  .hackathon-archive .hackathon-search {
-    flex-basis: auto;
+    scroll-margin-top: calc(var(--iwiki-header-h) + 116px);
   }
 }
-@media (max-width: 600px) {
+@media (max-width: 640px) {
+  .hackathon-archive .hackathon-page {
+    padding: 16px 16px 32px;
+  }
+  .archive-tools {
+    padding: 12px 16px 0;
+  }
+  .hackathon-archive h1 {
+    font-size: 28px;
+  }
+  .archive-title-sub {
+    font-size: 16px;
+  }
+  .hackathon-archive .hackathon-heading__line {
+    gap: 12px;
+  }
   .hackathon-archive .hackathon-grid,
   .archive-resources {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-@media (max-width: 359px) {
-  .archive-topbar {
-    padding-inline: 12px;
+  .archive-team {
+    font-size: 18px;
   }
-  .archive-topbar__actions {
-    gap: 8px;
+  .archive-authors {
+    font-size: 13px;
   }
-  .hackathon-archive .archive-share {
-    max-width: 58px;
-    padding: 4px 6px;
-    font-size: 10px;
-    line-height: 1.5;
+  .archive-section {
+    padding: 24px 0;
   }
-  .archive-brand {
-    font-size: 15px;
-    gap: 7px;
+  .archive-section-heading h2 {
+    font-size: 20px;
+  }
+  .archive-document-card {
+    padding: 16px;
+    gap: 12px;
+  }
+  .archive-document-card h3 {
+    font-size: 16px;
+  }
+  .archive-resource {
+    padding: 16px;
+  }
+  .hackathon-archive .hackathon-filter-group,
+  .hackathon-archive .hackathon-search {
+    flex-basis: auto;
   }
 }
 @media (prefers-reduced-motion: reduce) {

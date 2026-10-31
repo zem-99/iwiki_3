@@ -16,7 +16,7 @@ const bundle = await build({
   plugins: [{ name: 'actual-vue-components', setup(builder) {
     builder.onResolve({ filter: /^(vue|vue-router|pinia)$/ }, args => ({ path: import.meta.resolve(args.path), external: true }));
     builder.onLoad({ filter: /\.vue$/ }, args => {
-      if (!args.path.endsWith('WikiLayout.vue')) return { contents: `import { h } from 'vue'; export default { name: 'LayoutStub', render: () => h('div', { 'data-layout-component': '${args.path.split('/').pop()}' }) }`, loader: 'js', resolveDir: dirname(args.path) };
+      if (!['WikiLayout.vue', 'ModuleReturnBar.vue'].some(name => args.path.endsWith(name))) return { contents: `import { h } from 'vue'; export default { name: 'LayoutStub', render: () => h('div', { 'data-layout-component': '${args.path.split('/').pop()}' }) }`, loader: 'js', resolveDir: dirname(args.path) };
       const { descriptor } = parse(readFileSync(args.path, 'utf8'), { filename: args.path });
       return { contents: compileScript(descriptor, { id: args.path, inlineTemplate: true }).content, loader: 'ts', resolveDir: dirname(args.path) };
     });
@@ -33,6 +33,8 @@ async function render(path: string) {
       { path: '/student-work', name: 'student-work', component: { render: () => null } },
       { path: '/growth', name: 'growth', component: { render: () => null } },
       { path: '/military', name: 'military', component: { render: () => null } },
+      { path: '/home', name: 'home', component: { render: () => null } },
+      { path: '/hackathon/manage', name: 'hackathon-manage', component: { render: () => null } },
       { path: '/hackathon', name: 'hackathon', component: { render: () => null } },
       { path: '/hackathon/:slug', name: 'hackathon-project', component: { render: () => null } },
       { path: '/space/:spaceId', name: 'space', component: { render: () => null } },
@@ -55,13 +57,19 @@ test('ordinary library pages keep their existing layout padding', async () => {
   assert.doesNotMatch(html, /class="iwiki-main iwiki-main--flush/);
 });
 
-test('work archive has one dedicated header and an uninterrupted reading canvas', async () => {
-  for (const path of ['/hackathon', '/hackathon/campus-map']) {
+test('work archive retains iWiki navigation and an explicit parent return link', async () => {
+  for (const [path, href, label] of [
+    ['/hackathon', '/home', '返回首页'],
+    ['/hackathon/campus-map?q=地图&category=工具', '/hackathon?q=%E5%9C%B0%E5%9B%BE&amp;category=%E5%B7%A5%E5%85%B7', '返回作品展厅'],
+    ['/hackathon/manage', '/hackathon', '返回作品展厅'],
+  ]) {
     const html = await render(path);
-    assert.match(html, /iwiki-main--archive/);
-    for (const component of ['AppRail.vue', 'WikiHeader.vue', 'ModuleReturnBar.vue', 'MobileTabBar.vue']) {
-      assert.ok(!html.includes(`data-layout-component="${component}"`));
-    }
+    assert.ok(html.includes('data-layout-component="AppRail.vue"'));
+    assert.ok(html.includes('data-layout-component="WikiHeader.vue"'));
+    assert.ok(html.includes(`href="${href}"`), html);
+    assert.ok(html.includes(`← ${label}`));
+    assert.ok(html.indexOf('class="module-return') < html.indexOf('<main'));
+    assert.doesNotMatch(html, /iwiki-app--tabbar/);
   }
 });
 
@@ -75,7 +83,7 @@ test('organization navigation shares the research canvas below the header and re
   const html = await render('/student-work');
   assert.ok(html.includes('data-layout-component="AppRail.vue"'));
   const canvas = html.indexOf('data-topic-canvas');
-  assert.ok(canvas > html.indexOf('data-layout-component="ModuleReturnBar.vue"'));
+  assert.ok(canvas > html.indexOf('class="module-return'));
   assert.ok(html.indexOf('data-layout-component="OrganizationNavigation.vue"') > canvas);
 });
 
