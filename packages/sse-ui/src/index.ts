@@ -63,6 +63,7 @@ export {
 
 export { normalizeMarkdownContent } from './markdown/normalize';
 export { renderMarkdownToHtml } from './markdown/render-markdown';
+export { parseVideoReference, videoEmbedIframeHtml } from './markdown/video-embed';
 export { fitContentImages } from './utils/content-image-fit';
 export { CaptionImage, captionOf } from './markdown/caption-image';
 export { CaptionTable } from './markdown/caption-table';

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, type RouteLocationRaw } from 'vue-router';
 import { useWikiUiStore } from '@/stores/wiki-ui';
 import AppRail from '@/components/AppRail.vue';
 import MobileTabBar from '@/components/MobileTabBar.vue';
@@ -79,6 +79,18 @@ const showSidebar = computed(() =>
 
 const isOrganizationWork = computed(() => route.name === 'student-work');
 const isMilitary = computed(() => route.name === 'military');
+const isHackathonArchive = computed(() => ['hackathon', 'hackathon-project'].includes(String(route.name)));
+const isHackathonRoute = computed(() => isHackathonArchive.value || route.name === 'hackathon-manage');
+const parentReturnTo = computed<RouteLocationRaw>(() => {
+  if (route.name === 'hackathon-project') return {
+    name: 'hackathon',
+    query: Object.fromEntries(['q', 'edition', 'category'].flatMap(key =>
+      typeof route.query[key] === 'string' ? [[key, route.query[key]]] : [])),
+  };
+  if (route.name === 'hackathon-manage') return { name: 'hackathon' };
+  return '/home';
+});
+const parentReturnLabel = computed(() => ['hackathon-project', 'hackathon-manage'].includes(String(route.name)) ? '返回作品展厅' : '返回首页');
 const isGrowthHome = computed(() => route.name === 'growth');
 const hasTopicCanvas = computed(() => showBusinessShell.value || isOrganizationWork.value || isGrowthHome.value);
 const showModuleShell = computed(() => hasTopicCanvas.value || isMilitary.value);
@@ -94,6 +106,7 @@ const isKnowledgeTopic = computed(() => ['research', 'postgraduate', 'career'].i
 const showMobileTabBar = computed(
   () =>
     !showModuleShell.value &&
+    !isHackathonRoute.value &&
     !ui.searchOpen &&
     !['page', 'page-edit', 'page-conflict', 'research', 'postgraduate', 'career'].includes(String(route.name))
 );
@@ -115,11 +128,12 @@ const showMobileTabBar = computed(
       />
       <div class="iwiki-column">
         <WikiHeader :show-sidebar-toggle="showSidebar || showModuleShell" :business-shell="isMilitary" :topic-title="showBusinessShell ? '课程教学资源库' : undefined" :topic-navigation="topicNavigation" :organization-shell="isOrganizationWork" :military-shell="isMilitary" :course-root-space-id="courseRootSpaceId ?? undefined" @ask-ai="aiPanel?.open()" />
-        <ModuleReturnBar v-if="route.name !== 'home'" />
+        <ModuleReturnBar v-if="route.name !== 'home'" :to="parentReturnTo" :label="parentReturnLabel" :class="{ 'iwiki-archive-return': isHackathonRoute }" />
         <main
           class="iwiki-main"
           :class="{
             'iwiki-main--flush': isGrowthHome,
+            'iwiki-main--archive': isHackathonArchive,
             'iwiki-main--home': route.name === 'home',
             'iwiki-main--topic': isKnowledgeTopic,
             'iwiki-main--doc': isDocPage,
@@ -212,6 +226,8 @@ const showMobileTabBar = computed(
   padding: 0;
   background: var(--iwiki-card);
 }
+.iwiki-main--archive { padding: 0; background: var(--iwiki-card); }
+.iwiki-archive-return { position: sticky; top: var(--iwiki-header-h); z-index: 30; }
 .iwiki-main--home {
   padding: 0;
   background: var(--iwiki-card);

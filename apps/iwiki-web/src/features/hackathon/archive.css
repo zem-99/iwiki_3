@@ -1,0 +1,482 @@
+/* iWiki navigation and one event column around the work posters and details. */
+.hackathon-archive {
+  flex: 1;
+  min-width: 0;
+  background: var(--iwiki-card);
+  color: var(--iwiki-fg);
+  font: 400 14px/1.7 var(--iwiki-font);
+}
+.hackathon-archive * {
+  box-sizing: border-box;
+}
+.hackathon-archive a {
+  color: inherit;
+  text-decoration: none;
+}
+.hackathon-archive button {
+  font: inherit;
+  cursor: pointer;
+}
+.hackathon-archive :is(a, button, input, select):focus-visible {
+  outline: 2px solid var(--iwiki-primary);
+  outline-offset: 3px;
+}
+.archive-canvas {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  align-items: start;
+  min-height: calc(100dvh - var(--iwiki-header-h) - 40px);
+}
+.archive-sidebar {
+  position: sticky;
+  top: calc(var(--iwiki-header-h) + 40px);
+  height: calc(100dvh - var(--iwiki-header-h) - 40px);
+  overflow: auto;
+  border-right: 1px solid var(--iwiki-border-subtle);
+  background: #fafbfd;
+}
+.archive-competitions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 27px 17px;
+}
+.archive-nav-label {
+  display: block;
+  margin: 0 10px 14px;
+  color: var(--iwiki-fg-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.hackathon-archive .archive-competition {
+  display: block;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: var(--iwiki-radius);
+  padding: 10px 12px;
+  background: transparent;
+  color: var(--iwiki-fg-secondary);
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.hackathon-archive .archive-competition.active {
+  background: var(--iwiki-primary-soft);
+  color: var(--iwiki-primary);
+  font-weight: 600;
+}
+.archive-competition:hover {
+  background: var(--iwiki-muted-hover);
+}
+.archive-tools {
+  display: flex;
+  justify-content: flex-end;
+  padding: 16px 32px 0;
+}
+.hackathon-archive .archive-share {
+  min-height: 30px;
+  padding: 5px 10px;
+  color: var(--iwiki-fg-secondary);
+  font-size: 12px;
+}
+.archive-content {
+  min-width: 0;
+}
+.hackathon-archive .hackathon-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 16px 32px 56px;
+}
+.hackathon-archive h1 {
+  font-size: 32px;
+  font-weight: 780;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+}
+.archive-title-sub {
+  display: block;
+  margin-top: 8px;
+  font-size: 18px;
+  letter-spacing: -1px;
+  line-height: 1.5;
+}
+.archive-document-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 20px;
+  color: #52657f;
+  font-size: 13px;
+}
+.archive-award {
+  border-radius: 4px;
+  padding: 3px 10px;
+  background: #faf5e8;
+  color: #a17b2b;
+}
+.hackathon-archive .hackathon-project__heading {
+  margin: 0;
+}
+.archive-team {
+  margin: 25px 0 20px;
+  color: #283a52;
+  font-size: 20px;
+  font-weight: 650;
+}
+.archive-team > span {
+  margin-left: 10px;
+  color: #526178;
+  font-size: 14px;
+  font-weight: 500;
+}
+.hackathon-archive .hackathon-tag {
+  border-radius: 3px;
+  padding: 4px 12px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.archive-authors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 17px;
+  margin-top: 23px;
+  border-bottom: 1px solid var(--iwiki-border);
+  padding-bottom: 22px;
+  color: #4b5a6f;
+  font-size: 15px;
+}
+.archive-authors strong {
+  margin-left: 12px;
+  color: #293c55;
+  font-weight: 600;
+}
+.archive-section {
+  border-bottom: 1px solid var(--iwiki-border);
+  padding: 34px 0;
+}
+.hackathon-archive :is(.archive-section, #gallery-intro, #gallery-works) {
+  scroll-margin-top: calc(var(--iwiki-header-h) + 56px);
+}
+.archive-section-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.archive-section-heading > span {
+  color: #607797;
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+.archive-section-heading h2 {
+  margin: 0;
+  color: var(--iwiki-fg);
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 1.5;
+  letter-spacing: -0.7px;
+  overflow-wrap: anywhere;
+}
+.archive-section > p {
+  margin: 14px 0;
+  color: #34445a;
+  font-size: 16px;
+  line-height: 1.95;
+  font-weight: 500;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.archive-section > .archive-intro {
+  color: #26374d;
+  font-size: 16px;
+  font-weight: 600;
+}
+.archive-project-visual {
+  max-width: 620px;
+  margin: 0 auto;
+  border: 1px solid #e7ecf4;
+  border-radius: 7px;
+  overflow: hidden;
+}
+.archive-technologies {
+  margin-top: 12px;
+}
+.archive-technologies > span {
+  display: block;
+  margin-bottom: 10px;
+  color: #607797;
+  font-size: 12px;
+}
+.archive-technologies .hackathon-tag {
+  background: #f3f5f8;
+  color: #52657f;
+  font-size: 12px;
+  font-weight: 500;
+}
+.archive-figure {
+  margin: 20px 0;
+  border: 1px solid var(--iwiki-border);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.archive-figure figcaption {
+  padding: 10px 16px;
+  color: #52657f;
+  font-size: 13px;
+  text-align: center;
+}
+.archive-document-card {
+  display: flex;
+  gap: 19px;
+  border: 1px solid var(--iwiki-border);
+  border-radius: 8px;
+  padding: 23px;
+}
+.archive-file-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 43px;
+  height: 53px;
+  border: 1px solid #dce6ff;
+  border-radius: 5px;
+  background: #edf2ff;
+  color: #5d7fc4;
+  font-size: 10px;
+  font-weight: 650;
+}
+.archive-document-card > div {
+  min-width: 0;
+}
+.archive-document-card h3 {
+  margin: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.archive-document-card p {
+  margin: 5px 0 13px;
+  color: #40536d;
+  font-size: 14px;
+}
+.hackathon-archive .archive-text-link {
+  color: var(--iwiki-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+.archive-resources {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+.archive-resource {
+  min-width: 0;
+  border: 1px solid var(--iwiki-border);
+  border-radius: 8px;
+  padding: 21px;
+  transition:
+    border-color 0.2s,
+    transform 0.2s;
+}
+.archive-resource:hover {
+  border-color: #a5bbea;
+  transform: translateY(-2px);
+}
+.archive-resource__kicker {
+  display: flex;
+  justify-content: space-between;
+  color: #5b7398;
+  font-size: 11px;
+  letter-spacing: 1.3px;
+}
+.archive-resource__kicker b {
+  font-size: 16px;
+  color: #7c98cd;
+}
+.archive-resource h3 {
+  margin: 14px 0 7px;
+  font-size: 21px;
+}
+.archive-resource p {
+  margin: 0 0 24px;
+  color: #40536d;
+  font-size: 14px;
+}
+.archive-resource__destination {
+  display: block;
+  margin-top: 22px;
+  border-top: 1px solid var(--iwiki-border);
+  padding-top: 12px;
+  color: #426493;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.archive-toast {
+  position: fixed;
+  bottom: 27px;
+  left: 50%;
+  z-index: 50;
+  max-width: calc(100% - 32px);
+  transform: translateX(-50%);
+  border-radius: 7px;
+  padding: 10px 20px;
+  background: #263b59;
+  color: #fff;
+  font-size: 13px;
+}
+.hackathon-archive .hackathon-heading {
+  padding: 0;
+}
+.hackathon-archive .hackathon-heading__line {
+  align-items: flex-start;
+}
+.hackathon-archive .hackathon-eyebrow {
+  margin-bottom: 20px;
+  color: #52657f;
+  font-size: 13px;
+  letter-spacing: 0;
+}
+.hackathon-archive .hackathon-lead {
+  margin-top: 12px;
+  font-size: 14px;
+}
+.hackathon-archive .hackathon-heading__rule {
+  margin-top: 30px;
+}
+.hackathon-archive .hackathon-heading__rule span {
+  display: none;
+}
+.hackathon-archive .hackathon-count {
+  margin-top: 5px;
+  white-space: nowrap;
+}
+.hackathon-archive [data-manage-link] {
+  margin-top: 20px;
+}
+.hackathon-archive .hackathon-filters {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.hackathon-archive .hackathon-filter-group {
+  flex: 1 1 400px;
+}
+.hackathon-archive .hackathon-search {
+  flex: 1 1 210px;
+}
+.hackathon-archive .hackathon-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+.hackathon-archive .hackathon-card {
+  border-radius: 8px;
+}
+.hackathon-archive .hackathon-card h2 {
+  font-size: 21px;
+}
+.hackathon-archive .hackathon-card__body > p {
+  font-size: 14px;
+}
+.hackathon-archive .hackathon-card__category {
+  font-size: 12px;
+}
+.hackathon-archive .hackathon-card__footer {
+  font-size: 12px;
+}
+.hackathon-archive .hackathon-card__footer small {
+  font-size: 11px;
+}
+
+@media (max-width: 900px) {
+  .archive-canvas {
+    display: block;
+  }
+  .archive-sidebar {
+    z-index: 20;
+    height: auto;
+    padding: 0 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--iwiki-border-subtle);
+  }
+  .archive-competitions {
+    flex-direction: row;
+    align-items: center;
+    overflow: auto;
+    gap: 8px;
+    padding: 10px 0;
+  }
+  .archive-nav-label {
+    flex: none;
+    margin: 0 6px 0 0;
+  }
+  .hackathon-archive .archive-competition {
+    flex: none;
+    width: auto;
+    max-width: 250px;
+    padding: 6px 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hackathon-archive .hackathon-page {
+    padding: 16px 24px 40px;
+  }
+  .archive-tools {
+    padding-inline: 24px;
+  }
+  .hackathon-archive :is(.archive-section, #gallery-intro, #gallery-works) {
+    scroll-margin-top: calc(var(--iwiki-header-h) + 116px);
+  }
+}
+@media (max-width: 640px) {
+  .hackathon-archive .hackathon-page {
+    padding: 16px 16px 32px;
+  }
+  .archive-tools {
+    padding: 12px 16px 0;
+  }
+  .hackathon-archive h1 {
+    font-size: 28px;
+  }
+  .archive-title-sub {
+    font-size: 16px;
+  }
+  .hackathon-archive .hackathon-heading__line {
+    gap: 12px;
+  }
+  .hackathon-archive .hackathon-grid,
+  .archive-resources {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .archive-team {
+    font-size: 18px;
+  }
+  .archive-authors {
+    font-size: 13px;
+  }
+  .archive-section {
+    padding: 24px 0;
+  }
+  .archive-section-heading h2 {
+    font-size: 20px;
+  }
+  .archive-document-card {
+    padding: 16px;
+    gap: 12px;
+  }
+  .archive-document-card h3 {
+    font-size: 16px;
+  }
+  .archive-resource {
+    padding: 16px;
+  }
+  .hackathon-archive .hackathon-filter-group,
+  .hackathon-archive .hackathon-search {
+    flex-basis: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .archive-resource {
+    transition: none;
+  }
+}

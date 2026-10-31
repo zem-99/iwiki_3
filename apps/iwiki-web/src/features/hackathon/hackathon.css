@@ -1,0 +1,465 @@
+.hackathon-page {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 24px 56px;
+  color: var(--iwiki-fg);
+  font-family: var(--iwiki-font);
+}
+.hackathon-page *,
+.hackathon-banner * {
+  box-sizing: border-box;
+}
+.hackathon-page a {
+  text-decoration: none;
+}
+.hackathon-page button,
+.hackathon-page input,
+.hackathon-page select {
+  font: inherit;
+}
+.hackathon-page :is(a, button, input, select):focus-visible {
+  outline: 2px solid var(--iwiki-primary);
+  outline-offset: 4px;
+}
+.hackathon-heading {
+  padding: 12px 0 0;
+}
+.hackathon-eyebrow {
+  margin: 0 0 12px;
+  color: var(--iwiki-primary);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+.hackathon-heading__line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.hackathon-page h1 {
+  margin: 0;
+  font-family: var(--iwiki-font-display);
+  font-size: clamp(27px, 3vw, 38px);
+  line-height: 1.35;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.hackathon-heading__spark {
+  margin-left: 18px;
+  color: #3c93b8;
+  font-size: 31px;
+}
+.hackathon-count {
+  flex: none;
+  border: 1px solid var(--iwiki-border);
+  padding: 6px 10px;
+  border-radius: 4px;
+  color: var(--iwiki-fg-secondary);
+  font-size: 11px;
+}
+.hackathon-lead {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--iwiki-fg-secondary);
+  overflow-wrap: anywhere;
+}
+.hackathon-heading__rule {
+  margin-top: 28px;
+  height: 1px;
+  background: var(--iwiki-border);
+}
+.hackathon-heading__rule span {
+  display: block;
+  width: 52px;
+  height: 3px;
+  background: var(--iwiki-primary);
+  transform: translateY(-1px);
+}
+.hackathon-filters {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 26px;
+}
+.hackathon-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+}
+.hackathon-categories {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.hackathon-categories button {
+  border: 0;
+  border-radius: 4px;
+  padding: 8px 11px;
+  background: transparent;
+  color: var(--iwiki-fg-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.hackathon-categories button[aria-pressed="true"] {
+  background: var(--iwiki-primary-soft);
+  color: var(--iwiki-primary);
+  font-weight: 600;
+}
+.hackathon-search {
+  display: flex;
+  flex: 0 1 250px;
+  min-width: 160px;
+  gap: 7px;
+  align-items: center;
+  border: 1px solid var(--iwiki-border);
+  background: var(--iwiki-card);
+  border-radius: 5px;
+  padding: 7px 10px;
+}
+.hackathon-search > span:first-child {
+  color: var(--iwiki-fg-secondary);
+  font-size: 20px;
+  line-height: 1;
+}
+.hackathon-search input {
+  min-width: 0;
+  width: 100%;
+  padding: 1px 0;
+  border: 0;
+  outline-offset: 5px;
+  background: transparent;
+  color: var(--iwiki-fg);
+  font-size: 12px;
+}
+.hackathon-results {
+  margin: 20px 0 12px;
+  color: var(--iwiki-fg-secondary);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.hackathon-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
+}
+.hackathon-card {
+  min-width: 0;
+  overflow: hidden;
+  background: var(--iwiki-card);
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: var(--iwiki-radius);
+  transition:
+    box-shadow 0.18s ease,
+    border-color 0.18s ease;
+}
+.hackathon-card:hover {
+  border-color: var(--iwiki-primary-border);
+  box-shadow: 0 6px 20px #28549f10;
+}
+.hackathon-card > a {
+  display: block;
+  height: 100%;
+  color: inherit;
+}
+.hackathon-card__cover {
+  position: relative;
+}
+.hackathon-award {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  background: var(--iwiki-card);
+  padding: 5px 8px;
+  border-radius: 3px;
+  color: var(--iwiki-primary);
+  font-size: 10px;
+}
+.hackathon-card__body {
+  padding: 18px;
+}
+.hackathon-card__category {
+  color: var(--iwiki-primary);
+  font-size: 10px;
+}
+.hackathon-card h2 {
+  margin: 6px 0;
+  font-size: 18px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.hackathon-card__body > p {
+  min-height: 42px;
+  margin: 0;
+  color: var(--iwiki-fg-secondary);
+  font-size: 12px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.hackathon-card__footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: center;
+  border-top: 1px solid var(--iwiki-border-subtle);
+  margin-top: 18px;
+  padding-top: 13px;
+  font-size: 11px;
+  line-height: 1.8;
+  color: var(--iwiki-fg-secondary);
+  overflow-wrap: anywhere;
+}
+.hackathon-card__footer small {
+  font-size: 10px;
+  color: var(--iwiki-muted-fg);
+}
+.hackathon-card__arrow {
+  flex: none;
+  color: var(--iwiki-primary);
+  font-size: 22px;
+}
+.hackathon-empty {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  text-align: center;
+  padding: 66px 20px;
+}
+.hackathon-empty--collection {
+  margin-top: 28px;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 8px;
+  background: var(--iwiki-card);
+}
+.hackathon-empty__symbol {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 22px;
+  border-radius: 16px;
+  background: var(--iwiki-primary-soft);
+  color: #3c93b8;
+  font-size: 42px;
+}
+.hackathon-empty h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.hackathon-empty > p:not(.hackathon-eyebrow) {
+  margin: 12px 0 24px;
+  max-width: 450px;
+  font-size: 13px;
+  line-height: 1.9;
+  color: var(--iwiki-fg-secondary);
+}
+.hackathon-button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  min-height: 36px;
+  border: 1px solid var(--iwiki-border);
+  border-radius: 5px;
+  background: var(--iwiki-card);
+  padding: 9px 14px;
+  color: var(--iwiki-fg);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.hackathon-button:hover {
+  border-color: var(--iwiki-primary);
+  color: var(--iwiki-primary);
+}
+.hackathon-button--primary {
+  border-color: var(--iwiki-primary);
+  background: var(--iwiki-primary);
+  color: var(--iwiki-primary-fg);
+}
+.hackathon-button--primary:hover {
+  border-color: var(--iwiki-primary-hover);
+  background: var(--iwiki-primary-hover);
+  color: var(--iwiki-primary-fg);
+}
+.hackathon-back {
+  display: inline-flex;
+  color: var(--iwiki-fg-secondary);
+  font-size: 12px;
+  margin-bottom: 28px;
+}
+.hackathon-project {
+  max-width: 1100px;
+}
+.hackathon-project__heading {
+  margin-bottom: 30px;
+}
+.hackathon-project__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 16px;
+  color: var(--iwiki-fg-secondary);
+  font-size: 12px;
+}
+.hackathon-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+}
+.hackathon-project__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  gap: 36px;
+  align-items: start;
+}
+.hackathon-project__hero {
+  overflow: hidden;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 6px;
+}
+.hackathon-project__hero .hackathon-cover {
+  aspect-ratio: 16 / 9;
+}
+.hackathon-project__section {
+  margin-top: 32px;
+}
+.hackathon-project__section h2 {
+  margin: 0 0 14px;
+  font-size: 20px;
+}
+.hackathon-project__section p {
+  margin: 12px 0;
+  font-size: 14px;
+  line-height: 1.95;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.hackathon-project__section figure {
+  margin: 20px 0;
+}
+.hackathon-project__section figcaption {
+  margin-top: 9px;
+  color: var(--iwiki-fg-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+.hackathon-project__aside {
+  border-top: 2px solid var(--iwiki-primary);
+  padding-top: 20px;
+}
+.hackathon-project__aside h2 {
+  margin: 0 0 18px;
+  font-size: 13px;
+}
+.hackathon-project__aside dl {
+  margin: 0 0 26px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.hackathon-project__aside dt {
+  margin-top: 14px;
+  color: var(--iwiki-muted-fg);
+}
+.hackathon-project__aside dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.hackathon-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.hackathon-tag {
+  display: inline-block;
+  background: var(--iwiki-primary-soft);
+  border-radius: 3px;
+  padding: 4px 7px;
+  color: var(--iwiki-primary);
+  font-size: 11px;
+}
+.hackathon-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (max-width: 900px) {
+  .hackathon-page {
+    padding-inline: 12px;
+  }
+  .hackathon-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .hackathon-filters {
+    align-items: flex-start;
+  }
+  .hackathon-project__layout {
+    grid-template-columns: minmax(0, 1fr) 180px;
+    gap: 24px;
+  }
+}
+@media (max-width: 640px) {
+  .hackathon-page {
+    padding: 12px 16px 28px;
+  }
+  .hackathon-heading__line {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .hackathon-heading__spark {
+    margin-left: 10px;
+    font-size: 24px;
+  }
+  .hackathon-lead {
+    font-size: 13px;
+  }
+  .hackathon-filters {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .hackathon-filter-group {
+    width: 100%;
+    gap: 10px;
+  }
+  .hackathon-search {
+    width: 100%;
+    flex-basis: auto;
+  }
+  .hackathon-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hackathon-project__layout {
+    display: flex;
+    flex-direction: column;
+  }
+  .hackathon-project__main {
+    width: 100%;
+    min-width: 0;
+  }
+  .hackathon-project__aside {
+    width: 100%;
+  }
+  .hackathon-empty {
+    padding: 45px 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hackathon-card {
+    transition: none;
+  }
+}
