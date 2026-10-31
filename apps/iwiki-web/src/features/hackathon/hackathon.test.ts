@@ -255,6 +255,19 @@ test("archive only has an event sidebar and the posters link to their details", 
   }
 });
 
+test("detail sidebar keeps listing every competition", async () => {
+  const detail = await mount("Project", "/hackathon/campus-map");
+  try {
+    const nav = detail.host.querySelector('nav[aria-label="赛事"]')!;
+    const items = [
+      ...nav.querySelectorAll("a, button"),
+    ].map((item) => item.textContent!.trim());
+    assert.deepEqual(items, ["全部赛事", "2026 秋季", "2025 秋季"]);
+  } finally {
+    detail.stop();
+  }
+});
+
 test("detail exposes only available actions, uses internal router links and updates when slug changes", async () => {
   const page = await mount("Project", "/hackathon/campus-map?q=地图");
   try {
@@ -312,29 +325,27 @@ test("existing gallery and detail deep links scroll after API content loads", as
     scrolled.push(this.id);
   };
   try {
-    for (const [view, path, response, target] of [
-      [
-        "Project",
-        "/hackathon/campus-map#project-document",
-        record,
-        "project-document",
-      ],
-      [
-        "Gallery",
-        "/hackathon#gallery-works",
-        { projects: [record], canManage: false },
-        "gallery-works",
-      ],
+    for (const [view, path, target] of [
+      ["Project", "/hackathon/campus-map#project-document", "project-document"],
+      ["Gallery", "/hackathon#gallery-works", "gallery-works"],
     ] as const) {
       scrolled.length = 0;
-      let resolveData!: (response: Response) => void;
-      globalThis.fetch = () =>
+      const pending = new Map<string, (response: Response) => void>();
+      globalThis.fetch = (input: unknown) =>
         new Promise<Response>((resolve) => {
-          resolveData = resolve;
+          pending.set(String(input), resolve);
         });
       const page = await mount(view, path, null);
       try {
-        resolveData(respond(response));
+        for (const [url, resolve] of pending) {
+          resolve(
+            respond(
+              url.endsWith("/hackathon/projects/campus-map")
+                ? record
+                : { projects: [record], canManage: false },
+            ),
+          );
+        }
         await flush();
         assert.equal(scrolled.at(-1), target);
       } finally {
