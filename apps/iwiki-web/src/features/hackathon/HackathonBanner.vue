@@ -84,9 +84,15 @@ const featured = computed(
   margin-top: 18px;
   overflow: hidden;
   border-radius: var(--iwiki-radius);
-  border: 1px solid #dfe7f7;
-  background: #f8faff;
-  color: #16253b;
+  border: 1px solid #0d1d3a;
+  background:
+    radial-gradient(
+      130% 170% at 100% 0%,
+      rgba(88, 128, 224, 0.5) 0%,
+      rgba(88, 128, 224, 0) 55%
+    ),
+    linear-gradient(118deg, #101f3d 0%, #16294f 45%, #1e3a72 100%);
+  color: #eef3fd;
 }
 .hackathon-banner__intro {
   display: flex;
@@ -101,10 +107,10 @@ const featured = computed(
   align-items: center;
   gap: 7px;
   font-size: 11px;
-  color: #52657f;
+  color: #9fb2d8;
 }
 .hackathon-banner__eyebrow > span {
-  color: #315ed4;
+  color: #9dbcff;
   font-size: 17px;
 }
 .hackathon-banner__intro strong {
@@ -117,7 +123,7 @@ const featured = computed(
 .hackathon-banner__description {
   margin-top: 6px;
   font-size: 12px;
-  color: #52657f;
+  color: #b7c5e3;
 }
 .hackathon-banner__button {
   display: inline-flex;
@@ -126,13 +132,13 @@ const featured = computed(
   margin-top: 13px;
   border-radius: 4px;
   padding: 7px 12px;
-  background: #315ed4;
-  color: #fff;
+  background: #fff;
+  color: #16294f;
   font-size: 12px;
   font-weight: 600;
 }
 .hackathon-banner__intro:hover .hackathon-banner__button {
-  background: #244cb9;
+  background: #dbe7ff;
 }
 .hackathon-banner__featured {
   display: block;
@@ -142,10 +148,11 @@ const featured = computed(
   text-decoration: none;
 }
 .hackathon-banner__window {
-  border: 1px solid #dfe7f7;
+  border: 1px solid rgba(255, 255, 255, 0.38);
   border-radius: 5px;
   overflow: hidden;
-  box-shadow: 0 4px 14px #193d7a08;
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(4, 14, 34, 0.45);
 }
 .hackathon-banner__window-top {
   display: flex;
@@ -164,11 +171,11 @@ const featured = computed(
   margin-top: 7px;
   font-size: 10px;
   align-items: center;
-  color: #52657f;
+  color: #a9bce2;
 }
 .hackathon-banner__caption b {
   font-weight: 500;
-  color: #16253b;
+  color: #f2f6ff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -181,22 +188,22 @@ const featured = computed(
   gap: 14px;
   align-items: center;
   align-self: stretch;
-  border-left: 1px solid #e5ebf5;
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
   padding-left: 20px;
   font-size: 12px;
   line-height: 1.9;
-  color: #52657f;
+  color: #a9bce2;
 }
 .hackathon-banner__placeholder b {
   font-weight: 500;
-  color: #16253b;
+  color: #f2f6ff;
 }
 .hackathon-banner__spark {
   font-size: 57px;
-  color: #315ed4;
+  color: #8fb0ff;
 }
 .hackathon-banner a:focus-visible {
-  outline: 2px solid #82a1f5;
+  outline: 2px solid #cdddff;
   outline-offset: -4px;
 }
 @media (max-width: 900px) {
