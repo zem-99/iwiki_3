@@ -109,23 +109,6 @@ function resetFilters() {
         <template v-else-if="projects.length">
           <form class="hackathon-filters" role="search" @submit.prevent>
             <div class="hackathon-filter-group">
-              <label v-if="editions.length > 1" class="hackathon-edition"
-                ><span class="hackathon-sr-only">筛选届次</span
-                ><select
-                  :value="edition"
-                  @change="
-                    updateFilter(
-                      'edition',
-                      ($event.target as HTMLSelectElement).value,
-                    )
-                  "
-                >
-                  <option value="">全部届次</option>
-                  <option v-for="item in editions" :key="item" :value="item">
-                    {{ item }}
-                  </option>
-                </select></label
-              >
               <div
                 v-if="categories.length > 1"
                 class="hackathon-categories"
