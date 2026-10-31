@@ -155,7 +155,7 @@ async function mount(
   await router.push(path);
   const host = document.createElement("div");
   document.body.append(host);
-  const app = createApp(modules[view], data === null ? {} : { projects: data });
+  const app = createApp(modules[view], data === null || view === "Banner" ? {} : { projects: data });
   app.use(router);
   const pinia = createPinia();
   app.use(pinia);
@@ -172,18 +172,16 @@ async function mount(
   };
 }
 
-test("banner links to gallery and the real featured project without nested links", async () => {
+test("compact banner opens the gallery without a project preview or filler description", async () => {
   const page = await mount("Banner", "/home");
   try {
     assert.equal(
       page.host.querySelector("[data-hackathon-banner]")?.getAttribute("href"),
       "/hackathon",
     );
-    assert.equal(
-      page.host.querySelector("[data-featured-project]")?.getAttribute("href"),
-      "/hackathon/campus-map",
-    );
-    assert.equal(page.host.querySelector("a a"), null);
+    assert.equal(page.host.querySelector("[data-featured-project], img"), null);
+    assert.doesNotMatch(page.host.textContent!, /作品预览|看见同学们的创意|正在加载推荐作品/);
+    assert.equal(page.host.querySelectorAll("a").length, 1);
   } finally {
     page.stop();
   }
@@ -419,18 +417,16 @@ test("runtime gallery loads the API, separates failure from empty and retries wi
     globalThis.fetch = original;
   }
 });
-test("runtime banner uses API recommendations and member gallery hides management", async () => {
+test("runtime member gallery shows projects and hides management", async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async () =>
     respond({ projects: [record], canManage: false });
-  const banner = await mount("Banner", "/home", null);
   const gallery = await mount("Gallery", "/hackathon", null);
   try {
     await flush();
-    assert.match(banner.host.textContent!, /校园地图/);
+    assert.match(gallery.host.textContent!, /校园地图/);
     assert.equal(gallery.host.querySelector("[data-manage-link]"), null);
   } finally {
-    banner.stop();
     gallery.stop();
     globalThis.fetch = original;
   }
@@ -647,34 +643,25 @@ test("manager creates a draft using structured section and screenshot controls",
   }
 });
 
-test("changing organization clears prior recommendations without shared cache", async () => {
+test("banner stays available across organization changes without loading project data", async () => {
   const original = globalThis.fetch;
-  let resolveNext: (value: Response) => void = () => {};
-  let count = 0;
-  globalThis.fetch = async () =>
-    ++count === 1
-      ? respond({ projects: [record], canManage: true })
-      : new Promise<Response>((resolve) => {
-          resolveNext = resolve;
-        });
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests++;
+    return respond({ error: "作品服务暂不可用" }, 503);
+  };
   const page = await mount("Banner", "/home", null);
   try {
     await flush();
-    assert.match(page.host.textContent!, /校园地图/);
     page.auth.user = {
       id: "other-user",
       name: "其他账号",
       organizationId: "other-org",
     };
-    await nextTick();
-    assert.doesNotMatch(page.host.textContent!, /校园地图/);
-    assert.match(page.host.textContent!, /加载/);
-    resolveNext(
-      respond({ projects: [{ ...record, ...projects[1] }], canManage: false }),
-    );
     await flush();
-    assert.match(page.host.textContent!, /阅读助手/);
-    assert.doesNotMatch(page.host.textContent!, /校园地图/);
+    assert.equal(requests, 0);
+    assert.equal(page.host.querySelector("[data-hackathon-banner]")?.getAttribute("href"), "/hackathon");
+    assert.doesNotMatch(page.host.textContent!, /加载|不可用|校园地图|阅读助手/);
   } finally {
     page.stop();
     globalThis.fetch = original;
