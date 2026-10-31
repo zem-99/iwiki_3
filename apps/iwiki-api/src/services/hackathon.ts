@@ -11,6 +11,7 @@ export interface HackathonProject {
   award?: string;
   cover?: string;
   screenshots?: { src: string; caption: string }[];
+  videos?: { title: string; url: string }[];
   demoUrl?: string;
   sourceUrl?: string;
   documentUrl?: string;
@@ -94,6 +95,7 @@ const keys = [
   "award",
   "cover",
   "screenshots",
+  "videos",
   "demoUrl",
   "sourceUrl",
   "documentUrl",
@@ -144,6 +146,11 @@ export function parseHackathonInput(
     project.screenshots = array(body.screenshots, 30, (item) => {
       const shot = object(item, ["src", "caption"]);
       return { src: url(shot.src), caption: text(shot.caption, 500) };
+    });
+  if (body.videos !== undefined)
+    project.videos = array(body.videos, 10, (item) => {
+      const video = object(item, ["title", "url"]);
+      return { title: text(video.title, 200), url: url(video.url) };
     });
   if (Buffer.byteLength(JSON.stringify(project), "utf8") > 256 * 1024)
     return invalid();

@@ -6,6 +6,7 @@ import { api } from "@/services/api";
 import { useHackathonResource } from "./useHackathonResource";
 import HackathonCover from "./HackathonCover.vue";
 import HackathonArchive from "./HackathonArchive.vue";
+import HackathonVideo from "./HackathonVideo.vue";
 const props = defineProps<{ projects?: readonly HackathonProject[] }>();
 const route = useRoute();
 const returnQuery = computed(() =>
@@ -70,6 +71,7 @@ const chapters = computed(() =>
     : [
         ...(cover.value ? [{ id: "project-visual", title: "作品展示" }] : []),
         { id: "project-intro", title: "作品简介" },
+        ...(project.value.videos?.length ? [{ id: "project-videos", title: "演示视频" }] : []),
         ...project.value.sections.map((section, index) => ({
           id: `project-section-${index}`,
           title: section.title,
@@ -169,6 +171,17 @@ function number(id: string) {
               >
             </div>
           </div>
+        </section>
+        <section v-if="project.videos?.length" id="project-videos" class="archive-section">
+          <div class="archive-section-heading">
+            <span>{{ number("project-videos") }}</span><h2>演示视频</h2>
+          </div>
+          <HackathonVideo
+            v-for="(video, index) in project.videos"
+            :key="`${project.slug}-${index}-${video.url}`"
+            :title="video.title"
+            :url="video.url"
+          />
         </section>
         <section
           v-for="(section, index) in project.sections"

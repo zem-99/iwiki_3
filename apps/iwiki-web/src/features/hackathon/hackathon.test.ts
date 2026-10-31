@@ -63,8 +63,9 @@ async function loadViews() {
             namespace: "stub",
           }));
           builder.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
-            contents: "export const setFileBasePath = () => {};",
+            contents: `export const setFileBasePath = () => {}; export {parseVideoReference, videoEmbedIframeHtml} from ${JSON.stringify(resolve("packages/sse-ui/src/markdown/video-embed.ts"))};`,
             loader: "js",
+            resolveDir: resolve("."),
           }));
           builder.onResolve({ filter: /^(vue|vue-router|pinia)$/ }, (args) => ({
             path: import.meta.resolve(args.path),
@@ -302,6 +303,34 @@ test("detail exposes only available actions, uses internal router links and upda
   }
 });
 
+test("detail plays uploaded videos and reuses the marketplace embed without autoplay or stale players", async () => {
+  const data = [{ ...projects[0], videos: [
+    { title: "功能演示", url: "/api/uploads/files/demo.mp4" },
+    { title: "Skill 演示", url: "https://ssemarket.cn/new/video/8?from=iwiki" },
+  ] }, projects[1]];
+  const page = await mount("Project", "/hackathon/campus-map", data);
+  try {
+    const video = page.host.querySelector("video");
+    assert.ok(video, "uploaded demonstrations need an inline player");
+    assert.match(video.getAttribute("src")!, /\/uploads\/files\/demo\.mp4$/);
+    assert.equal(video.hasAttribute("controls"), true);
+    assert.equal(video.hasAttribute("autoplay"), false);
+    assert.equal(video.getAttribute("preload"), "none");
+    const iframe = page.host.querySelector("#project-videos iframe")!;
+    assert.equal(iframe.getAttribute("src"), "https://ssemarket.cn/embed/video/8");
+    assert.match(iframe.getAttribute("allow")!, /fullscreen/);
+    assert.ok(iframe.hasAttribute("sandbox"));
+    video.dispatchEvent(new Event("error"));
+    await nextTick();
+    assert.match(page.host.querySelector("#project-videos")!.textContent!, /无法播放/);
+    assert.ok(page.host.querySelector('#project-videos a[href$="/uploads/files/demo.mp4"]'));
+    await page.router.push("/hackathon/reading");
+    await nextTick();
+    assert.equal(page.host.querySelector("#project-videos"), null);
+    assert.equal(page.host.querySelector("video, iframe"), null);
+  } finally { page.stop(); }
+});
+
 const record = {
   ...projects[0],
   status: "published",
@@ -503,6 +532,12 @@ test("manager edits full record with expectedVersion and resolves conflict by re
     await input(page.host, "status", "archived");
     await input(page.host, "sortOrder", "12");
     await input(page.host, "technologies", "Vue\nTypeScript");
+    const addVideo = page.host.querySelector("[data-add-video]");
+    assert.ok(addVideo, "administrators need to maintain project videos");
+    (addVideo as unknown as HTMLButtonElement).click();
+    await nextTick();
+    await input(page.host, "video-title-0", "功能演示");
+    await input(page.host, "video-url-0", "/api/uploads/files/demo.mp4");
     page.host
       .querySelector("form")!
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -512,6 +547,7 @@ test("manager edits full record with expectedVersion and resolves conflict by re
     assert.equal(saved.sortOrder, 12);
     assert.deepEqual(saved.technologies, ["Vue", "TypeScript"]);
     assert.equal(saved.name, "校园导航");
+    assert.deepEqual(saved.videos, [{ title: "功能演示", url: "/api/uploads/files/demo.mp4" }]);
     assert.deepEqual(saved.sections, [
       { title: "项目介绍", paragraphs: ["帮助同学找到教室。"] },
     ]);

@@ -33,6 +33,7 @@ const version = ref(0);
 const technologies = ref("");
 const sections = ref<{ title: string; text: string }[]>([]);
 const screenshots = ref<{ src: string; caption: string }[]>([]);
+const videos = ref<{ title: string; url: string }[]>([]);
 const saving = ref(false);
 const saveError = ref("");
 const conflict = ref(false);
@@ -94,6 +95,7 @@ function edit(record?: HackathonRecord) {
       text: section.paragraphs.join("\n\n"),
     })) ?? [];
   screenshots.value = record?.screenshots?.map((shot) => ({ ...shot })) ?? [];
+  videos.value = record?.videos?.map((video) => ({ ...video })) ?? [];
   saveError.value = "";
   conflict.value = false;
   notice.value = "";
@@ -133,6 +135,7 @@ async function save() {
       src: shot.src.trim(),
       caption: shot.caption.trim(),
     })),
+    videos: videos.value.map((video) => ({ title: video.title.trim(), url: video.url.trim() })),
     status: current.status,
     sortOrder: Number(current.sortOrder),
     featured: Boolean(current.featured),
@@ -368,6 +371,14 @@ async function save() {
                   :name="draft.name || '封面预览'"
                 />
               </div>
+              <h3>演示视频</h3>
+              <p class="hackathon-manage__hint">支持 MP4、WebM 等视频文件直链或集市视频链接，最多 10 段。在线体验地址请填在上方。</p>
+              <div v-for="(video, index) in videos" :key="index" class="hackathon-manage__group">
+                <label>视频 {{ index + 1 }} 标题<input v-model="video.title" :data-field="`video-title-${index}`" maxlength="200" required /></label>
+                <label>视频链接<input v-model="video.url" :data-field="`video-url-${index}`" maxlength="2048" placeholder="https://… 或 /api/uploads/files/…" required /></label>
+                <button class="hackathon-button" type="button" @click="videos.splice(index, 1)">移除此视频</button>
+              </div>
+              <button class="hackathon-button" type="button" data-add-video :disabled="videos.length >= 10" @click="videos.push({ title: '', url: '' })">＋ 添加演示视频</button>
               <h3>详细介绍</h3>
               <p class="hackathon-manage__hint">
                 按章节填写。正文用空行分段；没有内容的章节请移除。

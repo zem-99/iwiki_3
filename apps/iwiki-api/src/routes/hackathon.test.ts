@@ -267,3 +267,30 @@ test("independent schema initializes idempotently and persists after reopening",
   assert.equal(service.get("other", "alpha"), undefined);
   local.close();
 });
+
+test("project videos persist through member reads and versioned edits with bounded safe fields", async () => {
+  const videos = [
+    { title: "功能演示", url: "/api/uploads/files/demo.mp4" },
+    { title: "Skill 演示", url: "https://ssemarket.cn/video/8" },
+  ];
+  const input = { ...project, slug: "with-videos", status: "published", videos };
+  assert.equal((await request("/projects", member, "POST", input)).status, 403);
+  assert.equal((await request("/projects", admin, "POST", input)).status, 201);
+  assert.deepEqual((await (await request("/projects/with-videos", member)).json() as any).videos, videos);
+  assert.equal((await request("/projects/with-videos", otherAdmin)).status, 404);
+  assert.equal((await request("/projects/with-videos", admin, "PUT", {
+    ...input, videos: [videos[1]], expectedVersion: 1,
+  })).status, 200);
+  assert.deepEqual((await (await request("/projects/with-videos", member)).json() as any).videos, [videos[1]]);
+  for (const invalid of [
+    [{ title: "", url: videos[0].url }],
+    [{ title: "演示", url: "javascript:alert(1)" }],
+    [{ title: "演示", url: "https://user:pass@example.com/a.mp4" }],
+    [{ title: "演示", url: "//evil.example/a.mp4" }],
+    [{ title: "演示", url: "/%2fevil.example/a.mp4" }],
+    [{ ...videos[0], html: "<iframe>" }],
+    Array(11).fill(videos[0]),
+  ]) assert.equal((await request("/projects", admin, "POST", {
+    ...input, slug: "invalid-video", videos: invalid,
+  })).status, 400);
+});

@@ -9,6 +9,7 @@ export interface HackathonProject {
   award?: string;
   cover?: string;
   screenshots?: { src: string; caption: string }[];
+  videos?: { title: string; url: string }[];
   demoUrl?: string;
   sourceUrl?: string;
   documentUrl?: string;
@@ -61,6 +62,11 @@ export function validateProjects(projects: readonly HackathonProject[]): void {
     for (const screenshot of project.screenshots ?? []) {
       if (!safeLink(screenshot.src) || !screenshot.caption.trim())
         throw new Error(`Invalid screenshot: ${project.slug}`);
+    }
+    if ((project.videos?.length ?? 0) > 10) throw new Error(`Too many videos: ${project.slug}`);
+    for (const video of project.videos ?? []) {
+      if (!safeLink(video.url) || !video.title.trim() || video.title.length > 200)
+        throw new Error(`Invalid video: ${project.slug}`);
     }
   }
 }

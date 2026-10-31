@@ -92,3 +92,12 @@ test("catalog validation rejects duplicate slugs, empty names and unsafe links b
   assert.doesNotThrow(() => catalog.validateProjects(projects));
   assert.doesNotThrow(() => catalog.validateProjects([]));
 });
+
+test("video entries reject unsafe destinations, missing captions and oversized collections", () => {
+  assert.ok(catalog);
+  for (const videos of [
+    [{ title: "演示", url: "javascript:alert(1)" }],
+    [{ title: "", url: "https://example.com/demo.mp4" }],
+    Array(11).fill({ title: "演示", url: "https://example.com/demo.mp4" }),
+  ]) assert.throws(() => catalog.validateProjects([{ ...projects[0], videos }]));
+});
