@@ -263,6 +263,10 @@ test("detail sidebar keeps listing every competition", async () => {
       ...nav.querySelectorAll("a, button"),
     ].map((item) => item.textContent!.trim());
     assert.deepEqual(items, ["全部赛事", "2026 秋季", "2025 秋季"]);
+    const active = [
+      ...nav.querySelectorAll(".archive-competition.active"),
+    ].map((item) => item.textContent!.trim());
+    assert.deepEqual(active, ["2026 秋季"]);
   } finally {
     detail.stop();
   }

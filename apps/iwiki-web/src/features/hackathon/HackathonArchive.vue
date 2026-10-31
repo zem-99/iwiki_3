@@ -72,7 +72,8 @@ async function share() {
             <RouterLink
               v-if="selectedName"
               :to="{ name: 'hackathon', query: { edition: item } }"
-              class="archive-competition active"
+              class="archive-competition"
+              :class="{ active: item === edition }"
               >{{ item }}</RouterLink
             >
             <button
