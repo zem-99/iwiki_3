@@ -108,44 +108,51 @@ function resetFilters() {
         </div>
         <template v-else-if="projects.length">
           <form class="hackathon-filters" role="search" @submit.prevent>
-            <div class="hackathon-filter-group">
-              <div
-                v-if="categories.length > 1"
-                class="hackathon-categories"
-                aria-label="作品分类"
-              >
+            <div class="gallery-filter-toolbar">
+              <div class="gallery-filter-heading">
+                <span class="gallery-filter-mark" aria-hidden="true"></span>
+                <span>探索作品</span>
+                <span class="gallery-filter-total">{{ projects.length }} 件创意，等你发现</span>
+              </div>
+              <label class="hackathon-search">
+                <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+                <span class="hackathon-sr-only">搜索作品、团队或技术</span>
+                <input
+                  type="search"
+                  :value="q"
+                  placeholder="搜索作品、团队或技术"
+                  @input="updateFilter('q', ($event.target as HTMLInputElement).value)"
+                />
+              </label>
+            </div>
+            <div v-if="categories.length > 1" class="hackathon-filter-group">
+              <span class="gallery-filter-label" id="gallery-category-label">作品分类</span>
+              <div class="hackathon-categories" role="group" aria-labelledby="gallery-category-label">
+                <button type="button" :aria-pressed="!category" @click="updateFilter('category', '')">
+                  全部作品<span class="gallery-category-count">{{ projects.length }}</span>
+                </button>
                 <button
-                  type="button"
-                  :aria-pressed="!category"
-                  @click="updateFilter('category', '')"
-                >
-                  全部</button
-                ><button
                   v-for="item in categories"
                   :key="item"
                   type="button"
                   :aria-pressed="category === item"
                   @click="updateFilter('category', item)"
                 >
-                  {{ item }}
+                  {{ item.replace(/[-－]/g, ' / ') }}<span class="gallery-category-count">{{ projects.filter(project => project.category === item).length }}</span>
                 </button>
               </div>
             </div>
-            <label class="hackathon-search"
-              ><span aria-hidden="true">⌕</span
-              ><span class="hackathon-sr-only">搜索作品、团队或技术</span
-              ><input
-                type="search"
-                :value="q"
-                placeholder="搜索作品、团队或技术"
-                @input="
-                  updateFilter('q', ($event.target as HTMLInputElement).value)
-                "
-            /></label>
           </form>
-          <p class="hackathon-results" aria-live="polite">
-            {{ filtered.length }} 件作品<span v-if="q"> · 搜索“{{ q }}”</span>
-          </p>
+          <div class="gallery-results-row">
+            <p class="hackathon-results" aria-live="polite" aria-atomic="true">
+              <template v-if="q || category || edition">找到 <strong>{{ filtered.length }}</strong> 件作品</template>
+              <template v-else>全部作品 <strong>{{ filtered.length }}</strong></template>
+              <span v-if="q"> · “{{ q }}”</span>
+            </p>
+            <button v-if="q || category || edition" class="gallery-clear-filters" type="button" @click="resetFilters">
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>清除筛选
+            </button>
+          </div>
           <div v-if="filtered.length" class="hackathon-grid">
             <article
               v-for="project in filtered"
