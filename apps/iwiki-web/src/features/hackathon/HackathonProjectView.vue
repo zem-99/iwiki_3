@@ -9,13 +9,14 @@ import HackathonArchive from "./HackathonArchive.vue";
 import HackathonVideo from "./HackathonVideo.vue";
 const props = defineProps<{ projects?: readonly HackathonProject[] }>();
 const route = useRoute();
-const returnQuery = computed(() =>
-  Object.fromEntries(
-    ["q", "edition", "category", "view"].flatMap((key) =>
+const returnQuery = computed(() => {
+  const query = Object.fromEntries(
+    ["q", "edition", "category", "view"].flatMap(key =>
       typeof route.query[key] === "string" ? [[key, route.query[key]]] : [],
     ),
-  ),
-);
+  );
+  return Object.keys(query).length ? query : { view: "works" };
+});
 const { data, loading, error, status, reload } = useHackathonResource(
   () =>
     props.projects !== undefined
@@ -23,21 +24,6 @@ const { data, loading, error, status, reload } = useHackathonResource(
       : api.getHackathonProject(String(route.params.slug)),
   () => [route.params.slug, props.projects],
 );
-/** 赛事列表与展厅同源：详情页侧边栏需要全部届次，而不是当前作品的一个。 */
-const catalog = useHackathonResource(
-  () =>
-    props.projects !== undefined
-      ? Promise.resolve(undefined)
-      : api.listHackathonProjects(),
-  () => props.projects,
-);
-const editions = computed(() => [
-  ...new Set(
-    (props.projects ?? catalog.data.value?.projects ?? []).map(
-      (project) => project.edition,
-    ),
-  ),
-]);
 const project = computed(() =>
   props.projects !== undefined
     ? props.projects.find((item) => item.slug === route.params.slug)
@@ -96,13 +82,10 @@ function number(id: string) {
 
 <template>
   <HackathonArchive
-    :editions="editions"
-    :edition="project?.edition"
-    :selected-name="project?.name || '作品档案'"
     :chapters="chapters"
-    :gallery-query="returnQuery"
   >
     <div class="hackathon-page hackathon-project">
+      <RouterLink class="gallery-back gallery-detail-back" :to="{ name: 'hackathon', query: returnQuery }">← 返回作品列表</RouterLink>
       <div
         v-if="loading && projects === undefined"
         class="hackathon-empty"

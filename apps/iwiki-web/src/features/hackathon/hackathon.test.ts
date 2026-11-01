@@ -230,11 +230,12 @@ test("empty gallery explains collection state and never shows fixture projects",
   }
 });
 
-test("archive only has an event sidebar and the posters link to their details", async () => {
+test("gallery removes the event sidebar while posters still link to details", async () => {
   const page = await mount("Gallery", "/hackathon?view=works");
   try {
-    assert.equal(page.host.querySelectorAll("aside").length, 1);
-    assert.ok(page.host.querySelector('nav[aria-label="赛事"]'));
+    assert.equal(page.host.querySelectorAll("aside").length, 0);
+    assert.equal(page.host.querySelector('nav[aria-label="赛事"]'), null);
+    assert.equal(page.host.querySelector(".gallery-back")!.getAttribute("href"), "/hackathon");
     assert.equal(page.host.querySelector('nav[aria-label="章节目录"]'), null);
     assert.equal(page.host.querySelector(".archive-document-nav"), null);
     assert.equal(page.host.querySelector(".archive-topbar"), null);
@@ -254,22 +255,15 @@ test("archive only has an event sidebar and the posters link to their details", 
   }
 });
 
-test("detail sidebar keeps listing every competition", async () => {
-  const detail = await mount("Project", "/hackathon/campus-map");
+test("detail removes event navigation and preserves a return to the collection", async () => {
+  const detail = await mount("Project", "/hackathon/campus-map?edition=2026%20秋季");
   try {
-    const nav = detail.host.querySelector('nav[aria-label="赛事"]')!;
-    const items = [
-      ...nav.querySelectorAll("a, button"),
-    ].map((item) => item.textContent!.trim());
-    assert.deepEqual(items, ["全部赛事", "2026 秋季", "2025 秋季"]);
-    assert.equal(nav.querySelector("a")!.getAttribute("href"), "/hackathon");
-    const active = [
-      ...nav.querySelectorAll(".archive-competition.active"),
-    ].map((item) => item.textContent!.trim());
-    assert.deepEqual(active, ["2026 秋季"]);
-  } finally {
-    detail.stop();
-  }
+    assert.equal(detail.host.querySelector('nav[aria-label="赛事"]'), null);
+    assert.equal(detail.host.querySelector("aside"), null);
+    const back = new URL(detail.host.querySelector(".gallery-detail-back")!.getAttribute("href")!, "https://example.test");
+    assert.equal(back.pathname, "/hackathon");
+    assert.equal(back.searchParams.get("edition"), "2026 秋季");
+  } finally { detail.stop(); }
 });
 
 test("detail exposes only available actions, uses internal router links and updates when slug changes", async () => {
@@ -674,7 +668,10 @@ test("all competitions opens the honor hall and each exhibit enters its own coll
   const page = await mount("Gallery", "/hackathon");
   try {
     assert.ok(page.host.querySelector("[data-competition-hall]"));
-    assert.match(page.host.querySelector("h1")!.textContent!, /软件工程学院赛事优秀作品展/);
+    assert.equal(page.host.querySelector("h1")!.textContent, "优秀赛事作品展");
+    assert.ok(page.host.querySelector('.exhibition-header img[alt="中山大学软件工程学院"]'));
+    assert.equal(page.host.querySelector("aside"), null);
+    assert.doesNotMatch(page.host.textContent!, /赛事荣誉陈列|让每一次探索|以创意为起点|记录探索/);
     assert.equal(page.host.querySelectorAll("[data-competition-exhibit]").length, 2);
     assert.equal(page.host.querySelectorAll("[data-project-card]").length, 0);
     const link = page.host.querySelector(".honor-visit")!;
@@ -685,9 +682,8 @@ test("all competitions opens the honor hall and each exhibit enters its own coll
     assert.equal(page.host.querySelector("[data-competition-hall]"), null);
     assert.equal(page.host.querySelectorAll("[data-project-card]").length, 1);
     assert.match(page.host.textContent!, /校园地图/);
-    const all = page.host.querySelector(".archive-competition") as unknown as HTMLButtonElement;
-    all.click();
-    await new Promise(r => setTimeout(r, 20));
+    const all = page.host.querySelector(".gallery-back")!;
+    await page.router.push(all.getAttribute("href")!);
     await nextTick();
     assert.equal(page.router.currentRoute.value.query.edition, undefined);
     assert.ok(page.host.querySelector("[data-competition-hall]"));
