@@ -3,8 +3,10 @@ import { nextTick, onScopeDispose, ref, watch } from "vue";
 import { RouterLink, useRoute, type LocationQueryRaw } from "vue-router";
 import "./hackathon.css";
 import "./archive.css";
+import { competitionTitle } from "./competitions";
 const props = withDefaults(
   defineProps<{
+    honorMode?: boolean;
     edition?: string;
     editions: readonly string[];
     selectedName?: string;
@@ -47,14 +49,14 @@ async function share() {
 </script>
 
 <template>
-  <div ref="archive" class="hackathon-archive">
+  <div ref="archive" class="hackathon-archive" :class="{ 'hackathon-archive--honor': honorMode }">
     <div class="archive-canvas">
       <aside class="archive-sidebar" aria-label="作品展导航">
         <nav class="archive-competitions" aria-label="赛事">
           <span class="archive-nav-label">赛事</span>
           <RouterLink
             v-if="selectedName"
-            :to="{ name: 'hackathon', query: galleryQuery }"
+            :to="{ name: 'hackathon' }"
             class="archive-competition"
             >全部赛事</RouterLink
           >
@@ -74,7 +76,7 @@ async function share() {
               :to="{ name: 'hackathon', query: { edition: item } }"
               class="archive-competition"
               :class="{ active: item === edition }"
-              >{{ item }}</RouterLink
+              >{{ competitionTitle(item) }}</RouterLink
             >
             <button
               v-else
@@ -84,7 +86,7 @@ async function share() {
               :aria-pressed="item === edition"
               @click="emit('select-edition', item)"
             >
-              {{ item }}
+              {{ competitionTitle(item) }}
             </button>
           </template>
         </nav>
