@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { appPath } from "@/utils/app-path";
+defineProps<{ compact?: boolean }>();
 </script>
 
 <template>
-  <header class="exhibition-header">
+  <header class="exhibition-header" :class="{ 'exhibition-header--compact': compact }">
     <div class="exhibition-header__logo-wrap">
       <img class="exhibition-header__logo" :src="appPath('/hackathon-assets/sse-college-logo.png')" alt="中山大学软件工程学院" width="3508" height="731" />
     </div>
@@ -51,9 +52,14 @@ import { appPath } from "@/utils/app-path";
   letter-spacing: .04em;
   white-space: nowrap;
 }
+.exhibition-header--compact { min-height: 56px; }
+.exhibition-header--compact .exhibition-header__logo-wrap { width: 160px; }
+.exhibition-header--compact .exhibition-header__title { font-size: 20px; }
 @media (max-width: 640px) {
   .exhibition-header { min-height: 64px; gap: 8px; }
   .exhibition-header__logo-wrap { width: 108px; }
   .exhibition-header .exhibition-header__title { font-size: 16px; letter-spacing: 0; }
+  .exhibition-header--compact { min-height: 48px; }
+  .exhibition-header--compact .exhibition-header__logo-wrap { width: 100px; }
 }
 </style>
