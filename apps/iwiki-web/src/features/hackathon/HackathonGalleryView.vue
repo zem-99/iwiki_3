@@ -8,6 +8,7 @@ import HackathonArchive from "./HackathonArchive.vue";
 import HackathonCover from "./HackathonCover.vue";
 import CompetitionHall from "./CompetitionHall.vue";
 import { competitionTitle } from "./competitions";
+import ExhibitionHeader from "./ExhibitionHeader.vue";
 import "./hackathon.css";
 const props = defineProps<{ projects?: readonly HackathonProject[] }>();
 const { data, loading, error, reload } = useHackathonResource(
@@ -49,9 +50,6 @@ const filtered = computed(() =>
   }),
 );
 const showHall = computed(() => !edition.value && !q.value && !category.value && route.query.view !== "works");
-function selectEdition(value: string) {
-  void router.replace({ query: value ? { edition: value } : {} });
-}
 function updateFilter(key: string, value: string) {
   void router.replace({ query: { ...route.query, ...(!edition.value ? { view: "works" } : {}), [key]: value || undefined } });
 }
@@ -62,35 +60,19 @@ function resetFilters() {
 
 <template>
   <HackathonArchive
-    :honor-mode="showHall && projects.length > 0"
-    :editions="editions"
-    :edition="edition"
     :chapters="[
       { id: 'gallery-intro', title: '展厅简介' },
       { id: 'gallery-works', title: '收录作品' },
     ]"
-    @select-edition="selectEdition"
   >
     <div class="hackathon-page hackathon-gallery" :class="{ 'hackathon-gallery--hall': showHall && projects.length > 0 }">
-      <header v-if="!showHall" id="gallery-intro" class="hackathon-heading">
-        <p class="hackathon-eyebrow">{{ edition ? competitionTitle(edition) : "全部优秀作品" }}</p>
-        <div class="hackathon-heading__line">
-          <h1>
-            软件工程学院赛事优秀作品展<span class="archive-title-sub"
-              >从灵感，到可以体验的作品</span
-            >
-          </h1>
-          <span v-if="projects.length" class="hackathon-count"
-            >{{ projects.length }} 件收录作品</span
-          >
+      <div v-if="!showHall" id="gallery-intro">
+        <ExhibitionHeader />
+        <div class="gallery-collection-heading">
+          <RouterLink class="gallery-back" :to="{ name: 'hackathon' }">← 全部赛事</RouterLink>
+          <span>{{ edition ? competitionTitle(edition) : "全部作品" }}</span>
         </div>
-        <p class="hackathon-lead">
-          探索优秀作品，体验同学们的创意，留下从想法到实现的经验。
-        </p>
-        <div class="hackathon-heading__rule" aria-hidden="true">
-          <span></span>
-        </div>
-      </header>
+      </div>
       <RouterLink
         v-if="data?.canManage"
         class="hackathon-button"
