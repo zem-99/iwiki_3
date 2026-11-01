@@ -11,7 +11,7 @@ const props = defineProps<{ projects?: readonly HackathonProject[] }>();
 const route = useRoute();
 const returnQuery = computed(() =>
   Object.fromEntries(
-    ["q", "edition", "category"].flatMap((key) =>
+    ["q", "edition", "category", "view"].flatMap((key) =>
       typeof route.query[key] === "string" ? [[key, route.query[key]]] : [],
     ),
   ),

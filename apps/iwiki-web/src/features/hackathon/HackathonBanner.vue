@@ -3,19 +3,19 @@ import { RouterLink } from "vue-router";
 </script>
 
 <template>
-  <section class="hackathon-banner" aria-label="黑客松优秀作品">
+  <section class="hackathon-banner" aria-label="软件工程学院赛事优秀作品展">
     <RouterLink
       :to="{ name: 'hackathon' }"
       class="hackathon-banner__link"
-      aria-label="浏览黑客松优秀作品"
+      aria-label="浏览软件工程学院赛事优秀作品展"
       data-hackathon-banner
     >
       <span class="hackathon-banner__title">
-        <span class="hackathon-banner__eyebrow">黑客松 · 优秀作品展</span>
-        <strong>从灵感，到作品</strong>
+        <span class="hackathon-banner__eyebrow">软件工程学院</span>
+        <strong>赛事优秀作品展</strong>
       </span>
       <span class="hackathon-banner__button" aria-hidden="true">
-        <span>浏览作品</span><span class="hackathon-banner__arrow">↗</span>
+        <span>进入展厅</span><span class="hackathon-banner__arrow">↗</span>
       </span>
     </RouterLink>
   </section>
