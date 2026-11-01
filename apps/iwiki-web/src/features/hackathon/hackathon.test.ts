@@ -213,7 +213,8 @@ test("gallery searches, persists filters in URL and restores them on returning f
     reset.click();
     await new Promise((r) => setTimeout(r, 20));
     await nextTick();
-    assert.equal(page.host.querySelectorAll("[data-project-card]").length, 2);
+    assert.equal(page.router.currentRoute.value.query.edition, "2026 秋季");
+    assert.equal(page.host.querySelectorAll("[data-project-card]").length, 1);
   } finally {
     page.stop();
   }
@@ -716,5 +717,32 @@ test("the two curated exhibits use confirmed names and link to their correspondi
     assert.equal(exhibits[0].querySelector("time")!.textContent, '2026 年');
     assert.equal(exhibits[0].querySelector(".honor-frame img"), null);
     assert.equal(new URL(exhibits[0].querySelector(".honor-visit")!.getAttribute("href")!, 'https://example.test').searchParams.get('edition'), data[0].edition);
+  } finally { page.stop(); }
+});
+
+
+test("category navigation counts only the current competition and clearing filters preserves it", async () => {
+  const data = [projects[0], projects[1], {
+    ...projects[1], slug: "campus-ai", name: "校园AI", edition: "2026 秋季",
+  }];
+  const page = await mount("Gallery", "/hackathon?edition=2026%20秋季", data);
+  try {
+    assert.equal(page.host.querySelector(".gallery-inline-results")!.textContent!.trim(), "2 件作品");
+    const buttons = [...page.host.querySelectorAll(".hackathon-categories button")];
+    assert.equal(buttons[0].querySelector(".gallery-category-count")!.textContent, "2");
+    const ai = buttons.find(button => button.textContent!.includes("AI 应用"))!;
+    assert.equal(ai.querySelector(".gallery-category-count")!.textContent, "1");
+    assert.equal(page.host.querySelector(".gallery-clear-filters"), null);
+    assert.doesNotMatch(page.host.textContent!, /探索作品|件创意，等你发现/);
+    assert.ok(page.host.querySelector('nav[aria-label="赛事作品导航"]'));
+    await page.router.push("/hackathon?edition=2026%20秋季&q=校园AI&category=AI%20应用");
+    await nextTick();
+    assert.equal(page.host.querySelectorAll("[data-project-card]").length, 1);
+    (page.host.querySelector(".gallery-clear-filters") as unknown as HTMLButtonElement).click();
+    await new Promise(r => setTimeout(r, 20)); await nextTick();
+    assert.equal(page.router.currentRoute.value.query.edition, "2026 秋季");
+    assert.equal(page.router.currentRoute.value.query.q, undefined);
+    assert.equal(page.router.currentRoute.value.query.category, undefined);
+    assert.equal(page.host.querySelectorAll("[data-project-card]").length, 2);
   } finally { page.stop(); }
 });
