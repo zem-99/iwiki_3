@@ -31,6 +31,7 @@ import {
   setModelsDisabled,
 } from '../services/platform-settings.js';
 import { decryptFromClient, getSm2PublicKey, isSm2KeyConfigured } from '../services/client-crypto.js';
+import { clearDingTalkCredentials, getDingTalkSettingsForAdmin, setDingTalkCredentials } from '../services/dingtalk/settings.js';
 import {
   getApiConcurrencyStatus,
   setApiMaxConcurrent,
@@ -284,6 +285,23 @@ router.delete('/settings/ai/custom-endpoints/:id', (req, res) => {
     const message = e instanceof Error ? e.message : '删除失败';
     res.status(message.includes('不存在') ? 404 : 400).json({ error: message });
   }
+});
+
+router.get('/settings/dingtalk', (_req, res) => {
+  res.json(getDingTalkSettingsForAdmin());
+});
+
+router.put('/settings/dingtalk', (req, res) => {
+  try {
+    const { clientId, clientSecret } = req.body as { clientId?: string; clientSecret?: string };
+    res.json(setDingTalkCredentials(String(clientId ?? ''), clientSecret?.trim() ? decryptFromClient(clientSecret) : undefined, req.user!.id));
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : '保存失败' });
+  }
+});
+
+router.delete('/settings/dingtalk', (_req, res) => {
+  res.json(clearDingTalkCredentials());
 });
 
 router.get('/settings/rag', (_req, res) => {

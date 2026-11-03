@@ -44,7 +44,24 @@ export type CourseApiMethods = {
   syncCourse(courseId: string): Promise<{ indexSync: 'synced' | 'pending' }>;
   requestCourseFile(resourceId: string, signal: AbortSignal): Promise<CourseFileResponse>;
   requestCourseZip(resourceIds: string[], signal: AbortSignal): Promise<CourseFileResponse>;
+  getUploadOcrStatus(courseId: string, filename: string): Promise<OcrCoverageState>;
 };
+export type OcrCoverageState = 'ok' | 'pending' | 'failed' | 'unavailable' | 'none';
 export type CourseClient = Pick<CourseApiMethods, 'getCourseLibrary' | 'listCourses' | 'getCourse' | 'listTeachers' | 'searchCourseLibrary'>;
-export type ContributionClient = Pick<CourseApiMethods, 'createCourse' | 'createTeacher' | 'precheckResource' | 'registerResource' | 'updateCourse' | 'updateResource' | 'reportResource' | 'syncCourse' | 'uploadCourseFile'>;
+export type ContributionClient = Pick<CourseApiMethods, 'createCourse' | 'createTeacher' | 'precheckResource' | 'registerResource' | 'updateCourse' | 'updateResource' | 'reportResource' | 'syncCourse' | 'uploadCourseFile' | 'getUploadOcrStatus'>;
 export type DownloadClient = Pick<CourseApiMethods, 'requestCourseFile' | 'requestCourseZip'>;
+
+export type { CourseIdentity,CourseGrant,CourseApplication,CourseLesson,CourseMessage,CourseProfile,CourseRole,CourseCategory } from '../../../iwiki-api/src/services/course-resources/contracts';
+import type { CourseProfile,CourseIdentity,CourseApplication,CourseLesson } from '../../../iwiki-api/src/services/course-resources/contracts';
+export type CourseProfileClient = {
+  deletePage?(pageId:string):Promise<unknown>;
+  getCourseProfile(libraryId:string):Promise<CourseProfile>;
+  applyCourseRole(libraryId:string,input:Record<string,unknown>):Promise<CourseApplication>;
+  reviewCourseApplication(id:string,input:{status:'approved'|'rejected';expectedVersion:number;reason?:string}):Promise<CourseApplication>;
+  revokeCourseGrant(id:string):Promise<{revoked:boolean}>;
+  switchCourseRole(libraryId:string,input:{target:string;courseId?:string}):Promise<CourseIdentity>;
+  saveMyCourse(courseId:string,saved:boolean):Promise<{saved:boolean}>;
+  readCourseMessages(libraryId:string):Promise<{read:boolean}>;
+  getCourseLessons(courseId:string):Promise<CourseLesson[]>;
+  saveCourseLesson(courseId:string,input:Omit<CourseLesson,'courseId'|'version'>&{expectedVersion:number}):Promise<CourseLesson>;
+};

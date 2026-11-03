@@ -113,10 +113,10 @@ const showMobileTabBar = computed(
 </script>
 
 <template>
-  <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar, 'iwiki-app--course': showModuleShell }">
+  <div class="iwiki-app" :class="{ 'iwiki-app--tabbar': showMobileTabBar, 'iwiki-app--course': showModuleShell, 'iwiki-app--course-library': showBusinessShell }">
     <div class="iwiki-shell">
       <MilitaryNavigation v-if="isMilitary" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
-      <AppRail v-else />
+      <AppRail v-else-if="!showBusinessShell" />
       <WikiTreeSidebar v-if="showSidebar" />
       <div
         v-if="(showSidebar || showModuleShell) && ui.sidebarMobileOpen"
@@ -132,7 +132,7 @@ const showMobileTabBar = computed(
         <main
           class="iwiki-main"
           :class="{
-            'iwiki-main--flush': isGrowthHome,
+            'iwiki-main--flush': isGrowthHome || ['flows', 'flow-section', 'flow-activity', 'flow-series'].includes(String(route.name)),
             'iwiki-main--archive': isHackathonArchive,
             'iwiki-main--home': route.name === 'home',
             'iwiki-main--topic': isKnowledgeTopic,
@@ -277,4 +277,6 @@ const showMobileTabBar = computed(
     padding-bottom: calc(3rem + env(safe-area-inset-bottom, 0px));
   }
 }
+
+.iwiki-app--course-library .iwiki-main__view.topic-canvas{background:#f5f7ff}
 </style>

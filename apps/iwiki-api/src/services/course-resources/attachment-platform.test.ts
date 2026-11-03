@@ -1,3 +1,4 @@
+import {enrollFixtureUsers,grantFixtureTeacher} from './native-test-support.js';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, symlinkSync, unlinkSync, rmSync } from 'node:fs';
@@ -47,6 +48,7 @@ for (const [id, parent] of [['private-root', null], ['private-grade', 'private-r
 db.prepare(`INSERT INTO course_libraries(id,root_space_id,grade_space_ids,enabled,attachment_mode,maintainer_ids) VALUES ('private-lib','private-root','{"大一":"private-grade"}',1,'verified','["admin"]')`).run();
 
 async function fixture() {
+  enrollFixtureUsers(db);grantFixtureTeacher(db,'author','private-lib');grantFixtureTeacher(db,'other','private-lib');
   assert.ok(module, 'The real course attachment platform is implemented');
   now += 61000;
   const attachments = await module.createCourseAttachmentPlatform({ db, host, publicUploadRoot: getUploadDir(), clock: () => now });
@@ -195,8 +197,11 @@ test('50 MiB limit, unsafe names, aborted partial writes and persistent course-o
     const initial=tableCount();
     for(const name of ['../escape.txt','bad.html','%2e%2e%2fescape.txt']) assert.equal((await f.upload('invalid','author',f.course.id,name)).status,400);
     assert.equal((await f.upload('')).status,400);
-    const tooLarge=await f.upload(Buffer.alloc(50*1024*1024+1));
-    assert.equal(tooLarge.status,413);
+    const tooLarge=await new Promise<number|undefined>((resolve,reject)=>{
+      const req=httpRequest(f.base+'/api/course-resources/courses/'+f.course.id+'/uploads',{method:'POST',headers:{Authorization:'Bearer author','Content-Type':'application/octet-stream','X-Filename':'large.txt','Content-Length':String(50*1024*1024+1)}},res=>{res.resume();resolve(res.statusCode);});
+      req.on('error',reject);req.flushHeaders();
+    });
+    assert.equal(tooLarge,413);
     assert.equal(tableCount(),initial);
     const before=readdirSync(f.attachments.privateRoot).sort();
     await new Promise<void>((resolve,reject)=>{
@@ -222,7 +227,7 @@ test('production composition enables the real private adapter and survives a ser
   const reservation=createServer();reservation.listen(0,'127.0.0.1');await new Promise<void>(r=>reservation.once('listening',r));
   const port=(reservation.address() as AddressInfo).port;await new Promise<void>(r=>reservation.close(()=>r()));
   db.prepare("INSERT INTO users(id,name,oauth_id) VALUES ('production-author','Local HTTP test','production-author')").run();
-  pinTestSessionsForAllUsers();
+  pinTestSessionsForAllUsers();enrollFixtureUsers(db);grantFixtureTeacher(db,'production-author','private-lib');
   const base=`http://127.0.0.1:${port}`;
   async function start(extra:Record<string,string> = {}) {
     const environment:Record<string,string>={};
@@ -367,4 +372,26 @@ test('master !72 image resolver can still read shared images but cannot read pri
     await assert.rejects(resolveImageToDataUrl('/api/course-resources/resources/'+resource.id+'/file',{allowRemote:false}),error=>{assert.ok(error instanceof ImageResolveError);assert.equal(error.reason,'remote_disabled');return true;});
     const download=await f.call('/resources/'+resource.id+'/file');assert.equal(download.status,200);assert.equal(hash(Buffer.from(await download.arrayBuffer())),hash(png));
   }finally{await f.close();}
+});
+
+test('parallel identical uploads keep separate actor receipts and resources but one verified physical original',async()=>{
+ const f=await fixture();try{
+  const bytes='Identical synthetic course text '+String(now)+' '+ 'data structures and algorithms. '.repeat(150);
+  const receipts=await Promise.all(['author','other'].map(async actor=>{const r=await f.upload(bytes,actor);assert.equal(r.status,201);return r.json();}));
+  const stored=receipts.map(r=>db.prepare('SELECT filename,storage_filename FROM course_uploads WHERE filename=?').get(r.filename) as any);
+  assert.equal(new Set(stored.map(r=>r.storage_filename??r.filename)).size,1);
+  assert.equal(stored.filter(r=>existsSync(join(f.attachments.privateRoot,r.filename))).length,1);
+  const ids:string[]=[];for(let i=0;i<2;i++){const r=await f.register(receipts[i],['author','other'][i]);assert.equal(r.status,201,await r.clone().text());ids.push((await r.json()).resource.id);}
+  assert.notEqual(ids[0],ids[1]);
+  for(const id of ids){const r=await f.call(`/resources/${id}/file`);assert.equal(r.status,200);assert.equal(await r.text(),bytes);}
+  assert.equal((await f.register(receipts[0],'other')).status,404);
+ }finally{await f.close();}
+});
+test('content similarity above ninety percent requires confirmation independent of different resource metadata',async()=>{
+ const f=await fixture();try{
+  const text='Course unique similarity test '+String(now)+'. '+'Mathematics includes calculus, limits, derivatives and integrals. '.repeat(200);
+  const first=await (await f.upload(text)).json();assert.equal((await f.register(first)).status,201);
+  const next=await (await f.upload(text+' A small correction.')).json();const rejected=await f.register(next);assert.equal(rejected.status,409);assert.equal((await rejected.json()).error.code,'DUPLICATE_REVIEW_REQUIRED');
+  const accepted=await f.register(next,'author',f.course.id,{overrideDuplicate:true,duplicateNote:'本次补充了课程勘误说明'});assert.equal(accepted.status,201,await accepted.clone().text());
+ }finally{await f.close();}
 });

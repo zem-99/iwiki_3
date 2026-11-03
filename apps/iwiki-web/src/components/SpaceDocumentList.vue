@@ -16,6 +16,9 @@ import { prefetchCourseContext } from '@/composables/course-resources/course-con
 import { invalidateCoursePlaza } from '@/composables/course-resources/course-plaza-cache';
 import { peekCourseLibrary } from '@/composables/course-resources/course-library-cache';
 import CoursePlazaContent from '@/components/course-resources/CoursePlazaContent.vue';
+import CourseProfile from '@/components/course-resources/CourseProfile.vue';
+import {clearCourseContextCache} from '@/composables/course-resources/course-context-cache';
+import {invalidateCourseLibrary} from '@/composables/course-resources/course-library-cache';
 import CourseLibraryContent from '@/components/course-resources/CourseLibraryContent.vue';
 import CourseContributionModal from '@/components/course-resources/CourseContributionModal.vue';
 
@@ -29,12 +32,16 @@ const courseLibraryId = computed(() => registeredLibrary.value?.id ?? '');
  * 有快照时首帧就渲染课程卡，不再闪「正在加载课程资源…」。真实请求照发。
  */
 const courseState = useCourseLibrary(courseLibraryId, api, { seed: peekCourseLibrary(registeredLibrary.value?.id) });
+const homeSavedIds=ref<string[]>([]);let homeGeneration=0;
+watch([courseLibraryId,()=>route.query.view,()=>props.spaceId],async([id])=>{const token=++homeGeneration;homeSavedIds.value=[];if(!id||route.query.view||props.spaceId!==registeredLibrary.value?.rootSpaceId)return;try{const p=await api.getCourseProfile(id);if(token===homeGeneration)homeSavedIds.value=p.savedCourseIds;}catch{}},{immediate:true});
+const isMine=computed(()=>registeredLibrary.value&&props.spaceId===registeredLibrary.value.rootSpaceId&&route.query.view==='mine');
+const uploadInitialCourse=ref(''),uploadCanCreate=ref(false);
 const isPlaza = computed(() => Boolean(registeredLibrary.value && props.spaceId === registeredLibrary.value.rootSpaceId && route.query.view === 'plaza'));
 const plazaState = useCoursePlaza(courseLibraryId, isPlaza, api);
 const activeGrade = computed(() => {
   const library = registeredLibrary.value;
   return library && props.spaceId !== library.rootSpaceId
-    ? (Object.entries(library.gradeSpaceIds).find(([, id]) => id === props.spaceId)?.[0] as Grade | undefined) ?? null : null;
+    ? (Object.entries(library.gradeSpaceIds).find(([, id]) => id === props.spaceId)?.[0] as Grade | undefined) ?? null : (['大一','大二','大三','大四','其他'].includes(String(route.query.grade))?route.query.grade as Grade:null);
 });
 watch([activeGrade, () => courseState.library.value?.id], ([grade, id]) => {
   if (id && grade !== courseState.query.value.grade) void courseState.setGrade(grade);
@@ -44,7 +51,7 @@ const contributionNotice = ref('');
 const contributionLoading = ref(false);
 let contributionGeneration = 0;
 watch(courseLibraryId, () => { contributionGeneration++; contributionOpen.value = false; contributionCourses.value = []; contributionTeachers.value = []; contributionNotice.value = ''; contributionLoading.value = false; });
-async function openContribution() {
+async function openContribution(allowedIds?:string[]) {
   if (!courseLibraryId.value || contributionLoading.value) return;
   const id = courseLibraryId.value, generation = ++contributionGeneration;
   contributionLoading.value = true; contributionNotice.value = '';
@@ -52,14 +59,21 @@ async function openContribution() {
   contributionOpen.value = true;
   try {
     // listCourses 不带 grade 即全量，弹窗自己按年级分组：一次全量 + 一次教师列表即可。
-    const [courses, teachers] = await Promise.all([api.listCourses(id), api.listTeachers(id)]);
+    const [profile, teachers] = await Promise.all([api.getCourseProfile(id), api.listTeachers(id)]);
+    const courses=profile.courses.filter(c=>(profile.identity.role==='teacher'||profile.identity.grants.some(g=>g.courseId===c.id))&&(!Array.isArray(allowedIds)||allowedIds.includes(c.id)));
+    uploadCanCreate.value=profile.identity.role==='teacher';
+    uploadInitialCourse.value=courses.length===1?courses[0].id:'';
     if (generation !== contributionGeneration || id !== courseLibraryId.value) return;
     contributionCourses.value = courses; contributionTeachers.value = teachers;
   } catch { if (generation === contributionGeneration) contributionNotice.value = '上传表单加载失败，请重试。'; }
   finally { if (generation === contributionGeneration) contributionLoading.value = false; }
 }
+function identityChanged(){clearCourseContextCache();invalidateCourseLibrary();invalidateCoursePlaza();window.location.reload();}
+async function openPersonalPage(pageId:string){const {page}=await api.getPage(pageId);void router.push({name:'page',params:{spaceId:page.spaceId,pageId}});}
+function openPersonalResource(r:Resource){void openPersonalPage(r.pageId);}
+function managePersonalCourse(c:Course){const id=registeredLibrary.value?.gradeSpaceIds[c.grade];if(id)void router.push({name:'page',params:{spaceId:id,pageId:c.indexPageId},query:{courseMaintain:'1'}});}
 function courseSearch(q: string) { const library = registeredLibrary.value; if (library) void router.push({ name: 'search', query: { q, mode: 'courses', courseSpaceId: library.rootSpaceId } }); }
-function selectGrade(grade: Grade | null) { const library = registeredLibrary.value; const id = grade ? library?.gradeSpaceIds[grade] : library?.rootSpaceId; if (id) void router.push({ name: 'space', params: { spaceId: id } }); }
+function selectGrade(grade: Grade | null) { const library = registeredLibrary.value; const id = grade ? library?.gradeSpaceIds[grade] : library?.rootSpaceId; if (id) void router.push({ name: 'space', params: { spaceId: id } });else if(grade&&library)void router.push({name:'space',params:{spaceId:library.rootSpaceId},query:{grade}}); }
 /** 悬停课程卡时预取该课程文档页的上下文：点击后页面不再等“正在确认空间内容” */
 function warmCourse(course: Course) {
   const id = registeredLibrary.value?.gradeSpaceIds[course.grade];
@@ -202,14 +216,15 @@ function formatTime(iso: string) {
 
 <template>
   <template v-if="registeredLibrary">
-    <CoursePlazaContent v-if="isPlaza" :resources="plazaState.resources.value" :total="plazaState.total.value" :page="plazaState.page.value" :page-size="plazaState.pageSize"
+    <CourseProfile v-if="isMine" :library-id="registeredLibrary.id" :client="api" @upload="openContribution" @open-course="openCourse" @open-resource="openPersonalResource" @open-page="openPersonalPage" @manage-course="managePersonalCourse" @identity-changed="identityChanged" @catalog-changed="invalidateCourseLibrary();courseState.loadLibrary()"/>
+    <CoursePlazaContent v-else-if="isPlaza" :resources="plazaState.resources.value" :total="plazaState.total.value" :page="plazaState.page.value" :page-size="plazaState.pageSize"
       :loading="plazaState.loading.value" :error="plazaState.error.value" :notice="contributionNotice" :filters="plazaState.filters.value" :grade-space-ids="registeredLibrary.gradeSpaceIds"
-      :can-upload="registeredLibrary.enabled" :uploading="contributionLoading" @upload="openContribution" @filter="plazaState.setFilters" @paginate="plazaState.load" @retry="plazaState.load()" />
-    <CourseLibraryContent v-else :courses="courseState.courses.value" :active-grade="activeGrade" :grade-space-ids="registeredLibrary.gradeSpaceIds"
+      :can-upload="false" :uploading="contributionLoading" @upload="openContribution" @filter="plazaState.setFilters" @paginate="plazaState.load" @retry="plazaState.load()" />
+    <CourseLibraryContent v-else :saved-course-ids="homeSavedIds" :courses="courseState.courses.value" :active-grade="activeGrade" :grade-space-ids="registeredLibrary.gradeSpaceIds"
       :loading="courseState.loading.value" :error="courseState.error.value" :notice="contributionNotice || courseState.downloadNotice.value"
       :can-contribute="false" :query="courseState.query.value.q" :warm-grade="prefetchCourseContext" :warm-course="warmCourse" @select-grade="selectGrade" @open-course="openCourse" @search="courseSearch" @contribute="openContribution" />
     <CourseContributionModal v-model:open="contributionOpen" :client="api" :library="registeredLibrary" :courses="contributionCourses" :teachers="contributionTeachers"
-      :options-loading="contributionLoading"
+      :options-loading="contributionLoading" :initial-course-id="uploadInitialCourse" :allow-catalog-creation="uploadCanCreate"
       @registered="registered" @course-created="courseCreated" @teacher-created="teacherCreated" @open-resource="openContributionResource" />
   </template>
   <div v-else class="doc-list">

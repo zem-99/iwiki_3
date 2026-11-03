@@ -1,3 +1,4 @@
+import {enrollFixtureUsers,grantFixtureAssistant} from './native-test-support.js';
 import test from 'node:test';
 import express from 'express';
 import assert from 'node:assert/strict';
@@ -15,7 +16,7 @@ const { setSpaceQuota } = await import('../space-quota.js');
 const { getLatestPageText } = await import('../collab/revision-loader.js');
 const actor = { userId: 'owner' };
 for (const id of ['owner','other','outsider']) db.prepare('INSERT INTO users(id,name) VALUES (?,?)').run(id,id);
-pinTestSessionsForAllUsers();
+pinTestSessionsForAllUsers();enrollFixtureUsers(db);
 db.prepare("INSERT INTO teams(id,name) VALUES ('team','Team')").run();
 for (const [id,vis,parent] of [['root','public',null],['grade','public','root'],['private','private','root'],['team-space','team','root'],['outside','public',null]]) {
   db.prepare('INSERT INTO spaces(id,team_id,name,visibility,updated_at,owner_id,parent_id) VALUES (?,?,?,?,?,?,?)').run(id,'team',id,vis,'2026-10-03','owner',parent);
@@ -59,6 +60,7 @@ test('module_create_and_generated_index_enforce_quota_revision_and_both_versions
   setSpaceQuota('grade',{},'owner');
   const page = await host.createDocument(actor,input);
   createCourseRecord(db,actor,{id:'course',libraryId:'library',indexPageId:page.pageId,name:'Calculus',normalizedName:'Calculus',grade:'大一',introduction:'',coverUrl:null,teacherIds:[],version:1});
+  grantFixtureAssistant(db,'other','library','course');
   const write = {courseId:'course',actor:{userId:'other'},expectedCourseVersion:1,expectedProjectionVersion:1};
   await assert.rejects(host.writeIndex({...write,expectedCourseVersion:2}),{code:'CONFLICT'});
   db.prepare("UPDATE course_index_sync SET desired_version=2 WHERE course_id='course'").run();
@@ -75,9 +77,11 @@ test('module_create_and_generated_index_enforce_quota_revision_and_both_versions
 test('resource_contributor_title_update_is_atomic_with_metadata_and_revoked_writer',async()=>{
  const index=await host.createDocument(actor,{...input,title:'Titles'});
  createCourseRecord(db,actor,{id:'title-course',libraryId:'library',indexPageId:index.pageId,name:'Titles',normalizedName:'Titles',grade:'大一',introduction:'',coverUrl:null,teacherIds:[],version:1});
+ grantFixtureAssistant(db,'other','library','title-course');
  const resource=await host.createDocument({userId:'other'},{...input,title:'Before',purpose:'resource'});
  db.prepare(`INSERT INTO course_resources(id,course_id,page_id,year,semester,kind,title,original_name,mime,size_bytes,download_name,filename,duplicate_key,contributor_id,created_at)
  VALUES ('title-resource','title-course',?,2026,'秋','其他','Before','sample.txt','text/plain',1,'sample.txt','synthetic','title-key','other','2026-10-03')`).run(resource.pageId);
+ db.prepare("UPDATE course_resources SET contributor_role='assistant' WHERE id='title-resource'").run();
  const title=()=> (db.prepare('SELECT title FROM pages WHERE id=?').get(resource.pageId) as {title:string}).title;
  await host.updateResourceTitle({userId:'other'},'title-resource','Owner title');assert.equal(title(),'Owner title');
  await assert.rejects(host.updateResourceTitle({userId:'outsider'},'title-resource','Rejected'),{code:'FORBIDDEN'});
@@ -105,6 +109,7 @@ test('generated_projection_rechecks_live_resource_visibility_paths_and_index_quo
  VALUES ('filter-resource','filter-course',?,2026,'秋','其他','Authorized resource','sample.txt','text/plain',1,'sample.txt','internal-synthetic','filter-key','owner','2026-10-03')`).run(resource.pageId);
  let capture: {resources: import('./contracts.js').Resource[];paths:Record<string,string>}|undefined;
  const inspectHost=new CourseHostAdapter((_course,_teachers,resources,context)=>{capture={resources,paths:context!.documentPaths};return 'Projection '+resources.map(r=>r.title).join(',');});
+ grantFixtureAssistant(db,'other','library','filter-course');
  const write={courseId:'filter-course',actor:{userId:'other'},expectedCourseVersion:1,expectedProjectionVersion:1};
  await inspectHost.writeIndex(write);
  assert.equal(capture!.resources.length,1);assert.equal('filename' in capture!.resources[0],false);
@@ -141,7 +146,7 @@ test('owner_and_platform_admin_projection_cannot_publish_private_resource_or_tea
   db.prepare("INSERT INTO course_teachers(id,library_id,name,page_id) VALUES ('audience-teacher','library','Teacher',?)").run(teacher.pageId);
   db.prepare("INSERT INTO course_course_teachers(course_id,teacher_id) VALUES ('audience-course','audience-teacher')").run();
   db.prepare("INSERT INTO users(id,name,oauth_id) VALUES ('admin','Admin','synthetic-admin')").run();
-  pinTestSessionsForAllUsers();
+  pinTestSessionsForAllUsers();enrollFixtureUsers(db);
   db.prepare("INSERT INTO platform_admins(oauth_id,added_at) VALUES ('synthetic-admin','2026-10-03')").run();
   const publishingHost=new CourseHostAdapter((course,teachers,resources,context)=>[
    `# ${course.name}`,resources.map(r=>`${r.title} ${r.originalName} ${context?.documentPaths[r.pageId]}`).join('\n'),teachers.map(t=>t.pageId ? context?.documentPaths[t.pageId] : 'Teacher text').join('\n'),
@@ -165,6 +170,7 @@ test('outside_library_public_teacher_links_follow_host_shared_visibility',async(
  db.prepare("INSERT INTO course_course_teachers(course_id,teacher_id) VALUES ('outside-teacher-course','outside-teacher')").run();
  let captured: any;
  const projection=new CourseHostAdapter((_course,teachers,_resources,context)=>{captured={teachers,context};return '# Outside teacher';});
+ grantFixtureAssistant(db,'other','library','outside-teacher-course');
  const write={courseId:'outside-teacher-course',actor:{userId:'other'},expectedCourseVersion:1,expectedProjectionVersion:1};
  await projection.writeIndex(write);
  assert.equal(captured.context.documentPaths['outside-teacher-page'],'/space/outside/page/outside-teacher-page');

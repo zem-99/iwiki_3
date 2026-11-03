@@ -1,3 +1,6 @@
+import { searchTerms,matchesTerms } from './search.js';
+import { CourseAccess } from './access.js';
+import { isPlatformAdmin } from '../platform-admin.js';
 import { GRADES, RESOURCE_KINDS } from './contracts.js';
 import type { PlazaQuery, PlazaResult } from './contracts.js';
 import type Database from 'better-sqlite3';
@@ -200,7 +203,11 @@ export function createCourseQueryService({ db, host }: {
                     throw e;
             }
         }
-        return { course: courseDto(c), teachers, resources: resources.sort(compareResources), indexSync: indexState(db, id), canMaintain: await canMaintain(actor, c.libraryId, scope) };
+        const identity=new CourseAccess(db,isPlatformAdmin).state(actor.userId,c.libraryId);
+        const canUpload=identity.role==='teacher'||identity.role==='assistant'&&identity.grants.some(g=>g.courseId===c.id);
+        const assistantIds=identity.role==='assistant'&&canUpload?new Set((db.prepare("SELECT id FROM course_resources WHERE course_id=? AND contributor_role='assistant' AND status='active'").all(c.id) as {id:string}[]).map(r=>r.id)):new Set<string>();
+        const manageableResourceIds=resources.filter(r=>identity.role==='teacher'||assistantIds.has(r.id)).map(r=>r.id);
+        return { course: {...courseDto(c),teacherNames:teachers.map(t=>t.name),resourceCount:resources.length,updatedAt:resources.map(r=>r.createdAt).sort().at(-1)??null}, teachers, resources: resources.sort(compareResources), indexSync: indexState(db, id), canMaintain: await canMaintain(actor, c.libraryId, scope), canUpload,manageableResourceIds };
     }
     async function listCourses(actor: Actor, id: string, grade?: Grade): Promise<Course[]> {
         const scope = queryScope(actor);
@@ -212,8 +219,8 @@ export function createCourseQueryService({ db, host }: {
         for (const row of rows) {
             try {
                 const c = await authorizedCourse(actor, row.id, scope);
-                if (grade ? c.grade === grade : ['大一', '大二', '大三'].includes(c.grade))
-                    out.push(courseDto(c));
+                if (!grade || c.grade === grade)
+                    out.push((await queryCourse(actor,c.id,scope)).course);
             }
             catch (e) {
                 if (!authorizationFailure(e))
@@ -222,12 +229,11 @@ export function createCourseQueryService({ db, host }: {
         }
         return out;
     }
-    async function searchLibrary(actor: Actor, id: string, q: string, outerScope?: QueryScope): Promise<CourseSearchResult> {
+    async function searchLibrary(actor: Actor, id: string, q: string, outerScope?: QueryScope, includeCourseResources=false): Promise<CourseSearchResult> {
         const scope = scopeOf(actor, outerScope);
         await getLibrary(actor, id, scope);
-        const key = q.normalize('NFKC').trim().toLocaleLowerCase();
+        const terms=searchTerms(q);
         const out: CourseSearchResult = { courses: [], resources: [] };
-        const matches = (s: string) => s.normalize('NFKC').toLocaleLowerCase().includes(key);
         for (const { id: courseId } of db.prepare('SELECT id FROM course_courses WHERE library_id=? ORDER BY normalized_name,id').all(id) as {
             id: string;
         }[]) {
@@ -240,8 +246,9 @@ export function createCourseQueryService({ db, host }: {
                     continue;
                 throw e;
             }
-            const courseMatch = matches(d.course.name) || d.teachers.some(t => matches(t.name));
-            const resources = d.resources.filter(r => courseMatch || matches(r.title) || matches(r.note) || d.teachers.some(t => t.id === r.teacherId && matches(t.name)));
+            const context=[d.course.name,d.course.grade,d.course.category??'',...d.teachers.map(t=>t.name)].join(' ');
+            const courseMatch=matchesTerms(context,terms);
+            const resources=d.resources.filter(r=>(!terms.length||includeCourseResources||!courseMatch)&&matchesTerms(`${context} ${r.title} ${r.note} ${r.kind} ${r.originalName}`,terms));
             if (courseMatch || resources.length)
                 out.courses.push(d.course);
             for (const r of resources)
@@ -256,7 +263,7 @@ export function createCourseQueryService({ db, host }: {
             !Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0)
             moduleFailure('VALIDATION', '资料筛选条件无效');
         // Reuse the per-course and per-page authorization before counting or paginating.
-        const result = await searchLibrary(actor, id, q, queryScope(actor));
+        const result = await searchLibrary(actor, id, q, queryScope(actor),true);
         const courses = new Map(result.courses.map(course => [course.id, course]));
         const resources = result.resources.flatMap(resource => {
             const course = courses.get(resource.courseId);
@@ -283,7 +290,7 @@ export function createCourseQueryService({ db, host }: {
                     continue;
                 throw e;
             }
-            const base = { ...empty, library, kind: 'library' as const, canMaintain: await canMaintain(actor, id, scope) };
+            const base = { ...empty, library, kind: 'library' as const, canMaintain: await canMaintain(actor, id, scope), identity: new CourseAccess(db,isPlatformAdmin).state(actor.userId,id) };
             if (!pageId)
                 return base;
             const row = db.prepare(`SELECT c.id AS courseId,NULL AS resourceId,'course' AS kind FROM course_courses c JOIN pages p ON p.id=c.index_page_id WHERE c.library_id=? AND c.index_page_id=? AND p.space_id=? UNION ALL SELECT c.id,r.id,'resource' FROM course_resources r JOIN course_courses c ON c.id=r.course_id JOIN pages p ON p.id=r.page_id WHERE c.library_id=? AND r.page_id=? AND p.space_id=? AND r.status='active'`).get(id, pageId, spaceId, id, pageId, spaceId) as {

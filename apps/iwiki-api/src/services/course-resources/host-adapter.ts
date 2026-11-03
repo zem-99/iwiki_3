@@ -1,3 +1,4 @@
+import { CourseAccess } from './access.js';
 import { nanoid } from 'nanoid';
 import { db } from '../../db/init.js';
 import { broadcastCatalogChange, broadcastPageMetaChange } from '../../websocket-server-new.js';
@@ -55,7 +56,8 @@ function assertLibrarySync(actor: Actor, id: string, action: 'view'|'contribute'
   // 读查询把访问上下文复用一次即可：重建要跑 8 次全局查询，逐资料重建是广场慢的主因。
   const context=scope?.access ?? buildAccessContext({id:actor.userId});
   if (!root || !context.visibleSpaceIds.has(library.rootSpaceId)) fail('NOT_FOUND','资料库不可用');
-  if (action==='maintain' && !library.maintainerIds.includes(actor.userId) && !isPlatformAdmin(actor.userId)) fail('FORBIDDEN','无权维护课程资料');
+  if(action==='maintain') new CourseAccess(db,isPlatformAdmin).assertTeacher(actor.userId,id);
+  if(action==='contribute') new CourseAccess(db,isPlatformAdmin).assertContribute(actor.userId,id);
   if (action!=='view' && !canContributeCourse(root.id,actor.userId)) fail('NOT_FOUND','资料库不可用');
   return library;
 }
@@ -101,7 +103,7 @@ function updateResourceTitleSync(actor: Actor,resourceId:string,title:string): s
   if (!resource || !course || resource.status!=='active') fail('NOT_FOUND','资料不存在');
   assertLibrarySync(actor,course.libraryId,'view');
   assertPageSync(actor,resource.page_id,'view');
-  assertLibrarySync(actor,course.libraryId,resource.contributor_id===actor.userId?'contribute':'maintain');
+  new CourseAccess(db,isPlatformAdmin).assertResource(actor.userId,resourceId);
   if (typeof title!=='string' || !title.trim()) fail('VALIDATION','标题不能为空');
   db.prepare('UPDATE pages SET title=?,updated_at=? WHERE id=?').run(title.trim(),new Date().toISOString().slice(0,10),resource.page_id);
   return resource.page_id;
@@ -209,6 +211,7 @@ export class CourseHostAdapter implements CourseHost {
     const result=await enqueueWrite(() => db.transaction(() => {
       const course=getCourse(db,input.courseId);if (!course) fail('NOT_FOUND','课程不存在');
       assertLibrarySync(input.actor,course.libraryId,'contribute');
+      new CourseAccess(db,isPlatformAdmin).assertCourse(input.actor.userId,course.id);
       const row=assertPageSync(input.actor,course.indexPageId,'view');
       const sync=db.prepare('SELECT desired_version FROM course_index_sync WHERE course_id=?').get(course.id) as {desired_version:number}|undefined;
       if (course.version!==input.expectedCourseVersion || sync?.desired_version!==input.expectedProjectionVersion) fail('CONFLICT','课程投影已修改，请重试');

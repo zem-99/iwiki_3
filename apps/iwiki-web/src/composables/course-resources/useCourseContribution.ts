@@ -1,15 +1,15 @@
 import { computed, reactive, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
-import type { ContributionClient, Course, Grade, LibraryDto, ModuleError, RegisterInput, RegisterResult, Resource, ResourceInput, ResourceKind, Semester, Teacher, UploadRef } from '@/types/course-resources';
+import type { ContributionClient, Course, Grade, LibraryDto, ModuleError, OcrCoverageState, RegisterInput, RegisterResult, Resource, ResourceInput, ResourceKind, Semester, Teacher, UploadRef } from '@/types/course-resources';
 
 export type ContributionStage = 'editing' | 'checking' | 'duplicate' | 'duplicate-review' | 'uploading' | 'registering' | 'registered-pending' | 'complete' | 'failed';
-export type ContributionDraft = { courseId: string; teacherId: string; year: string; semester: Semester | ''; kind: ResourceKind; title: string; sequence: string; note: string; file: File | null; overrideDuplicate: boolean; duplicateNote: string };
+export type ContributionDraft = { courseId: string; teacherId: string; year: string; semester: Semester | ''; kind: ResourceKind; title: string; sequence: string; note: string; file: File | null; overrideDuplicate: boolean; duplicateNote: string; week?:string;lessonDate?:string };
 export const MAX_COURSE_FILE_BYTES = 50 * 1024 * 1024;
 export function courseFormError(error: unknown): ModuleError {
   const detail = (error as { detail?: ModuleError })?.detail;
   if (detail?.code && typeof detail.message === 'string') return detail;
   return { code: 'INTERNAL', message: error instanceof Error ? error.message : '操作未完成，请稍后重试。' };
 }
-export function validateResourceDraft(draft: Pick<ContributionDraft, 'courseId' | 'teacherId' | 'year' | 'semester' | 'kind' | 'title' | 'sequence' | 'note'>): Record<string, string> {
+export function validateResourceDraft(draft: Pick<ContributionDraft, 'courseId' | 'teacherId' | 'year' | 'semester' | 'kind' | 'title' | 'sequence' | 'note' | 'week' | 'lessonDate'>): Record<string, string> {
   const errors: Record<string, string> = {};
   if (!draft.courseId) errors.courseId = '请选择课程';
   if (!draft.title.trim()) errors.title = '请填写资料标题';
@@ -18,17 +18,18 @@ export function validateResourceDraft(draft: Pick<ContributionDraft, 'courseId' 
   if (!['课件', '真题', '其他'].includes(draft.kind)) errors.kind = '请选择资料类型';
   if (draft.kind === '课件' && !draft.teacherId) errors.teacherId = '课件需要教师';
   if ((draft.kind === '课件' || draft.sequence !== '') && (!/^\d+$/.test(draft.sequence) || !Number.isSafeInteger(Number(draft.sequence)) || Number(draft.sequence) <= 0)) errors.sequence = '顺序号必须是正整数';
+  if(draft.week&&(!/^\d+$/.test(draft.week)||Number(draft.week)<1||Number(draft.week)>30))errors.week='周次必须为1至30';
   return errors;
 }
-export function resourceDraftInput(draft: Pick<ContributionDraft, 'courseId' | 'teacherId' | 'year' | 'semester' | 'kind' | 'title' | 'sequence' | 'note'>): ResourceInput {
-  return { courseId: draft.courseId, teacherId: draft.teacherId || null, year: Number(draft.year), semester: draft.semester as Semester, kind: draft.kind, title: draft.title.trim(), sequence: draft.sequence === '' ? null : Number(draft.sequence), note: draft.note.trim() };
+export function resourceDraftInput(draft: Pick<ContributionDraft, 'courseId' | 'teacherId' | 'year' | 'semester' | 'kind' | 'title' | 'sequence' | 'note' | 'week' | 'lessonDate'>): ResourceInput {
+  return { courseId: draft.courseId, teacherId: draft.teacherId || null, year: Number(draft.year), semester: draft.semester as Semester, kind: draft.kind, title: draft.title.trim(), sequence: draft.sequence === '' ? null : Number(draft.sequence), note: draft.note.trim(),...(draft.week?{week:Number(draft.week)}:{}),...(draft.lessonDate?{lessonDate:draft.lessonDate}:{}) };
 }
 // The private course upload receipt is adapted once; it has no public file URL.
 export function courseUploadRef(upload: { filename: string; name: string; type: string }): UploadRef {
   if (!upload.filename || !upload.name || !upload.type) throw new Error('上传返回缺少文件标识、原名或类型，无法登记。');
   return { filename: upload.filename, originalName: upload.name, mime: upload.type };
 }
-const emptyDraft = (): ContributionDraft => ({ courseId: '', teacherId: '', year: '', semester: '', kind: '课件', title: '', sequence: '', note: '', file: null, overrideDuplicate: false, duplicateNote: '' });
+const emptyDraft = (): ContributionDraft => ({ courseId: '', teacherId: '', year: '', semester: '', kind: '课件', title: '', sequence: '', note: '', file: null, overrideDuplicate: false, duplicateNote: '',week:'',lessonDate:'' });
 
 export function useCourseContribution(client: ContributionClient, library: MaybeRefOrGetter<LibraryDto | null> = null, authorizedCourses: MaybeRefOrGetter<readonly Course[]> = []) {
   const draft = reactive<ContributionDraft>(emptyDraft());
@@ -41,6 +42,10 @@ export function useCourseContribution(client: ContributionClient, library: Maybe
   // Only the final definite noncommit may reopen these two fields. Context errors
   // retain that outcome; sending the amended request freezes its own snapshot.
   const duplicateReviewRequired = ref(false);
+  // OCR 未完成/失败/未配置时不得伪装成“相似度低于90%”：允许等待轮询，或知情后继续。
+  const ocrReviewRequired = ref(false);
+  const ocrState = ref<OcrCoverageState | null>(null);
+  const ocrPolling = ref(false);
   const message = ref('');
   const errorCode = ref<ModuleError['code'] | null>(null);
   const progress = ref(0);
@@ -139,7 +144,7 @@ export function useCourseContribution(client: ContributionClient, library: Maybe
   }
   async function register(token: number) {
     if (!registration || !dependency(registrationLibraryId)) return;
-    duplicateReviewRequired.value = false;
+    duplicateReviewRequired.value = false; ocrReviewRequired.value = false; ocrState.value = null;
     stage.value = 'registering'; message.value = ''; errorCode.value = null;
     try {
       // Each call receives an independent copy, so an injected client cannot mutate the retry snapshot.
@@ -153,8 +158,44 @@ export function useCourseContribution(client: ContributionClient, library: Maybe
         duplicateReviewRequired.value = true; stage.value = 'duplicate-review';
         errors.value = {}; errorCode.value = 'DUPLICATE_REVIEW_REQUIRED';
         message.value = '本次资料尚未登记：登记时检测到疑似重复。请确认并说明仍登记的原因；已上传文件与原登记信息保持不变。';
+      } else if (courseFormError(error).code === 'OCR_REVIEW_REQUIRED') {
+        ocrReviewRequired.value = true; stage.value = 'duplicate-review';
+        errors.value = {}; errorCode.value = 'OCR_REVIEW_REQUIRED';
+        message.value = '本次资料尚未登记：扫描件/图片的文字识别（OCR）尚未完成或不可用，内容相似度尚未评估。可等待自动检查，或确认知情并填写说明后继续。';
+        void pollOcrStatus();
       } else fail(error);
     }
+  }
+  let pollSeq = 0;
+  async function pollOcrStatus() {
+    const target = registration;
+    if (!target || !ocrReviewRequired.value) return;
+    const poll = ++pollSeq;
+    ocrPolling.value = true;
+    try {
+      for (let attempt = 0; attempt < 90; attempt++) {
+        if (poll !== pollSeq || !ocrReviewRequired.value) return;
+        const status = await client.getUploadOcrStatus(boundContext.value.courseId, target.upload.filename);
+        if (poll !== pollSeq) return;
+        ocrState.value = status;
+        if (status === 'ok') {
+          ocrReviewRequired.value = false;
+          message.value = '文字识别已完成，可重试登记；系统会重新检查相似资料。';
+          return;
+        }
+        if (status === 'failed') {
+          message.value = '文字识别处理失败，内容相似度未能评估。可联系管理员排查，或确认知情并填写说明后继续登记。';
+          return;
+        }
+        if (status === 'unavailable') {
+          message.value = 'OCR 服务未配置，无法对扫描件/图片评估内容相似度。确认知情并填写说明后可继续登记。';
+          return;
+        }
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+      if (poll === pollSeq) message.value = '文字识别仍在处理，可继续等待、稍后重试，或确认知情并填写说明后继续登记。';
+    } catch { /* 状态查询失败不改变登记结果；等待下一轮或知情继续 */ }
+    finally { if (poll === pollSeq) ocrPolling.value = false; }
   }
   async function uploadAndRegister() {
     if (running || busy.value || result.value) return;
@@ -186,7 +227,7 @@ export function useCourseContribution(client: ContributionClient, library: Maybe
   }
   async function retryRegistration() {
     if (running || busy.value || result.value || !registration) return;
-    if (duplicateReviewRequired.value) {
+    if (duplicateReviewRequired.value || ocrReviewRequired.value) {
       if (!dependency(registrationLibraryId)) return;
       if (!draft.overrideDuplicate || !draft.duplicateNote.trim()) {
         errors.value = { duplicateNote: draft.overrideDuplicate ? '请填写仍登记的理由' : '请先确认仍登记，并填写理由' };
@@ -205,7 +246,7 @@ export function useCourseContribution(client: ContributionClient, library: Maybe
   }
   function resetAfterSuccess() {
     if (!result.value || busy.value) return false;
-    ++operation; running = false; registration = null; registrationLibraryId = ''; registrationContext.value = null; selectedLibraryId.value = ''; reselectionRequired.value = false; uploadedRef.value = null; idempotencyKey.value = ''; result.value = null; checkedInput = ''; duplicates.value = []; duplicateReviewRequired.value = false; errors.value = {}; message.value = ''; errorCode.value = null; progress.value = 0; stage.value = 'editing'; Object.assign(draft, emptyDraft()); return true;
+    ++operation; running = false; registration = null; registrationLibraryId = ''; registrationContext.value = null; selectedLibraryId.value = ''; reselectionRequired.value = false; uploadedRef.value = null; idempotencyKey.value = ''; result.value = null; checkedInput = ''; duplicates.value = []; duplicateReviewRequired.value = false; ocrReviewRequired.value = false; ocrState.value = null; ocrPolling.value = false; errors.value = {}; message.value = ''; errorCode.value = null; progress.value = 0; stage.value = 'editing'; Object.assign(draft, emptyDraft()); return true;
   }
   async function createCourse(grade: Grade, name: string): Promise<Course | null> {
     const current = toValue(library);
@@ -229,5 +270,5 @@ export function useCourseContribution(client: ContributionClient, library: Maybe
     catch (error) { fail(error); if (courseFormError(error).code === 'CONFLICT') message.value += ' 请核对并选择已有教师。'; return null; }
     finally { creating.value = false; }
   }
-  return { draft, errors, stage, uploadedRef, idempotencyKey, result, duplicates, duplicateReviewRequired, message, errorCode, progress, busy, frozen, fileReady, contextNotice, registrationContext, selectCourse, precheck, uploadAndRegister, retryRegistration, cancelOperation, resetAfterSuccess, createCourse, createTeacher };
+  return { draft, errors, stage, uploadedRef, idempotencyKey, result, duplicates, duplicateReviewRequired, ocrReviewRequired, ocrState, ocrPolling, message, errorCode, progress, busy, frozen, fileReady, contextNotice, registrationContext, selectCourse, precheck, uploadAndRegister, retryRegistration, cancelOperation, resetAfterSuccess, createCourse, createTeacher };
 }

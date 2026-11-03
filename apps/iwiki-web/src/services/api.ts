@@ -1,8 +1,9 @@
+import type { CourseProfile,CourseIdentity,CourseApplication,CourseLesson } from '../types/course-resources';
 import type { HackathonInput, HackathonRecord } from '@/features/hackathon/catalog';
 import type { TopicComment, TopicCommentInput, QaQuestion, QaDirectory, QaGuide, ResearchModuleId, ResearchModuleResponse } from '../types/qa';
 import type { CommentType } from '../types/comment';
 import type { PlazaQuery, PlazaResult } from '../types/course-resources';
-import type { Course, Grade, Teacher, CourseDetail, CourseContext, LibraryDto, LibraryConfig, CourseSearchResult, ResourceInput, Resource, RegisterInput, RegisterResult, CoursePatch, ResourcePatch, ModuleError, ResourceReport, HistorySummary } from '../types/course-resources';
+import type { Course, Grade, Teacher, CourseDetail, CourseContext, LibraryDto, LibraryConfig, CourseSearchResult, ResourceInput, Resource, RegisterInput, RegisterResult, CoursePatch, ResourcePatch, ModuleError, ResourceReport, HistorySummary, OcrCoverageState } from '../types/course-resources';
 import type { CourseFileResponse, CourseUploadReceipt } from '../types/course-resources';
 import { apiUrl } from '@/config/api-base';
 import { setFileBasePath } from '@sse/ui';
@@ -137,6 +138,16 @@ const courseApi = {
     return {filename:data.filename, name:data.name, type:data.type, size:Number(data.size)};
   },
   getCourseContext: (spaceId: string, pageId?: string) => requestCourseJson<CourseContext>(`/context?spaceId=${cid(spaceId)}${pageId ? `&pageId=${cid(pageId)}` : ''}`),
+  getCourseProfile: (libraryId:string) => requestCourseJson<CourseProfile>(`/libraries/${cid(libraryId)}/profile`),
+  applyCourseRole: (libraryId:string,input:Record<string,unknown>) => requestCourseJson<CourseApplication>(`/libraries/${cid(libraryId)}/applications`,{method:'POST',body:JSON.stringify(input)}),
+  reviewCourseApplication: (id:string,input:{status:'approved'|'rejected';expectedVersion:number;reason?:string}) => requestCourseJson<CourseApplication>(`/applications/${cid(id)}`,{method:'PATCH',body:JSON.stringify(input)}),
+  revokeCourseGrant: (id:string) => requestCourseJson<{revoked:boolean}>(`/grants/${cid(id)}`,{method:'DELETE',body:'{}'}),
+  switchCourseRole: (libraryId:string,input:{target:string;courseId?:string}) => requestCourseJson<CourseIdentity>(`/libraries/${cid(libraryId)}/test-role`,{method:'POST',body:JSON.stringify(input)}),
+  saveMyCourse: (courseId:string,saved:boolean) => requestCourseJson<{saved:boolean}>(`/courses/${cid(courseId)}/saved`,{method:'PUT',body:JSON.stringify({saved})}),
+  readCourseMessages: (libraryId:string) => requestCourseJson<{read:boolean}>(`/libraries/${cid(libraryId)}/messages/read`,{method:'POST',body:'{}'}),
+  recordCourseDownload: (resourceIds:string[]) => requestCourseJson<{recorded:boolean}>('/downloads/history',{method:'POST',body:JSON.stringify({resourceIds})}),
+  getCourseLessons: (courseId:string) => requestCourseJson<CourseLesson[]>(`/courses/${cid(courseId)}/lessons`),
+  saveCourseLesson: (courseId:string,input:Omit<CourseLesson,'courseId'|'version'>&{expectedVersion:number}) => requestCourseJson<CourseLesson>(`/courses/${cid(courseId)}/lessons`,{method:'PUT',body:JSON.stringify(input)}),
   getCourseLibrary: (libraryId: string) => requestCourseJson<LibraryDto>(`/libraries/${cid(libraryId)}`),
   updateCourseLibrary: (libraryId: string, input: Pick<LibraryConfig, 'rootSpaceId' | 'gradeSpaceIds' | 'enabled' | 'maintainerIds'> & { expectedVersion: number; attachmentMode?: LibraryConfig['attachmentMode'] }) => requestCourseJson<LibraryDto>(`/libraries/${cid(libraryId)}`, { method: 'PUT', body: JSON.stringify(input) }),
   listCourses: (libraryId: string, grade?: Grade) => requestCourseJson<Course[]>(`/libraries/${cid(libraryId)}/courses${grade ? `?grade=${cid(grade)}` : ''}`),
@@ -163,6 +174,7 @@ const courseApi = {
   retryCourseSync: (courseId: string) => requestCourseJson<{ indexSync: 'synced' | 'pending' }>(`/courses/${cid(courseId)}/sync`, { method: 'POST', body: '{}' }),
   requestCourseFile: (resourceId: string, signal: AbortSignal) => requestCourseBinary(`/resources/${cid(resourceId)}/file`, { signal }),
   requestCourseZip: (resourceIds: string[], signal: AbortSignal) => requestCourseBinary('/downloads/zip', { method: 'POST', body: JSON.stringify({ resourceIds }), signal }),
+  getUploadOcrStatus: (courseId: string, filename: string) => requestCourseJson<{ status: OcrCoverageState }>(`/courses/${cid(courseId)}/uploads/${cid(filename)}/ocr`).then(data => data.status),
 };
 
 /**
@@ -2229,6 +2241,18 @@ export const api = {
     });
   },
 
+  getAdminDingTalkSettings() {
+    return request<DingTalkSettingsStatus>('/admin/settings/dingtalk');
+  },
+
+  saveAdminDingTalkSettings(data: { clientId: string; clientSecret?: string }) {
+    return request<DingTalkSettingsStatus>('/admin/settings/dingtalk', { method: 'PUT', body: JSON.stringify(data) });
+  },
+
+  clearAdminDingTalkSettings() {
+    return request<DingTalkSettingsStatus>('/admin/settings/dingtalk', { method: 'DELETE' });
+  },
+
   getAdminRagSettings() {
     return request<RagSettingsStatus>('/admin/settings/rag');
   },
@@ -2692,6 +2716,14 @@ export type AiSettingsStatus = {
     default: number;
     models: Record<string, number>;
   };
+};
+
+export type DingTalkSettingsStatus = {
+  configured: boolean;
+  clientId: string;
+  secretConfigured: boolean;
+  encrypted: boolean;
+  restartRequired: boolean;
 };
 
 export type RagSettingsStatus = {

@@ -1,3 +1,4 @@
+import {enrollFixtureUsers,grantFixtureTeacher} from './native-test-support.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';
@@ -20,6 +21,7 @@ for (const [id, parent] of [['root', null], ['g1', 'root'], ['g2', 'root'], ['g4
     db.prepare('INSERT INTO spaces(id,team_id,name,visibility,updated_at,owner_id,parent_id) VALUES (?,?,?,?,?,?,?)').run(id, 'team', id, 'public', '2026-10-04', 'maintainer', parent);
 db.prepare(`INSERT INTO course_libraries(id,root_space_id,grade_space_ids,enabled,attachment_mode,maintainer_ids) VALUES ('lib','root','{"大一":"g1","大二":"g2","大四":"g4"}',1,'verified','["maintainer"]')`).run();
 db.prepare("INSERT INTO course_teachers(id,library_id,name) VALUES ('teacher','lib','张老师')").run();
+enrollFixtureUsers(db);grantFixtureTeacher(db,'contributor','lib');
 const host = new CourseHostAdapter(renderCourseIndex);
 const sync = createCourseSyncService({ db, host });
 const filename = 'synthetic.txt';
@@ -49,7 +51,8 @@ test('search_matches_substrings_after_authorization', async () => {
     for (const word of ['高等数学', '张老师', '极限']) {
         const result = await q.searchLibrary(contributor, 'lib', word);
         assert.equal(result.courses.length, 1);
-        assert.equal(result.resources.length, 1);
+        assert.equal(result.resources.length, word==='极限'?1:0);
+        if(word!=='极限')continue;
         assert.equal(result.resources[0].courseId, course.id);
         assert.equal(result.resources[0].indexPageId, course.indexPageId);
         assert.equal('filename' in result.resources[0], false);
@@ -67,7 +70,7 @@ test('context_and_default_grades_use_registration_only', async () => {
     assert.equal((await q.getContext(contributor, 'g1', course.indexPageId)).kind, 'course');
     assert.equal((await q.getContext(contributor, 'g1', 'unregistered')).courseId, null);
     await registration.createRegisteredCourse(contributor, 'lib', { grade: '大四', name: 'Historical' });
-    assert.equal((await q.listCourses(contributor, 'lib')).some(c => c.grade === '大四'), false);
+    assert.equal((await q.listCourses(contributor, 'lib')).some(c => c.grade === '大四'), true);
     assert.equal((await q.searchLibrary(contributor, 'lib', 'Historical')).courses.length, 1);
     assert.equal('maintainerIds' in (await q.getLibrary(contributor, 'lib')), false);
     assert.equal((await q.getContext(maintainer, 'g1')).canMaintain, true);
