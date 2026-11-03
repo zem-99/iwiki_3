@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import express from "express";
+import { HeritageAccess } from "./access.js";
 const directory = realpathSync(mkdtempSync(join(tmpdir(), "heritage-http-")));
 process.env.IWIKI_DATA_DIR = directory;
 const { db, initSchema } = await import("../../db/init.js");
@@ -24,6 +25,7 @@ const { DEFAULT_ORG_ID } = await import("../../constants/organization.js");
 const { isPlatformAdmin } = await import("../platform-admin.js");
 const routes = await import("../../routes/heritage.js").catch(() => null);
 const tokens: Record<string, string> = {};
+const personRef=(id:string)=>new HeritageAccess(db).personRef(id);
 for (const id of [
   "admin",
   "leader",
@@ -87,6 +89,8 @@ test("real sessions, scoped approvals, document privacy and durable organization
   try {
     await t.test("opaque sessions and server assigned roles", async () => {
       assert.equal((await fetch(base + "/bootstrap")).status, 401);
+      assert.equal((await fetch(base + "/applications/pending-count")).status,401);
+      assert.deepEqual(await json("/applications/pending-count"),{count:0});
       assert.equal((await call("/bootstrap", "member-id")).status, 401);
       const boot = await json("/bootstrap");
       assert.equal(boot.memberships.length, 0);
@@ -117,12 +121,12 @@ test("real sessions, scoped approvals, document privacy and durable organization
       (o: any) => o.name === "图灵科竞协会",
     ).id;
     await json("/admin/grants", "admin", "POST", {
-      userId: "leader",
+      userId: personRef("leader"),
       role: "organization_leader",
       organizationId: org,
     });
     await json("/admin/grants", "admin", "POST", {
-      userId: "teacher",
+      userId: personRef("teacher"),
       role: "teacher",
     });
     const dep = await json("/departments", "leader", "POST", {
@@ -145,6 +149,8 @@ test("real sessions, scoped approvals, document privacy and durable organization
         organizationId,
         departmentId,
         role,
+        applicantName:`实名${user}`,
+        admissionYear:2025,
       });
     const approve = (id: string, user = "leader") =>
       json(`/applications/${id}/decision`, user, "POST", {
@@ -157,6 +163,9 @@ test("real sessions, scoped approvals, document privacy and durable organization
       "approval scope, self approval, duplicate and multi appointments",
       async () => {
         const a = await apply("member", dep.id);
+        assert.deepEqual(await json('/applications/pending-count','leader'),{count:1});
+        assert.deepEqual(await json('/applications/pending-count','dept'),{count:1});
+        assert.deepEqual(await json('/applications/pending-count','member'),{count:0});
         assert.equal(
           (
             await call(`/applications/${a.id}/decision`, "member", "POST", {
@@ -169,6 +178,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
         assert.equal(
           (
             await call("/applications", "member", "POST", {
+              admissionYear:2025,
               organizationId: org,
               departmentId: dep.id,
               role: "member",
@@ -177,6 +187,8 @@ test("real sessions, scoped approvals, document privacy and durable organization
           409,
         );
         await approve(a.id, "dept");
+        assert.deepEqual(await json('/applications/pending-count','leader'),{count:0});
+        assert.equal((await json('/bootstrap','leader')).pendingApprovalCount,0);
         assert.equal(
           (
             await call(`/applications/${a.id}/decision`, "leader", "POST", {
@@ -187,6 +199,8 @@ test("real sessions, scoped approvals, document privacy and durable organization
           409,
         );
         const b = await apply("peer", sibling.id);
+        assert.deepEqual(await json('/applications/pending-count','leader'),{count:1});
+        assert.deepEqual(await json('/applications/pending-count','dept'),{count:0});
         assert.equal(
           (
             await call(`/applications/${b.id}/decision`, "dept", "POST", {
@@ -276,6 +290,11 @@ test("real sessions, scoped approvals, document privacy and durable organization
       });
       assert.equal(renamedChild.name, "小组改名");
       assert.equal(renamedChild.parentId, dep.id);
+      const promotedChild = await json(`/departments/${child.id}`, "leader", "PUT", {
+        parentId: null, expectedVersion: renamedChild.version,
+      });
+      assert.equal(promotedChild.parentId, null);
+      assert.equal(promotedChild.name, "小组改名");
       // 部门负责人给自己（非根）部门改名同样只改名、不动层级、不再 403。
       const subgroup = await json("/departments", "dept", "POST", {
         organizationId: org,
@@ -443,12 +462,12 @@ test("real sessions, scoped approvals, document privacy and durable organization
           200,
         );
         assert.equal(
-          (await call(`/members/member/timeline?organizationId=${org}`, "peer"))
+          (await call(`/members/${personRef("member")}/timeline?organizationId=${org}`, "peer"))
             .status,
           403,
         );
         const timeline = await json(
-          `/members/member/timeline?organizationId=${org}`,
+          `/members/${personRef("member")}/timeline?organizationId=${org}`,
           "dept",
         );
         assert.equal(timeline.length, 2);
@@ -459,7 +478,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
         );
         assert.equal(
           (await json(`/organizations/${org}`, "peer")).members.find(
-            (m: any) => m.userId === "member",
+            (m: any) => m.userId === personRef("member"),
           ).canViewTimeline,
           false,
         );
@@ -485,12 +504,12 @@ test("real sessions, scoped approvals, document privacy and durable organization
           403,
         );
         assert.equal(
-          (await call(`/records?organizationId=${org}&userId=member`, "peer"))
+          (await call(`/records?organizationId=${org}&userId=${personRef("member")}`, "peer"))
             .status,
           403,
         );
         const limited = await json(
-          `/records?organizationId=${org}&userId=member`,
+          `/records?organizationId=${org}&userId=${personRef("member")}`,
           "dept",
         );
         assert.ok(!limited.some((r: any) => r.id === otherRecord.id));
@@ -499,83 +518,6 @@ test("real sessions, scoped approvals, document privacy and durable organization
             .status,
           403,
         );
-      },
-    );
-    await t.test(
-      "reflection context uses configured server AI and falls back to source text",
-      async () => {
-        const fallback = await json(
-          `/records/${publicRecord.id}/reflection-context`,
-          "member",
-          "POST",
-          {},
-        );
-        assert.equal(fallback.source, "original");
-        assert.ok(fallback.context.includes("public-secret"));
-        assert.equal(
-          (
-            await call(
-              `/records/${privateRecord.id}/reflection-context`,
-              "teacher",
-              "POST",
-              {},
-            )
-          ).status,
-          404,
-        );
-        const provider = express();
-        provider.use(express.json());
-        let received = "";
-        provider.post("/chat/completions", (req, res) => {
-          received = JSON.stringify(req.body);
-          res.set("Content-Type", "text/event-stream");
-          res.set("Connection", "close");
-          res.end(
-            "data: " +
-              JSON.stringify({
-                choices: [{ delta: { content: "迎新活动中形成的复盘" } }],
-              }) +
-              "\n\ndata: [DONE]\n\n",
-          );
-        });
-        const upstream = provider.listen(0, "127.0.0.1");
-        await new Promise<void>((r) => upstream.once("listening", r));
-        db.prepare(
-          "INSERT OR REPLACE INTO platform_settings(key,value,updated_at) VALUES ('ai_custom_endpoints',?,?)",
-        ).run(
-          JSON.stringify([
-            {
-              id: "custom-heritage-test",
-              label: "Local test",
-              baseUrl: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`,
-              apiKey: "",
-              model: "test",
-              format: "vllm",
-            },
-          ]),
-          new Date().toISOString(),
-        );
-        try {
-          const result = await json(
-            `/records/${publicRecord.id}/reflection-context`,
-            "member",
-            "POST",
-            {},
-          );
-          assert.equal(result.source, "ai");
-          assert.equal(result.context, "迎新活动中形成的复盘");
-          assert.ok(received.includes("public-secret"));
-          assert.ok(received.includes("迎新活动"));
-          assert.ok(!received.includes("private-secret"));
-          assert.ok(!received.includes("organization-secret"));
-          assert.ok(!received.includes("活动公共上下文"));
-        } finally {
-          db.prepare(
-            "DELETE FROM platform_settings WHERE key='ai_custom_endpoints'",
-          ).run();
-          upstream.closeAllConnections();
-          await new Promise<void>((r) => upstream.close(() => r()));
-        }
       },
     );
     await t.test(
@@ -635,6 +577,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
       "applicant display names and bounded document tags persist without granting identity",
       async () => {
         const application = await json("/applications", "outsider", "POST", {
+          admissionYear:2025,
           organizationId: org,
           departmentId: dep.id,
           role: "member",
@@ -645,7 +588,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
         await approve(application.id);
         const summary = (
           await json(`/organizations/${org}`, "leader")
-        ).members.find((m: any) => m.userId === "outsider");
+        ).members.find((m: any) => m.userId === personRef("outsider"));
         assert.equal(summary.name, "张同学");
         const tagged = await json("/records", "member", "POST", {
           membershipId: appointment.id,
@@ -693,7 +636,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
               departmentId: sibling.id,
               role: "member",
               applicantName: "",
-              userId: "leader",
+              userId: personRef("leader"),
             })
           ).status,
           400,
@@ -746,7 +689,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
           expectedVersion: 1,
         });
         await json("/admin/grants", "admin", "POST", {
-          userId: "teacher",
+          userId: personRef("teacher"),
           role: "teacher",
           enabled: false,
         });
@@ -792,7 +735,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
         assert.equal(
           (
             await call(`/records/${orgRecord.id}`, "member", "PUT", {
-              userId: "leader",
+              userId: personRef("leader"),
               title: "x",
               content: "",
               reflection: "",
@@ -911,7 +854,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
         );
         assert.equal(renamedOrg.description, "真实组织说明");
         await json("/admin/grants", "admin", "POST", {
-          userId: "leader",
+          userId: personRef("leader"),
           role: "organization_leader",
           organizationId: org,
           enabled: false,
@@ -927,12 +870,27 @@ test("real sessions, scoped approvals, document privacy and durable organization
           403,
         );
         await json("/admin/grants", "admin", "POST", {
-          userId: "leader",
+          userId: personRef("leader"),
           role: "organization_leader",
           organizationId: org,
         });
       },
     );
+    await t.test("member placement endpoint authenticates and preserves old appointments", async () => {
+      db.prepare("INSERT INTO users(id,name,oauth_id) VALUES ('placement-http','待分配同学','placement-http')").run();
+      db.prepare("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,role,startedAt) VALUES ('placement-http','placement-http',?,NULL,'member','2026-10-01')").run(org);
+      const path = `/organizations/${org}/members/placement-http/department`;
+      const body = {kind:'membership', departmentId:dep.id, expectedDepartmentId:null};
+      assert.equal((await fetch(base+path,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).status,401);
+      assert.equal((await call(path,'teacher','PUT',body)).status,403);
+      assert.equal((await call(path,'member','PUT',body)).status,403);
+      const moved = await json(path,'leader','PUT',body);
+      assert.equal(moved.departmentId,dep.id);
+      assert.ok((db.prepare("SELECT endedAt FROM heritage_memberships WHERE id='placement-http'").get() as any).endedAt);
+      assert.equal((await call(path,'leader','PUT',body)).status,409);
+      const roster = await json(`/organizations/${org}`,'leader');
+      assert.ok(roster.members.some((m:any)=>m.userId===personRef('placement-http') && m.departmentId===dep.id));
+    });
     await t.test("restart preserves documents and grants", async () => {
       const Database = (await import("better-sqlite3")).default;
       const reopened = new Database(db.name);
@@ -1000,12 +958,12 @@ test("auth failures are no-store, granting a missing user is 404", async () => {
       role: "teacher",
     });
     assert.equal(ghost.status, 404);
-    assert.equal((await ghost.json()).error, "用户不存在");
+    assert.equal((await ghost.json()).error, "人物引用不存在");
     // 已存在用户的正常授权不受影响。
     assert.equal(
       (
         await call("/admin/grants", "admin", "POST", {
-          userId: "peer",
+          userId: personRef("peer"),
           role: "teacher",
         })
       ).status,
@@ -1044,17 +1002,21 @@ test('historical archive HTTP requires real sessions and scoped access without c
     assert.equal((await call('/archives/archived-http-person','outsider')).status,404);
     assert.equal((await call('/archives?organizationId=student-union&unknown=x','admin')).status,400);
     assert.equal(db.prepare("SELECT 1 FROM users WHERE id='archived-http-person'").get(),undefined);
-    assert.equal((await call('/archives/archived-http-person/accounts?q=me','outsider')).status,403);
+    assert.equal((await call('/archives/archived-http-person/accounts?q=me','outsider')).status,200);
     const candidates=await call('/archives/archived-http-person/accounts?q=member','admin');
     assert.equal(candidates.status,200);
-    assert.ok((await candidates.json()).some((u:any)=>u.id==='member'));
+    assert.deepEqual(await candidates.json(),[]);
     assert.equal((await call('/archives/archived-http-person/binding','outsider','POST',{userId:'member',expectedVersion:1})).status,403);
-    const linked=await call('/archives/archived-http-person/binding','admin','POST',{userId:'member',expectedVersion:1});
+    assert.equal((await call('/archives/archived-http-person/binding','admin','POST',{userId:'member',expectedVersion:1})).status,403);
+    // Existing reviewed appointment confirms the real name before owner-side claim.
+    db.prepare("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,displayName,role,startedAt) VALUES ('reviewed-archive-member','member','student-union','union-3','历史同学','member','2026-10-01')").run();
+    db.prepare("INSERT INTO heritage_profiles(userId,realName) VALUES ('member','历史同学') ON CONFLICT(userId) DO UPDATE SET realName=excluded.realName").run();
+    const linked=await call('/archives/archived-http-person/binding','member','POST',{expectedVersion:1});
     assert.equal(linked.status,200);
     assert.equal(linked.headers.get('cache-control'),'private, no-store');
-    assert.equal((await linked.json()).linkedUserId,'member');
+    assert.equal((await linked.json()).linkedUserId,undefined);
     assert.equal((await call('/archives/archived-http-person','member')).status,200);
-    assert.equal((await call('/archives/archived-http-person/binding','admin','POST',{userId:'outsider',expectedVersion:1})).status,409);
+    assert.equal((await call('/archives/archived-http-person/binding','admin','POST',{userId:'outsider',expectedVersion:1})).status,403);
 
   } finally {
     server.closeAllConnections();
@@ -1102,6 +1064,15 @@ test('archive planning documents: sources jump to documents, originals stay priv
     const citedDoc=listed.find((d:any)=>d.sha256===citedSha);
     const realDoc=listed.find((d:any)=>d.sha256===realSha);
     assert.equal(citedDoc.citedEntries,1); // archived-http-entry 引用了这个校验值
+    assert.equal((await call('/library/archives')).status,401);
+    const shelf=await call('/library/archives?organizationId=student-union&tag='+encodeURIComponent('策划案'),'member');
+    assert.equal(shelf.status,200);
+    assert.equal(shelf.headers.get('cache-control'),'private, no-store');
+    assert.deepEqual((await shelf.json() as any[]).map(doc=>doc.id).sort(),listed.map(doc=>doc.id).sort());
+    assert.deepEqual(await (await call('/library/archives?organizationId=student-union','outsider')).json(),[]);
+    const searchShelf=await call('/library/archives?search='+encodeURIComponent('节目单'),'member');
+    assert.equal((await searchShelf.json() as any[]).length,2);
+    assert.equal((await call('/library/archives?userId=member','member')).status,400);
     assert.equal((await call('/archives/documents?organizationId=student-union','outsider')).status,403);
     const timeline=await call('/archives/archived-http-person','member');
     assert.equal(timeline.status,200);
@@ -1169,7 +1140,7 @@ test('archived person evaluation: teachers rate, upsert is idempotent, viewers r
     const againBody=await again.json();
     assert.equal(againBody.mine.rating,'称职'); // 同一教师重复评价即覆盖
     assert.equal(againBody.evaluations.length,1);
-    assert.equal(againBody.evaluations[0].teacherName,'teacher');
+    assert.equal(againBody.evaluations[0].teacherName,'未填写实名');
     const viewer=await call('/archives/archived-http-person/evaluation','member');
     assert.equal((await viewer.json()).evaluations[0].rating,'称职'); // 可读时间轴者可见结果
     const rows=db.prepare('SELECT rating FROM heritage_archived_evaluations WHERE personId=?').all('archived-http-person') as any[];
