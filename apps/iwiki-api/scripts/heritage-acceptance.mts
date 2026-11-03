@@ -31,6 +31,7 @@ initSchema();
 const { authMiddleware } = await import('../src/middleware/auth.js');
 const { isPlatformAdmin } = await import('../src/services/platform-admin.js');
 const { createSession } = await import('../src/services/session.js');
+const { ensureUserInOrganization, DEFAULT_ORG_ID } = await import('../src/services/organization.js');
 const { createHeritageRouter } = await import('../src/routes/heritage.js');
 
 // 真实账号 + 真实会话（等同一次真实登录的 Bearer token）。
@@ -44,6 +45,7 @@ for (const [id, oauth] of [
   ['stranger', 'acceptance-stranger'],
 ] as const) {
   db.prepare('INSERT INTO users(id,name,oauth_id) VALUES (?,?,?)').run(id, id, oauth);
+  ensureUserInOrganization(id, DEFAULT_ORG_ID);
   people[id] = createSession(id);
 }
 db.prepare("INSERT INTO platform_admins(oauth_id,added_at) VALUES ('acceptance-admin',datetime('now'))").run();

@@ -13,10 +13,12 @@ const { db, initSchema } = await import("../../db/init.js");
 initSchema();
 const { authMiddleware } = await import("../../middleware/auth.js");
 const { createSession } = await import("../session.js");
+const { ensureUserInOrganization, DEFAULT_ORG_ID } = await import("../organization.js");
 const { createHeritageRouter } = await import("../../routes/heritage.js");
 const tokens: Record<string, string> = {};
 for (const user of ["teacher", "teacher2", "member", "admin"] ) {
   db.prepare("INSERT INTO users(id,name,oauth_id) VALUES (?,?,?)").run(user, user, user);
+  ensureUserInOrganization(user, DEFAULT_ORG_ID);
   tokens[user] = createSession(user);
 }
 const app = express();
