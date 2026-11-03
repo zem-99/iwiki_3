@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import type { Course, Grade } from '@/types/course-resources';
+import type { Course, Grade, CourseCategory } from '@/types/course-resources';
 import CourseCard from './CourseCard.vue';
 import TopicDirectory, { type TopicDirectoryItem } from '@/components/TopicDirectory.vue';
 
 const props = withDefaults(defineProps<{
-  courses: Course[]; activeGrade?: Grade | null; gradeSpaceIds?: Partial<Record<Grade, string>>;
+  courses: Course[]; savedCourseIds?:string[]; activeGrade?: Grade | null; gradeSpaceIds?: Partial<Record<Grade, string>>;
   loading?: boolean; error?: string | null; notice?: string | null; canContribute?: boolean; query?: string;
   /** 预热目标空间的课程上下文（由容器注入，避免卡片组件直接依赖数据层） */
   warmGrade?: (spaceId: string) => void;
@@ -14,13 +14,18 @@ const props = withDefaults(defineProps<{
 }>(), { activeGrade: null, loading: false, canContribute: false, query: '' });
 const emit = defineEmits<{ selectGrade: [grade: Grade | null]; openCourse: [course: Course]; search: [query: string]; contribute: [] }>();
 const searchText = ref(props.query);
+const category=ref<CourseCategory|''>('');
+const saved=computed(()=>props.courses.filter(c=>props.savedCourseIds?.includes(c.id)));
+const recent=computed(()=>props.courses.filter(c=>c.updatedAt).sort((a,b)=>(b.updatedAt??'').localeCompare(a.updatedAt??'')).slice(0,4));
+const recommended=computed(()=>[...props.courses].sort((a,b)=>(b.resourceCount??0)-(a.resourceCount??0)).slice(0,4));
 watch(() => props.query, query => { searchText.value = query; });
 const grades = [
   { name: '大一' as const, description: '基础课程与学习资料' },
   { name: '大二' as const, description: '专业课程与学习资料' },
   { name: '大三' as const, description: '进阶课程与学习资料' },
+  { name: '大四' as const, description: '高年级课程与学习资料' },
 ];
-const visibleCourses = computed(() => props.courses.filter(course => !props.activeGrade || props.query.trim() || course.grade === props.activeGrade));
+const visibleCourses = computed(() => props.courses.filter(course => (!props.activeGrade || props.query.trim() || course.grade === props.activeGrade)&&(!category.value||(course.category??'其他')===category.value)));
 const isHome = computed(() => !props.activeGrade && !props.query.trim());
 /** 年级入口与全站专题目录同一组件：RouterLink 保留真实地址（可新开标签），悬停预热课程上下文 */
 const gradeItems = computed<TopicDirectoryItem[]>(() =>
@@ -57,7 +62,7 @@ function warmGradeIntent(grade: Grade) {
           <input v-model="searchText" type="search" aria-label="搜索课程、教师或资料" placeholder="搜索课程名称、教师姓名或文件标题…" />
           <button type="submit">搜索</button>
         </form>
-        <button v-if="canContribute" type="button" class="course-library__contribute" @click="emit('contribute')"><svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 25H8a6 6 0 0 1-1-12 10 10 0 0 1 19 0 6 6 0 0 1-2 12h-2M16 26V14m-5 5 5-5 5 5"/></svg>贡献资料</button>
+        <button v-if="canContribute" type="button" class="course-library__contribute" @click="emit('contribute')"><svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 25H8a6 6 0 0 1-1-12 10 10 0 0 1 19 0 6 6 0 0 1-2 12h-2M16 26V14m-5 5 5-5 5 5"/></svg>上传资料</button>
       </div>
       <div v-if="isHome" class="course-library__status"><p v-if="notice" role="status">{{ notice }}</p></div>
     </div>
@@ -68,7 +73,11 @@ function warmGradeIntent(grade: Grade) {
       <p v-else-if="loading && !isHome" class="course-library__notice" role="status">正在加载课程资源…</p>
       <!-- 年级入口：与成长板块专题目录同一组件（全站统一内容形态） -->
       <TopicDirectory v-if="!activeGrade && !query.trim()" :items="gradeItems" aria-label="年级入口" />
-      <template v-else>
+      <div v-if="isHome" class="course-home-sections">
+        <section v-for="section in [{title:'我的课程',items:saved},{title:'最近更新',items:recent},{title:'课程推荐',items:recommended}]" :key="section.title"><h2>{{section.title}}</h2><div v-if="section.items.length" class="course-library__courses"><CourseCard v-for="course in section.items" :key="course.id" :course="course" :space-id="gradeSpaceIds?.[course.grade]" @open="emit('openCourse',$event)"/></div><p v-else class="course-library__notice">{{section.title==='我的课程'?'在侧边栏“我的”中添加常用课程，方便下次继续学习。':'暂无课程资料。'}}</p></section>
+      </div>
+      <template v-if="!isHome">
+        <div class="course-category" aria-label="课程类别"><button v-for="c in ['', '专必','专选','公必','其他']" :key="c" :aria-pressed="category===c" @click="category=c as CourseCategory|''">{{c||'全部课程'}}</button></div>
         <h2 v-if="query.trim()" class="course-library__results-heading">相关课程</h2>
         <!-- 军理学习卡片：仅「大一课程」非搜索态置顶展示，形态与年级入口（TopicDirectory 卡）一致 -->
         <RouterLink v-if="activeGrade === '大一' && !query.trim()" class="course-library__military" to="/military">
@@ -81,7 +90,7 @@ function warmGradeIntent(grade: Grade) {
         </div>
         <p v-else-if="!loading && !error" class="course-library__notice">暂无可显示的课程。</p>
       </template>
-      <p v-if="isHome" class="course-library__footer">更多共享资料与上传入口，请前往左侧资料广场。</p>
+      <p v-if="isHome" class="course-library__footer">更多共享资料可前往左侧资料广场浏览；个人操作与权限申请在“我的”中。</p>
     </div>
   </section>
 </template>
@@ -117,4 +126,5 @@ function warmGradeIntent(grade: Grade) {
 .course-library__military-name { flex: 1; min-width: 0; color: #314563; font-size: 16px; line-height: 1.5; }
 .course-library__military-arrow { color: #7e9dc8; font-size: 20px; }
 @media(max-width:680px) { .course-library__military { padding: 16px 13px; gap: 12px; } .course-library__military-symbol { flex-basis: 38px; height: 38px; } .course-library__military-symbol svg { width: 20px; height: 20px; } .course-library__military-name { font-size: 14px; } .course-library__military-arrow { display: none; } }
+.course-home-sections section{margin-top:30px}.course-home-sections h2{font-size:17px;font-weight:600;color:#314563;margin:0 0 14px}.course-category{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px}.course-category button{padding:6px 12px;border:1px solid #dce5f0;background:#fff;border-radius:5px;color:#697d99;font:inherit;font-size:12px;cursor:pointer}.course-category [aria-pressed=true]{color:#3262ae;background:#edf3ff;border-color:#a7c0e6}
 </style>

@@ -24,9 +24,11 @@ export function validateResource(input: ResourceInput): ResourceInput {
   if (input.kind === '课件' && (teacherId === null || input.sequence === null)) invalid(teacherId === null ? 'teacherId' : 'sequence', '课件需要教师及顺序号');
   const title = nonempty(input.title, 'title');
   if (typeof input.note !== 'string') invalid('note', '备注必须是文本');
+  if(input.week!==undefined&&input.week!==null&&(!Number.isSafeInteger(input.week)||input.week<1||input.week>30))invalid('week','周次必须为1至30');
+  if(input.lessonDate!==undefined&&input.lessonDate!==null&&(!/^\d{4}-\d{2}-\d{2}$/.test(input.lessonDate)||!Number.isFinite(Date.parse(input.lessonDate))||new Date(input.lessonDate).toISOString().slice(0,10)!==input.lessonDate))invalid('lessonDate','日期无效');
   // Explicit field projection prevents client identity/status fields leaking through.
   return { courseId, teacherId, year: input.year, semester: input.semester, kind: input.kind,
-    title, sequence: input.sequence, note: input.note.trim() };
+    title, sequence: input.sequence, note: input.note.trim(), ...(input.week!==undefined?{week:input.week}:{}),...(input.lessonDate!==undefined?{lessonDate:input.lessonDate}:{}) };
 }
 
 function safePart(value: string): string {

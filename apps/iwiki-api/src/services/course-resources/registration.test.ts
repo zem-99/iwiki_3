@@ -1,3 +1,4 @@
+import {grantFixtureTeacher} from './native-test-support.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync} from 'node:fs';
@@ -18,6 +19,7 @@ db.prepare("INSERT INTO teams(id,name) VALUES ('t3-team','Synthetic')").run();
 for(const [id,parent] of [['t3-root',null],['t3-grade','t3-root']])db.prepare('INSERT INTO spaces(id,team_id,name,visibility,updated_at,owner_id,parent_id) VALUES (?,?,?,?,?,?,?)').run(id,'t3-team',id,'public','2026-10-03','owner',parent);
 db.prepare(`INSERT INTO course_libraries(id,root_space_id,grade_space_ids,enabled,attachment_mode,maintainer_ids) VALUES ('t3-lib','t3-root','{"大一":"t3-grade"}',1,'verified','["owner"]')`).run();
 db.prepare("INSERT INTO course_teachers(id,library_id,name) VALUES ('t3-teacher','t3-lib','Teacher')").run();
+grantFixtureTeacher(db,'other','t3-lib');
 const actor={userId:'owner'};let clockMs=Date.parse('2026-10-03T00:00:00Z');let counter=0;
 function setup(platform?:AttachmentPlatform){
  assert.ok(registration&&projection&&syncModule,'T3 registration/projection/sync implementation is required');

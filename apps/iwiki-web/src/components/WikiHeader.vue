@@ -150,6 +150,7 @@ const canCreateHere = computed(() => {
 
 /** 文档页的编辑入口收敛到顶栏（搜索右侧，对标生产站），正文操作行不再重复 */
 const canEditCurrent = computed(() => {
+  if(props.courseRootSpaceId)return false;
   const p = page.value;
   if (!p) return false;
   // 文档阅读页：仅普通文档提供顶栏编辑入口（进独立编辑页）；
@@ -262,7 +263,7 @@ function logout() {
           <RouterLink :to="militaryShell ? { name: 'military' } : organizationShell ? { name: 'student-work' } : { name: 'space', params: { spaceId: courseRootSpaceId } }" class="wiki-header__course-root">{{ militaryShell ? '军理学习' : organizationShell ? '组织工作传承库' : '课程教学资源库' }}</RouterLink><span class="wiki-header__course-sep">/</span>
           <strong v-if="militaryShell">{{ route.query.section==='resources' ? '资料广场' : route.query.scope==='wrong' ? '错题复习' : '选择题刷题' }}</strong>
           <strong v-else-if="organizationShell">{{ { plans: '策划案', methods: '工作方法', notices: '注意事项', media: '影像记录' }[String(route.query.section) as 'plans'] || '策划案' }}</strong>
-          <strong v-else>{{ route.name === 'space' && route.params.spaceId === courseRootSpaceId && route.query.view === 'plaza' ? '资料广场' : route.name === 'space' && route.params.spaceId === courseRootSpaceId ? '课程资料' : mobileTitle }}</strong>
+          <strong v-else>{{ route.name === 'space' && route.params.spaceId === courseRootSpaceId && route.query.view === 'plaza' ? '资料广场' : route.name==='space'&&route.query.view==='mine'?'我的':route.name === 'space' && route.params.spaceId === courseRootSpaceId ? '课程资料' : mobileTitle }}</strong>
         </nav>
       </template>
       <template v-else>

@@ -33,7 +33,7 @@ function warmIntent() { warmCourseDocumentView(); props.warm?.(); }
     class="course-card" @click="openCourse($event)" @mouseenter="warmIntent" @focusin="warmIntent">
     <img v-if="course.coverUrl && !imageFailed" :src="course.coverUrl" alt="" class="course-card__image" @error="imageFailed = true" />
     <span v-else class="course-card__symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h6a3 3 0 0 1 3 3v13a4 4 0 0 0-4-3H4V5Zm9 3a3 3 0 0 1 3-3h5v13h-4a4 4 0 0 0-4 3" /></svg></span>
-    <span class="course-card__name">{{ course.name }}</span><span class="course-card__arrow" aria-hidden="true">→</span>
+    <span class="course-card__name">{{ course.name }}<small class="course-card__meta">{{course.grade}} · {{course.category??'其他'}}<template v-if="course.teacherNames?.length"> · {{course.teacherNames.join('、')}}</template><template v-if="course.resourceCount!==undefined"> · {{course.resourceCount}} 份资料</template></small></span><span class="course-card__arrow" aria-hidden="true">→</span>
   </component>
 </template>
 
@@ -49,4 +49,5 @@ function warmIntent() { warmCourseDocumentView(); props.warm?.(); }
 .course-card__name { flex: 1; color: #314563; font-size: 16px; line-height: 1.5; }
 .course-card__arrow { color: #7e9dc8; font-size: 20px; }
 @media(max-width:680px) { .course-card { padding: 16px 13px; gap: 12px; } .course-card__symbol { flex-basis: 38px; height: 38px; } .course-card__symbol svg { width: 20px; height: 20px; } .course-card__image { width: 38px; height: 38px; } .course-card__name { font-size: 14px; } .course-card__arrow { display: none; } }
+.course-card__meta{display:block;margin-top:7px;color:#8694a7;font-size:11px;font-weight:400;line-height:1.7}
 </style>

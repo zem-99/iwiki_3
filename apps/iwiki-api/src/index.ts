@@ -1,3 +1,6 @@
+import { CourseAccess } from './services/course-resources/access.js';
+import { CourseMembership } from './services/course-resources/membership.js';
+import { CourseActivity } from './services/course-resources/activity.js';
 import express from 'express';
 import cors from 'cors';
 import { existsSync } from 'fs';
@@ -42,6 +45,8 @@ import { createCourseMaintenanceService } from './services/course-resources/main
 import { createCourseDownloadService } from './services/course-resources/download.js';
 import type { AttachmentPlatform } from './services/course-resources/contracts.js';
 import { createCourseAttachmentPlatform } from './services/course-resources/attachment-platform.js';
+import { createMineruOcrProvider } from './services/course-resources/ocr-provider.js';
+import { createCourseOcrService } from './services/course-resources/ocr-tasks.js';
 import notificationsRoutes from './routes/notifications.js';
 import { createFeedbackRouter } from './routes/feedback.js';
 import commentsRoutes from './routes/comments.js';
@@ -123,8 +128,18 @@ const unavailableAttachment = async (): Promise<never> => {
   throw Object.assign(new Error('附件权限平台尚未验证'), { code: 'PLATFORM_DEPENDENCY' });
 };
 let courseAttachments: Awaited<ReturnType<typeof createCourseAttachmentPlatform>> | undefined;
+// OCR 推理由独立 Python 服务承载，本 API 只提交任务并读取规范化文字；未配置即整体停用。
+const ocrProvider = process.env.IWIKI_OCR_SERVICE_URL?.trim() ? createMineruOcrProvider({
+  baseUrl: process.env.IWIKI_OCR_SERVICE_URL.trim(),
+  apiKey: process.env.IWIKI_OCR_SERVICE_KEY?.trim() || undefined,
+  allowedOrigins: process.env.IWIKI_OCR_ALLOWED_ORIGINS?.split(',').map(value => value.trim()).filter(Boolean),
+  ocrMode: (['auto', 'full', 'none'] as const).includes(process.env.IWIKI_OCR_MODE as 'auto') ? process.env.IWIKI_OCR_MODE as 'auto' | 'full' | 'none' : 'auto',
+  tier: process.env.IWIKI_OCR_TIER?.trim() || undefined,
+  modelVersion: process.env.IWIKI_OCR_MODEL_VERSION?.trim() || undefined,
+}) : null;
+const courseOcr = createCourseOcrService({ db, provider: ocrProvider, privateRoot: resolve(process.env.IWIKI_COURSE_UPLOAD_DIR?.trim() || join(dirname(db.name), 'course-uploads')) });
 try {
-  courseAttachments = await createCourseAttachmentPlatform({ db, host: courseHost, publicUploadRoot: getUploadDir(), publicStaticRoot: staticDir ?? undefined });
+  courseAttachments = await createCourseAttachmentPlatform({ db, host: courseHost, publicUploadRoot: getUploadDir(), publicStaticRoot: staticDir ?? undefined, ocr: courseOcr });
 } catch {
   // A storage misconfiguration disables only this module's file operations.
   console.warn('[course-resources] 私有附件目录不可用；课程附件保持停用，共享上传不受影响');
@@ -136,9 +151,13 @@ const coursePlatform: AttachmentPlatform = courseAttachments?.platform ?? {
 const courseRegistration = createCourseRegistrationService({ db, host: courseHost, platform: coursePlatform, sync: courseSync });
 const courseQuery = createCourseQueryService({ db, host: courseHost });
 const courseMaintenance = createCourseMaintenanceService({ db, host: courseHost, platform: coursePlatform, sync: courseSync, platformReady: Boolean(courseAttachments) });
+const courseAccess=new CourseAccess(db,isPlatformAdmin);
+const courseMembership=new CourseMembership(courseAccess,courseHost);
+const courseActivity=new CourseActivity(courseAccess,courseMembership,courseQuery,courseHost);
 const courseDownload = createCourseDownloadService({ query: courseQuery, platform: coursePlatform, uploadRoot: courseAttachments?.privateRoot ?? getUploadDir() });
 await courseDownload.cleanupStaleArtifacts();
 void courseSync.start().catch(() => console.warn('[course-resources] 索引恢复启动失败'));
+courseOcr.resume();
 
 // 创建Express应用
 const app = express();
@@ -207,7 +226,7 @@ app.use('/api/tokens', tokensRoutes);
 
 app.use('/api/code-wiki', codeWikiRoutes);
 app.use('/api/uploads', uploadsRoutes);
-app.use('/api/course-resources', createCourseResourcesRouter({ query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, uploadHandler: courseAttachments?.uploadHandler ?? ((_req, _res, next) => { void unavailableAttachment().catch(next); }), fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler }));
+app.use('/api/course-resources', createCourseResourcesRouter({ membership:courseMembership,activity:courseActivity,query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, uploadHandler: courseAttachments?.uploadHandler ?? ((_req, _res, next) => { void unavailableAttachment().catch(next); }), fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler, ocrStatus: courseAttachments?.platform.ocrStatus?.bind(courseAttachments.platform), ocrAdmin: { backfillStart: () => courseOcr.backfill.start(), backfillPause: () => courseOcr.backfill.pause(), backfillStatus: () => courseOcr.backfill.status() } }));
 app.use('/api/heritage', createHeritageRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'heritage-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/organization-work', createOrganizationWorkRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'organization-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/military-resources', createMilitaryResourcesRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'military-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
@@ -330,6 +349,7 @@ function shutdownCourseResources(): void {
   if (shuttingDown) return;
   shuttingDown = true;
   courseSync.stop();
+  courseOcr.stop();
   // Stop HTTP acceptance; accepted requests may finish. Interrupted projections remain durable.
   const deadline = setTimeout(() => process.exit(0), 5000);
   deadline.unref();

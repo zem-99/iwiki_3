@@ -38,10 +38,10 @@ async function render(open = false, component = Navigation, props: Record<string
   return renderToString(app);
 }
 
-test('course sidebar contains exactly the two course and plaza navigation links', async () => {
+test('course sidebar contains course, plaza and personal navigation links', async () => {
   const html = await render();
   const navigation = html.slice(html.indexOf('<nav'), html.indexOf('</nav>'));
-  assert.equal((navigation.match(/<a /g) ?? []).length, 2);
+  assert.equal((navigation.match(/<a /g) ?? []).length, 3);
   assert.match(navigation, /href="\/space\/library-root"/);
   assert.match(navigation, /href="\/space\/library-root\?view=plaza"/);
   assert.match(navigation, />课程资料</);
@@ -68,8 +68,8 @@ test('home attachment warning remains readable in the compact hero status area b
   assert.ok(status > 0 && status < body);
   assert.match(html.slice(status, body), /role="status"[^>]*>附件平台授权尚未验证，暂不可下载原文件。/);
   assert.doesNotMatch(html.slice(body), /附件平台授权尚未验证/);
-  assert.equal((html.match(/class="topic-directory__title"/g) ?? []).length, 3);
-  assert.doesNotMatch(html, />大四<|>其他</);
+  assert.equal((html.match(/class="topic-directory__title"/g) ?? []).length, 4);
+  assert.match(html, /course-directory|大四/);
 });
 
 

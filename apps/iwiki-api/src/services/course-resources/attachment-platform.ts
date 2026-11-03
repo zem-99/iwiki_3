@@ -1,14 +1,19 @@
+import { CourseAccess } from './access.js';
+import { isPlatformAdmin } from '../platform-admin.js';
 import type Database from 'better-sqlite3';
 import type { RequestHandler } from 'express';
 import { constants } from 'node:fs';
 import { mkdir, lstat, realpath, open, rename, unlink, readdir } from 'node:fs/promises';
 import { dirname, join, resolve, relative, isAbsolute, sep } from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
+import {fileSignature} from './similarity-file.js';
+import {signatureSimilarity,type DocumentSignature} from './similarity.js';
+import {needsOcrFor,type CourseOcrService} from './ocr-tasks.js';
 import { normalizeFileExt } from '../upload-store.js';
 import { validateFileUpload } from '../upload-validation.js';
 import { createCourseQueryService, readConfig } from './query.js';
 import { getCourse } from './repository.js';
-import type { Actor, AttachmentPlatform, CourseHost, ModuleErrorCode, UploadRef } from './contracts.js';
+import type { Actor, AttachmentPlatform, CourseHost, ModuleErrorCode, OcrCoverageState, UploadRef } from './contracts.js';
 
 const MAX_BYTES = 50 * 1024 * 1024;
 const MAX_DURATION_MS = 120000;
@@ -16,7 +21,14 @@ const FILENAME = /^cr-[a-f0-9]{32}\.[a-z0-9]{1,16}$/;
 // One upload per user, at most two uploads per process/root, including recreated adapters.
 const activeRoots = new Map<string, Set<string>>();
 const activeParts = new Set<string>();
-type UploadRow = { filename: string; course_id: string; uploader_id: string; original_name: string; mime: string; size_bytes: number; sha256: string };
+const publicationTails=new Map<string,Promise<void>>();
+async function publish<T>(root:string,fn:()=>Promise<T>):Promise<T>{
+  const previous=publicationTails.get(root)??Promise.resolve();let release!:()=>void;
+  const gate=new Promise<void>(r=>{release=r;}),tail=previous.then(()=>gate);
+  publicationTails.set(root,tail);await previous;
+  try{return await fn();}finally{release();if(publicationTails.get(root)===tail)publicationTails.delete(root);}
+}
+type UploadRow = { filename: string; storage_filename:string|null;content_signature:string|null;needs_ocr:number|null;course_id: string; uploader_id: string; original_name: string; mime: string; size_bytes: number; sha256: string };
 function fail(code: ModuleErrorCode, retryAfterSeconds?: number): never {
   throw Object.assign(new Error('课程附件不可用'), { code, ...(retryAfterSeconds ? { retryAfterSeconds } : {}) });
 }
@@ -37,12 +49,13 @@ function originalName(value: unknown): string {
 }
 
 /** Course originals only. Legacy public upload URLs are never imported or trusted. */
-export async function createCourseAttachmentPlatform({ db, host, publicUploadRoot, publicStaticRoot, privateRoot: configuredRoot, clock = Date.now }: {
+export async function createCourseAttachmentPlatform({ db, host, publicUploadRoot, publicStaticRoot, privateRoot: configuredRoot, ocr, clock = Date.now }: {
   db: Database.Database;
   host: CourseHost;
   publicUploadRoot: string;
   publicStaticRoot?: string;
   privateRoot?: string;
+  ocr?: CourseOcrService;
   clock?: () => number;
 }) {
   if (!constants.O_NOFOLLOW || db.name === ':memory:' && !configuredRoot) fail('PLATFORM_DEPENDENCY');
@@ -85,14 +98,15 @@ export async function createCourseAttachmentPlatform({ db, host, publicUploadRoo
   async function courseAccess(actor: Actor, courseId: string): Promise<void> {
     const course = getCourse(db, courseId);
     if (!course) fail('NOT_FOUND');
+    new CourseAccess(db,isPlatformAdmin,()=>new Date(clock())).assertCourse(actor.userId,courseId);
     await host.assertLibrary(actor, course.libraryId, 'contribute');
     await host.assertPage(actor, course.indexPageId, 'view');
     if (readConfig(db, course.libraryId)?.attachmentMode !== 'verified') fail('PLATFORM_DEPENDENCY');
   }
   async function checkFile(row: UploadRow): Promise<string> {
-    if (!FILENAME.test(row.filename)) fail('FILE_UNAVAILABLE');
+    if (!FILENAME.test(row.filename)||row.storage_filename&&!FILENAME.test(row.storage_filename)) fail('FILE_UNAVAILABLE');
     await assertRoot();
-    const path = join(privateRoot, row.filename);
+    const path = join(privateRoot, row.storage_filename??row.filename);
     try {
       const info = await lstat(path);
       if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || info.size !== row.size_bytes || info.size > MAX_BYTES || info.size <= 0) fail('FILE_UNAVAILABLE');
@@ -117,7 +131,35 @@ export async function createCourseAttachmentPlatform({ db, host, publicUploadRoo
       fail('FILE_UNAVAILABLE');
     }
   }
+  const parseSignature=(value:string|null):DocumentSignature|null=>{if(!value)return null;try{return JSON.parse(value) as DocumentSignature;}catch{return null;}};
+  const rowOcrState=(row:UploadRow):OcrCoverageState=>ocr?ocr.stateFor(row.sha256,row.size_bytes,row.needs_ocr):(row.needs_ocr===1?'unavailable':'none');
   const platform: AttachmentPlatform = {
+    async assessSimilarity(actor,upload,context){
+      await courseAccess(actor,context.courseId);
+      const row=findUpload(upload.filename);
+      if(!row||row.uploader_id!==actor.userId||row.course_id!==context.courseId)fail('NOT_FOUND');
+      const candidates=db.prepare(`SELECT u.*,r.page_id FROM course_uploads u JOIN course_resources r ON r.filename=u.filename WHERE r.course_id=? AND r.status='active' AND u.filename!=?`).all(context.courseId,row.filename) as (UploadRow&{page_id:string})[];
+      const rowText=parseSignature(row.content_signature),rowOcr=ocr?.signatureFor(row.sha256,row.size_bytes)??null;
+      let exact=false,similar=false;
+      for(const candidate of candidates){
+        try{await host.assertPage(actor,candidate.page_id,'view');}catch(e){if(['NOT_FOUND','FORBIDDEN'].includes((e as {code:string}).code))continue;throw e;}
+        if(row.sha256===candidate.sha256&&row.size_bytes===candidate.size_bytes){exact=true;continue;}
+        const candText=parseSignature(candidate.content_signature);
+        const candOcr=ocr?.signatureFor(candidate.sha256,candidate.size_bytes)??null;
+        // 跨表示比较：文本层与 OCR 指纹任一超过阈值即视为相似；OCR 未覆盖的候选只按现有表示比较。
+        for(const [a,b] of [[rowText,candText],[rowOcr,candText],[rowText,candOcr],[rowOcr,candOcr]] as Array<[DocumentSignature|null,DocumentSignature|null]>){
+          if(a&&b&&signatureSimilarity(a,b)>.9){similar=true;break;}
+        }
+        if(similar)break;
+      }
+      return {exact,similar,ocr:rowOcrState(row)};
+    },
+    async ocrStatus(actor,upload,context){
+      await courseAccess(actor,context.courseId);
+      const row=findUpload(upload.filename);
+      if(!row||row.uploader_id!==actor.userId||row.course_id!==context.courseId)fail('NOT_FOUND');
+      return rowOcrState(row);
+    },
     async validateContribution(actor: Actor, upload: UploadRef, context: {courseId:string}) {
       await courseAccess(actor, context.courseId);
       const row = findUpload(upload.filename);
@@ -133,7 +175,7 @@ export async function createCourseAttachmentPlatform({ db, host, publicUploadRoo
       if (!row || row.course_id !== resource.courseId || row.size_bytes !== resource.sizeBytes
         || row.original_name !== resource.originalName || row.mime !== resource.mime) fail('FILE_UNAVAILABLE');
       const absolutePath = await checkFile(row);
-      return { absolutePath, sizeBytes: row.size_bytes, verifiedUploaderId: row.uploader_id };
+      return { absolutePath, storageFilename:row.storage_filename??row.filename,sizeBytes: row.size_bytes, verifiedUploaderId: row.uploader_id };
     },
   };
 
@@ -164,6 +206,7 @@ export async function createCourseAttachmentPlatform({ db, host, publicUploadRoo
       await host.runRegistrationTransaction(actor, writer => {
         const course = getCourse(db, courseId);
         if (!course) fail('NOT_FOUND');
+        new CourseAccess(db,isPlatformAdmin,()=>new Date(clock())).assertCourse(actor.userId,courseId);
         writer.assertLibrary(course.libraryId, 'contribute'); writer.assertPage(course.indexPageId, 'view');
         const cutoff = clock() - 60000;
         const recent = db.prepare('SELECT created_at FROM course_upload_attempts WHERE actor_id=? AND created_at>? ORDER BY created_at').all(actor.userId, cutoff) as {created_at:number}[];
@@ -204,16 +247,31 @@ export async function createCourseAttachmentPlatform({ db, host, publicUploadRoo
       } finally { await handle.close(); }
       await courseAccess(actor, courseId); await assertRoot(); checkAbort();
       await rename(partial, final); activeParts.delete(partial); partial = undefined; published = true;
+      const digest=hash.digest('hex');
+      const extraction=await fileSignature(final,name);
+      const signature=extraction?.signature??null;
+      const needsOcr=needsOcrFor(name,mime,extraction?.pageChars??null);
+      const finalPath=final;
+      await publish(privateRoot,async()=>{
+      // Share only verified immutable bytes. Upload receipts remain actor/course scoped.
+      const prior=db.prepare('SELECT * FROM course_uploads WHERE sha256=? AND size_bytes=? ORDER BY created_at LIMIT 1').get(digest,size) as UploadRow|undefined;
+      let shared:string|null=null;
+      if(prior){try{await checkFile(prior);shared=prior.storage_filename??prior.filename;}catch(e){if((e as {code:string}).code!=='FILE_UNAVAILABLE')throw e;}}
       await host.runRegistrationTransaction(actor, writer => {
         checkAbort();
         const course = getCourse(db, courseId);
         if (!course) fail('NOT_FOUND');
+        new CourseAccess(db,isPlatformAdmin,()=>new Date(clock())).assertCourse(actor.userId,courseId);
         writer.assertLibrary(course.libraryId, 'contribute'); writer.assertPage(course.indexPageId, 'view');
         if (readConfig(db, course.libraryId)?.attachmentMode !== 'verified') fail('PLATFORM_DEPENDENCY');
-        db.prepare('INSERT INTO course_uploads(filename,course_id,uploader_id,original_name,mime,size_bytes,sha256,created_at) VALUES (?,?,?,?,?,?,?,?)')
-          .run(filename, courseId, actor.userId, name, mime, size, hash.digest('hex'), new Date(clock()).toISOString());
+        db.prepare('INSERT INTO course_uploads(filename,course_id,uploader_id,original_name,mime,size_bytes,sha256,created_at,storage_filename,content_signature,needs_ocr) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+          .run(filename, courseId, actor.userId, name, mime, size, digest, new Date(clock()).toISOString(),shared,signature?JSON.stringify(signature):null,needsOcr?1:0);
       });
       committed = true;
+      // OCR 在受控后台任务执行；入队失败不阻断上传，状态可由 ocrStatus 查询。
+      if(needsOcr)void ocr?.queueUpload(digest,size,needsOcr).catch(()=>{});
+      if(shared)await unlink(finalPath);
+      });
       return { filename, name, type: mime, size };
     };
     const cleanup = async () => {

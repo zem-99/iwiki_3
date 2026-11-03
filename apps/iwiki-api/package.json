@@ -25,6 +25,7 @@
     "node-diff3": "^3.2.1",
     "nodemailer": "^9.0.3",
     "pdf-lib": "^1.17.1",
+    "pdfjs-course": "npm:pdfjs-dist@4.8.69",
     "sm-crypto": "^0.5.7",
     "sqlite-vec": "^0.1.9",
     "ws": "^8.21.3",

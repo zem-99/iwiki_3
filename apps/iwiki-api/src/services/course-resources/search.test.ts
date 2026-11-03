@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {searchTerms,matchesTerms} from './search.js';
+test('combined course and format searches use all tokens and explicit course aliases',()=>{assert.equal(matchesTerms('高等数学 极限 intro.pptx',searchTerms('高数 PPT')),true);assert.equal(matchesTerms('高等数学 极限 intro.pdf',searchTerms('高数 PPT')),false);assert.equal(matchesTerms('线性代数 王老师',searchTerms('线代 王老师')),true);});

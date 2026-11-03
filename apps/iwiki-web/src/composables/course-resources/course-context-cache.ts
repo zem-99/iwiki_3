@@ -20,6 +20,7 @@ export const courseContextCacheConfig = { ttlMs: 30_000 };
 
 type Entry = { value: CourseContext; at: number };
 
+let generation=0;
 const entries = new Map<string, Entry>();
 const pending = new Map<string, Promise<CourseContext>>();
 
@@ -38,14 +39,14 @@ export function loadCourseContext(spaceId: string, pageId?: string): Promise<Cou
   if (entry && Date.now() - entry.at < courseContextCacheConfig.ttlMs) return Promise.resolve(entry.value);
   const inFlight = pending.get(key);
   if (inFlight) return inFlight;
+  const epoch=generation;
   const request = api.getCourseContext(spaceId, pageId).then(
     value => {
-      entries.set(key, { value, at: Date.now() });
-      pending.delete(key);
+      if(epoch===generation){entries.set(key, { value, at: Date.now() });pending.delete(key);}
       return value;
     },
     (error: unknown) => {
-      pending.delete(key);
+      if(epoch===generation)pending.delete(key);
       throw error;
     }
   );
@@ -64,6 +65,7 @@ export function prefetchCourseContext(spaceId: string, pageId?: string): Promise
 }
 
 export function clearCourseContextCache(): void {
+  generation++;
   entries.clear();
   pending.clear();
 }
