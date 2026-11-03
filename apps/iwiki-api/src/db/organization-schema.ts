@@ -20,6 +20,47 @@ function columnNames(db: DB, table: string): Set<string> {
 }
 
 /**
+ * 存量修复：凡是 SSO 返回过 sse_sub 的用户，都视为已绑定 SSE 集市账号，
+ * 直接补成 SSE 成员，并把他们积压的加入申请标记为通过。
+ *
+ * 幂等：INSERT OR IGNORE，重复执行不会产生重复成员。
+ */
+export function backfillSseSubMembership(db: DB, now = new Date().toISOString()): number {
+  const rows = db
+    .prepare(`SELECT id FROM users WHERE sse_sub IS NOT NULL AND TRIM(sse_sub) <> ''`)
+    .all() as { id: string }[];
+  if (!rows.length) return 0;
+
+  const insertMember = db.prepare(
+    `INSERT OR IGNORE INTO org_members (org_id, user_id, role, created_at)
+     VALUES (?, ?, 'member', ?)`
+  );
+  const setOrg = db.prepare(
+    `UPDATE users SET org_id = ? WHERE id = ? AND (org_id IS NULL OR org_id = '')`
+  );
+  for (const row of rows) {
+    insertMember.run(DEFAULT_ORG_ID, row.id, now);
+    setOrg.run(DEFAULT_ORG_ID, row.id);
+  }
+
+  db.prepare(
+    `UPDATE org_join_requests
+     SET status = 'approved', decided_at = ?
+     WHERE status = 'pending' AND org_id = ?
+       AND user_id IN (SELECT id FROM users WHERE sse_sub IS NOT NULL AND TRIM(sse_sub) <> '')`
+  ).run(now, DEFAULT_ORG_ID);
+
+  if (tableExists(db, 'user_sessions')) {
+    db.prepare(
+      `UPDATE user_sessions SET org_id = ?
+       WHERE (org_id IS NULL OR org_id = '')
+         AND user_id IN (SELECT id FROM users WHERE sse_sub IS NOT NULL AND TRIM(sse_sub) <> '')`
+    ).run(DEFAULT_ORG_ID);
+  }
+  return rows.length;
+}
+
+/**
  * 组织（租户）体系：组织、成员关系、各会话当前进入的组织。
  *
  * 组织与现有「学生组织工作」模块的 organization_* 表无关：这里是产品侧的
@@ -77,7 +118,7 @@ export function ensureOrganizationSchema(db: DB) {
     );
     CREATE INDEX IF NOT EXISTS idx_pending_org_login_expiry ON pending_org_logins(expires_at);
 
-    /* 加入组织的申请：新用户不再自动进 SSE，必须申请并由组织管理员审批 */
+    /* 加入组织的申请：没有 sse_sub 的新 SSO 用户必须申请并由组织管理员审批 */
     CREATE TABLE IF NOT EXISTS org_join_requests (
       id TEXT PRIMARY KEY,
       org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -144,8 +185,8 @@ export function ensureOrganizationSchema(db: DB) {
 
   /*
    * 历史数据回填只做一次。
-   * 以前每次启动都会把所有 org_id 为空的用户塞进 SSE，这在「新用户必须申请加入组织」
-   * 之后会违反业务规则（重启一次就把未审批的新用户放进 SSE）。
+   * 以前每次启动都会把所有 org_id 为空的用户塞进 SSE；现在没有 sse_sub 的新用户
+   * 必须申请加入组织，每次启动回填会把未审批的新用户误放进 SSE，所以只跑一次。
    */
   const backfillDone = db
     .prepare('SELECT 1 FROM schema_migrations WHERE name = ?')
@@ -179,6 +220,23 @@ export function ensureOrganizationSchema(db: DB) {
 
     db.prepare('INSERT OR IGNORE INTO schema_migrations (name, applied_at) VALUES (?, ?)').run(
       'org-sse-backfill-v1',
+      now
+    );
+  }
+
+  /*
+   * 2026-11-02 修正：只要 SSO 返回过 sse_sub，就代表账号已绑定 SSE 集市身份，
+   * 应自动成为 SSE 成员。此前只给「sse_sub 能对上老 users.oauth_id」的历史用户
+   * 补成员身份，导致所有新集市用户都被卡在「加入组织」等待审批。
+   * 这里一次性补齐存量数据，并在 upsertSsoUser 里对以后每次登录生效。
+   */
+  const sseSubBackfillDone = db
+    .prepare('SELECT 1 FROM schema_migrations WHERE name = ?')
+    .get('org-sse-sse-sub-backfill-v2');
+  if (!sseSubBackfillDone) {
+    backfillSseSubMembership(db, now);
+    db.prepare('INSERT OR IGNORE INTO schema_migrations (name, applied_at) VALUES (?, ?)').run(
+      'org-sse-sse-sub-backfill-v2',
       now
     );
   }

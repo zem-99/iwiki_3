@@ -1,0 +1,61 @@
+.hackathon-archive { background: #fff; }
+.hackathon-archive .archive-canvas { display: block; min-height: calc(100dvh - var(--iwiki-header-h) - 40px); }
+.hackathon-archive .archive-content { min-width: 0; background: #fff; }
+.hackathon-archive .hackathon-page.hackathon-gallery--hall { max-width: none; padding: 0; color: var(--iwiki-fg); }
+.honor-hall { max-width: 1280px; margin: auto; padding: 0 40px 56px; color: #253244; font-family: var(--iwiki-font); }
+.honor-hall * { box-sizing: border-box; }
+.honor-hall a { text-decoration: none; }
+.honor-hall a:focus-visible { outline: 2px solid var(--iwiki-primary); outline-offset: 5px; }
+.honor-shelves { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; padding-top: 36px; }
+.honor-exhibit { position: relative; min-width: 0; }
+.honor-frame { position: relative; display: flex; flex-direction: column; min-height: 362px; overflow: hidden; border: 1px solid #b9a579; border-radius: 10px; background: radial-gradient(ellipse at 100% 0%, #508a9c70, transparent 70%), linear-gradient(145deg, #19495d, #102c3e); color: #e4f1ef; box-shadow: 0 5px 16px #26334113, inset 0 0 0 4px #dfc99425; transition: transform .2s, box-shadow .2s; }
+.honor-exhibit--agent .honor-frame { background: radial-gradient(ellipse at 100% 0%, #b3694c70, transparent 75%), linear-gradient(145deg, #5d3036, #302333); color: #f4e6dc; }
+.honor-exhibit--general .honor-frame { background: linear-gradient(145deg, #254b68, #23334c); }
+.honor-exhibit:hover .honor-frame { transform: translateY(-3px); box-shadow: 0 10px 24px #26334120, inset 0 0 0 4px #dfc99425; }
+.honor-card-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.honor-card-image ~ .honor-card-information { background: linear-gradient(transparent, #102131e6 22%); }
+.honor-card-visual { position: relative; display: block; flex: 1; min-height: 176px; color: inherit; }
+.honor-event-art { position: absolute; inset: 0; display: flex; align-items: center; padding: 28px 32px 14px; overflow: hidden; }
+.honor-event-art__topic { position: relative; z-index: 1; font-size: 40px; font-weight: 650; line-height: 1.15; letter-spacing: .025em; }
+.honor-event-art__symbol { position: absolute; inset: 0; opacity: .55; pointer-events: none; }
+.honor-event-art__symbol span { position: absolute; top: -32%; right: 5%; width: 47%; aspect-ratio: 1; border: 1px solid #9dd2cd; border-radius: 50%; transform: rotate(-25deg) skew(-16deg); box-shadow: 0 0 0 12px #8adbd508, 0 0 0 24px #8adbd505; }
+.honor-event-art__symbol span:nth-child(2) { top: 0; right: -6%; }
+.honor-event-art__symbol span:nth-child(3) { top: 32%; right: 5%; }
+.honor-exhibit--agent .honor-event-art__symbol span { border-color: #dcb390; border-radius: 16px; transform: rotate(35deg) skew(-12deg); }
+.honor-card-arrow { position: absolute; top: 24px; right: 26px; display: grid; place-items: center; width: 29px; height: 29px; border: 1px solid #ffffff40; border-radius: 50%; color: #ffffffb0; font-size: 17px; }
+.honor-card-information { position: relative; z-index: 1; padding: 0 32px 24px; }
+.honor-card-information h2 { min-height: 56px; max-width: 95%; margin: 0; color: inherit; font-size: 22px; line-height: 1.4; font-weight: 550; letter-spacing: 0; overflow-wrap: anywhere; }
+.honor-card-information h2 a { color: inherit; }
+.honor-card-meta { display: flex; align-items: center; gap: 12px; margin-top: 12px; color: #c8d7db; font-size: 12px; font-variant-numeric: tabular-nums; }
+.honor-exhibit--agent .honor-card-meta { color: #ddc8c4; }
+.honor-card-meta > span[aria-hidden] { opacity: .45; }
+.honor-card-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 22px; padding-top: 16px; border-top: 1px solid #ffffff28; }
+.hackathon-archive .honor-visit { display: inline-flex; align-items: center; gap: 20px; color: #f5e8cf; font-size: 13px; font-weight: 550; }
+.hackathon-archive .honor-article { color: #d8e3e4; font-size: 12px; }
+.honor-article span { margin-left: 5px; }
+.honor-visit:hover, .honor-article:hover { text-decoration: underline; text-underline-offset: 4px; }
+.hackathon-archive .gallery-collection-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.gallery-collection-heading > span { color: var(--iwiki-fg-secondary); font-size: 13px; }
+.hackathon-archive .gallery-back { color: var(--iwiki-fg-secondary); font-size: 13px; text-decoration: none; }
+.hackathon-archive .gallery-back:hover { color: var(--iwiki-primary); }
+.hackathon-archive .gallery-detail-back { display: inline-flex; margin-bottom: 20px; }
+@media (max-width: 900px) {
+ .honor-hall { padding-inline: 24px; }
+ .honor-shelves { gap: 24px; padding-top: 28px; }
+ .honor-card-information { padding-inline: 24px; }
+ .honor-event-art { padding-inline: 24px; }
+ .honor-card-information h2 { font-size: 20px; }
+}
+@media (max-width: 640px) {
+ .honor-hall { padding: 0 16px 32px; }
+ .honor-shelves { grid-template-columns: minmax(0, 1fr); gap: 20px; padding-top: 24px; }
+ .honor-frame { min-height: 326px; }
+ .honor-card-visual { min-height: 154px; }
+ .honor-event-art { padding: 24px 24px 12px; }
+ .honor-event-art__topic { font-size: 34px; }
+ .honor-card-information { padding: 0 24px 22px; }
+ .honor-card-information h2 { min-height: 50px; font-size: 19px; }
+ .honor-card-meta { margin-top: 9px; gap: 10px; font-size: 11px; }
+ .honor-card-actions { margin-top: 18px; padding-top: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .honor-frame { transition: none; } .honor-exhibit:hover .honor-frame { transform: none; } }

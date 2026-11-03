@@ -4,7 +4,8 @@
  * 断言的是「不能省」的部分：
  * - PKCE 必须是 S256，state 一次性；
  * - id_token 必须验签（RS256）、校验 iss/aud/exp/nonce；
- * - 本地账号只按 sub / 显式 sse_sub 关联，绝不按 email 自动合并。
+ * - 本地账号只按 sub / 显式 sse_sub 关联，绝不按 email 自动合并；
+ * - 有 sse_sub 就是集市账号，登录时自动加入 SSE，没有才需要申请审批。
  */
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -61,6 +62,7 @@ const {
 const { buildSsoAuthorizeUrl, verifySsoIdToken } = await import('./sso-client.js');
 const { upsertSsoUser } = await import('./oauth-user.js');
 const { DEFAULT_ORG_ID } = await import('../constants/organization.js');
+const { backfillSseSubMembership } = await import('../db/organization-schema.js');
 
 async function signIdToken(claims: Record<string, unknown>, opts: { audience?: string; issuer?: string; expiresIn?: number } = {}) {
   return new SignJWT(claims)
@@ -196,6 +198,105 @@ test('本地账号：只按 sse_sub 精确关联历史用户，不按 email 自�
     .prepare('SELECT COUNT(*) AS c FROM users WHERE sso_sub = ?')
     .get('sso-legacy') as { c: number };
   assert.equal(count.c, 1, '同一 sub 不能重复建号');
+});
+
+test('有 sse_sub 就是集市账号：首次登录自动加入 SSE，无需申请', () => {
+  const user = upsertSsoUser({
+    sub: 'sso-market-new',
+    ssoSub: 'sso-market-new',
+    sseSub: '817',
+    internal: true,
+    name: '集市新用户',
+    email: 'new-market@example.com',
+    roles: [],
+  });
+  assert.equal(user.sseSub, '817');
+  assert.equal(user.organizationId, DEFAULT_ORG_ID, '有 sse_sub 的新用户应直接拥有 SSE 主组织');
+
+  const member = db
+    .prepare('SELECT role FROM org_members WHERE org_id = ? AND user_id = ?')
+    .get(DEFAULT_ORG_ID, user.id) as { role: string } | undefined;
+  assert.ok(member, '有 sse_sub 的新用户必须写入 org_members');
+  assert.equal(member!.role, 'member');
+
+  // 重复登录不能重复插入成员关系
+  upsertSsoUser({
+    sub: 'sso-market-new',
+    ssoSub: 'sso-market-new',
+    sseSub: '817',
+    internal: true,
+    name: '集市新用户改名',
+    roles: [],
+  });
+  const count = db
+    .prepare('SELECT COUNT(*) AS c FROM org_members WHERE org_id = ? AND user_id = ?')
+    .get(DEFAULT_ORG_ID, user.id) as { c: number };
+  assert.equal(count.c, 1);
+});
+
+test('没有 sse_sub 的 SSO 用户不自动进 SSE，仍需申请审批', () => {
+  const user = upsertSsoUser({
+    sub: 'sso-outsider',
+    ssoSub: 'sso-outsider',
+    internal: false,
+    name: '院外用户',
+    roles: [],
+  });
+  const member = db
+    .prepare('SELECT 1 FROM org_members WHERE org_id = ? AND user_id = ?')
+    .get(DEFAULT_ORG_ID, user.id);
+  assert.equal(member, undefined, '没有 sse_sub 不应自动成为 SSE 成员');
+  const row = db.prepare('SELECT org_id FROM users WHERE id = ?').get(user.id) as {
+    org_id: string | null;
+  };
+  assert.equal(row.org_id, null);
+});
+
+test('存量回填：有 sse_sub 的用户补进 SSE，并自动通过积压申请', () => {
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO users (id, name, role, sse_sub, org_id)
+     VALUES ('user-backfill-sse', '存量集市用户', '编辑者', '999', NULL)`
+  ).run();
+  db.prepare(
+    `INSERT INTO org_join_requests (id, org_id, user_id, message, status, created_at)
+     VALUES ('join-backfill-sse', ?, 'user-backfill-sse', '', 'pending', ?)`
+  ).run(DEFAULT_ORG_ID, now);
+
+  db.prepare(
+    `INSERT INTO users (id, name, role, org_id)
+     VALUES ('user-backfill-none', '无 sse 存量用户', '编辑者', NULL)`
+  ).run();
+  db.prepare(
+    `INSERT INTO org_join_requests (id, org_id, user_id, message, status, created_at)
+     VALUES ('join-backfill-none', ?, 'user-backfill-none', '', 'pending', ?)`
+  ).run(DEFAULT_ORG_ID, now);
+
+  backfillSseSubMembership(db, now);
+
+  const member = db
+    .prepare('SELECT role FROM org_members WHERE org_id = ? AND user_id = ?')
+    .get(DEFAULT_ORG_ID, 'user-backfill-sse') as { role: string } | undefined;
+  assert.equal(member?.role, 'member');
+  const orgRow = db.prepare('SELECT org_id FROM users WHERE id = ?').get('user-backfill-sse') as {
+    org_id: string | null;
+  };
+  assert.equal(orgRow.org_id, DEFAULT_ORG_ID);
+
+  const approved = db
+    .prepare('SELECT status FROM org_join_requests WHERE id = ?')
+    .get('join-backfill-sse') as { status: string };
+  assert.equal(approved.status, 'approved');
+
+  // 没有 sse_sub 的积压申请必须原样不动
+  const untouched = db
+    .prepare('SELECT status FROM org_join_requests WHERE id = ?')
+    .get('join-backfill-none') as { status: string };
+  assert.equal(untouched.status, 'pending');
+  const noMember = db
+    .prepare('SELECT 1 FROM org_members WHERE org_id = ? AND user_id = ?')
+    .get(DEFAULT_ORG_ID, 'user-backfill-none');
+  assert.equal(noMember, undefined);
 });
 
 after(() => {
