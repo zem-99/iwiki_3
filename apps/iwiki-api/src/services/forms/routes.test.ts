@@ -127,13 +127,14 @@ test('complete form lifecycle preserves privacy, versions, management audit, tar
     assert.deepEqual(limitedStats.management, []);
     await f.call(`/${created.id}/collaborators/collab`, 'owner', 'PUT', { permissions: { export: true, attachments: true, manageFields: true, questionIds: null, managementFieldIds: null } });
 
-    const targetBook = createXlsx('名单', [['姓名', '学号'], ['张三', '2026001'], ['李四', '2026002'], ['王五', '2026003']]);
+    const targetBook = createXlsx('名单', [['2026 年申请入党入团情况'], ['序号', '姓名', '学号'], ['1', '张三', '2026001'], ['2', '李四', '2026002'], ['3', '王五', '2026003'], ['4']]);
     const imported = await f.call(`/${created.id}/targets/import`, 'owner', 'POST', targetBook);
     assert.equal(imported.status, 400);
     const targetImport = await fetch(`${f.base}/${created.id}/targets/import`, { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent('名单.xlsx') }, body: new Uint8Array(targetBook) });
     assert.equal(targetImport.status, 200);
     let targetData = await targetImport.json();
     assert.deepEqual(targetData.summary, { total: 3, filled: 1, unfilled: 2, completionRate: 33.3, pendingReview: 0 });
+    assert.deepEqual(targetData.items.map((item: any) => [item.name, item.studentId]), [['张三', '2026001'], ['李四', '2026002'], ['王五', '2026003']]);
     const secondAnswers = answers(publicForm, '二');
     secondAnswers[publicForm.questions[0].id] = '李四';
     secondAnswers[publicForm.questions[1].id] = '2026002';
