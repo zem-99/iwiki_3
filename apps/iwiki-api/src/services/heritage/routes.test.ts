@@ -648,8 +648,8 @@ test("real sessions, scoped approvals, document privacy and durable organization
       async () => {
         const draft = {
           membershipId: appointment.id,
-          periodStart: "2026-10-01",
-          periodEnd: "2026-10-31",
+          periodStart: appointment.startedAt.slice(0,10),
+          periodEnd: new Date(Date.parse(appointment.startedAt)+86_400_000).toISOString().slice(0,10),
           rating: "优秀",
           comment: "工作认真",
         };
@@ -670,7 +670,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
           (
             await call("/evaluations", "teacher", "POST", {
               ...draft,
-              periodEnd: "2026-09-01",
+              periodEnd: new Date(Date.parse(appointment.startedAt)-86_400_000).toISOString().slice(0,10),
             })
           ).status,
           400,
