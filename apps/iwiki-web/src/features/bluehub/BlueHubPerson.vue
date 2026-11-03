@@ -5,7 +5,10 @@ import { useRoute, useRouter } from 'vue-router';
 import { HeritageApiError, heritageApi, formatDate, formatBytes, nameColor, tagColor } from './api';
 import { useHeritageSession } from './store';
 import { ROLE_LABEL, VISIBILITY_LABEL } from './types';
-import type { Activity, EvaluationView, OrganizationDetail, OrganizationMember, Rating, Visibility, WorkRecord } from './types';
+import { departmentPath, departmentLeaderLabel } from './department-path';
+import { academicYearForDate, academicYearLabel, academicYearOptions } from './academic-year';
+import { validEvaluationPeriod } from './evaluation-report';
+import type { Activity, EvaluationView, OrganizationDetail, OrganizationMember, PersonalProfile, Rating, RecordHistoryEntry, Visibility, WorkRecord } from './types';
 
 const session = useHeritageSession();
 const route = useRoute();
@@ -15,16 +18,26 @@ const userId = computed(() => String(route.params.userId || ''));
 /** 时间轴必须绑定组织（organizationId 必填）：优先 query.org，其次当前组织。 */
 const orgId = computed(() => {
   const query = typeof route.query.org === 'string' ? route.query.org : '';
+  const ownActive = session.state.memberships.filter(item => !item.endedAt);
+  const current = session.state.currentOrganizationId;
   return query
-    || session.state.currentOrganizationId
-    || session.state.memberships.find(item => !item.endedAt)?.organizationId
+    || (userId.value !== session.state.user.id || ownActive.some(item => item.organizationId === current) ? current : '')
+    || ownActive[0]?.organizationId
+    || session.state.memberships[0]?.organizationId
     || session.state.organizations[0]?.id
     || '';
 });
 
+const academicYear = computed(() => /^\d{4}$/.test(String(route.query.academicYear ?? '')) ? Number(route.query.academicYear) : undefined);
+const yearDraft = ref(typeof route.query.academicYear === 'string' ? route.query.academicYear : '');
+function setYear() {
+  if (yearDraft.value && !/^\d{4}$/.test(yearDraft.value)) return;
+  void router.replace({ query: { ...route.query, academicYear: yearDraft.value || undefined } });
+}
 const isSelf = computed(() => session.state.user.id === userId.value);
 const timeline = ref<WorkRecord[]>([]);
 const orgDetail = ref<OrganizationDetail>();
+const ownProfile = ref<PersonalProfile>();
 const activities = ref<Activity[]>([]);
 const evaluations = ref<EvaluationView[]>([]);
 const loading = ref(false);
@@ -33,72 +46,173 @@ const errorStatus = ref(0);
 const notice = ref('');
 const visibilityFilter = ref<'all' | Visibility>('all');
 const expanded = ref<string[]>([]);
+const targetMembership = ref<OrganizationMember>();
+const deepLinkError = ref('');
+const requestedMembershipId = computed(() => typeof route.query.membership === 'string' ? route.query.membership : '');
+let loadRevision = 0;
+let appliedEvaluationLink = '';
+let displayedPageKey = '';
+function evaluationLinkKey() {
+  return JSON.stringify([userId.value, orgId.value, requestedMembershipId.value, academicYear.value, route.query.evaluate === '1', typeof route.query.periodStart === 'string' ? route.query.periodStart : '', typeof route.query.periodEnd === 'string' ? route.query.periodEnd : '']);
+}
 
+const selectedMembershipId = ref('');
 const memberInfo = computed<OrganizationMember | undefined>(() =>
-  orgDetail.value?.members.find(item => item.userId === userId.value));
+  evaluatedMemberships.value.find(item => item.id === selectedMembershipId.value)
+  || evaluatedMemberships.value.find(item => item.id === evaluation.membershipId)
+  || targetMembership.value
+  || orgDetail.value?.members.find(item => item.userId === userId.value));
 const displayName = computed(() =>
-  memberInfo.value?.name || timeline.value[0]?.authorName || (isSelf.value ? session.state.user.name : '这位成员'));
+  memberInfo.value?.name || timeline.value[0]?.authorName || (isSelf.value ? ownProfile.value?.realName || session.state.realName || session.state.user.name : '这位成员'));
 const membershipsInOrg = computed(() =>
   session.state.memberships.filter(item => item.organizationId === orgId.value && !item.endedAt));
+const canCreate = computed(() => isSelf.value && membershipsInOrg.value.some(item => !selectedMembershipId.value || item.id === selectedMembershipId.value));
 const memberRoleLabel = computed(() => {
   const roles = memberInfo.value
-    ? [ROLE_LABEL[memberInfo.value.role]]
-    : membershipsInOrg.value.map(item => ROLE_LABEL[item.role]);
+    ? [appointmentRole(memberInfo.value)]
+    : isSelf.value ? membershipsInOrg.value.map(item => ROLE_LABEL[item.role]) : [];
   return [...new Set(roles)].join(' · ');
 });
 const departmentLabel = computed(() => {
   const ids = new Set(
     (memberInfo.value ? [memberInfo.value] : []).concat().map(item => item.departmentId)
-      .concat(membershipsInOrg.value.map(item => item.departmentId))
+      .concat(isSelf.value && !memberInfo.value ? membershipsInOrg.value.map(item => item.departmentId) : [])
       .filter((item): item is string => Boolean(item)),
   );
-  return [...ids].map(id => session.departmentName(id) || orgDetail.value?.departments.find(dept => dept.id === id)?.name || '').filter(Boolean).join(' · ');
+  return [...ids].map(id => departmentPath(orgDetail.value?.departments ?? session.state.departments, id)).filter(Boolean).join(' · ');
 });
 
-const filteredTimeline = computed(() => timeline.value
-  .filter(item => visibilityFilter.value === 'all' || item.visibility === visibilityFilter.value));
+const knownYears = computed(() => {
+  const dates = [...(ownProfile.value?.memberships ?? session.state.memberships).flatMap(item => [item.startedAt, item.endedAt || '']), ...timeline.value.map(item => item.sourceDate || item.createdAt)];
+  return academicYearOptions([academicYear.value,...dates.map(academicYearForDate),...timeline.value.map(item=>item.sourceAcademicYear)]);
+});
+
+const scopedTimeline = computed(() => timeline.value
+  .filter(item => academicYear.value === undefined || (item.sourceAcademicYear ?? academicYearForDate(item.sourceDate || item.createdAt)) === academicYear.value)
+  .filter(item => !selectedMembershipId.value || item.membershipId === selectedMembershipId.value));
+const filteredTimeline = computed(() => scopedTimeline.value.filter(item => visibilityFilter.value === 'all' || item.visibility === visibilityFilter.value));
+const participatingActivities = computed(() => activities.value.filter(item => scopedTimeline.value.some(record => record.activityId === item.id)));
 const visibilityCounts = computed(() => ({
-  all: timeline.value.length,
-  public: timeline.value.filter(item => item.visibility === 'public').length,
-  organization: timeline.value.filter(item => item.visibility === 'organization').length,
-  private: timeline.value.filter(item => item.visibility === 'private').length,
+  all: scopedTimeline.value.length,
+  public: scopedTimeline.value.filter(item => item.visibility === 'public').length,
+  organization: scopedTimeline.value.filter(item => item.visibility === 'organization').length,
+  private: scopedTimeline.value.filter(item => item.visibility === 'private').length,
 }));
 const stats = computed(() => ({
-  records: timeline.value.length,
-  shared: timeline.value.filter(item => item.visibility !== 'private').length,
-  reflections: timeline.value.filter(item => item.reflection).length,
-  files: timeline.value.reduce((sum, item) => sum + item.files.length, 0),
+  records: scopedTimeline.value.length,
+  shared: scopedTimeline.value.filter(item => item.visibility !== 'private').length,
+  reflections: scopedTimeline.value.filter(item => item.reflection).length,
+  files: scopedTimeline.value.reduce((sum, item) => sum + item.files.length, 0),
 }));
 
 async function load() {
+  const version = ++loadRevision;
   const id = orgId.value;
   const person = userId.value;
+  const membershipId = requestedMembershipId.value;
+  const wantsEvaluation = route.query.evaluate === '1';
+  const start = typeof route.query.periodStart === 'string' ? route.query.periodStart : '';
+  const end = typeof route.query.periodEnd === 'string' ? route.query.periodEnd : '';
+  const linkKey = JSON.stringify([person, id, membershipId, academicYear.value, wantsEvaluation, start, end]);
+  const isCurrent = () => version === loadRevision && linkKey === evaluationLinkKey();
   if (!id || !person) return;
   loading.value = true;
   error.value = '';
   errorStatus.value = 0;
-  // 保留操作成功提示：notice 只由各动作函数在开始时清除，load() 刷新不吞提示。
+  deepLinkError.value = '';
+  targetMembership.value = undefined;
+  timeline.value = [];
+  orgDetail.value = undefined;
+  ownProfile.value = undefined;
+  activities.value = [];
+  evaluations.value = [];
   expanded.value = [];
+  // 换人、换组织或换目标任职时，不沿用之前的教师表单。
+  if (linkKey !== displayedPageKey) {
+    displayedPageKey = linkKey;
+    appliedEvaluationLink = '';
+    evaluation.open = false;
+    evaluation.membershipId = '';
+    evaluation.error = '';
+  }
   try {
-    timeline.value = await heritageApi.memberTimeline(person, { organizationId: id });
-    // 头部信息、活动下拉、评价列表都允许失败：时间轴本身是页面主体。
-    orgDetail.value = await heritageApi.getOrganization(id).catch(() => undefined);
-    activities.value = await heritageApi.listActivities(id).catch(() => []);
-    evaluations.value = session.state.isTeacher
-      ? await heritageApi.listEvaluations({ organizationId: id }).catch(() => []).then(list => list.filter(item => item.userId === person))
-      : [];
+    if (!session.state.loaded) await session.loadSession();
+    if (!isCurrent()) return;
+    // 历史足迹分页取全：单次请求只返回最新一页，年份/任职筛选会因此漏掉更早的记录。
+    // 每批之间核对版本：切换人物后立刻停止翻页，迟到的旧响应也不会继续请求或写回视图。
+    const loadTimeline = async () => {
+      const records: WorkRecord[] = [];
+      const limit = 100;
+      for (let offset = 0; ; offset += limit) {
+        if (!isCurrent()) return records;
+        const batch = await heritageApi.memberTimeline(person, { organizationId: id, limit, offset });
+        if (!isCurrent()) return records;
+        records.push(...batch);
+        if (batch.length < limit) return records;
+      }
+    };
+    const [records, detail, activityList, evaluationList, exact, mine] = await Promise.all([
+      loadTimeline(),
+      heritageApi.getOrganization(id, academicYear.value).catch(() => undefined),
+      heritageApi.listActivities(id).catch(() => []),
+      session.state.isTeacher
+        ? (membershipId ? heritageApi.listMembershipEvaluations(membershipId, id) : heritageApi.listEvaluations({ organizationId: id }))
+          .then(list => ({ list, error: '' }))
+          .catch(cause => ({ list: [] as EvaluationView[], error: membershipId ? (cause instanceof Error ? cause.message : '目标任职评价载入失败，请重试。') : '' }))
+        : Promise.resolve({ list: [] as EvaluationView[], error: '' }),
+      session.state.isTeacher && membershipId
+        ? heritageApi.getEvaluationMembership(membershipId).then(member => ({ member, error: '' })).catch(cause => ({ member: undefined, error: cause instanceof Error ? cause.message : '目标任职载入失败，请重试。' }))
+        : Promise.resolve({ member: undefined, error: '' }),
+      isSelf.value ? heritageApi.profile().catch(() => undefined) : Promise.resolve(undefined),
+    ]);
+    if (!isCurrent()) return;
+    timeline.value = records;
+    ownProfile.value = mine;
+    if (membershipId || !detail?.members.some(item => item.id === selectedMembershipId.value && item.userId === person)) selectedMembershipId.value = membershipId;
+    yearDraft.value = academicYear.value === undefined ? '' : String(academicYear.value);
+    recordHistories.value = {};
+    historyOpen.value = [];
+    historyBusy.value = '';
+    historyErrors.value = {};
+    orgDetail.value = detail;
+    activities.value = activityList;
+    evaluations.value = evaluationList.list.filter(item => item.userId === person);
+    if (session.state.isTeacher && membershipId) {
+      const member = exact.member;
+      if (exact.error || evaluationList.error) deepLinkError.value = exact.error || evaluationList.error;
+      else if (!member || member.id !== membershipId || member.userId !== person || member.organizationId !== id || route.query.org !== id) {
+        deepLinkError.value = '目标任职与当前成员或组织不匹配，未自动选择其他任职。';
+      } else targetMembership.value = member;
+      if (deepLinkError.value) { appliedEvaluationLink = ''; evaluation.membershipId = ''; evaluation.open = false; }
+    }
+    if (wantsEvaluation && session.state.isTeacher && linkKey !== appliedEvaluationLink) {
+      if (!membershipId) deepLinkError.value = '评价链接缺少目标任职，未自动选择其他任职。';
+      else if (!validEvaluationPeriod(start, end)) deepLinkError.value = '评价链接中的考核期间无效，请返回汇总重新检查。';
+      if (targetMembership.value && !deepLinkError.value) {
+        evaluation.membershipId = targetMembership.value.id;
+        evaluation.periodStart = start;
+        evaluation.periodEnd = end;
+        const existing = evaluations.value.find(item => item.membershipId === membershipId && item.periodStart === start && item.periodEnd === end);
+        evaluation.rating = existing?.rating ?? '称职';
+        evaluation.comment = existing?.comment ?? '';
+        evaluation.error = '';
+        evaluation.open = true;
+        appliedEvaluationLink = linkKey;
+      }
+    }
   } catch (cause) {
+    if (!isCurrent()) return;
     errorStatus.value = cause instanceof HeritageApiError ? cause.status : 0;
     error.value = cause instanceof Error ? cause.message : '时间轴载入失败。';
   } finally {
-    loading.value = false;
+    if (isCurrent()) loading.value = false;
   }
 }
-watch([orgId, userId], load, { immediate: true });
+
 
 function switchOrg(id: string) {
   if (id === orgId.value) return;
-  void router.replace({ name: 'bluehub-person', params: { userId: userId.value }, query: { org: id } });
+  void router.replace({ name: 'bluehub-person', params: { userId: userId.value }, query: { org: id, academicYear: academicYear.value === undefined ? undefined : String(academicYear.value) } });
 }
 
 /** 返回上级：从哪里进来就退回哪里；直达链接（无历史）时回组织图谱。 */
@@ -125,10 +239,6 @@ const editor = reactive({
   files: [] as File[],
   busy: false,
   error: '',
-  aiBusy: false,
-  aiError: '',
-  aiSource: '' as '' | 'ai' | 'original',
-  aiContext: '',
 });
 const editorDialog = ref<HTMLDialogElement>();
 watch(() => editor.open, open => {
@@ -140,20 +250,42 @@ watch(() => editor.open, open => {
     if (form) form.scrollTop = 0;
   } else if (!editor.open && dialog.open) dialog.close();
 }, { flush: 'post' });
-watch([orgId, userId], () => { editor.open = false; });
-onBeforeUnmount(() => { editorDialog.value?.close(); });
+watch([orgId, userId, academicYear, () => session.state.memberships, () => session.state.isTeacher], () => { editor.open = false; });
+onBeforeUnmount(() => { loadRevision += 1; editorDialog.value?.close(); });
+const recordHistories = ref<Record<string, RecordHistoryEntry[]>>({});
+const historyErrors = ref<Record<string, string>>({});
+const historyOpen = ref<string[]>([]);
+const historyBusy = ref('');
+const ownsRecord = (record: WorkRecord) => record.userId === session.state.user.id;
+function appointmentRole(item: OrganizationMember) {
+  return item.positionTitle || (item.role === 'department_leader' ? departmentLeaderLabel(orgDetail.value?.departments ?? session.state.departments, item.departmentId) : ROLE_LABEL[item.role]);
+}
+async function toggleHistory(record: WorkRecord) {
+  if (historyOpen.value.includes(record.id)) { historyOpen.value = historyOpen.value.filter(id => id !== record.id); return; }
+  historyOpen.value.push(record.id);
+  if (recordHistories.value[record.id]) return;
+  const revision = loadRevision;
+  historyBusy.value = record.id;
+  try {
+    const items = await heritageApi.recordHistory(record.id);
+    if (revision === loadRevision) recordHistories.value = { ...recordHistories.value, [record.id]: items };
+  } catch (cause) {
+    if (revision === loadRevision) historyErrors.value = { ...historyErrors.value, [record.id]: cause instanceof Error ? cause.message : '修改历史载入失败。' };
+  } finally { if (revision === loadRevision) historyBusy.value = ''; }
+}
 const editingRecord = computed(() => timeline.value.find(item => item.id === editor.recordId));
 /** 编辑时任职与活动不可换绑（服务端约束），下拉禁用。 */
 const editorActivities = computed(() => {
   const membership = session.state.memberships.find(item => item.id === editor.membershipId);
-  if (!membership) return [];
+  if (!membership) return editor.recordId ? activities.value.filter(item => item.id === editor.activityId) : [];
   return activities.value.filter(item => item.departmentId === null || item.departmentId === membership.departmentId);
 });
 
 function openCreate() {
+  if (!canCreate.value) return;
   editor.open = true;
   editor.recordId = '';
-  editor.membershipId = membershipsInOrg.value[0]?.id ?? '';
+  editor.membershipId = membershipsInOrg.value.find(item => item.id === selectedMembershipId.value)?.id ?? membershipsInOrg.value[0]?.id ?? '';
   editor.activityId = '';
   editor.title = '';
   editor.content = '';
@@ -163,11 +295,9 @@ function openCreate() {
   editor.tagDraft = '';
   editor.files = [];
   editor.error = '';
-  editor.aiError = '';
-  editor.aiContext = '';
-  editor.aiSource = '';
 }
 function openEdit(record: WorkRecord) {
+  if (!record.canManage || (!ownsRecord(record) && record.visibility === 'private')) return;
   editor.open = true;
   editor.recordId = record.id;
   editor.membershipId = record.membershipId;
@@ -180,9 +310,6 @@ function openEdit(record: WorkRecord) {
   editor.tagDraft = '';
   editor.files = [];
   editor.error = '';
-  editor.aiError = '';
-  editor.aiContext = '';
-  editor.aiSource = '';
 }
 function closeEditor() {
   if (editor.busy) return;
@@ -212,25 +339,6 @@ function onFileChange(event: Event) {
   editor.files = usable;
 }
 
-async function generateContext() {
-  if (!editingRecord.value || editor.aiBusy) return;
-  editor.aiBusy = true;
-  editor.aiError = '';
-  try {
-    const result = await heritageApi.reflectionContext(editor.recordId);
-    editor.aiSource = result.source;
-    editor.aiContext = result.context;
-  } catch (cause) {
-    editor.aiError = cause instanceof Error ? cause.message : '生成失败，请稍后重试。';
-  } finally {
-    editor.aiBusy = false;
-  }
-}
-function applyContext() {
-  if (!editor.aiContext) return;
-  editor.reflection = editor.reflection ? `${editor.reflection}\n\n${editor.aiContext}` : editor.aiContext;
-}
-
 async function submitEditor() {
   if (editor.busy) return;
   editor.error = '';
@@ -250,13 +358,13 @@ async function submitEditor() {
         title: editor.title.trim(),
         content: editor.content,
         reflection: editor.reflection.trim(),
-        visibility: editor.visibility,
+        visibility: record && !ownsRecord(record) ? record.visibility : editor.visibility,
         tags: editor.tags,
         expectedVersion: record?.version ?? 0,
       });
       // 编辑态允许补传附件：与新建一致，失败的附件如实报告数量。
       let failed = 0;
-      for (const file of editor.files) {
+      for (const file of record && ownsRecord(record) ? editor.files : []) {
         try {
           await heritageApi.uploadFile(editor.recordId, file);
         } catch {
@@ -303,6 +411,7 @@ async function submitEditor() {
 }
 
 async function withdraw(record: WorkRecord) {
+  if (!ownsRecord(record)) return;
   notice.value = '';
   error.value = '';
   try {
@@ -327,6 +436,7 @@ async function withdraw(record: WorkRecord) {
 }
 
 async function removeRecord(record: WorkRecord) {
+  if (!(record.canDelete ?? ownsRecord(record))) return;
   if (!window.confirm(`确定删除「${record.title}」吗？删除后书房、活动贡献与个人时间轴都会立即隐藏。`)) return;
   notice.value = '';
   error.value = '';
@@ -359,23 +469,63 @@ const RATINGS: Rating[] = ['优秀', '称职', '不称职'];
 /** 被评人的任职候选（本组织内）：来自组织成员图。 */
 const evaluatedMemberships = computed(() => {
   const memberships = orgDetail.value?.members.filter(item => item.userId === userId.value) ?? [];
-  return memberships.length ? memberships : [];
+  if (isSelf.value) {
+    for (const item of ownProfile.value?.memberships ?? session.state.memberships) {
+      if (item.organizationId !== orgId.value || memberships.some(member => member.id === item.id)) continue;
+      if (academicYear.value !== undefined && (item.startedAt >= `${academicYear.value + 1}-09-01` || (item.endedAt && item.endedAt <= `${academicYear.value}-09-01`))) continue;
+      memberships.push({...item, name: ownProfile.value?.realName || session.state.realName || item.displayName, canViewTimeline:true});
+    }
+  }
+  if (targetMembership.value && !memberships.some(item => item.id === targetMembership.value?.id)) return [...memberships, targetMembership.value];
+  return memberships;
 });
+const quickMembership = computed(() => evaluatedMemberships.value.find(item => item.id === selectedMembershipId.value) || (evaluatedMemberships.value.length === 1 ? evaluatedMemberships.value[0] : undefined));
+const quickExisting = computed(() => evaluations.value.filter(item => item.membershipId === quickMembership.value?.id).sort((a, b) => b.periodEnd.localeCompare(a.periodEnd) || b.updatedAt.localeCompare(a.updatedAt))[0]);
+async function quickRate(event: Event) {
+  const member = quickMembership.value;
+  if (!member || evaluation.busy) return;
+  const rating = (event.target as HTMLSelectElement).value as Rating;
+  if (!RATINGS.includes(rating)) return;
+  const existing = quickExisting.value;
+  evaluation.busy = true; evaluation.error = '';
+  const revision = loadRevision;
+  try {
+    await heritageApi.createEvaluation({ membershipId: member.id, rating, comment: existing?.comment ?? '',
+      periodStart: existing?.periodStart || member.startedAt.slice(0, 10),
+      periodEnd: existing?.periodEnd || member.endedAt?.slice(0, 10) || new Date().toISOString().slice(0, 10), expectedVersion: existing?.version });
+    if (revision === loadRevision) { notice.value = '评级已保存。'; await load(); }
+  } catch (cause) {
+    if (revision === loadRevision) evaluation.error = cause instanceof Error ? cause.message : '评级保存失败，请重试。';
+  } finally { evaluation.busy = false; }
+}
 const existingEvaluation = computed(() => evaluations.value.find(item =>
   item.membershipId === evaluation.membershipId
   && item.periodStart === evaluation.periodStart
   && item.periodEnd === evaluation.periodEnd));
 
 function openEvaluation() {
+  if (!session.state.isTeacher) return;
   evaluation.open = !evaluation.open;
   evaluation.error = '';
-  evaluation.membershipId = evaluation.membershipId || evaluatedMemberships.value[0]?.id || '';
+  if (!requestedMembershipId.value && !deepLinkError.value) {
+    evaluation.membershipId = selectedMembershipId.value || evaluation.membershipId || evaluatedMemberships.value[0]?.id || '';
+    const member = evaluatedMemberships.value.find(item => item.id === evaluation.membershipId);
+    const existing = evaluations.value.filter(item => item.membershipId === member?.id).sort((a,b) => b.periodEnd.localeCompare(a.periodEnd))[0];
+    evaluation.periodStart = existing?.periodStart || member?.startedAt.slice(0,10) || '';
+    evaluation.periodEnd = existing?.periodEnd || member?.endedAt?.slice(0,10) || new Date().toISOString().slice(0,10);
+    evaluation.rating = existing?.rating ?? '称职';
+    evaluation.comment = existing?.comment ?? '';
+  }
 }
 async function submitEvaluation() {
-  if (evaluation.busy) return;
+  if (evaluation.busy || !session.state.isTeacher) return;
   evaluation.error = '';
   if (!evaluation.membershipId || !evaluation.periodStart || !evaluation.periodEnd) {
     evaluation.error = '请选择任职并填写完整的考核期间。';
+    return;
+  }
+  if (!evaluatedMemberships.value.some(item => item.id === evaluation.membershipId)) {
+    evaluation.error = '所选任职不属于当前成员与组织，请重新载入。';
     return;
   }
   if (evaluation.periodEnd < evaluation.periodStart) {
@@ -407,18 +557,20 @@ async function submitEvaluation() {
     evaluation.busy = false;
   }
 }
+watch([orgId, userId, academicYear, () => route.query.membership, () => route.query.evaluate, () => route.query.periodStart, () => route.query.periodEnd, () => session.state.isTeacher, () => session.state.memberships], load, { immediate: true });
 </script>
 
 <template>
   <div class="person-page">
     <nav class="person-topbar" aria-label="页面路径">
       <button class="person-back" type="button" @click="goBack">← 返回上级</button>
-      <label v-if="session.state.organizations.length > 1 && (isSelf || session.state.isTeacher)" class="person-org-switch">
+      <label v-if="session.state.organizations.length > 1" class="person-org-switch">
         <span class="bh-sr-only">切换组织时间轴</span>
         <select :value="orgId" @change="switchOrg((($event.target) as HTMLSelectElement).value)">
           <option v-for="org in session.state.organizations" :key="org.id" :value="org.id">{{ org.name }}</option>
         </select>
       </label>
+      <label class="person-year-switch">学年<select aria-label="简历学年起始年份" class="bh-input" v-model="yearDraft" @change="setYear"><option value="">全部学年</option><option v-for="year in knownYears" :key="year" :value="String(year)">{{ academicYearLabel(year) }}</option></select></label>
     </nav>
 
     <section v-if="isSelf && session.state.linkedProfiles.length" class="bh-card" style="padding:18px;margin-bottom:20px" aria-label="已绑定的组织经历">
@@ -446,15 +598,32 @@ async function submitEvaluation() {
             <p class="person-note">时间轴只存一份记录：这里、书房、活动页看到的是同一份。{{ isSelf ? '' : '私密记录不会出现在你的视野里。' }}</p>
           </div>
         </div>
+        <div v-if="evaluatedMemberships.length > 1" class="appointment-picker">
+          <label>任职经历<select aria-label="选择任职经历" class="bh-input" v-model="selectedMembershipId">
+            <option value="">全部任职（{{ evaluatedMemberships.length }}）</option>
+            <option v-for="item in evaluatedMemberships" :key="item.id" :value="item.id">{{ departmentPath(orgDetail?.departments ?? [], item.departmentId) || session.organizationName(orgId) }} · {{ appointmentRole(item) }} · {{ formatDate(item.startedAt) }}{{ item.endedAt ? ` 至 ${formatDate(item.endedAt)}` : ' 至今' }}</option>
+          </select></label>
+        </div>
         <div class="person-actions">
-          <button v-if="isSelf && membershipsInOrg.length" class="bh-button is-primary" @click="openCreate">＋ 记录一段工作</button>
-          <button v-if="isSelf && !membershipsInOrg.length" class="bh-button" disabled title="加入组织后即可记录">加入组织后可记录</button>
-          <button v-if="session.state.isTeacher && !isSelf" class="bh-button is-soft" @click="openEvaluation">{{ evaluation.open ? '收起评价面板' : '教师评价' }}</button>
+          <button v-if="canCreate" class="bh-button is-primary" @click="openCreate">＋ 记录一段工作</button>
+          <button v-if="isSelf && !canCreate" class="bh-button" disabled>{{ selectedMembershipId ? '这份任职已结束，仅可回看' : '加入组织后可记录' }}</button>
+          <label v-if="session.state.isTeacher && !isSelf && quickMembership && !deepLinkError" class="quick-rating-label">教师评级
+            <select class="bh-input" :aria-label="`给 ${displayName} 评级`" :value="quickExisting?.rating || ''" :disabled="evaluation.busy" @change="quickRate"><option value="" disabled>选择评级</option><option v-for="rating in RATINGS" :key="rating" :value="rating">{{ rating }}</option></select>
+          </label>
+          <span v-if="session.state.isTeacher && !isSelf && evaluatedMemberships.length > 1 && !quickMembership" class="person-note">请先选择要评级的任职经历。</span>
+          <button v-if="session.state.isTeacher && !isSelf" class="bh-button is-soft" @click="openEvaluation">{{ evaluation.open ? '收起评价面板' : '考核期间与评语' }}</button>
         </div>
       </header>
 
       <p v-if="notice" class="bh-toast" role="status">{{ notice }}</p>
+      <p v-if="deepLinkError && session.state.isTeacher" class="bh-error" role="alert">{{ deepLinkError }} <button type="button" class="bh-button is-soft" @click="load">重试定位任职</button></p>
 
+      <p v-if="evaluation.error && !evaluation.open" class="bh-error" role="alert">{{ evaluation.error }}</p>
+      <section v-if="activities.length" class="resume-activities" aria-label="参与活动">
+        <h2>参与活动</h2>
+        <div><RouterLink v-for="activity in participatingActivities" :key="activity.id" :to="{ name: 'bluehub-activity', params: { activityId: activity.id } }">{{ activity.title }} <time>{{ formatDate(activity.date) }}</time></RouterLink></div>
+        <p v-if="!participatingActivities.length" class="person-note">暂无可查看的活动记录。</p>
+      </section>
       <div class="person-numbers" aria-label="足迹统计">
         <div><strong>{{ stats.records }}</strong><span>时间轴记录</span></div>
         <div><strong>{{ stats.shared }}</strong><span>共享可见</span></div>
@@ -502,26 +671,34 @@ async function submitEvaluation() {
                 <div v-if="record.reflection" class="record-section"><h4>复盘成果</h4><p>{{ record.reflection.slice(0, 200) }}{{ record.reflection.length > 200 ? '…' : '' }}</p></div>
                 <div class="timeline-links">
                   <RouterLink class="bh-button is-soft" :to="{ name: 'bluehub-document', params: { recordId: record.id } }">阅读全文</RouterLink>
-                  <template v-if="record.canManage">
+                  <template v-if="record.canManage && (ownsRecord(record) || record.visibility !== 'private')">
                     <button class="bh-button" @click="openEdit(record)">编辑</button>
-                    <button v-if="record.visibility !== 'private'" class="bh-button" @click="withdraw(record)">撤回为私密</button>
-                    <button class="bh-button is-danger" @click="removeRecord(record)">删除</button>
+                    <button v-if="ownsRecord(record) && record.visibility !== 'private'" class="bh-button" @click="withdraw(record)">撤回为私密</button>
+                    <button v-if="record.canDelete ?? ownsRecord(record)" class="bh-button is-danger" @click="removeRecord(record)">删除</button>
                   </template>
+                  <button class="bh-button" @click="toggleHistory(record)">修改历史</button>
                 </div>
+                <section v-if="historyOpen.includes(record.id)" class="record-audit" aria-label="修改历史">
+                  <p v-if="historyBusy === record.id" role="status">正在载入修改历史…</p>
+                  <p v-else-if="historyErrors[record.id]" class="bh-error" role="alert">{{ historyErrors[record.id] }}</p>
+                  <p v-else-if="!recordHistories[record.id]?.length">尚无修改记录。</p>
+                  <details v-for="entry in recordHistories[record.id] ?? []" :key="entry.id"><summary>{{ entry.editorName }} · {{ formatDate(entry.editedAt) }} · 版本 {{ entry.version }}</summary><h4>{{ entry.title }}</h4><p>{{ entry.content }}</p><p v-if="entry.reflection">复盘：{{ entry.reflection }}</p><small>{{ VISIBILITY_LABEL[entry.visibility] }} · {{ entry.tags.join('、') }}</small></details>
+                </section>
               </div>
             </div>
           </article>
         </section>
 
-        <aside v-if="evaluation.open" class="teacher-panel bh-card" aria-label="教师评价">
+        <aside v-if="evaluation.open && session.state.isTeacher" class="teacher-panel bh-card" aria-label="教师评价">
           <h2>教师评价</h2>
           <p class="teacher-intro">评价精确绑定一条任职：选择任职与考核期间，给出 优秀 / 称职 / 不称职 三档结论。同一任职同一期间只能有一条，可再次保存进行更新。</p>
           <form @submit.prevent="submitEvaluation">
             <label class="bh-field">
               被评任职
               <select v-model="evaluation.membershipId" class="bh-input" required>
+                <option value="" disabled>请选择被评任职</option>
                 <option v-for="item in evaluatedMemberships" :key="item.id" :value="item.id">
-                  {{ ROLE_LABEL[item.role] }}{{ item.departmentId ? ` · ${orgDetail?.departments.find(dept => dept.id === item.departmentId)?.name ?? ''}` : '' }}（{{ formatDate(item.startedAt) }} 起）
+                  {{ ROLE_LABEL[item.role] }}{{ item.departmentId ? ` · ${orgDetail?.departments.find(dept => dept.id === item.departmentId)?.name ?? ''}` : '' }}（{{ formatDate(item.startedAt) }} ~ {{ item.endedAt ? formatDate(item.endedAt) : '至今' }}）
                 </option>
               </select>
             </label>
@@ -536,7 +713,7 @@ async function submitEvaluation() {
               </label>
             </fieldset>
             <p v-if="existingEvaluation" class="teacher-existing">该期间已有评价：{{ existingEvaluation.rating }}。再次保存将更新它。</p>
-            <label class="bh-field">评语<textarea v-model="evaluation.comment" class="bh-input" rows="4" maxlength="5000" required placeholder="结合具体贡献、协作表现与改进方向。"></textarea></label>
+            <label class="bh-field">评语<textarea v-model="evaluation.comment" class="bh-input" rows="4" maxlength="5000" placeholder="结合具体贡献、协作表现与改进方向。"></textarea></label>
             <p v-if="evaluation.error" class="bh-error" role="alert">{{ evaluation.error }}</p>
             <button class="bh-button is-primary teacher-submit" :disabled="evaluation.busy">{{ evaluation.busy ? '正在保存…' : (existingEvaluation ? '更新本期间评价' : '保存评价') }}</button>
           </form>
@@ -572,13 +749,14 @@ async function submitEvaluation() {
           <h2 id="record-editor-heading" tabindex="-1" autofocus>{{ editor.recordId ? '编辑记录' : '记录一段工作' }}</h2>
           <button type="button" class="editor-close" aria-label="关闭足迹表单" :disabled="editor.busy" @click="closeEditor">×</button>
         </header>
-        <p class="editor-hint">记录必须归属于你的一个任职与一个已有活动；可见范围决定它出现在书房、组织内还是仅自己可见。</p>
+        <p class="editor-hint">{{ editingRecord && !ownsRecord(editingRecord) ? '你正在协助修改管理范围内的记录；可见范围保持原样，修改会保留历史。' : '记录归属于一个任职与已有活动；可见范围决定谁能查看。' }}</p>
         <div class="editor-grid">
           <label class="bh-field">
-            我的任职
+            {{ editingRecord && !ownsRecord(editingRecord) ? '原任职' : '我的任职' }}
             <select v-model="editor.membershipId" class="bh-input" required :disabled="Boolean(editor.recordId)">
+              <option v-if="editingRecord && !membershipsInOrg.some(item => item.id === editor.membershipId)" :value="editor.membershipId">{{ editingRecord.authorName }} · {{ departmentPath(orgDetail?.departments ?? [], editingRecord.departmentId) || session.organizationName(orgId) }}</option>
               <option v-for="item in membershipsInOrg" :key="item.id" :value="item.id">
-                {{ ROLE_LABEL[item.role] }}{{ item.departmentId ? ` · ${session.departmentName(item.departmentId)}` : ' · 组织级' }}
+                {{ ROLE_LABEL[item.role] }}{{ item.departmentId ? ` · ${session.departmentName(item.departmentId)}` : '' }}
               </option>
             </select>
           </label>
@@ -597,21 +775,10 @@ async function submitEvaluation() {
           复盘成果（选填，公开后进入复盘成果池）
           <textarea v-model="editor.reflection" class="bh-input" rows="4" placeholder="这次工作沉淀了什么可复用的经验？"></textarea>
         </label>
-        <div v-if="editor.recordId" class="ai-box">
-          <div class="ai-head">
-            <button type="button" class="bh-button is-soft" :disabled="editor.aiBusy" @click="generateContext">{{ editor.aiBusy ? '正在生成…' : '生成复盘背景概述' }}</button>
-            <small v-if="editor.aiSource">来源：{{ editor.aiSource === 'ai' ? 'AI 背景概述' : '原始工作上下文' }}</small>
-          </div>
-          <p v-if="editor.aiError" class="bh-error" role="alert">{{ editor.aiError }}</p>
-          <template v-if="editor.aiContext">
-            <p class="ai-context">{{ editor.aiContext }}</p>
-            <button type="button" class="bh-button is-soft" @click="applyContext">并入复盘成果</button>
-          </template>
-        </div>
         <fieldset class="visibility-group">
           <legend>可见范围</legend>
           <label v-for="(label, value) in VISIBILITY_LABEL" :key="value" class="rating-option">
-            <input v-model="editor.visibility" type="radio" name="heritage-visibility" :value="value">{{ label }}
+            <input v-model="editor.visibility" type="radio" name="heritage-visibility" :value="value" :disabled="Boolean(editingRecord && !ownsRecord(editingRecord))">{{ label }}
           </label>
         </fieldset>
         <div class="bh-field">
@@ -621,7 +788,7 @@ async function submitEvaluation() {
             <input v-model="editor.tagDraft" class="bh-input tag-input" maxlength="30" placeholder="输入后按回车添加" @keydown="onTagKeydown" @blur="addTag">
           </div>
         </div>
-        <label class="bh-field">
+        <label v-if="!editingRecord || ownsRecord(editingRecord)" class="bh-field">
           附件（单个不超过 20 MB，共 50 个 / 200 MB）<span v-if="editor.recordId">，已有 {{ editingRecord?.files.length ?? 0 }} 个，可继续补充</span>
           <input type="file" multiple class="bh-input" @change="onFileChange">
         </label>
@@ -636,7 +803,8 @@ async function submitEvaluation() {
 </template>
 
 <style scoped>
-.person-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px}
+.appointment-picker{margin:18px 0 0;max-width:640px}.appointment-picker label{display:grid;gap:8px;font-size:12px;color:var(--bh-muted)}.quick-rating-label{display:flex;align-items:center;gap:10px;font-size:12px}.quick-rating-label select{min-width:110px}.resume-activities{padding:20px 0;border-bottom:1px solid var(--bh-line)}.resume-activities h2{font-size:17px;margin-bottom:12px}.resume-activities>div{display:flex;gap:10px;flex-wrap:wrap}.resume-activities a{padding:9px 12px;border:1px solid var(--bh-line);border-radius:8px;font-size:12px}.resume-activities time{color:var(--bh-muted);margin-left:8px}.record-audit{margin-top:16px;padding-top:12px;border-top:1px solid var(--bh-line);font-size:12px}.record-audit details{margin:10px 0}.record-audit summary{cursor:pointer}.record-audit p{white-space:pre-wrap;line-height:1.8;margin:8px 0}
+.person-year-switch{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--bh-muted)}.person-year-switch select{min-width:175px}.person-topbar{flex-wrap:wrap;display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px}
 .person-back{background:none;border:0;padding:0;font-size:13px;color:var(--bh-muted);cursor:pointer}
 .person-back:hover{color:var(--bh-ink)}
 .person-org-switch select{border:1px solid var(--bh-line);background:#fff;border-radius:7px;padding:8px 10px;font-size:12px;cursor:pointer}
@@ -713,10 +881,6 @@ async function submitEvaluation() {
 .editor-form h2{font-size:19px;margin:0}
 .editor-hint{font-size:12px;color:var(--bh-muted);line-height:1.8}
 .editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.ai-box{border:1px solid var(--bh-line);border-radius:10px;padding:14px;display:grid;gap:10px;background:var(--bh-bg)}
-.ai-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.ai-head small{font-size:11px;color:var(--bh-teal)}
-.ai-context{font-size:12px;line-height:1.9;color:#3c4f63;background:#fff;border:1px solid var(--bh-line);border-radius:8px;padding:12px;max-height:160px;overflow:auto;white-space:pre-wrap;margin:0}
 .tag-editor{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
 .tag-chip{display:inline-flex;align-items:center;gap:5px;background:#fff;border:1px solid var(--bh-line);border-radius:14px;padding:4px 10px;font-size:12px;font-weight:600}
 .tag-chip button{border:0;background:none;color:inherit;cursor:pointer;font-size:13px;padding:0}

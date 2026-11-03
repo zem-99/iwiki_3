@@ -21,7 +21,7 @@ async function search() {
   const keyword = query.value.trim();
   searchError.value = '';
   if (!keyword) {
-    searchError.value = '请输入要查找的姓名或账号关键词。';
+    searchError.value = '请输入要查找的真实姓名。';
     return;
   }
   searching.value = true;
@@ -75,16 +75,16 @@ async function changeRole(user: { id: string; name: string }, role: 'teacher' | 
       <div>
         <p class="bh-eyebrow">Platform Administration</p>
         <h1 class="bh-heading">角色引导</h1>
-        <p class="bh-lead">把真实的账号引导为指导教师或组织负责人。只对真实账号操作，禁止自授；撤销在对方下一次请求时生效。</p>
+        <p class="bh-lead">为已填写实名的成员授予指导教师或组织负责人权限。撤销后立即取消相应权限。</p>
       </div>
     </header>
 
     <p v-if="!isPlatformAdmin" class="bh-error" role="alert">当前账号不是平台管理员，无法使用本页。</p>
     <template v-else>
-      <section class="admin-search bh-card" aria-label="查找账号">
+      <section class="admin-search bh-card" aria-label="查找成员">
         <form class="admin-search-row" @submit.prevent="search">
-          <input v-model="query" class="bh-input" type="search" aria-label="搜索账号姓名" placeholder="输入姓名或账号关键词，例如：林">
-          <button type="submit" class="bh-button is-primary" :disabled="searching">{{ searching ? '查找中…' : '查找账号' }}</button>
+          <input v-model="query" class="bh-input" type="search" aria-label="搜索账号姓名" placeholder="输入真实姓名，例如：林">
+          <button type="submit" class="bh-button is-primary" :disabled="searching">{{ searching ? '查找中…' : '查找成员' }}</button>
         </form>
         <p v-if="searchError" class="bh-error" role="alert">{{ searchError }}</p>
         <p v-if="notice" class="bh-toast" role="status">{{ notice }}</p>
@@ -121,8 +121,8 @@ async function changeRole(user: { id: string; name: string }, role: 'teacher' | 
           </li>
         </ul>
         <div v-else-if="!searching && !searchError" class="bh-empty admin-empty">
-          <h2>查找一个真实账号开始引导</h2>
-          <p>先找到账号，再授予教师或组织负责人角色；撤销组织负责人会保留其历史任职记录。</p>
+          <h2>查找一位成员开始引导</h2>
+          <p>按真实姓名查找成员并授予相应角色；历史任职记录会保留。</p>
         </div>
       </section>
 
