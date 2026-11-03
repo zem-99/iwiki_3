@@ -180,11 +180,11 @@ export function useCourseContribution(client: ContributionClient, library: Maybe
         ocrState.value = status;
         if (status === 'ok') {
           ocrReviewRequired.value = false;
-          message.value = '文字识别已完成，内容相似度已评估；可直接重试登记。';
+          message.value = '文字识别已完成，可重试登记；系统会重新检查相似资料。';
           return;
         }
         if (status === 'failed') {
-          message.value = '文字识别处理失败，内容相似度未能评估。可稍后重试检查，或确认知情并填写说明后继续登记。';
+          message.value = '文字识别处理失败，内容相似度未能评估。可联系管理员排查，或确认知情并填写说明后继续登记。';
           return;
         }
         if (status === 'unavailable') {

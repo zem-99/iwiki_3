@@ -133,7 +133,7 @@ const ocrProvider = process.env.IWIKI_OCR_SERVICE_URL?.trim() ? createMineruOcrP
   baseUrl: process.env.IWIKI_OCR_SERVICE_URL.trim(),
   apiKey: process.env.IWIKI_OCR_SERVICE_KEY?.trim() || undefined,
   allowedOrigins: process.env.IWIKI_OCR_ALLOWED_ORIGINS?.split(',').map(value => value.trim()).filter(Boolean),
-  ocrMode: (['auto', 'full', 'none'] as const).includes(process.env.IWIKI_OCR_MODE as 'auto') ? process.env.IWIKI_OCR_MODE as 'auto' | 'full' | 'none' : 'auto',
+  ocrMode: (process.env.IWIKI_OCR_MODE?.trim() || 'ocr') as 'auto' | 'ocr' | 'txt',
   tier: process.env.IWIKI_OCR_TIER?.trim() || undefined,
   modelVersion: process.env.IWIKI_OCR_MODEL_VERSION?.trim() || undefined,
 }) : null;

@@ -149,24 +149,50 @@ async function buildFixture(options?: { providerEnabled?: boolean; requestTimeou
 const PNG_BYTES = Buffer.from('89504e470d0a1a0a' + '0'.repeat(120), 'hex');
 after(() => { sync.stop(); db.close(); rmSync(root, { recursive: true, force: true }); });
 
+test('PDF 正文提取失败仍需复核，不能静默当作非扫描件', async () => {
+ const f=await buildFixture({providerEnabled:false});
+ try{const receipt=await (await f.upload(Buffer.from('%PDF unreadable'),'author',f.course.id,'无法提取.pdf','application/pdf')).json() as any;
+ assert.equal((await f.waitForOcr(receipt.filename,'unavailable')).status,'unavailable');assert.equal((await f.register(receipt)).status,409);
+ }finally{await f.close();}
+});
+
+test('已登记候选的 OCR 未覆盖时，新文本上传仍必须知情复核且状态查询一致',async()=>{
+ const f=await buildFixture({providerEnabled:false});
+ try{const old=await (await f.upload(PNG_BYTES,'author',f.course.id,'旧扫描件.png')).json() as any;
+ assert.equal((await f.register(old,'author',f.course.id,{overrideDuplicate:true,duplicateNote:'旧扫描件知情继续'})).status,201);
+ const next=await (await f.upload(Buffer.from(SAMPLE_TEXT),'author',f.course.id,'新讲义.txt','text/plain')).json() as any;
+ assert.equal((await f.register(next)).status,409);assert.equal((await f.waitForOcr(next.filename,'unavailable')).status,'unavailable');
+ }finally{await f.close();}
+});
+
+test('平台管理员切为普通成员或助教后不能操作全库 OCR 回填',async()=>{
+ const f=await buildFixture();const {initHeritageSchema}=await import('../heritage/schema.js');initHeritageSchema(db);
+ db.prepare("INSERT OR IGNORE INTO heritage_test_accounts(userId,note,createdAt) VALUES ('admin','fixture',?)").run(new Date().toISOString());
+ try{for(const target of ['member','assistant']){
+ db.prepare("INSERT OR REPLACE INTO course_test_roles(user_id,library_id,target,course_id) VALUES ('admin','private-lib',?,?)").run(target,f.course.id);
+ for(const [path,method]of [['/ocr/backfill','GET'],['/ocr/backfill/start','POST'],['/ocr/backfill/pause','POST']])assert.equal((await f.call(path,'admin',method,method==='POST'?{}:undefined)).status,404);
+ }}finally{db.prepare("DELETE FROM course_test_roles WHERE user_id='admin'").run();db.prepare("DELETE FROM heritage_test_accounts WHERE userId='admin'").run();await f.close();}
+});
+
 test('needsOcrFor：图片直接 OCR，SVG 与文本不需要；PDF 按页判定扫描页', () => {
   assert.equal(needsOcrFor('a.png', 'image/png', null), true);
   assert.equal(needsOcrFor('a.jpg', 'image/jpeg', null), true);
   assert.equal(needsOcrFor('a.svg', 'image/svg+xml', null), false);
   assert.equal(needsOcrFor('a.pdf', 'application/pdf', [30, 2]), true);
   assert.equal(needsOcrFor('a.pdf', 'application/pdf', [30, 45]), false);
-  assert.equal(needsOcrFor('a.pdf', 'application/pdf', null), false);
+  assert.equal(needsOcrFor('a.pdf', 'application/pdf', null), true);
   assert.equal(needsOcrFor('a.txt', 'text/plain', null), false);
 });
 
 test('图片上传触发 OCR：未完成登记被拦，完成后放行', async () => {
   const f = await buildFixture();
   try {
-    f.stub.set({ pendingPolls: 3 });
+    f.stub.set({ pendingPolls: Number.MAX_SAFE_INTEGER });
     const receipt = await (await f.upload(PNG_BYTES, 'author', f.course.id, '课件截图.png')).json() as { filename: string; name: string; type: string };
     const first = await f.register(receipt);
     assert.equal(first.status, 409);
     assert.equal(((await first.json()) as { error: { code: string } }).error.code, 'OCR_REVIEW_REQUIRED');
+    f.stub.set({ pendingPolls: 0 });
     assert.equal((await f.waitForOcr(receipt.filename, 'ok')).status, 'ok');
     assert.equal((await f.register(receipt)).status, 201);
   } finally { await f.close(); }
@@ -201,12 +227,13 @@ test('混合 PDF 按页判定扫描页并触发 OCR 覆盖', async () => {
     const pdf = await PDFDocument.create(); const font = await pdf.embedFont(StandardFonts.Helvetica);
     pdf.addPage().drawText('Relational database systems and SQL fundamentals. '.repeat(6), { font, size: 10 });
     pdf.addPage(); // 无文本层 → 扫描页
-    f.stub.set({ pendingPolls: 1, resultText: SAMPLE_TEXT });
+    f.stub.set({ pendingPolls: Number.MAX_SAFE_INTEGER, resultText: SAMPLE_TEXT });
     const receipt = await (await f.upload(Buffer.from(await pdf.save()), 'author', f.course.id, '讲义.pdf', 'application/pdf')).json() as { filename: string; name: string; type: string };
     const row = db.prepare('SELECT needs_ocr,content_signature FROM course_uploads WHERE filename=?').get(receipt.filename) as { needs_ocr: number; content_signature: string | null };
     assert.equal(row.needs_ocr, 1);
     assert.ok(row.content_signature);
     assert.equal((await f.register(receipt)).status, 409);
+    f.stub.set({ pendingPolls: 0 });
     assert.equal((await f.waitForOcr(receipt.filename, 'ok')).status, 'ok');
     assert.equal((await f.register(receipt)).status, 201);
   } finally { await f.close(); }
@@ -249,15 +276,16 @@ test('OCR 未配置时状态为 unavailable，知情后可继续', async () => {
   } finally { await f.close(); }
 });
 
-test('低质量 OCR 短文本不建指纹、不伪报相似', async () => {
+test('低质量 OCR 短文本不能宣称已评估，必须知情确认', async () => {
   const f = await buildFixture();
   try {
     f.stub.set({ resultText: '模糊' });
     const receipt = await (await f.upload(Buffer.concat([PNG_BYTES, Buffer.from('low-quality')]), 'author', f.course.id, '低质量图.png')).json() as { filename: string; name: string; type: string };
-    assert.equal((await f.waitForOcr(receipt.filename, 'ok')).status, 'ok');
+    assert.equal((await f.waitForOcr(receipt.filename, 'failed')).status, 'failed');
     const row = db.prepare(`SELECT ocr_signature FROM course_ocr_cache WHERE sha256=(SELECT sha256 FROM course_uploads WHERE filename=?)`).get(receipt.filename) as { ocr_signature: string | null };
     assert.equal(row.ocr_signature, null);
-    assert.equal((await f.register(receipt)).status, 201);
+    assert.equal((await f.register(receipt)).status, 409);
+    assert.equal((await f.register(receipt, 'author', f.course.id, { overrideDuplicate: true, duplicateNote: '识别文字不足，知情继续' })).status, 201);
   } finally { await f.close(); }
 });
 
@@ -313,4 +341,14 @@ test('历史资料回填：判定 OCR 需求并补建指纹，仅管理员可操
     assert.equal(row.needs_ocr, 0);
     assert.ok(row.content_signature);
   } finally { await f.close(); }
+});
+
+test('回填暂停后立即恢复不会让旧循环重复处理或停止新循环',async()=>{
+ const f=await buildFixture();
+ try{const receipt=await(await f.upload(Buffer.from(SAMPLE_TEXT),'author',f.course.id,'回填并发.txt','text/plain')).json() as any;assert.equal((await f.register(receipt)).status,201);
+ db.prepare('UPDATE course_uploads SET needs_ocr=NULL,content_signature=NULL WHERE filename=?').run(receipt.filename);
+ f.ocr.backfill.start(5);f.ocr.backfill.pause();f.ocr.backfill.start(5);
+ const deadline=Date.now()+2000;while(f.ocr.backfill.status().running&&Date.now()<deadline)await new Promise(r=>setTimeout(r,10));
+ assert.equal(f.ocr.backfill.status().remaining,0);assert.equal(f.ocr.backfill.status().processed,1);
+ }finally{await f.close();}
 });

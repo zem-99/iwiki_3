@@ -239,7 +239,7 @@ function logout() {
 </script>
 
 <template>
-  <header class="wiki-header" :class="{ 'wiki-header--course': businessShell }">
+  <header class="wiki-header" :data-course-library="topicTitle === '课程教学资源库' ? '' : undefined" :class="{ 'wiki-header--course': businessShell }">
     <div class="wiki-header__inner">
       <div class="wiki-header__location">
       <button
@@ -363,7 +363,7 @@ function logout() {
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
             <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
           </svg>
-          <span class="wiki-header__search-text">{{ ui.searchQuery || '搜索文档' }}</span>
+          <span class="wiki-header__search-text">{{ ui.searchQuery || (topicTitle ? '搜索课程、资料标题…' : '搜索文档') }}</span>
           <kbd class="wiki-header__kbd">/</kbd>
         </button>
 
@@ -843,4 +843,8 @@ function logout() {
   .wiki-header__inner { gap: 0.5rem; padding: 0 0.625rem; }
   .wiki-header__new { padding: 0 0.5rem; }
 }
+
+.wiki-header[data-course-library]{background:#f7f9ff;border-bottom-color:#e8eefb}.wiki-header[data-course-library] .wiki-header__inner{gap:24px}.wiki-header[data-course-library] .wiki-header__plain-title{display:flex;align-items:center;gap:9px;font-family:var(--course-topic-font);font-style:normal;font-size:15px;font-weight:700;color:#18294d;white-space:nowrap}.wiki-header[data-course-library] .wiki-header__plain-title:before{content:'◇';color:#1556ff;font-size:26px;font-weight:500}.wiki-header[data-course-library] .wiki-header__search{background:#eaf0ff;color:#61759d;border-color:transparent}
+@media(max-width:900px){.wiki-header[data-course-library] .wiki-header__mobile-title,.wiki-header[data-course-library] .wiki-header__back{display:none}.wiki-header[data-course-library] .wiki-header__inner{gap:10px}.wiki-header[data-course-library] .wiki-header__actions{gap:5px}.wiki-header[data-course-library] .wiki-header__ai-label{display:none}}
+@media(max-width:600px){.wiki-header[data-course-library] .wiki-header__inner{gap:8px}.wiki-header[data-course-library] .wiki-header__plain-title{font-size:13px;gap:5px}.wiki-header[data-course-library] .wiki-header__plain-title:before{font-size:21px}}
 </style>

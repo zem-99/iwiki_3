@@ -39,4 +39,7 @@ function warm(target: 'courses' | 'plaza') { props.warm?.(target); }
 
 <style scoped>
 .course-navigation__label { white-space: nowrap; }
+
+.course-navigation.topic-navigation{flex-basis:156px;width:156px;padding:18px 10px;background:#f4f7ff;border-right-color:#e7edfc}.course-navigation .topic-navigation__heading{display:none}.course-navigation.topic-navigation nav>a{position:relative;gap:10px;padding:11px 13px;color:#566789;font-size:13px;border-radius:7px}.course-navigation.topic-navigation nav>a[aria-current=page]{color:#1556ff;background:#e4ecff;font-weight:650}.course-navigation.topic-navigation nav>a[aria-current=page]:before{content:'';position:absolute;left:-5px;top:9px;bottom:9px;width:3px;border-radius:2px;background:#1556ff}.course-navigation.topic-navigation nav>a:hover{background:#eaf0ff}
+@media(max-width:900px){.course-navigation.topic-navigation{width:min(260px,85vw);padding-top:48px}.course-navigation .topic-navigation__heading{display:flex;padding:10px 8px 22px}}
 </style>

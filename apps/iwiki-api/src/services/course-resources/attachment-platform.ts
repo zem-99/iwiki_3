@@ -140,25 +140,23 @@ export async function createCourseAttachmentPlatform({ db, host, publicUploadRoo
       if(!row||row.uploader_id!==actor.userId||row.course_id!==context.courseId)fail('NOT_FOUND');
       const candidates=db.prepare(`SELECT u.*,r.page_id FROM course_uploads u JOIN course_resources r ON r.filename=u.filename WHERE r.course_id=? AND r.status='active' AND u.filename!=?`).all(context.courseId,row.filename) as (UploadRow&{page_id:string})[];
       const rowText=parseSignature(row.content_signature),rowOcr=ocr?.signatureFor(row.sha256,row.size_bytes)??null;
-      let exact=false,similar=false;
+      let exact=false,similar=false,coverage=rowOcrState(row);
+      const rank:Record<OcrCoverageState,number>={none:0,ok:1,pending:2,failed:3,unavailable:4};
       for(const candidate of candidates){
         try{await host.assertPage(actor,candidate.page_id,'view');}catch(e){if(['NOT_FOUND','FORBIDDEN'].includes((e as {code:string}).code))continue;throw e;}
         if(row.sha256===candidate.sha256&&row.size_bytes===candidate.size_bytes){exact=true;continue;}
+        const state=rowOcrState(candidate);if(rank[state]>rank[coverage])coverage=state;
         const candText=parseSignature(candidate.content_signature);
         const candOcr=ocr?.signatureFor(candidate.sha256,candidate.size_bytes)??null;
         // 跨表示比较：文本层与 OCR 指纹任一超过阈值即视为相似；OCR 未覆盖的候选只按现有表示比较。
         for(const [a,b] of [[rowText,candText],[rowOcr,candText],[rowText,candOcr],[rowOcr,candOcr]] as Array<[DocumentSignature|null,DocumentSignature|null]>){
           if(a&&b&&signatureSimilarity(a,b)>.9){similar=true;break;}
         }
-        if(similar)break;
       }
-      return {exact,similar,ocr:rowOcrState(row)};
+      return {exact,similar,ocr:coverage};
     },
     async ocrStatus(actor,upload,context){
-      await courseAccess(actor,context.courseId);
-      const row=findUpload(upload.filename);
-      if(!row||row.uploader_id!==actor.userId||row.course_id!==context.courseId)fail('NOT_FOUND');
-      return rowOcrState(row);
+      return (await platform.assessSimilarity!(actor,upload,context)).ocr;
     },
     async validateContribution(actor: Actor, upload: UploadRef, context: {courseId:string}) {
       await courseAccess(actor, context.courseId);

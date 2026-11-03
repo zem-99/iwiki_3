@@ -4,6 +4,8 @@ import express from 'express';
 import type { Request, Response, NextFunction, RequestHandler, Router } from 'express';
 import { GRADES } from '../services/course-resources/contracts.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
+import { db } from '../db/init.js';
+import { CourseAccess } from '../services/course-resources/access.js';
 import type { Actor, CourseHost, CoursePatch, ResourcePatch, RegisterInput, ResourceInput, Grade, ModuleErrorCode } from '../services/course-resources/contracts.js';
 import type { CourseQueryService } from '../services/course-resources/query.js';
 import type { CourseMaintenanceService } from '../services/course-resources/maintenance.js';
@@ -213,6 +215,9 @@ export function createCourseResourcesRouter(deps: CourseRouteDependencies): Rout
                 throw Object.assign(new Error('OCR 未启用'), { code: 'NOT_FOUND' });
             if (!req.user || !isPlatformAdmin(String(req.user.id)))
                 throw Object.assign(new Error('仅平台管理员可操作'), { code: 'FORBIDDEN' });
+            const userId=String(req.user.id);
+            if(new CourseAccess(db,isPlatformAdmin).testAccount(userId)&&db.prepare("SELECT 1 FROM course_test_roles WHERE user_id=? AND target IN ('member','assistant')").get(userId))
+                throw Object.assign(new Error('当前测试身份不能操作全库 OCR 回填'),{code:'FORBIDDEN'});
             return res.status(200).json(await fn());
         })().catch(next);
     };
