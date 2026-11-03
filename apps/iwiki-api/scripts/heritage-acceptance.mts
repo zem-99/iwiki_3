@@ -31,7 +31,8 @@ initSchema();
 const { authMiddleware } = await import('../src/middleware/auth.js');
 const { isPlatformAdmin } = await import('../src/services/platform-admin.js');
 const { createSession } = await import('../src/services/session.js');
-const { ensureUserInOrganization, DEFAULT_ORG_ID } = await import('../src/services/organization.js');
+const { ensureUserInOrganization } = await import('../src/services/organization.js');
+const { DEFAULT_ORG_ID } = await import('../src/constants/organization.js');
 const { createHeritageRouter } = await import('../src/routes/heritage.js');
 
 // 真实账号 + 真实会话（等同一次真实登录的 Bearer token）。
