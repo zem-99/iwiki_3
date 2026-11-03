@@ -19,7 +19,7 @@
     "cors": "^2.8.5",
     "diff": "^9.0.0",
     "dingtalk-stream": "2.1.6-beta.1",
-    "docx": "^9.15.1",
+    "docx": "9.15.1",
     "express": "^4.21.2",
     "isomorphic-git": "^1.40.0",
     "jose": "^6.2.10",
