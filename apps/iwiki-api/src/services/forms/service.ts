@@ -466,15 +466,21 @@ export class FormService {
     this.owner(formId, actorId);
     if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 5 * 1024 * 1024) fail(400, '名单文件为空或超过 5MB');
     const table = readTable(bytes, filename).filter((row) => row.some(Boolean));
-    if (table.length < 2 || table.length > 5001) fail(400, '名单应包含表头和 1–5000 条记录');
-    const header = table[0]!.map((value) => value.trim());
+    if (table.length < 2) fail(400, '名单应包含表头和 1–5000 条记录');
+    const detectedHeader = table.findIndex((row) => row.some((value) => /姓名|名字|name/i.test(value)) && row.some((value) => /学号|student/i.test(value)));
+    const headerIndex = detectedHeader >= 0 ? detectedHeader : 0;
+    const header = table[headerIndex]!.map((value) => value.trim());
     const nameIndex = Math.max(0, header.findIndex((value) => /姓名|名字|name/i.test(value)));
     const studentIndex = header.findIndex((value) => /学号|student/i.test(value));
     const idIndex = studentIndex >= 0 ? studentIndex : nameIndex === 0 ? 1 : 0;
+    const dataRows = table.slice(headerIndex + 1)
+      .map((row, index) => ({ row, lineNumber: headerIndex + index + 2 }))
+      .filter(({ row }) => Boolean(row[nameIndex]?.trim() || row[idIndex]?.trim()));
+    if (!dataRows.length || dataRows.length > 5000) fail(400, '名单应包含表头和 1–5000 条记录');
     const seen = new Set<string>();
-    const rows = table.slice(1).map((row, index) => {
-      const name = text(row[nameIndex], `第 ${index + 2} 行姓名`, 50);
-      const studentId = text(row[idIndex], `第 ${index + 2} 行学号`, 30);
+    const rows = dataRows.map(({ row, lineNumber }) => {
+      const name = text(row[nameIndex], `第 ${lineNumber} 行姓名`, 50);
+      const studentId = text(row[idIndex], `第 ${lineNumber} 行学号`, 30);
       if (seen.has(studentId)) fail(400, `学号 ${studentId} 重复`);
       seen.add(studentId);
       return { id: nanoid(12), name, studentId };
