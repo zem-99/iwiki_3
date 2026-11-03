@@ -49,6 +49,18 @@ const router = createRouter({
       component: () => import('@/views/AiChatView.vue'),
     },
     {
+      path: '/forms/fill/:token',
+      name: 'form-fill',
+      component: () => import('@/views/forms/FormFillView.vue'),
+      meta: { public: true },
+    },
+    {
+      path: '/forms/receipt/:responseId',
+      name: 'form-receipt',
+      component: () => import('@/views/forms/FormReceiptView.vue'),
+      meta: { public: true },
+    },
+    {
       path: '/login',
       name: 'login',
       component: () => import('@/views/LoginView.vue'),
@@ -94,6 +106,11 @@ const router = createRouter({
       path: '/',
       component: () => import('@/layouts/WikiLayout.vue'),
       children: [
+        { path: 'forms', name: 'forms', component: () => import('@/views/forms/FormsView.vue') },
+        { path: 'forms/approvals', name: 'form-approvals', component: () => import('@/views/forms/FormApprovalsView.vue') },
+        { path: 'forms/applications', name: 'form-applications', component: () => import('@/views/forms/FormApplicationsView.vue') },
+        { path: 'forms/:id/edit', name: 'form-edit', component: () => import('@/views/forms/FormEditView.vue') },
+        { path: 'forms/:id/data', name: 'form-data', component: () => import('@/views/forms/FormDataView.vue') },
         { path: 'qa', name: 'qa', component: () => import('@/views/QaView.vue') },
         { path: 'home', name: 'home', component: () => import('@/views/HomeView.vue') },
         { path: 'hackathon', name: 'hackathon', component: () => import('@/features/hackathon/HackathonGalleryView.vue') },
