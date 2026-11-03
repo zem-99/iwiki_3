@@ -1,0 +1,325 @@
+import express from "express";
+import type { ErrorRequestHandler, RequestHandler } from "express";
+import type Database from "better-sqlite3";
+import { join } from "node:path";
+import { PartyAccess } from "../services/party/access.js";
+import { PartyActivities } from "../services/party/activities.js";
+import { PartyError, fail, object, page, text } from "../services/party/contracts.js";
+import { PartyExport } from "../services/party/export.js";
+import { MAX_UPLOAD, PartyFiles } from "../services/party/files.js";
+import { PartyMembers } from "../services/party/members.js";
+import { PartyMessages } from "../services/party/messages.js";
+import { PartyRecords } from "../services/party/records.js";
+import { initPartySchema } from "../services/party/schema.js";
+import { PartyStats } from "../services/party/stats.js";
+
+export function createPartyRouter(options: {
+  db: Database.Database;
+  privateRoot: string;
+  authMiddleware: RequestHandler;
+  isAdmin: (id: string) => boolean;
+  forbiddenRoots?: string[];
+}) {
+  initPartySchema(options.db);
+  const access = new PartyAccess(options.db, options.isAdmin);
+  const messages = new PartyMessages(access);
+  const members = new PartyMembers(access, messages);
+  const files = new PartyFiles(access, messages, options.privateRoot, options.forbiddenRoots);
+  const records = new PartyRecords(access, messages, (fileId) => files.unlinkForRecord(fileId));
+  const activities = new PartyActivities(access, options.db);
+  const stats = new PartyStats(access);
+  const partyExport = new PartyExport(access, files);
+
+  const router = express.Router();
+  const actor = (req: express.Request) => {
+    if (!req.user?.id) fail(401, "请先登录");
+    access.user(req.user.id);
+    return req.user.id;
+  };
+  const run =
+    (fn: (req: express.Request, res: express.Response) => unknown): RequestHandler =>
+    (req, res, next) => {
+      Promise.resolve()
+        .then(() => {
+          actor(req);
+          return fn(req, res);
+        })
+        .catch(next);
+    };
+  const expected = (query: unknown) => {
+    const q = object(query, ["expectedVersion"]);
+    if (typeof q.expectedVersion !== "string" || !/^[1-9]\d*$/.test(q.expectedVersion))
+      fail(400, "需要有效版本，请刷新后重试");
+    return Number(q.expectedVersion);
+  };
+  const sendDocx = (res: express.Response, filename: string, bytes: Buffer | Uint8Array) => {
+    const encoded = encodeURIComponent(filename).replace(
+      /[!'()*]/g,
+      (ch) => "%" + ch.charCodeAt(0).toString(16).toUpperCase(),
+    );
+    res.set({
+      "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox; default-src 'none'",
+      "Content-Disposition": `attachment; filename="download"; filename*=UTF-8''${encoded}`,
+    });
+    res.send(Buffer.from(bytes));
+  };
+
+  // 认证之前就带上 no-store：401/403 响应同样不允许被共享缓存存储。
+  router.use((_req, res, next) => {
+    res.set("Cache-Control", "private, no-store");
+    next();
+  });
+  router.use(options.authMiddleware);
+
+  // 附件上传（raw 管道，须在 express.json 之前注册）。
+  router.post(
+    "/records/:id/files",
+    express.raw({ type: () => true, limit: MAX_UPLOAD }),
+    run((req, res) => {
+      let name: string;
+      try {
+        name = decodeURIComponent(req.header("X-Filename") ?? "");
+      } catch {
+        fail(400, "文件名编码无效");
+      }
+      res.status(201).json(files.upload(actor(req), req.params.id, name, req.body));
+    }),
+  );
+  router.get(
+    "/files/:id",
+    run((req, res) => {
+      const result = files.read(actor(req), req.params.id);
+      const encoded = encodeURIComponent(result.name).replace(
+        /[!'()*]/g,
+        (ch) => "%" + ch.charCodeAt(0).toString(16).toUpperCase(),
+      );
+      res.set({
+        "Content-Type": "application/octet-stream",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Content-Disposition": `attachment; filename="download"; filename*=UTF-8''${encoded}`,
+      });
+      res.send(result.bytes);
+    }),
+  );
+
+  router.use(express.json({ limit: "256kb" }));
+
+  router.get(
+    "/session",
+    run((req, res) => {
+      const user = actor(req);
+      const role = access.role(user);
+      res.json({
+        user: access.user(user),
+        role,
+        isTeacher: access.teacher(user),
+        isPlatformAdmin: access.isAdmin(user),
+        membership: access.membership(user),
+        pendingApplication:
+          (
+            access.db
+              .prepare(
+                "SELECT * FROM party_applications WHERE userId=? AND status='pending' ORDER BY createdAt DESC LIMIT 1",
+              )
+              .get(user) as any
+          ) ?? null,
+        unreadMessages: messages.unreadCount(user),
+      });
+    }),
+  );
+
+  router.get("/classes", run((req, res) => res.json(members.classes(actor(req)))));
+  router.post(
+    "/classes",
+    run((req, res) => res.status(201).json(members.createClass(actor(req), req.body))),
+  );
+  router.put(
+    "/classes/:id",
+    run((req, res) => res.json(members.updateClass(actor(req), req.params.id, req.body))),
+  );
+  router.get("/organization", run((req, res) => res.json(members.organization(actor(req)))));
+  router.get(
+    "/members/:userId",
+    run((req, res) => res.json(members.profile(actor(req), req.params.userId))),
+  );
+  router.put(
+    "/members/:userId",
+    run((req, res) => res.json(members.updateMember(actor(req), req.params.userId, req.body))),
+  );
+
+  router.post(
+    "/applications",
+    run((req, res) => res.status(201).json(members.apply(actor(req), req.body))),
+  );
+  router.get(
+    "/applications/mine",
+    run((req, res) => res.json(members.myApplications(actor(req)))),
+  );
+  router.get(
+    "/applications",
+    run((req, res) => res.json(members.applications(actor(req)))),
+  );
+  router.post(
+    "/applications/:id/decision",
+    run((req, res) => res.json(members.decideApplication(actor(req), req.params.id, req.body))),
+  );
+
+  router.get(
+    "/records",
+    run((req, res) => {
+      const q = object(req.query, ["userId", "limit", "offset"]);
+      const userId = text(q.userId as string, 100);
+      res.json(records.timeline(actor(req), userId));
+    }),
+  );
+  router.get("/records/pending", run((req, res) => res.json(records.pendingQueue(actor(req)))));
+  router.post(
+    "/records",
+    run((req, res) => res.status(201).json(records.create(actor(req), req.body))),
+  );
+  router.put(
+    "/records/:id",
+    run((req, res) => res.json(records.update(actor(req), req.params.id, req.body))),
+  );
+  router.post(
+    "/records/:id/decision",
+    run((req, res) => res.json(records.decide(actor(req), req.params.id, req.body))),
+  );
+  router.delete(
+    "/records/:id",
+    run((req, res) => res.json(records.remove(actor(req), req.params.id, expected(req.query)))),
+  );
+  router.get(
+    "/records/:id/files",
+    run((req, res) => res.json(files.listByRecord(actor(req), req.params.id))),
+  );
+
+  router.get("/activities", run((req, res) => res.json(activities.list(actor(req), req.query))));
+  router.post(
+    "/activities",
+    run((req, res) => res.status(201).json(activities.create(actor(req), req.body))),
+  );
+  router.put(
+    "/activities/:id",
+    run((req, res) => res.json(activities.update(actor(req), req.params.id, req.body))),
+  );
+
+  router.get("/messages", run((req, res) => res.json(messages.list(actor(req), req.query))));
+  router.post(
+    "/messages/:id/read",
+    run((req, res) => res.json(messages.markRead(actor(req), req.params.id))),
+  );
+  router.post(
+    "/messages/read-all",
+    run((req, res) => res.json(messages.markAllRead(actor(req)))),
+  );
+  router.get("/audit", run((req, res) => res.json(messages.auditLog(actor(req), req.query))));
+
+  router.get(
+    "/stats/:userId",
+    run((req, res) => res.json(stats.memberStats(actor(req), req.params.userId))),
+  );
+
+  router.get("/stage-config", run((req, res) => res.json(stats.stageConfigs(actor(req)))));
+  router.put(
+    "/admin/stage-config",
+    run((req, res) => res.json(stats.updateStageConfig(actor(req), req.body))),
+  );
+
+  // 平台管理员：授予/撤销党务指导老师、搜索用户、配置活动文档空间。
+  router.get(
+    "/admin/users",
+    run((req, res) => {
+      access.requireAdmin(actor(req));
+      const q = page(req.query, ["q"]);
+      const keyword = typeof req.query.q === "string" ? text(req.query.q, 100) : "";
+      res.json(
+        access.db
+          .prepare(
+            "SELECT id,name FROM users WHERE instr(name,?)>0 OR instr(id,?)>0 ORDER BY name,id LIMIT ? OFFSET ?",
+          )
+          .all(keyword, keyword, q.limit, q.offset),
+      );
+    }),
+  );
+  router.post(
+    "/admin/teachers",
+    run((req, res) => {
+      access.requireAdmin(actor(req));
+      const b = object(req.body, ["userId", "enabled"]);
+      const userId = text(b.userId);
+      access.targetUser(userId);
+      const enabled = b.enabled !== false;
+      if (enabled)
+        access.db
+          .prepare("INSERT OR IGNORE INTO party_teachers(userId,grantedBy,createdAt) VALUES (?,?,datetime('now'))")
+          .run(userId, actor(req));
+      else access.db.prepare("DELETE FROM party_teachers WHERE userId=?").run(userId);
+      res.json({ userId, enabled });
+    }),
+  );
+  router.get(
+    "/admin/activity-space",
+    run((req, res) => {
+      access.requireTeacher(actor(req));
+      res.json({
+        spaceId:
+          (
+            access.db
+              .prepare("SELECT value FROM party_meta WHERE key='activity_space_id'")
+              .get() as any
+          )?.value ?? null,
+      });
+    }),
+  );
+  router.post(
+    "/admin/activity-space",
+    run((req, res) => {
+      const b = object(req.body, ["spaceId"]);
+      res.json(
+        activities.setActivitySpace(
+          actor(req),
+          b.spaceId === null ? null : text(b.spaceId, 100),
+        ),
+      );
+    }),
+  );
+
+  router.get(
+    "/export/:userId/register-table.docx",
+    run(async (req, res) => {
+      const result = await partyExport.registerTable(actor(req), req.params.userId);
+      sendDocx(res, result.filename, result.bytes);
+    }),
+  );
+  router.get(
+    "/export/:userId/proof-materials.docx",
+    run(async (req, res) => {
+      const result = await partyExport.proofMaterials(actor(req), req.params.userId);
+      sendDocx(res, result.filename, result.bytes);
+    }),
+  );
+
+  router.use((_req, res) => res.status(404).json({ error: "接口不存在" }));
+  const errors: ErrorRequestHandler = (error, _req, res, _next) => {
+    if (error instanceof PartyError) {
+      res.status(error.status).json({ error: error.message });
+      return;
+    }
+    if (error?.type === "entity.too.large") {
+      res.status(413).json({ error: "内容过大，请缩小后重试" });
+      return;
+    }
+    if (error instanceof SyntaxError || error instanceof URIError) {
+      res.status(400).json({ error: "请求格式无效，请检查后重试" });
+      return;
+    }
+    console.error("[party] unhandled error:", error);
+    res.status(500).json({ error: "操作失败，请稍后重试" });
+  };
+  router.use(errors);
+  return router;
+}

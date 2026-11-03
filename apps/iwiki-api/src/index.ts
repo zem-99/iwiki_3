@@ -35,6 +35,7 @@ import { authMiddleware, optionalAuth } from './middleware/auth.js';
 import { createFormsRouter } from './routes/forms.js';
 import { createCourseResourcesRouter } from './routes/course-resources.js';
 import { createHeritageRouter } from './routes/heritage.js';
+import { createPartyRouter } from './routes/party.js';
 import { createOrganizationWorkRouter } from './routes/organization-work.js';
 import { createMilitaryResourcesRouter } from './routes/military-resources.js';
 import { CourseHostAdapter } from './services/course-resources/host-adapter.js';
@@ -191,7 +192,7 @@ const hostJsonParser = express.json({ limit: '2mb' });
 app.use((req, res, next) => {
   // Private module requests keep concurrency/audit protection below, then use their
   // authenticated parser/error boundaries. Ordinary routes retain the host parser.
-  if (/^\/api\/(?:course-resources|organization-work|military-resources|heritage|hackathon)(?:\/|$)/i.test(req.path)) next();
+  if (/^\/api\/(?:course-resources|organization-work|military-resources|heritage|hackathon|party)(?:\/|$)/i.test(req.path)) next();
   else hostJsonParser(req, res, next);
 });
 
@@ -243,6 +244,8 @@ app.use('/api/activities', createActivitiesRouter({ db, authMiddleware, isAdmin:
 app.use('/api/uploads', uploadsRoutes);
 app.use('/api/course-resources', createCourseResourcesRouter({ membership:courseMembership,activity:courseActivity,query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, uploadHandler: courseAttachments?.uploadHandler ?? ((_req, _res, next) => { void unavailableAttachment().catch(next); }), fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler, ocrStatus: courseAttachments?.platform.ocrStatus?.bind(courseAttachments.platform), ocrAdmin: { backfillStart: () => courseOcr.backfill.start(), backfillPause: () => courseOcr.backfill.pause(), backfillStatus: () => courseOcr.backfill.status() } }));
 app.use('/api/heritage', createHeritageRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'heritage-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
+// 党务板块：独立模块路由（班级/成员/审批流/活动图谱/证明材料导出），私有附件目录与公开上传隔离
+app.use('/api/party', createPartyRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'party-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/organization-work', createOrganizationWorkRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'organization-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/military-resources', createMilitaryResourcesRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'military-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/notifications', notificationsRoutes);
