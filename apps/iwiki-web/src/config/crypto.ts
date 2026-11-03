@@ -10,7 +10,7 @@
 const CIPHER_MODE = 1;
 
 export const SM2_PUBLIC_KEY =
-  '04448d0b7bcb366e05a41874496a2a583bf7073f199e8f8fc5fbf3dd16187ac7b68fd9773d7f7bee78dfcb9d8cb7d4a3e21137044e42e6f6d443f499abca029d02';
+  '0482afd0b2510b98ec6c8899020a8b3d7dd83d8994ffb73dfe851b65cda93b5e250486267995d8e7d5bbe563bb562aacd2d91111d8f4e1defb3b980b5e43f29821';
 
 type Sm2Like = {
   doEncrypt: (data: string, publicKey: string, cipherMode?: number) => string;
