@@ -1,6 +1,7 @@
 /** 传承库会话状态：全部来自 /api/heritage/bootstrap，浏览器只保存服务器发的角色。 */
 import { reactive, computed } from 'vue';
 import { heritageApi } from './api';
+import { isWithinDepartment } from './department-path';
 import type {
   Application,
   ArchivedPerson,
@@ -16,6 +17,8 @@ interface HeritageSessionState {
   loading: boolean;
   error: string;
   user: { id: string; name: string };
+  realName: string;
+  admissionYear: number | null;
   isTeacher: boolean;
   isPlatformAdmin: boolean;
   /** 测试账号：右上角头像出现「测试身份切换」菜单。 */
@@ -24,6 +27,7 @@ interface HeritageSessionState {
   departments: Department[];
   memberships: Membership[];
   applications: Application[];
+  pendingApprovalCount: number;
   linkedProfiles: ArchivedPerson[];
   /** 当前组织上下文：默认取第一个任职组织，可切换（PRD：多任职要选当前组织）。 */
   currentOrganizationId: string;
@@ -34,6 +38,8 @@ const state = reactive<HeritageSessionState>({
   loading: false,
   error: '',
   user: { id: '', name: '' },
+  realName: '',
+  admissionYear: null as number | null,
   isTeacher: false,
   isPlatformAdmin: false,
   testAccount: false,
@@ -41,12 +47,29 @@ const state = reactive<HeritageSessionState>({
   departments: [],
   memberships: [],
   applications: [],
+  pendingApprovalCount: 0,
   linkedProfiles: [],
   currentOrganizationId: '',
 });
 
+let approvalCountGeneration = 0;
+function setPendingApprovalCount(count: number) {
+  approvalCountGeneration++;
+  state.pendingApprovalCount = Number.isSafeInteger(count) && count > 0 ? count : 0;
+}
+async function refreshPendingApprovalCount() {
+  if (!state.loaded) return;
+  const current = ++approvalCountGeneration;
+  try {
+    const result = await heritageApi.pendingApprovalCount();
+    if (current === approvalCountGeneration) setPendingApprovalCount(result.count);
+  } catch { /* 角标刷新失败时保留上次有效数量，不阻断当前页面。 */ }
+}
 function applyBootstrap(payload: BootstrapPayload) {
+  setPendingApprovalCount(payload.pendingApprovalCount ?? 0);
   state.user = payload.user;
+  state.realName = payload.realName ?? payload.memberships.find(item => item.displayName)?.displayName ?? '';
+  state.admissionYear = payload.admissionYear ?? null;
   state.isTeacher = payload.permissions.isTeacher;
   state.isPlatformAdmin = payload.permissions.isPlatformAdmin;
   state.testAccount = payload.permissions.testAccount === true;
@@ -55,8 +78,9 @@ function applyBootstrap(payload: BootstrapPayload) {
   state.memberships = payload.memberships;
   state.applications = payload.applications;
   state.linkedProfiles = payload.linkedProfiles ?? [];
-  if (!state.memberships.some(item => item.organizationId === state.currentOrganizationId && !item.endedAt)) {
-    state.currentOrganizationId = state.memberships.find(item => !item.endedAt)?.organizationId ?? '';
+  if (!state.organizations.some(item => item.id === state.currentOrganizationId)) {
+    state.currentOrganizationId = state.memberships.find(item => !item.endedAt)?.organizationId
+      ?? state.linkedProfiles[0]?.organizationId ?? state.organizations[0]?.id ?? '';
   }
   state.loaded = true;
   state.error = '';
@@ -103,15 +127,23 @@ function setCurrentOrganization(organizationId: string) {
   state.currentOrganizationId = organizationId;
 }
 
+function canManageDepartment(organizationId: string, departmentId: string | null): boolean {
+  return state.memberships.some(item => !item.endedAt && item.organizationId === organizationId
+    && (item.role === 'organization_leader' || (item.role === 'department_leader' && Boolean(item.departmentId)
+      && isWithinDepartment(state.departments, item.departmentId!, departmentId))));
+}
+
 export function useHeritageSession() {
   return {
     state,
     loadSession,
+    refreshPendingApprovalCount,
     activeMemberships,
     viewerRole,
     organizationName,
     departmentName,
     departmentsOf,
     setCurrentOrganization,
+    canManageDepartment,
   };
 }
