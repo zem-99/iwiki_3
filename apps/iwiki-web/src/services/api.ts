@@ -2229,6 +2229,18 @@ export const api = {
     });
   },
 
+  getAdminDingTalkSettings() {
+    return request<DingTalkSettingsStatus>('/admin/settings/dingtalk');
+  },
+
+  saveAdminDingTalkSettings(data: { clientId: string; clientSecret?: string }) {
+    return request<DingTalkSettingsStatus>('/admin/settings/dingtalk', { method: 'PUT', body: JSON.stringify(data) });
+  },
+
+  clearAdminDingTalkSettings() {
+    return request<DingTalkSettingsStatus>('/admin/settings/dingtalk', { method: 'DELETE' });
+  },
+
   getAdminRagSettings() {
     return request<RagSettingsStatus>('/admin/settings/rag');
   },
@@ -2692,6 +2704,14 @@ export type AiSettingsStatus = {
     default: number;
     models: Record<string, number>;
   };
+};
+
+export type DingTalkSettingsStatus = {
+  configured: boolean;
+  clientId: string;
+  secretConfigured: boolean;
+  encrypted: boolean;
+  restartRequired: boolean;
 };
 
 export type RagSettingsStatus = {

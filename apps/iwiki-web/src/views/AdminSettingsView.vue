@@ -48,6 +48,12 @@ const {
   saveCustomEndpoint,
   deleteCustomEndpoint,
   ragSettings,
+  dingtalkSettings,
+  dingtalkClientId,
+  dingtalkClientSecret,
+  dingtalkSaving,
+  saveDingTalkSettings,
+  clearDingTalkSettings,
   siliconflowApiKey,
   embeddingModel,
   rerankModel,
@@ -122,6 +128,7 @@ type SectionKey =
   | 'admins'
   | 'ai'
   | 'rag'
+  | 'dingtalk'
   | 'concurrency'
   | 'audit'
   | 'codewiki-quota'
@@ -147,6 +154,10 @@ const navGroups: { label: string; items: { key: SectionKey; label: string }[] }[
       { key: 'ai', label: 'AI 问答' },
       { key: 'rag', label: 'RAG 检索' },
     ],
+  },
+  {
+    label: '消息集成',
+    items: [{ key: 'dingtalk', label: '钉钉机器人' }],
   },
   {
     label: 'CodeWiki',
@@ -752,6 +763,28 @@ watch(activeSection, (section) => {
                 </div>
               </form>
             </div>
+          </div>
+        </section>
+
+        <section v-if="dingtalkSettings" v-show="activeSection === 'dingtalk'" class="admin-section iwiki-surface">
+          <header class="admin-section__head">
+            <h2 class="admin-section__title">钉钉机器人</h2>
+            <p class="admin-section__desc">配置企业内部应用机器人的 Stream 接收凭证。Secret 加密传输和存储，不会回显。</p>
+            <div class="admin-ai-status">
+              <span class="admin-ai-status__dot" :class="dingtalkSettings.configured ? 'admin-ai-status__dot--ok' : 'admin-ai-status__dot--off'" />
+              {{ dingtalkSettings.configured ? '已配置' : '未配置' }}
+            </div>
+          </header>
+          <div class="admin-card">
+            <form class="admin-form admin-form--stack" @submit.prevent="saveDingTalkSettings">
+              <label class="admin-field">Client ID<SlInput v-model="dingtalkClientId" placeholder="钉钉应用 Client ID" autocomplete="off" /></label>
+              <label class="admin-field">Client Secret<SlInput v-model="dingtalkClientSecret" type="password" :placeholder="dingtalkSettings.secretConfigured ? '留空保留现有 Secret' : '钉钉应用 Client Secret'" autocomplete="off" /></label>
+              <p class="admin-hint admin-hint--tight">保存或清除后需要重启 API，才能重新建立 Stream 连接。</p>
+              <div class="admin-form__actions">
+                <SlButton type="submit" size="sm" :disabled="dingtalkSaving || !dingtalkClientId.trim()">{{ dingtalkSaving ? '保存中…' : '保存配置' }}</SlButton>
+                <SlButton v-if="dingtalkSettings.configured" type="button" size="sm" :disabled="dingtalkSaving" @click="clearDingTalkSettings">清除配置</SlButton>
+              </div>
+            </form>
           </div>
         </section>
 
