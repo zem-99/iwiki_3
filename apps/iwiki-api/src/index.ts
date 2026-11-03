@@ -31,7 +31,8 @@ import wikiCollabRoutes from './routes/wiki-collab.js';
 import tokensRoutes from './routes/tokens.js';
 import codeWikiRoutes from './routes/code-wiki.js';
 import uploadsRoutes from './routes/uploads.js';
-import { authMiddleware } from './middleware/auth.js';
+import { authMiddleware, optionalAuth } from './middleware/auth.js';
+import { createFormsRouter } from './routes/forms.js';
 import { createCourseResourcesRouter } from './routes/course-resources.js';
 import { createHeritageRouter } from './routes/heritage.js';
 import { createOrganizationWorkRouter } from './routes/organization-work.js';
@@ -225,6 +226,7 @@ app.use('/api/tokens', tokensRoutes);
 
 
 app.use('/api/code-wiki', codeWikiRoutes);
+app.use('/api/forms', createFormsRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'form-uploads'), authMiddleware, optionalAuth }));
 app.use('/api/uploads', uploadsRoutes);
 app.use('/api/course-resources', createCourseResourcesRouter({ membership:courseMembership,activity:courseActivity,query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, uploadHandler: courseAttachments?.uploadHandler ?? ((_req, _res, next) => { void unavailableAttachment().catch(next); }), fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler, ocrStatus: courseAttachments?.platform.ocrStatus?.bind(courseAttachments.platform), ocrAdmin: { backfillStart: () => courseOcr.backfill.start(), backfillPause: () => courseOcr.backfill.pause(), backfillStatus: () => courseOcr.backfill.status() } }));
 app.use('/api/heritage', createHeritageRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'heritage-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
