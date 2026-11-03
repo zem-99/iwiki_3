@@ -6,6 +6,7 @@ import { IWIKI_LOGO_URL } from '@/config/brand';
 import {
   NAV_ICON_ASSIGNMENTS,
   NAV_ICON_DOCUMENTS,
+  NAV_ICON_FLOWS,
   NAV_ICON_HOME,
   NAV_ICON_SETTINGS,
   NAV_ICON_SPACES,
@@ -34,6 +35,7 @@ const items = computed<RailItem[]>(() => {
     { key: 'spaces', label: '知识库', to: 'spaces', icon: NAV_ICON_SPACES },
     { key: 'my-documents', label: '我的文档', to: 'my-documents', icon: NAV_ICON_DOCUMENTS },
     { key: 'assignments', label: '收集', to: 'my-assignments', icon: NAV_ICON_ASSIGNMENTS },
+    { key: 'flows', label: '流程与通知', to: 'flows', icon: NAV_ICON_FLOWS },
     { key: 'teams', label: '用户组', to: 'teams', icon: NAV_ICON_TEAMS },
   ];
   if (wiki.isPlatformAdmin) {
@@ -56,6 +58,7 @@ const ASSIGNMENT_ROUTES = ['my-assignments', 'space-assignments'];
 const isActive = (item: RailItem) => {
   if (item.key === 'spaces') return DOC_ROUTES.includes(String(route.name));
   if (item.key === 'assignments') return ASSIGNMENT_ROUTES.includes(String(route.name));
+  if (item.key === 'flows') return String(route.name).startsWith('flow-') || route.name === 'flows';
   return route.name === item.to;
 };
 

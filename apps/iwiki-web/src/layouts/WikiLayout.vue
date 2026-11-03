@@ -132,7 +132,7 @@ const showMobileTabBar = computed(
         <main
           class="iwiki-main"
           :class="{
-            'iwiki-main--flush': isGrowthHome,
+            'iwiki-main--flush': isGrowthHome || ['flows', 'flow-section', 'flow-activity', 'flow-series'].includes(String(route.name)),
             'iwiki-main--archive': isHackathonArchive,
             'iwiki-main--home': route.name === 'home',
             'iwiki-main--topic': isKnowledgeTopic,

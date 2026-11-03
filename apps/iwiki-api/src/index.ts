@@ -76,6 +76,10 @@ import { auditMiddleware } from './middleware/audit.js';
 import { WebSocketServerManager } from './websocket-server-new.js';
 import { setupCollabServer } from './collab/yjs-server.js';
 import { runDueAssignmentReminders } from './services/assignment-reminder.js';
+import { startDingTalkRobot } from './services/dingtalk/robot.js';
+import { createActivityProcessor } from './services/activities/processor.js';
+import { runDueActivityReminders } from './services/activities/service.js';
+import { createActivitiesRouter } from './routes/activities.js';
 
 // 确保 .env 已加载（oauth 也会加载；此处再调一次保证 PORT 等生效）
 loadEnvFile();
@@ -105,6 +109,14 @@ backfillCollectionSpaces();
 migrateLegacySecrets();
 // 清理过期 / 已吊销的登录会话（登录凭证见 services/session.ts）
 purgeExpiredSessions();
+const activityProcessor = createActivityProcessor({ db });
+const dingTalkRobot = startDingTalkRobot({ db, onMessage: activityProcessor.enqueue });
+activityProcessor.processPending();
+setInterval(() => {
+  try { runDueActivityReminders(db); } catch (error) {
+    console.warn('[activities] 开始提醒发送失败:', error instanceof Error ? error.message : error);
+  }
+}, 60 * 1000).unref();
 startCodeWikiWorker();
 startResearchDocumentSyncWorker();
 // RAG 事件引擎：崩溃恢复（running 悬置文件回 pending）+ 20s 巡检兜底（设计 D5）
@@ -227,6 +239,7 @@ app.use('/api/tokens', tokensRoutes);
 
 app.use('/api/code-wiki', codeWikiRoutes);
 app.use('/api/forms', createFormsRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'form-uploads'), authMiddleware, optionalAuth }));
+app.use('/api/activities', createActivitiesRouter({ db, authMiddleware, isAdmin: isPlatformAdmin, processor: activityProcessor }));
 app.use('/api/uploads', uploadsRoutes);
 app.use('/api/course-resources', createCourseResourcesRouter({ membership:courseMembership,activity:courseActivity,query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, uploadHandler: courseAttachments?.uploadHandler ?? ((_req, _res, next) => { void unavailableAttachment().catch(next); }), fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler, ocrStatus: courseAttachments?.platform.ocrStatus?.bind(courseAttachments.platform), ocrAdmin: { backfillStart: () => courseOcr.backfill.start(), backfillPause: () => courseOcr.backfill.pause(), backfillStatus: () => courseOcr.backfill.status() } }));
 app.use('/api/heritage', createHeritageRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'heritage-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
@@ -340,7 +353,11 @@ const server = app.listen(PORT, () => {
   }
 });
 
-server.once('close', () => courseSync.stop());
+server.once('close', () => {
+  courseSync.stop();
+  dingTalkRobot?.stop();
+  activityProcessor.stop();
+});
 
 // 初始化WebSocket服务器
 const wsServer = new WebSocketServerManager(server);

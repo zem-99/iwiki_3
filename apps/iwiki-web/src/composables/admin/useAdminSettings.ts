@@ -9,6 +9,7 @@ import {
   type AiSettingsStatus,
   type CodeWikiGitCredentialStatus,
   type CodeWikiUserQuota,
+  type DingTalkSettingsStatus,
   type PlatformAdmin,
   type RagSettingsStatus,
 } from '@/services/api';
@@ -62,6 +63,10 @@ export function useAdminSettings() {
   const sharedSpaces = ref<WikiSpace[]>([]);
   const aiSettings = ref<AiSettingsStatus | null>(null);
   const ragSettings = ref<RagSettingsStatus | null>(null);
+  const dingtalkSettings = ref<DingTalkSettingsStatus | null>(null);
+  const dingtalkClientId = ref('');
+  const dingtalkClientSecret = ref('');
+  const dingtalkSaving = ref(false);
   const deepseekApiKey = ref('');
   const siliconflowApiKey = ref('');
   const embeddingModel = ref('');
@@ -238,11 +243,12 @@ export function useAdminSettings() {
     loading.value = true;
     error.value = null;
     try {
-      const [adminRes, orgRes, aiRes, ragRes, cwRes, concRes] = await Promise.all([
+      const [adminRes, orgRes, aiRes, ragRes, dingtalkRes, cwRes, concRes] = await Promise.all([
         api.listPlatformAdmins(),
         api.getAdminOrg(),
         api.getAdminAiSettings(),
         api.getAdminRagSettings(),
+        api.getAdminDingTalkSettings(),
         api.getAdminCodeWikiSettings(),
         api.getAdminConcurrency().catch(() => null),
       ]);
@@ -257,6 +263,9 @@ export function useAdminSettings() {
       contextWindowDefault.value = aiRes.contextWindows?.default ?? 32768;
       contextWindowModels.value = { ...(aiRes.contextWindows?.models ?? {}) };
       ragSettings.value = ragRes;
+      dingtalkSettings.value = dingtalkRes;
+      dingtalkClientId.value = dingtalkRes.clientId;
+      dingtalkClientSecret.value = '';
       embeddingModel.value = ragRes.embeddingModel;
       rerankModel.value = ragRes.rerankModel;
       codeWikiQuota.value = cwRes.defaultQuota;
@@ -583,6 +592,38 @@ export function useAdminSettings() {
     }
   }
 
+  async function saveDingTalkSettings() {
+    dingtalkSaving.value = true;
+    error.value = null;
+    try {
+      dingtalkSettings.value = await api.saveAdminDingTalkSettings({
+        clientId: dingtalkClientId.value.trim(),
+        clientSecret: dingtalkClientSecret.value.trim() ? await encryptSecret(dingtalkClientSecret.value.trim()) : undefined,
+      });
+      dingtalkClientId.value = dingtalkSettings.value.clientId;
+      dingtalkClientSecret.value = '';
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : '保存钉钉配置失败';
+    } finally {
+      dingtalkSaving.value = false;
+    }
+  }
+
+  async function clearDingTalkSettings() {
+    if (!confirm('确定清除钉钉机器人凭证？清除后需要重启 API，机器人将停止接收消息。')) return;
+    dingtalkSaving.value = true;
+    error.value = null;
+    try {
+      dingtalkSettings.value = await api.clearAdminDingTalkSettings();
+      dingtalkClientId.value = '';
+      dingtalkClientSecret.value = '';
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : '清除钉钉配置失败';
+    } finally {
+      dingtalkSaving.value = false;
+    }
+  }
+
   /** 【全站权限强制重置】按空间类型归位可见性，清空页面白名单/组授权（破坏性，需确认） */
   const fixNotesLoading = ref(false);
   const fixNotesResult = ref<string>('');
@@ -831,6 +872,12 @@ export function useAdminSettings() {
     agentSearchWebApiKey,
     agentSaving,
     ragSettings,
+    dingtalkSettings,
+    dingtalkClientId,
+    dingtalkClientSecret,
+    dingtalkSaving,
+    saveDingTalkSettings,
+    clearDingTalkSettings,
     deepseekApiKey,
     siliconflowApiKey,
     embeddingModel,
