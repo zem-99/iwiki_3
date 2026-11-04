@@ -2,11 +2,10 @@ import { Router, type Request } from 'express';
 import { authMiddleware } from '../middleware/auth.js';
 import { requirePlatformAdmin } from '../middleware/platform-admin.js';
 import { db } from '../db/init.js';
-import { isSsoConfigured, resolveSsoRedirectUri, ssoConfig } from '../config/sso.js';
 import { getUserById } from '../services/permission.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
-import { buildSsoAuthorizeUrl, completeSsoLogin, type SsoIdentity } from '../services/sso-client.js';
-import { consumeSsoAuthRequest, createSsoAuthRequest } from '../services/sso-state.js';
+import { verifySsoPassword, verifySsoSession, revokeSsoSession, type SsoIdentity, type SsoCookie } from '../services/sso-client.js';
+import { ssoConfig } from '../config/sso.js';
 import { upsertSsoUser } from '../services/oauth-user.js';
 import {
   createPendingOrgLogin,
@@ -26,9 +25,105 @@ import {
 } from '../services/session.js';
 import { isApiToken } from '../services/api-token.js';
 import { proxyUserAvatar } from '../services/user-avatar.js';
-import { createCallbackSession, consumeCallbackSession } from '../services/oauth-callback-session.js';
+import { getSsoAvailability } from '../services/sso-health.js';
+import {
+  hasLocalPassword,
+  normalizeLocalEmail,
+  setLocalPassword,
+  validateLocalPassword,
+  verifyLocalLogin,
+} from '../services/local-auth.js';
 
 const router = Router();
+
+function readCookie(req: Request, name: string): string {
+  const header = req.headers.cookie;
+  if (!header) return '';
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i <= 0) continue;
+    if (part.slice(0, i).trim() !== name) continue;
+    const raw = part.slice(i + 1).trim();
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+  return '';
+}
+
+function ssoCookieHeader(cookie: SsoCookie): string {
+  return `${cookie.name}=${cookie.value}; Domain=${cookie.domain}; Path=/; Max-Age=${cookie.maxAge}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+function clearSsoCookieHeader(name: string, domain: string): string {
+  return `${name}=; Domain=${domain}; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+}
+
+function setSsoCookie(res: import('express').Response, cookie: SsoCookie): void {
+  res.append('Set-Cookie', ssoCookieHeader(cookie));
+}
+
+/** 清父域 Cookie：值不可信/登出/会话失效时用 */
+function clearSsoCookie(res: import('express').Response): void {
+  res.append(
+    'Set-Cookie',
+    clearSsoCookieHeader(ssoConfig.ssoCookieName, ssoConfig.ssoCookieDomain)
+  );
+}
+
+/** 静默登录限流：同一 IP 每分钟最多 10 次 */
+const SSO_TRY_WINDOW_MS = 60 * 1000;
+const SSO_TRY_MAX = 10;
+const ssoTryHits = new Map<string, { count: number; resetAt: number }>();
+
+function allowSsoTry(ip: string): boolean {
+  const now = Date.now();
+  const entry = ssoTryHits.get(ip);
+  if (!entry || now >= entry.resetAt) {
+    ssoTryHits.set(ip, { count: 1, resetAt: now + SSO_TRY_WINDOW_MS });
+    if (ssoTryHits.size > 10_000) {
+      for (const [k, v] of ssoTryHits) if (now >= v.resetAt) ssoTryHits.delete(k);
+    }
+    return true;
+  }
+  entry.count += 1;
+  return entry.count <= SSO_TRY_MAX;
+}
+
+
+/** 登录失败限流：同一 IP + 邮箱 10 分钟内最多 5 次失败 */
+const LOGIN_WINDOW_MS = 10 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 5;
+const loginFailures = new Map<string, { count: number; resetAt: number }>();
+
+function loginKey(req: Request, email: string): string {
+  return `${req.ip ?? ''}|${email}`;
+}
+
+function isLoginBlocked(key: string): boolean {
+  const entry = loginFailures.get(key);
+  if (!entry) return false;
+  if (Date.now() >= entry.resetAt) {
+    loginFailures.delete(key);
+    return false;
+  }
+  return entry.count >= LOGIN_MAX_FAILURES;
+}
+
+function recordLoginFailure(key: string): void {
+  const now = Date.now();
+  const entry = loginFailures.get(key);
+  if (!entry || now >= entry.resetAt) {
+    loginFailures.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+  if (loginFailures.size > 10_000) {
+    for (const [k, v] of loginFailures) if (now >= v.resetAt) loginFailures.delete(k);
+  }
+}
 
 /**
  * 登录成功后签发会话凭证。
@@ -74,7 +169,7 @@ function mapOnboardingSettings(user: NonNullable<ReturnType<typeof getUserById>>
   };
 }
 
-function publicProfile(identity: SsoIdentity, scope?: string) {
+function publicProfile(identity: SsoIdentity) {
   return {
     userId: identity.sub,
     ssoSub: identity.ssoSub,
@@ -86,7 +181,6 @@ function publicProfile(identity: SsoIdentity, scope?: string) {
     studentId: identity.studentId,
     identityKind: identity.internal ? 'internal' : 'external',
     roles: identity.roles,
-    scope,
   };
 }
 
@@ -136,146 +230,145 @@ function finishLogin(req: Request, userId: string): LoginResult {
   return { token, user: mapUser(user, orgId), organizations };
 }
 
-router.get('/oauth/config', (_req, res) => {
-  if (!isSsoConfigured()) {
-    res.status(503).json({
-      error: 'UniSSO 未配置，请设置 UNISSO_CLIENT_ID / UNISSO_CLIENT_SECRET',
-    });
+/**
+ * 统一登录入口：平台自己的邮箱+密码表单（无感，不跳转 UniSSO）。
+ *
+ * 主路径：后端用 client 凭据调 UniSSO password/verify，按 sub upsert 本地
+ * 用户（internal / sse_sub 自动入组织，见 upsertSsoUser）。
+ * 兜底：UniSSO 连续探测失败时改用本地 local_credentials（bcrypt）校验，
+ * 恢复后自动回主路径。
+ */
+router.post('/login', async (req, res) => {
+  const emailRaw = (req.body as { email?: unknown })?.email;
+  const password = (req.body as { password?: unknown })?.password;
+  const email = typeof emailRaw === 'string' ? normalizeLocalEmail(emailRaw) : '';
+  if (!email || typeof password !== 'string' || !password) {
+    res.status(400).json({ error: '缺少邮箱或密码' });
     return;
   }
+
+  const key = loginKey(req, email);
+  if (isLoginBlocked(key)) {
+    res.status(429).json({ error: '尝试过于频繁，请 10 分钟后再试' });
+    return;
+  }
+
+  const fail = (status: number, error: string, extra?: Record<string, unknown>) => {
+    recordLoginFailure(key);
+    res.status(status).json({ error, ...extra });
+  };
+
+  // UniSSO 不可用（连续 3 次探测失败）：降级本地备用密码校验
+  const availability = await getSsoAvailability();
+  if (availability.fallback) {
+    try {
+      const userId = await verifyLocalLogin(email, password);
+      if (!userId) {
+        fail(401, '邮箱或密码错误');
+        return;
+      }
+      loginFailures.delete(key);
+      const user = getUserById(userId);
+      if (!user) {
+        fail(401, '邮箱或密码错误');
+        return;
+      }
+      res.locals.auditUser = { id: user.id, name: user.name };
+      res.json({
+        ...finishLogin(req, user.id),
+        profile: {
+          userId: user.id,
+          name: user.name,
+          email: user.email,
+          avatarUrl: user.avatarUrl,
+          identityKind: 'local-password',
+        },
+      });
+    } catch {
+      res.status(500).json({ error: '本地登录失败，请稍后重试' });
+    }
+    return;
+  }
+
+  // 主路径：UniSSO M2M 密码校验
+  const verified = await verifySsoPassword(email, password);
+  if ('kind' in verified) {
+    if (verified.kind === 'invalid_credentials') {
+      fail(401, '邮箱或密码错误');
+      return;
+    }
+    if (verified.kind === 'rate_limited') {
+      // UniSSO 侧已限流：如实返回 429，前端不要自动重试
+      res.status(429).json({ error: '尝试过于频繁，请稍后再试' });
+      return;
+    }
+    void getSsoAvailability(true); // 本次网络失败计入探测，尽快进入兜底
+    res.status(502).json({ error: 'UniSSO 暂时不可用，请稍后重试' });
+    return;
+  }
+
+  const user = upsertSsoUser(verified.identity);
+  if (verified.ssoCookie) setSsoCookie(res, verified.ssoCookie);
+  res.locals.auditUser = { id: user.id, name: user.name };
+  loginFailures.delete(key);
   res.json({
-    appName: ssoConfig.displayName,
-    description: 'UniSSO 统一身份登录',
-    provider: ssoConfig.issuer,
-    configured: true,
+    ...finishLogin(req, user.id),
+    profile: publicProfile(verified.identity),
   });
 });
 
-router.get('/oauth/login-url', async (req, res) => {
-  if (!isSsoConfigured()) {
-    res.status(503).json({ error: 'UniSSO 未配置' });
-    return;
-  }
-  const redirectUri = resolveSsoRedirectUri(req);
-  const request = createSsoAuthRequest(redirectUri);
-  try {
-    const authorizeUrl = await buildSsoAuthorizeUrl({
-      state: request.state,
-      nonce: request.nonce,
-      codeChallenge: request.codeChallenge,
-      redirectUri,
-    });
-    res.json({ authorizeUrl, state: request.state, redirectUri });
-  } catch (e) {
-    res.status(502).json({ error: e instanceof Error ? e.message : '无法连接 UniSSO' });
-  }
-});
-
 /**
- * 第一步：code → token（服务端换 token + PKCE 校验 + 校验 id_token + 读 userinfo）。
- * 返回短期 sessionId，前端再调 /oauth/userinfo 完成落库与组织选择。
+ * 静默 SSO 登录：浏览器带上父域 sse_sso Cookie，服务端向 UniSSO
+ * session/verify 换取身份。Cookie 不可信，只当会话指针。
+ *
+ * 401 no_sso / invalid_sso、503 sso_unavailable 都由前端静默回落登录表单。
  */
-router.post('/oauth/token', async (req, res) => {
-  const { code, state } = req.body as { code?: string; state?: string };
-  if (!code || !state) {
-    res.status(400).json({ error: '缺少 code 或 state' });
-    return;
-  }
-  const authRequest = consumeSsoAuthRequest(state);
-  if (!authRequest) {
-    res.status(400).json({ error: 'state 无效或已过期，请重新登录' });
-    return;
-  }
-  if (!isSsoConfigured()) {
-    res.status(503).json({ error: 'UniSSO 未配置' });
+router.post('/sso/try', async (req, res) => {
+  if (!allowSsoTry(req.ip ?? '')) {
+    res.status(429).json({ error: '尝试过于频繁，请稍后再试', code: 'rate_limited' });
     return;
   }
 
-  try {
-    const { identity, token } = await completeSsoLogin({
-      code,
-      redirectUri: authRequest.redirectUri,
-      codeVerifier: authRequest.codeVerifier,
-      nonce: authRequest.nonce,
-    });
-    const sessionId = createCallbackSession(identity, {
-      tokenType: token.token_type,
-      expiresIn: token.expires_in,
-      scope: token.scope,
-    });
-    res.json({
-      sessionId,
-      tokenType: token.token_type,
-      expiresIn: token.expires_in,
-      scope: token.scope,
-    });
-  } catch (e) {
-    res.status(401).json({ error: e instanceof Error ? e.message : '换取 access_token 失败' });
+  const session = readCookie(req, ssoConfig.ssoCookieName);
+  if (!session) {
+    res.status(401).json({ error: '无统一登录会话', code: 'no_sso' });
+    return;
   }
+
+  const verified = await verifySsoSession(session);
+  if ('kind' in verified) {
+    if (verified.kind === 'invalid_sso') {
+      clearSsoCookie(res);
+      res.status(401).json({ error: '统一登录会话已失效', code: 'invalid_sso' });
+      return;
+    }
+    res.status(503).json({ error: '统一身份服务暂时不可用', code: 'sso_unavailable' });
+    return;
+  }
+
+  const user = upsertSsoUser(verified.identity);
+  res.locals.auditUser = { id: user.id, name: user.name };
+  res.json({
+    ...finishLogin(req, user.id),
+    profile: publicProfile(verified.identity),
+  });
 });
 
-/**
- * 第二步：把身份落到本地用户，并决定直接进站还是先选择组织。
- * 这里不返回 UniSSO 的 access token，只发我们自己的会话凭证。
- */
-router.post('/oauth/userinfo', (req, res) => {
-  const { sessionId } = req.body as { sessionId?: string };
-  if (!sessionId) {
-    res.status(400).json({ error: '缺少 sessionId' });
-    return;
-  }
-  const callback = consumeCallbackSession(sessionId);
-  if (!callback) {
-    res.status(400).json({ error: '授权会话已过期，请重新登录' });
-    return;
-  }
-
-  try {
-    const user = upsertSsoUser(callback.identity);
-    const result = finishLogin(req, user.id);
-    res.json({
-      ...result,
-      profile: publicProfile(callback.identity, callback.tokenMeta.scope),
-    });
-  } catch (e) {
-    res.status(401).json({ error: e instanceof Error ? e.message : '获取用户信息失败' });
-  }
+/** 是否已设置故障备用密码 */
+router.get('/local/password', authMiddleware, (req, res) => {
+  res.json({ enabled: hasLocalPassword(req.user!.id) });
 });
 
-/** 单步回调（兼容旧前端/脚本）：code + state 一次完成全部流程 */
-router.post('/oauth/callback', async (req, res) => {
-  const { code, state } = req.body as { code?: string; state?: string };
-  if (!code || !state) {
-    res.status(400).json({ error: '缺少 code 或 state' });
+/** 设置/更新故障备用密码（UniSSO 不可用时的兜底登录凭据） */
+router.put('/local/password', authMiddleware, async (req, res) => {
+  const password = (req.body as { password?: unknown })?.password;
+  const invalid = validateLocalPassword(password);
+  if (invalid) {
+    res.status(400).json({ error: invalid });
     return;
   }
-  const authRequest = consumeSsoAuthRequest(state);
-  if (!authRequest) {
-    res.status(400).json({ error: 'state 无效或已过期，请重新登录' });
-    return;
-  }
-  if (!isSsoConfigured()) {
-    res.status(503).json({ error: 'UniSSO 未配置' });
-    return;
-  }
-
-  try {
-    const { identity, token } = await completeSsoLogin({
-      code,
-      redirectUri: authRequest.redirectUri,
-      codeVerifier: authRequest.codeVerifier,
-      nonce: authRequest.nonce,
-    });
-    const user = upsertSsoUser(identity);
-    // 交给审计中间件：登录接口本身没有 req.user，这里补上「谁登录了」
-    res.locals.auditUser = { id: user.id, name: user.name };
-    res.json({
-      ...finishLogin(req, user.id),
-      profile: publicProfile(identity, token.scope),
-    });
-  } catch (e) {
-    res.status(401).json({ error: e instanceof Error ? e.message : 'UniSSO 登录失败' });
-  }
+  const updatedAt = await setLocalPassword(req.user!.id, password as string);
+  res.json({ ok: true, enabled: true, updatedAt });
 });
 
 /** 多组织登录：用户选择组织后换取正式会话 */
@@ -485,13 +578,18 @@ function organizationsForRequest(req: Request) {
   };
 }
 
-/** 退出登录：吊销当前会话。前端即使没带凭证也返回 ok（幂等，不暴露 token 是否存在）。 */
-router.post('/logout', (req, res) => {
+/** 退出登录：吊销当前会话 + 父域 SSO 会话；前端即使没带凭证也返回 ok（幂等）。 */
+router.post('/logout', async (req, res) => {
   const header = req.headers.authorization;
   if (header?.startsWith('Bearer ')) {
     const bearer = header.slice(7).trim();
     if (!isApiToken(bearer)) revokeSession(bearer);
   }
+
+  const session = readCookie(req, ssoConfig.ssoCookieName);
+  if (session) await revokeSsoSession(session);
+  clearSsoCookie(res);
+
   res.json({ ok: true });
 });
 

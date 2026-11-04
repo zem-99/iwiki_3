@@ -4,12 +4,7 @@ import { getToken } from '@/services/auth-token';
 import { HOME_PATH } from '@/constants/home-sections';
 import { redirectLegacyGrowth } from '@/utils/growth-home';
 import { registerCourseDocumentViewLoader } from '@/utils/document-prefetch';
-import {
-  isOAuthPending,
-  isPublicPath,
-  markOAuthPending,
-  hasOAuthCallbackParams,
-} from '@/composables/auth/oauth-guard';
+import { isPublicPath } from '@/composables/auth/oauth-guard';
 
 /**
  * 把「课程文档页」这一懒加载分块的入口交给预热工具（见 utils/document-prefetch.ts）。
@@ -85,12 +80,6 @@ const router = createRouter({
       meta: { public: true },
     },
     {
-      path: '/oauth/callback',
-      name: 'oauth-callback',
-      component: () => import('@/views/OAuthCallbackView.vue'),
-      meta: { public: true },
-    },
-    {
       // 多组织用户登录后先选组织，选择完成才签发会话
       path: '/select-org',
       name: 'select-org',
@@ -106,15 +95,7 @@ const router = createRouter({
     },
     {
       path: '/',
-      redirect: (to) => {
-        if (hasOAuthCallbackParams(to.fullPath.split('?')[1] ?? '')) {
-          return {
-            path: '/oauth/callback',
-            query: { code: to.query.code, state: to.query.state },
-          };
-        }
-        return HOME_PATH;
-      },
+      redirect: () => HOME_PATH,
     },
     {
       path: '/academy',
@@ -241,25 +222,11 @@ const router = createRouter({
 });
 
 router.beforeEach((to) => {
-  if (to.path !== '/oauth/callback' && to.query.code && to.query.state) {
-    markOAuthPending();
-    return {
-      path: '/oauth/callback',
-      query: { code: to.query.code as string, state: to.query.state as string },
-      replace: true,
-    };
-  }
-
-  if (to.path === '/oauth/callback') {
-    markOAuthPending();
-  }
-
   const growthRedirect = redirectLegacyGrowth(to);
   if (growthRedirect) return growthRedirect;
 
   if (isPublicPath(to.path) || to.meta.public) return true;
   if (to.name === 'not-found') return true;
-  if (isOAuthPending()) return true;
   if (!getToken()) {
     return {
       name: 'login',

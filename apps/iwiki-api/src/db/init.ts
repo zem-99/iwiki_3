@@ -348,6 +348,7 @@ export function initSchema() {
   ensureEmailActionTokensTable();
   ensureApiTokensTable();
   ensureUserSessionsTable();
+  ensureLocalCredentialsTable();
   // 组织体系依赖 users / teams / spaces / user_sessions，必须放在这些表补齐之后
   ensureOrganizationSchema(db);
   ensureCodeWikiTables();
@@ -863,6 +864,17 @@ function ensureUserSessionsTable() {
   `);
 }
 
+/** 故障兜底：本地备用密码，只在 UniSSO 不可用时允许登录 */
+function ensureLocalCredentialsTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS local_credentials (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      password_hash TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+}
+
 /** 公共词库：全局术语表。doc_id 指向关联文档（文档删除时置空，词条本身保留）。 */
 function ensureGlossaryTermsTable() {
   db.exec(`
@@ -1317,6 +1329,7 @@ export function resetDatabase() {
     'page_favorites',
     'page_views',
     'user_sessions',
+    'local_credentials',
     'pending_org_logins',
     'sso_auth_requests',
     'org_members',

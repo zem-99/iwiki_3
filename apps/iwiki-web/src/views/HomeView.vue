@@ -13,6 +13,7 @@ import type { QaQuestion } from '@/types/qa';
 import CounselorPortalCard from '@/components/CounselorPortalCard.vue';
 import ProductRulesBanner from '@/components/ProductRulesBanner.vue';
 import HackathonBanner from '@/features/hackathon/HackathonBanner.vue';
+import AgentWorkspaceEntry from '@/components/agent-workspace/AgentWorkspaceEntry.vue';
 
 const router = useRouter();
 const wiki = useWikiStore();
@@ -248,6 +249,7 @@ function openOrgPage(spaceId: string, pageId: string) {
       </div>
     </section>
 
+    <AgentWorkspaceEntry />
     <HackathonBanner />
 
     <div class="portal-main">

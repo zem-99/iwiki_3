@@ -10,66 +10,38 @@ function trimTrailingSlash(url: string) {
 const issuer = trimTrailingSlash(process.env.UNISSO_ISSUER ?? 'https://sso.ssemarket.cn');
 
 /**
- * UniSSO OAuth2/OIDC 客户端配置。
+ * UniSSO 客户端配置。
  *
- * 只把 client_secret 放服务端环境变量，绝不进前端产物。redirect_uri 必须与
- * UniSSO 应用管理里登记的地址**完全一致**（不带 query/hash）。
+ * 登录走无感模式：后端用 client 凭据调 password/verify，用户全程不离开
+ * 本站页面（没有 authorize 跳转，redirect_uri/scopes 相关配置已随跳转
+ * 方案一起删除）。client_secret 只放服务端环境变量。
  */
 export const ssoConfig = {
   issuer,
   clientId: (process.env.UNISSO_CLIENT_ID ?? '').trim(),
   clientSecret: (process.env.UNISSO_CLIENT_SECRET ?? '').trim(),
-  redirectUri:
-    (process.env.UNISSO_REDIRECT_URI ?? 'http://localhost:5173/oauth/callback').trim(),
-  /** 额外允许的回调地址（测试站 / 子域 / 旧入口），逗号分隔 */
-  extraRedirectUris:
-    process.env.UNISSO_REDIRECT_URIS?.split(',')
-      .map((s) => s.trim())
-      .filter(Boolean) ?? [],
-  /** 默认申请的最小信息集：身份 + 用户名 + 姓名 + 头像 + 邮箱 */
-  scopes:
-    (process.env.UNISSO_SCOPES ?? 'openid profile:username profile:name profile:avatar email').trim(),
-  /** 可选显式端点覆盖；留空则走 OIDC discovery */
-  authorizeUrl: (process.env.UNISSO_AUTHORIZE_URL ?? '').trim(),
-  tokenUrl: (process.env.UNISSO_TOKEN_URL ?? '').trim(),
-  userinfoUrl: (process.env.UNISSO_USERINFO_URL ?? '').trim(),
-  jwksUri: (process.env.UNISSO_JWKS_URL ?? '').trim(),
+  /** 健康探测用 discovery 文档 */
   discoveryUrl: (process.env.UNISSO_DISCOVERY_URL ?? `${issuer}/.well-known/openid-configuration`).trim(),
+  /** M2M 密码校验端点（无感登录主路径） */
+  passwordVerifyUrl: (
+    process.env.UNISSO_PASSWORD_VERIFY_URL ?? `${issuer}/api/oauth/password/verify`
+  ).trim(),
+  /** 共享 SSO 会话校验（静默登录） */
+  sessionVerifyUrl: (
+    process.env.UNISSO_SESSION_VERIFY_URL ?? `${issuer}/api/oauth/session/verify`
+  ).trim(),
+  /** 共享 SSO 会话吊销（单点登出） */
+  sessionRevokeUrl: (
+    process.env.UNISSO_SESSION_REVOKE_URL ?? `${issuer}/api/oauth/session/revoke`
+  ).trim(),
+  /** 共享父域 Cookie 的默认属性（登录响应带 meta 时以响应为准） */
+  ssoCookieName: (process.env.UNISSO_SSO_COOKIE_NAME ?? 'sse_sso').trim() || 'sse_sso',
+  ssoCookieDomain: (process.env.UNISSO_SSO_COOKIE_DOMAIN ?? '.ssemarket.cn').trim() || '.ssemarket.cn',
+  ssoCookieMaxAge: Number(process.env.UNISSO_SSO_MAX_AGE ?? 604800) || 604800,
   /** 授权页展示名（未配置应用名时用于登录页文案） */
   displayName: (process.env.UNISSO_DISPLAY_NAME ?? 'UniSSO').trim() || 'UniSSO',
 } as const;
 
 export function isSsoConfigured() {
   return Boolean(ssoConfig.clientId);
-}
-
-/** 允许的回调地址：主地址 + 额外地址（去重） */
-export function getAllowedSsoRedirectUris(): string[] {
-  return [...new Set([ssoConfig.redirectUri, ...ssoConfig.extraRedirectUris].filter(Boolean))];
-}
-
-/** 按请求 Origin / Referer 选择匹配的回调地址；匹配不到回落到主地址 */
-export function resolveSsoRedirectUri(req: { get(name: string): string | undefined }): string {
-  const allowed = getAllowedSsoRedirectUris();
-  const matchOrigin = (value: string | undefined) => {
-    const origin = value?.replace(/\/$/, '');
-    if (!origin) return undefined;
-    return allowed.find((uri) => uri.startsWith(`${origin}/`));
-  };
-
-  const byOrigin = matchOrigin(req.get('origin'));
-  if (byOrigin) return byOrigin;
-
-  const referer = req.get('referer');
-  if (referer) {
-    try {
-      const url = new URL(referer);
-      const byReferer = matchOrigin(`${url.protocol}//${url.host}`);
-      if (byReferer) return byReferer;
-    } catch {
-      /* ignore malformed referer */
-    }
-  }
-
-  return ssoConfig.redirectUri;
 }

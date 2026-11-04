@@ -1,48 +1,11 @@
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import { ssoConfig } from '../config/sso.js';
 
-type DiscoveryDocument = {
-  issuer: string;
-  authorization_endpoint: string;
-  token_endpoint: string;
-  userinfo_endpoint: string;
-  jwks_uri: string;
-};
+const REQUEST_TIMEOUT_MS = 10_000;
 
-export type SsoEndpoints = {
-  issuer: string;
-  authorizationEndpoint: string;
-  tokenEndpoint: string;
-  userinfoEndpoint: string;
-  jwksUri: string;
-};
-
-export type SsoTokenResult = {
-  access_token: string;
-  token_type: string;
-  expires_in?: number;
-  scope?: string;
-  id_token?: string;
-  sso_sub?: string;
-  sse_sub?: string;
-};
-
-export type SsoUserInfo = {
-  sub: string;
-  sso_sub?: string;
-  sse_sub?: string;
-  internal?: boolean;
-  preferred_username?: string;
-  name?: string;
-  picture?: string;
-  avatar_url?: string;
-  email?: string;
-  email_verified?: boolean;
-  student_id?: string;
-  roles?: string[];
-  [key: string]: unknown;
-};
-
+/**
+ * UniSSO 下来的标准身份。iWiki 本地一律以 sub（= sso_sub）为主键；
+ * sse_sub 表示绑定的集市账号；internal 表示院内身份。
+ */
 export type SsoIdentity = {
   sub: string;
   ssoSub: string;
@@ -56,236 +19,185 @@ export type SsoIdentity = {
   roles: string[];
 };
 
-const REQUEST_TIMEOUT_MS = 10_000;
-const DISCOVERY_TTL_MS = 60 * 60 * 1000;
+export type SsoVerifyFailure =
+  | { kind: 'invalid_credentials' }
+  | { kind: 'rate_limited' }
+  | { kind: 'unavailable'; message: string };
 
-let discoveryCache: { expiresAt: number; value: SsoEndpoints } | null = null;
-let jwksCache: { uri: string; value: ReturnType<typeof createRemoteJWKSet> } | null = null;
+/** 平台登录成功后要种到父域的 SSO 会话 Cookie（值来自 UniSSO 响应） */
+export type SsoCookie = {
+  name: string;
+  value: string;
+  domain: string;
+  maxAge: number;
+};
 
-async function fetchJson(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
-  const res = await fetch(url, {
-    ...init,
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    headers: { Accept: 'application/json', ...(init?.headers ?? {}) },
-  });
-  const body = (await res.json().catch(() => ({}))) as Record<string, unknown> & {
-    error?: string;
-    error_description?: string;
-    message?: string;
-  };
-  if (!res.ok) {
-    throw new Error(
-      body.error_description ??
-        body.message ??
-        body.error ??
-        `UniSSO 请求失败 (${res.status})`
-    );
-  }
-  return body;
-}
+type PasswordVerifyUser = {
+  sub?: unknown;
+  sso_sub?: unknown;
+  sse_sub?: unknown;
+  internal?: unknown;
+  preferred_username?: unknown;
+  name?: unknown;
+  email?: unknown;
+  picture?: unknown;
+  student_id?: unknown;
+};
 
-/**
- * 端点解析：优先使用显式环境变量（自测/内网），否则走 OIDC discovery。
- * 按照 skill 的要求，以 discovery 返回的 issuer 为准；若与配置冲突则拒绝。
- */
-export async function getSsoEndpoints(forceRefresh = false): Promise<SsoEndpoints> {
-  if (discoveryCache && !forceRefresh && Date.now() < discoveryCache.expiresAt) {
-    return discoveryCache.value;
-  }
-
-  const explicit: Partial<SsoEndpoints> = {
-    authorizationEndpoint: ssoConfig.authorizeUrl || undefined,
-    tokenEndpoint: ssoConfig.tokenUrl || undefined,
-    userinfoEndpoint: ssoConfig.userinfoUrl || undefined,
-    jwksUri: ssoConfig.jwksUri || undefined,
-  };
-
-  if (explicit.authorizationEndpoint && explicit.tokenEndpoint && explicit.userinfoEndpoint && explicit.jwksUri) {
-    const value: SsoEndpoints = {
-      issuer: ssoConfig.issuer,
-      authorizationEndpoint: explicit.authorizationEndpoint,
-      tokenEndpoint: explicit.tokenEndpoint,
-      userinfoEndpoint: explicit.userinfoEndpoint,
-      jwksUri: explicit.jwksUri,
-    };
-    discoveryCache = { expiresAt: Date.now() + DISCOVERY_TTL_MS, value };
-    return value;
-  }
-
-  const doc = (await fetchJson(ssoConfig.discoveryUrl)) as unknown as DiscoveryDocument;
-  if (!doc?.issuer || !doc.authorization_endpoint || !doc.token_endpoint || !doc.userinfo_endpoint || !doc.jwks_uri) {
-    throw new Error('UniSSO discovery 文档不完整');
-  }
-  if (doc.issuer.replace(/\/+$/, '') !== ssoConfig.issuer.replace(/\/+$/, '')) {
-    throw new Error(`UniSSO issuer 与配置不一致：${doc.issuer}`);
-  }
-
-  const value: SsoEndpoints = {
-    issuer: doc.issuer,
-    authorizationEndpoint: explicit.authorizationEndpoint ?? doc.authorization_endpoint,
-    tokenEndpoint: explicit.tokenEndpoint ?? doc.token_endpoint,
-    userinfoEndpoint: explicit.userinfoEndpoint ?? doc.userinfo_endpoint,
-    jwksUri: explicit.jwksUri ?? doc.jwks_uri,
-  };
-  discoveryCache = { expiresAt: Date.now() + DISCOVERY_TTL_MS, value };
-  return value;
-}
-
-/** 测试隔离：清掉 discovery / JWKS 缓存 */
-export function resetSsoCacheForTests() {
-  discoveryCache = null;
-  jwksCache = null;
-}
-
-function getJwks(uri: string) {
-  if (!jwksCache || jwksCache.uri !== uri) {
-    jwksCache = { uri, value: createRemoteJWKSet(new URL(uri)) };
-  }
-  return jwksCache.value;
-}
-
-/** Authorization Code + PKCE S256 授权地址 */
-export async function buildSsoAuthorizeUrl(input: {
-  state: string;
-  nonce: string;
-  codeChallenge: string;
-  redirectUri: string;
-}): Promise<string> {
-  const endpoints = await getSsoEndpoints();
-  const params = new URLSearchParams({
-    response_type: 'code',
-    client_id: ssoConfig.clientId,
-    redirect_uri: input.redirectUri,
-    scope: ssoConfig.scopes,
-    state: input.state,
-    nonce: input.nonce,
-    code_challenge: input.codeChallenge,
-    code_challenge_method: 'S256',
-  });
-  return `${endpoints.authorizationEndpoint}?${params.toString()}`;
-}
-
-/** 服务端用 code + verifier 换 token；client_secret 永远不离开服务端 */
-export async function exchangeSsoCode(input: {
-  code: string;
-  redirectUri: string;
-  codeVerifier: string;
-}): Promise<SsoTokenResult> {
-  const endpoints = await getSsoEndpoints();
-  const body = new URLSearchParams({
-    grant_type: 'authorization_code',
-    code: input.code,
-    redirect_uri: input.redirectUri,
-    client_id: ssoConfig.clientId,
-    code_verifier: input.codeVerifier,
-  });
-  if (ssoConfig.clientSecret) body.set('client_secret', ssoConfig.clientSecret);
-
-  const json = (await fetchJson(endpoints.tokenEndpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
-  })) as unknown as SsoTokenResult;
-
-  if (!json.access_token) throw new Error('UniSSO 未返回 access_token');
-  return json;
-}
-
-/** 用 access token 读 identity（服务端调用） */
-export async function fetchSsoUserInfo(accessToken: string): Promise<SsoUserInfo> {
-  const endpoints = await getSsoEndpoints();
-  const json = (await fetchJson(endpoints.userinfoEndpoint, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  })) as unknown as SsoUserInfo;
-  if (!json.sub) throw new Error('UniSSO userinfo 缺少 sub');
-  return json;
-}
-
-/**
- * 校验 id_token：JWKS 验签 + iss/aud/exp + nonce。
- * 返回的 sub 才是本次授权的权威身份；不接受 email 作为主键。
- */
-export async function verifySsoIdToken(
-  idToken: string,
-  expectedNonce: string
-): Promise<JWTPayload> {
-  const endpoints = await getSsoEndpoints();
-  const { payload } = await jwtVerify(idToken, getJwks(endpoints.jwksUri), {
-    issuer: endpoints.issuer,
-    audience: ssoConfig.clientId,
-    algorithms: ['RS256'],
-  });
-  // nonce 必须存在且匹配：缺省值不能被当成“跳过校验”
-  if (!expectedNonce || payload.nonce !== expectedNonce) {
-    throw new Error('UniSSO id_token nonce 不匹配');
-  }
-  if (!payload.sub) throw new Error('UniSSO id_token 缺少 sub');
-  return payload;
-}
+type PasswordVerifyResponse = {
+  ok?: unknown;
+  user?: PasswordVerifyUser;
+  error?: unknown;
+  sso_session?: unknown;
+  sso_cookie_name?: unknown;
+  sso_cookie_domain?: unknown;
+  sso_max_age?: unknown;
+};
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
-function asStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.map((item) => asString(item)).filter((item): item is string => Boolean(item));
+/** 只认明确的 true / "true"：字符串 "false" 不能被当成院内用户 */
+function asBool(value: unknown): boolean {
+  return value === true || value === 'true';
 }
 
-/**
- * 合并 id_token 与 userinfo 的 claims。userinfo 优先（skill 建议以 userinfo 为准），
- * 但 sub 必须两边一致；sse_sub / sso_sub 在 token 顶层也可能出现，一并纳入。
- */
-export function resolveSsoIdentity(input: {
-  claims: JWTPayload;
-  userinfo: SsoUserInfo;
-  token?: SsoTokenResult;
-}): SsoIdentity {
-  const { claims, userinfo, token } = input;
-  if (String(claims.sub) !== String(userinfo.sub)) {
-    throw new Error('UniSSO id_token 与 userinfo 的 sub 不一致');
-  }
-  const sub = String(userinfo.sub);
-  const preferredUsername =
-    asString(userinfo.preferred_username) ?? asString(claims.preferred_username);
-  const name =
-    asString(userinfo.name) ??
-    asString(claims.name) ??
-    preferredUsername ??
-    `用户 ${sub.slice(0, 8)}`;
-
+function ssoCookieFromResponse(data: PasswordVerifyResponse): SsoCookie | undefined {
+  const value = asString(data.sso_session);
+  if (!value) return undefined;
+  const maxAge = Number(data.sso_max_age);
   return {
-    sub,
-    ssoSub: asString(userinfo.sso_sub) ?? asString(token?.sso_sub) ?? asString(claims.sso_sub) ?? sub,
-    sseSub: asString(userinfo.sse_sub) ?? asString(token?.sse_sub) ?? asString(claims.sse_sub),
-    // 只认明确的 true / "true"：字符串 "false" 不能被当成院内用户
-    internal:
-      (userinfo.internal ?? claims.internal) === true ||
-      (userinfo.internal ?? claims.internal) === 'true',
-    username: preferredUsername,
-    name,
-    email: asString(userinfo.email) ?? asString(claims.email),
-    avatarUrl:
-      asString(userinfo.picture) ??
-      asString(userinfo.avatar_url) ??
-      asString(claims.picture),
-    studentId: asString(userinfo.student_id) ?? asString(claims.student_id),
-    roles: asStringArray(userinfo.roles).length
-      ? asStringArray(userinfo.roles)
-      : asStringArray(claims.roles),
+    name: asString(data.sso_cookie_name) ?? ssoConfig.ssoCookieName,
+    value,
+    domain: asString(data.sso_cookie_domain) ?? ssoConfig.ssoCookieDomain,
+    maxAge: Number.isFinite(maxAge) && maxAge > 0 ? maxAge : ssoConfig.ssoCookieMaxAge,
   };
 }
 
-/** 一次性完成 code → token → 校验 → userinfo → identity，供单步回调使用 */
-export async function completeSsoLogin(input: {
-  code: string;
-  redirectUri: string;
-  codeVerifier: string;
-  nonce: string;
-}): Promise<{ identity: SsoIdentity; token: SsoTokenResult }> {
-  const token = await exchangeSsoCode(input);
-  if (!token.id_token) throw new Error('UniSSO 未返回 id_token');
-  const claims = await verifySsoIdToken(token.id_token, input.nonce);
-  const userinfo = await fetchSsoUserInfo(token.access_token);
-  return { identity: resolveSsoIdentity({ claims, userinfo, token }), token };
+export function identityFromPasswordVerify(user: PasswordVerifyUser): SsoIdentity | null {
+  const sub = asString(user.sub);
+  if (!sub) return null;
+  const preferredUsername = asString(user.preferred_username);
+  return {
+    sub,
+    ssoSub: asString(user.sso_sub) ?? sub,
+    sseSub: asString(user.sse_sub),
+    internal: asBool(user.internal),
+    username: preferredUsername,
+    name: asString(user.name) ?? preferredUsername ?? `用户 ${sub.slice(0, 8)}`,
+    email: asString(user.email),
+    avatarUrl: asString(user.picture),
+    studentId: asString(user.student_id),
+    roles: [],
+  };
+}
+
+/**
+ * 无感登录的验证端：平台自己的邮箱+密码表单，后端用 client 凭据调
+ * UniSSO 的 password/verify。用户全程不离开本站，没有 authorize 跳转。
+ *
+ * 失败分三类：凭据错误（401）、限流（429，不要自动重试）、UniSSO 不可用
+ * （网络/5xx，由调用方计入探测失败并提示稍后再试）。
+ */
+export async function verifySsoPassword(
+  email: string,
+  password: string
+): Promise<{ identity: SsoIdentity; ssoCookie?: SsoCookie } | SsoVerifyFailure> {
+  const body = new URLSearchParams({
+    email,
+    password,
+    client_id: ssoConfig.clientId,
+    client_secret: ssoConfig.clientSecret,
+  });
+
+  let res: Response;
+  try {
+    res = await fetch(ssoConfig.passwordVerifyUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (e) {
+    return {
+      kind: 'unavailable',
+      message: e instanceof Error ? e.message : 'UniSSO 请求失败',
+    };
+  }
+
+  if (res.status === 401) return { kind: 'invalid_credentials' };
+  if (res.status === 429) return { kind: 'rate_limited' };
+
+  const data = (await res.json().catch(() => ({}))) as PasswordVerifyResponse;
+  if (!res.ok) {
+    const detail = asString(data.error) ?? `UniSSO password/verify HTTP ${res.status}`;
+    return { kind: 'unavailable', message: detail };
+  }
+  const identity = identityFromPasswordVerify(data.user ?? {});
+  if (!data.ok || !identity) {
+    return { kind: 'unavailable', message: 'UniSSO password/verify 返回缺少 sub' };
+  }
+  return { identity, ssoCookie: ssoCookieFromResponse(data) };
+}
+
+export type SsoSessionFailure = { kind: 'invalid_sso' } | { kind: 'unavailable'; message: string };
+
+/**
+ * 静默登录的验证端：浏览器带上父域 sse_sso Cookie，服务端拿它去
+ * session/verify 换身份。Cookie 本身不可信，只当会话指针用。
+ */
+export async function verifySsoSession(
+  session: string
+): Promise<{ identity: SsoIdentity } | SsoSessionFailure> {
+  const body = new URLSearchParams({
+    session,
+    client_id: ssoConfig.clientId,
+    client_secret: ssoConfig.clientSecret,
+  });
+
+  let res: Response;
+  try {
+    res = await fetch(ssoConfig.sessionVerifyUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (e) {
+    return { kind: 'unavailable', message: e instanceof Error ? e.message : 'UniSSO 请求失败' };
+  }
+
+  const data = (await res.json().catch(() => ({}))) as PasswordVerifyResponse;
+  if (res.status === 401) return { kind: 'invalid_sso' };
+  if (!res.ok) {
+    return {
+      kind: 'unavailable',
+      message: asString(data.error) ?? `UniSSO session/verify HTTP ${res.status}`,
+    };
+  }
+
+  const identity = identityFromPasswordVerify(data.user ?? {});
+  if (!data.ok || !identity) {
+    return { kind: 'unavailable', message: 'UniSSO session/verify 返回缺少 sub' };
+  }
+  return { identity };
+}
+
+/** 单点登出：吊销父域 SSO 会话（best-effort，失败不影响本地登出） */
+export async function revokeSsoSession(session: string): Promise<void> {
+  try {
+    await fetch(ssoConfig.sessionRevokeUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: new URLSearchParams({
+        session,
+        client_id: ssoConfig.clientId,
+        client_secret: ssoConfig.clientSecret,
+      }),
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch {
+    /* 网络失败也照常清本地会话与 Cookie */
+  }
 }

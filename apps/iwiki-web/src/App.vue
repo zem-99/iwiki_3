@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
+const AgentDemoPreview = defineAsyncComponent(() => import('@/components/agent-workspace/AgentDemoPreview.vue'));
+const agentDemoPreview = window.location.hostname === 'test.iwiki.ssemarket.cn' && new URLSearchParams(window.location.search).get('demo') === 'agents';
 import DocumentMoveDialog from '@/components/DocumentMoveDialog.vue';
 import { useRoute } from 'vue-router';
 import { useAppBootstrap } from '@/composables/auth/useAppBootstrap';
-import { isPublicPath, isOAuthCallbackLocation } from '@/composables/auth/oauth-guard';
+import { isPublicPath } from '@/composables/auth/oauth-guard';
 
 const route = useRoute();
 const { wiki } = useAppBootstrap();
 
-const showPublicShell = computed(
-  () => isPublicPath(route.path) || isOAuthCallbackLocation()
-);
+const showPublicShell = computed(() => isPublicPath(route.path));
 
 const retrying = ref(false);
 async function onRetryBootstrap() {
@@ -47,6 +47,7 @@ async function onRetryBootstrap() {
     <RouterView />
     <DocumentMoveDialog />
   </div>
+  <AgentDemoPreview v-if="agentDemoPreview && route.path === '/login'" />
 </template>
 
 <style>

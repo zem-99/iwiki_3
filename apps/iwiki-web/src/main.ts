@@ -19,11 +19,9 @@ import '@/styles/mobile-experience.css';
 
 import App from './App.vue';
 import router from './router';
-import { bootGuardOAuthCallback } from '@/composables/auth/oauth-guard';
 import { initFontPref } from '@/services/font-pref';
 import { installVersionRecovery } from '@/utils/version-recovery';
 
-bootGuardOAuthCallback();
 initFontPref();
 installVersionRecovery(router);
 

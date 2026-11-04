@@ -12,7 +12,6 @@ const SKIP_PATTERNS: RegExp[] = [
   /^\/api\/pages\/batch-content$/,
   /^\/api\/pages\/[^/]+\/view$/,
   /^\/api\/pages\/[^/]+\/draft$/,
-  /^\/api\/auth\/oauth\/(token|userinfo)$/,
   /^\/api\/ai\//,
   /^\/api\/notifications(\/|$)/,
 ];
@@ -26,7 +25,8 @@ interface AuditRule {
 
 /** 路由 → 可读动作名。顺序敏感：更具体的规则必须排在通配规则前面 */
 const RULES: AuditRule[] = [
-  { methods: ['POST'], pattern: /^\/api\/auth\/oauth\/callback$/, action: '登录', targetType: 'user' },
+  { methods: ['POST'], pattern: /^\/api\/auth\/login$/, action: '密码登录', targetType: 'user' },
+  { methods: ['PUT'], pattern: /^\/api\/auth\/local\/password$/, action: '设置备用密码', targetType: 'user' },
   { methods: ['POST'], pattern: /^\/api\/auth\/logout$/, action: '退出登录', targetType: 'user' },
 
   { methods: ['POST'], pattern: /^\/api\/pages$/, action: '新建文档', targetType: 'page' },
