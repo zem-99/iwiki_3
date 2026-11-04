@@ -87,7 +87,7 @@ async function mountParty(path = '/party/organization', sessionPayload: Record<s
   Object.assign(store.state, {
     loaded: false, loading: false, error: '',
     user: { id: '', name: '' }, role: 'guest', isTeacher: false, isPlatformAdmin: false,
-    membership: null, pendingApplication: null, unreadMessages: 0,
+    testAccount: false, membership: null, pendingApplication: null, unreadMessages: 0,
   });
   const router = createRouter({ history: createMemoryHistory(), routes: [
     { path: '/party', name: 'party-home', component: { render: () => null } },
@@ -334,4 +334,38 @@ test('apply page lists classes and surfaces the pending application banner', asy
   try {
     assert.match(pendingPage.html(), /你有一份待审批的申请/);
   } finally { pendingPage.stop(); }
+});
+
+test('test-account session renders the identity switcher; picking a role switches and closes the menu', async () => {
+  const classes = [{ id: 'class-a', grade: '2023级', name: '软件工程1班' }];
+  partyApi.testRoles = async () => ({ current: 'clear', classes });
+  const switched: string[] = [];
+  partyApi.switchTestRole = async (target: string) => {
+    switched.push(target);
+    return { current: target, classes };
+  };
+  const page = await mountParty('/party/organization', { ...memberSession, testAccount: true });
+  try {
+    const trigger = page.host.querySelector('.pa-test-trigger');
+    assert.ok(trigger, 'test accounts must see the switcher trigger');
+    dispatchClick(trigger);
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await nextTick();
+    assert.match(page.html(), /测试身份切换/);
+    assert.match(page.html(), /指导老师（全部班级）/);
+    assert.match(page.html(), /2023级软件工程1班 · 团支书/);
+    assert.match(page.html(), /2023级软件工程1班 · 成员/);
+    assert.match(page.html(), /恢复真实身份/);
+    const option = Array.from(page.host.querySelectorAll('.pa-test-option')).find(item => item.textContent?.includes('团支书'));
+    assert.ok(option, 'secretary option must exist');
+    dispatchClick(option);
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await nextTick();
+    assert.deepEqual(switched, ['secretary:class-a']);
+    // 切换成功后回组织页并收起菜单；非测试账号不渲染触发器（其余用例已覆盖）。
+    assert.equal(page.router.currentRoute.value.name, 'party-organization');
+    assert.doesNotMatch(page.html(), /pa-test-layer/);
+  } finally { page.stop(); }
 });

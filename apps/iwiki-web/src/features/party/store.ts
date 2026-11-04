@@ -17,6 +17,7 @@ const state = reactive<PartyStoreState>({
   role: 'guest',
   isTeacher: false,
   isPlatformAdmin: false,
+  testAccount: false,
   membership: null,
   pendingApplication: null,
   unreadMessages: 0,
@@ -27,6 +28,7 @@ function applySession(payload: PartySession) {
   state.role = payload.role;
   state.isTeacher = payload.isTeacher;
   state.isPlatformAdmin = payload.isPlatformAdmin;
+  state.testAccount = payload.testAccount === true;
   state.membership = payload.membership;
   state.pendingApplication = payload.pendingApplication;
   state.unreadMessages = payload.unreadMessages;

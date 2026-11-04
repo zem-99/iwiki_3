@@ -138,6 +138,27 @@ export function initPartySchema(db: Database.Database) {
       updatedBy TEXT NOT NULL,
       updatedAt TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS party_test_accounts(
+      userId TEXT PRIMARY KEY REFERENCES users(id),
+      note TEXT NOT NULL DEFAULT '',
+      createdAt TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS party_test_role_log(
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL REFERENCES users(id),
+      target TEXT NOT NULL,
+      refTable TEXT NOT NULL,
+      refId TEXT NOT NULL,
+      original TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      createdAt TEXT NOT NULL,
+      removedAt TEXT
+    );
+    CREATE INDEX IF NOT EXISTS party_test_role_log_user ON party_test_role_log(userId,active);
+    CREATE TABLE IF NOT EXISTS party_test_role_state(
+      userId TEXT PRIMARY KEY REFERENCES users(id),
+      target TEXT NOT NULL
+    );
   `);
   db.transaction(() => {
     if (db.prepare("SELECT 1 FROM party_meta WHERE key='seed-v1'").get()) return;
@@ -147,4 +168,10 @@ export function initPartySchema(db: Database.Database) {
     ).run(new Date().toISOString());
     db.prepare("INSERT INTO party_meta VALUES ('seed-v1','1')").run();
   })();
+  // 测试账号名单照抄组织传承库：每次启动幂等同步 heritage_test_accounts，组织库新增即跟齐。
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='heritage_test_accounts'").get()) {
+    db.prepare(
+      "INSERT OR IGNORE INTO party_test_accounts(userId,note,createdAt) SELECT userId,note,createdAt FROM heritage_test_accounts",
+    ).run();
+  }
 }

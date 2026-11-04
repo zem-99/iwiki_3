@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
+import { partyApi } from './api';
 import { usePartySession } from './store';
 import PartyIcon from './PartyIcon.vue';
 import ModuleReturnBar from '@/components/ModuleReturnBar.vue';
+import type { PartyTestRolesState } from './types';
 import '@/styles/course-topic.css';
 import '@/styles/topic-navigation.css';
 import './party.css';
@@ -42,6 +44,57 @@ const activeFor = (link: NavLink) => {
   return false;
 };
 
+// ---- 测试身份切换（仅测试账号显示）：切换是服务端真实角色行变更，界面与真实角色完全一致。 ----
+const router = useRouter();
+const testMenuOpen = ref(false);
+const testState = ref<PartyTestRolesState>();
+const testBusy = ref('');
+const testError = ref('');
+const testOptions = computed(() => {
+  const classes = testState.value?.classes ?? [];
+  return [
+    { key: 'teacher', label: '指导老师（全部班级）', group: '全局身份' },
+    ...classes.flatMap(item => [
+      { key: `secretary:${item.id}`, label: `${item.grade}${item.name} · 团支书`, group: `${item.grade}${item.name}` },
+      { key: `member:${item.id}`, label: `${item.grade}${item.name} · 成员`, group: `${item.grade}${item.name}` },
+    ]),
+    { key: 'clear', label: '恢复真实身份', group: '原有身份' },
+  ];
+});
+const testActiveKey = computed(() => {
+  const current = testState.value?.current ?? 'clear';
+  if (current !== 'clear') return current;
+  if (session.state.role === 'teacher') return 'teacher';
+  const membership = session.state.membership;
+  return membership ? `${membership.memberType}:${membership.classId}` : 'clear';
+});
+async function toggleTestMenu() {
+  testMenuOpen.value = !testMenuOpen.value;
+  if (!testMenuOpen.value) return;
+  testError.value = '';
+  try {
+    testState.value = await partyApi.testRoles();
+  } catch (cause) {
+    testError.value = cause instanceof Error ? cause.message : '身份列表载入失败，请重试。';
+  }
+}
+async function pickTestRole(key: string) {
+  if (testBusy.value) return;
+  testBusy.value = key;
+  testError.value = '';
+  try {
+    testState.value = await partyApi.switchTestRole(key);
+    await session.loadSession();
+    testMenuOpen.value = false;
+    // 组织页对所有角色（老师/团支书/成员/访客）都有对应视图，切换后统一回到这里。
+    void router.push({ name: 'party-organization' });
+  } catch (cause) {
+    testError.value = cause instanceof Error ? cause.message : '切换失败，请重试。';
+  } finally {
+    testBusy.value = '';
+  }
+}
+
 // 路由切换后刷新未读角标与申请状态（轻量 session 调用）。
 watch(() => route.path, async () => {
   await nextTick();
@@ -62,8 +115,30 @@ onMounted(() => {
       <span class="pa-module-title">党务板块</span>
       <div class="pa-session">
         <span class="pa-semester"><i/>{{ new Date().getFullYear() }} 学年</span>
-        <span class="pa-avatar pa-avatar--small">{{ session.state.user.name.slice(-2, -1) || '党' }}</span>
-        <span class="pa-identity"><strong>{{ session.state.user.name }}</strong><small>{{ session.roleLabel.value }}</small></span>
+        <template v-if="session.state.testAccount">
+          <button class="pa-test-trigger" :aria-expanded="testMenuOpen" aria-haspopup="menu" @click="toggleTestMenu" @keydown.escape="testMenuOpen = false">
+            <span class="pa-avatar pa-avatar--small">{{ session.state.user.name.slice(-2, -1) || '党' }}</span>
+            <span class="pa-identity"><strong>{{ session.state.user.name }}</strong><small>{{ session.roleLabel.value }}</small></span>
+            <span aria-hidden="true">▾</span>
+          </button>
+          <div v-if="testMenuOpen" class="pa-test-layer" @click.self="testMenuOpen = false" @keydown.escape="testMenuOpen = false">
+            <div class="pa-test-menu" role="menu" aria-label="测试身份切换">
+              <p class="pa-test-heading">测试身份切换</p>
+              <p v-if="testError" class="pa-test-note is-error" role="alert">{{ testError }}</p>
+              <p v-else-if="!testState" class="pa-test-note" role="status">正在载入身份列表…</p>
+              <template v-for="(option, index) in testOptions" :key="option.key">
+                <p v-if="index === 0 || option.group !== testOptions[index - 1]?.group" class="pa-test-heading pa-test-group">{{ option.group }}</p>
+                <button role="menuitemradio" :aria-checked="option.key === testActiveKey" class="pa-test-option" :class="{ 'is-active': option.key === testActiveKey }" :disabled="Boolean(testBusy)" @click="pickTestRole(option.key)">
+                  <span aria-hidden="true">{{ option.key === testActiveKey ? '✓' : '' }}</span>{{ option.label }}
+                </button>
+              </template>
+            </div>
+          </div>
+        </template>
+        <template v-else>
+          <span class="pa-avatar pa-avatar--small">{{ session.state.user.name.slice(-2, -1) || '党' }}</span>
+          <span class="pa-identity"><strong>{{ session.state.user.name }}</strong><small>{{ session.roleLabel.value }}</small></span>
+        </template>
       </div>
     </header>
     <ModuleReturnBar />

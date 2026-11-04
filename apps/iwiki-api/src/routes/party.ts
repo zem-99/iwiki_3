@@ -12,6 +12,7 @@ import { PartyMessages } from "../services/party/messages.js";
 import { PartyRecords } from "../services/party/records.js";
 import { initPartySchema } from "../services/party/schema.js";
 import { PartyStats } from "../services/party/stats.js";
+import { PartyTestRoles } from "../services/party/test-roles.js";
 
 export function createPartyRouter(options: {
   db: Database.Database;
@@ -29,6 +30,7 @@ export function createPartyRouter(options: {
   const activities = new PartyActivities(access, options.db);
   const stats = new PartyStats(access);
   const partyExport = new PartyExport(access, files);
+  const testRoles = new PartyTestRoles(access);
 
   const router = express.Router();
   const actor = (req: express.Request) => {
@@ -117,6 +119,9 @@ export function createPartyRouter(options: {
         role,
         isTeacher: access.teacher(user),
         isPlatformAdmin: access.isAdmin(user),
+        testAccount: !!access.db
+          .prepare("SELECT 1 FROM party_test_accounts WHERE userId=?")
+          .get(user),
         membership: access.membership(user),
         pendingApplication:
           (
@@ -129,6 +134,16 @@ export function createPartyRouter(options: {
         unreadMessages: messages.unreadCount(user),
       });
     }),
+  );
+
+  // 测试账号身份切换（仅 party_test_accounts 名单内的账号可用；名单随 heritage_test_accounts 启动同步）。
+  router.get(
+    "/test/roles",
+    run((req, res) => res.json(testRoles.state(actor(req)))),
+  );
+  router.post(
+    "/test/roles",
+    run((req, res) => res.json(testRoles.switch(actor(req), req.body))),
   );
 
   router.get("/classes", run((req, res) => res.json(members.classes(actor(req)))));

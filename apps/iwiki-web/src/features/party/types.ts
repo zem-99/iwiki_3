@@ -69,9 +69,17 @@ export interface PartySession {
   role: PartyRole;
   isTeacher: boolean;
   isPlatformAdmin: boolean;
+  /** 服务端在 party_test_accounts 名单内时为 true（名单随 heritage_test_accounts 启动同步）。 */
+  testAccount?: boolean;
   membership: MembershipRow | null;
   pendingApplication: PartyApplication | null;
   unreadMessages: number;
+}
+
+/** 测试身份切换（仅测试账号）：current 为 clear 时表示真实身份。 */
+export interface PartyTestRolesState {
+  current: string;
+  classes: Array<Pick<PartyClass, 'id' | 'grade' | 'name'>>;
 }
 
 export interface PartyClass {

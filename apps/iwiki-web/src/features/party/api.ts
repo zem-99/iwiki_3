@@ -13,6 +13,7 @@ import type {
   PartyRecord,
   PartyRecordFile,
   PartySession,
+  PartyTestRolesState,
   RecordTimeline,
   RecordType,
   StageConfigRow,
@@ -90,6 +91,9 @@ export interface ActivityDraft {
 
 export const partyApi = {
   session: () => request<PartySession>('/session'),
+  testRoles: () => request<PartyTestRolesState>('/test/roles'),
+  switchTestRole: (target: string) =>
+    request<PartyTestRolesState>('/test/roles', { method: 'POST', body: JSON.stringify({ target }) }),
 
   // ---- 组织与成员 ----
   classes: () => request<PartyClass[]>('/classes'),
