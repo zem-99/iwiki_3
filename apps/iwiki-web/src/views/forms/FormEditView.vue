@@ -158,11 +158,11 @@ onBeforeUnmount(() => clearTimeout(returnTimer));
       <div v-if="form" class="editor-head__actions"><span v-if="notice" class="notice">{{ notice }}</span><SlButton size="sm" variant="secondary" @click="preview = true">预览</SlButton><SlButton size="sm" variant="secondary" :disabled="saving || !form.canEdit" @click="save()">{{ saving ? '保存中…' : '保存草稿' }}</SlButton><SlButton size="sm" :disabled="saving || !form.canEdit" @click="publish">发布</SlButton></div>
     </header>
     <p v-if="error" class="editor-error">{{ error }}</p><p v-if="loading" class="editor-loading">加载中…</p>
-    <div v-if="returnTo" class="editor-flow">
-      <span>当前正在为组队帖《{{ flowLabel || '组队帖' }}》创建报名问卷，发布成功后会自动返回组队广场。</span>
-      <button type="button" @click="back()">立即返回</button>
-    </div>
-    <template v-else-if="form">
+    <template v-if="form">
+      <div v-if="returnTo" class="editor-flow">
+        <span>当前正在为组队帖《{{ flowLabel || '组队帖' }}》{{ form.status === 'draft' ? '创建' : '维护' }}报名问卷，发布成功后会自动返回组队广场。</span>
+        <button type="button" @click="back()">立即返回</button>
+      </div>
       <p v-if="!form.canEdit" class="editor-readonly">你是协作管理者，可以预览表单和管理答卷；只有创建者可以修改结构、发布和配置协作权限。</p>
       <div class="editor-tabs"><button :class="{ active: tab === 'questions' }" @click="tab = 'questions'">编辑题目</button><button :class="{ active: tab === 'settings' }" @click="tab = 'settings'">表单设置</button><button v-if="form.mode === 'approval'" :class="{ active: tab === 'workflow' }" @click="tab = 'workflow'">审批流程</button><button :class="{ active: tab === 'collaborators' }" @click="tab = 'collaborators'">协作管理</button></div>
       <div v-if="tab === 'questions'" class="editor-layout">
