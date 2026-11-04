@@ -232,7 +232,17 @@ async function load() {
       privateWorkerPort = new Worker(workerUrl.href, {type:'module'});
       privateWorker = pdfjsLib.PDFWorker.create({port:privateWorkerPort});
     }
-    loadingTask.value = pdfjsLib.getDocument({ url: rawUrl, ...(privateWorker ? {worker:privateWorker} : {}) });
+    // Blob URLs do not provide a directory for decoder/font lookup. Serve the
+    // matching PDF.js assets locally, respecting both root and /iwiki mounts.
+    const assetBase = new URL(props.workerSrc || document.baseURI, document.baseURI);
+    loadingTask.value = pdfjsLib.getDocument({
+      url: rawUrl,
+      wasmUrl: new URL('pdfjs/wasm/', assetBase).href,
+      cMapUrl: new URL('pdfjs/cmaps/', assetBase).href,
+      cMapPacked: true,
+      standardFontDataUrl: new URL('pdfjs/standard_fonts/', assetBase).href,
+      ...(privateWorker ? {worker:privateWorker} : {}),
+    });
     const loaded = await loadingTask.value.promise;
     doc.value = loaded;
     numPages.value = loaded.numPages;

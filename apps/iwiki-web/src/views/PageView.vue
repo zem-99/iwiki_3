@@ -2216,8 +2216,9 @@ function formatReadTime(readAt: string): string {
               {{ reindexQueued ? '已排队重建' : reindexing ? '排队中…' : '更新检索' }}
             </button>
             <!-- 导出：Markdown 源文件 / A4 PDF（结构化成文类型导出纯文本投影） -->
+            <button v-if="registeredResource && (!disableCopyOn || canEdit)" type="button" class="course-host-actions__btn" :disabled="downloadLoading" @click="downloadCourseResources([registeredResource.id])">{{ downloadLoading ? '正在下载…' : '下载原文件' }}</button>
             <PageExportMenu
-              v-if="!disableCopyOn || canEdit"
+              v-else-if="!disableCopyOn || canEdit"
               :title="page.title"
               :markdown="isMarkdownPage ? page.content : undefined"
               :plain-text="plainTextExport"

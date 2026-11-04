@@ -9,7 +9,7 @@ import { parse, compileScript } from '@vue/compiler-sfc';
 import { Window } from 'happy-dom';
 
 const window = new Window();
-for (const name of ['window', 'document', 'navigator', 'Node', 'Element', 'HTMLElement', 'SVGElement', 'Event', 'File'] as const) {
+for (const name of ['window', 'document', 'navigator', 'Node', 'Element', 'HTMLElement', 'SVGElement', 'Event', 'File', 'Document', 'ShadowRoot'] as const) {
   Object.defineProperty(globalThis, name, { value: name === 'window' ? window : window[name as keyof Window], configurable: true });
 }
 const dialogProto = (window as unknown as { HTMLDialogElement?: { prototype: Record<string, unknown> } }).HTMLDialogElement?.prototype;
@@ -72,4 +72,26 @@ test('贡献弹窗先上屏后取数：目录未到位时锁定表单并提示�
     app.unmount();
     container.remove();
   }
+});
+
+test('reopening after a cancelled upload in another course drops the previous file',async()=>{
+ const second={...course,id:'course-2',name:'Java'};
+ const state=reactive({open:true,initialCourseId:course.id});
+ const container=document.createElement('div');document.body.append(container);
+ const app=createApp({render:()=>h(Component,{open:state.open,client:{},library:{...library,attachmentMode:'verified'},courses:[course,second],teachers:[],initialCourseId:state.initialCourseId,'onUpdate:open':(value:boolean)=>{state.open=value;}})});
+ try{app.mount(container);await nextTick();const input=container.querySelector('#contribution-file')!;Object.defineProperty(input,'files',{value:[new window.File(['old'],'old.pdf',{type:'application/pdf'})],configurable:true});input.dispatchEvent(new window.Event('change',{bubbles:true}) as unknown as Event);await nextTick();assert.match(container.textContent!,/old.pdf/);
+ [...container.querySelectorAll<HTMLButtonElement>('footer button')].find(b=>b.textContent==='取消')!.click();await nextTick();state.initialCourseId=second.id;state.open=true;await nextTick();assert.equal((container.querySelector('#contribution-course') as HTMLSelectElement).value,second.id);assert.equal(container.querySelector('.selected-file'),null);
+ }finally{app.unmount();container.remove();}
+});
+
+test('completed registration offers continue-contributing without a second inert submit button',async()=>{
+ const container=document.createElement('div');document.body.append(container);
+ const app=createApp({render:()=>h(Component,{open:true,client:{},library,courses:[course],teachers:[],initialCourseId:course.id})});
+ try{app.mount(container);await nextTick();const flow=(app._instance?.subTree.component?.exposed as any).flow;flow.result.value={resource:{courseId:course.id,downloadName:'已完成.pdf'},indexSync:'synced'};flow.stage.value='complete';await nextTick();assert.ok([...container.querySelectorAll('footer button')].some(b=>b.textContent==='继续贡献'));assert.ok(!container.querySelector('footer button[type="submit"]'),'成功后不应出现上传提交按钮');}finally{app.unmount();container.remove();}
+});
+
+test('reopening another week of the same course cannot relabel a frozen registration',async()=>{
+ const state=reactive({open:true,week:2});const container=document.createElement('div');document.body.append(container);
+ const app=createApp({render:()=>h(Component,{open:state.open,initialWeek:state.week,client:{},library,courses:[course],teachers:[],initialCourseId:course.id})});
+ try{app.mount(container);await nextTick();const flow=(app._instance?.subTree.component?.exposed as any).flow;flow.uploadedRef.value={filename:'private.pdf',originalName:'old.pdf',mime:'application/pdf'};flow.stage.value='failed';state.open=false;await nextTick();state.week=3;state.open=true;await nextTick();assert.equal(flow.draft.week,'2','冻结的旧登记应继续显示原周次');}finally{app.unmount();container.remove();}
 });

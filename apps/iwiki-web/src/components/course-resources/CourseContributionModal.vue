@@ -64,20 +64,27 @@ let appliedInitialWeek: number | undefined;
  * 预选当前课程。目录可能晚于弹窗到达（贡献弹窗已改为先开窗后取数），
  * 课程不在列表时不能调用 selectCourse——那会被判成“资料库与课程上下文不一致”。
  * 打开上下文（课程/周次）变化时强制重绑：残留上一次的 draft.courseId 会把
- * 资料上传进旧课程（测试 #44），进行中或已冻结的流程则不打扰。
+ * 资料上传进旧课程（测试 #44），进行中的登记请求不打扰；另一课程的新流程清除旧文件。
  */
 function selectInitialCourse() {
-  if (!props.open || busy.value || frozen.value || !props.initialCourseId) return;
+  if (!props.open || busy.value || !props.initialCourseId) return;
+  // 已上传的重试必须继续显示服务器将接收的原快照；改周次不能只改表单。
+  if (frozen.value && draft.courseId === props.initialCourseId) return;
   if (appliedInitialCourseId === props.initialCourseId && appliedInitialWeek === props.initialWeek && draft.courseId) return;
   if (!courses.value.some(course => course.id === props.initialCourseId)) return;
   appliedInitialCourseId = props.initialCourseId; appliedInitialWeek = props.initialWeek;
+  if (draft.courseId && draft.courseId !== props.initialCourseId) {
+    if (flow.result.value) flow.resetAfterSuccess();
+    else if (!flow.cancelOperation()) return;
+    draft.file = null;
+  }
   flow.selectCourse(props.initialCourseId);
   draft.week=props.initialWeek?String(props.initialWeek):'';draft.lessonDate='';
   if(props.initialYear)draft.year=String(props.initialYear);
   if(props.initialSemester)draft.semester=props.initialSemester as typeof draft.semester;
   if(!draft.teacherId&&props.teachers.length===1)draft.teacherId=props.teachers[0].id;
 }
-watch([() => props.open, () => props.courses, () => props.initialCourseId], selectInitialCourse, { flush: 'sync' });
+watch([() => props.open, () => props.courses, () => props.initialCourseId], selectInitialCourse, { flush: 'post' });
 watch(() => props.open, async open => {
   if (open) { returnFocus = document.activeElement as HTMLElement; selectInitialCourse(); }
   await nextTick();
@@ -110,7 +117,7 @@ defineExpose({ flow });
 </script>
 
 <template>
-  <dialog ref="dialog" class="contribution" aria-labelledby="course-contribution-title" @cancel.prevent="close" @close="emit('update:open', false)" @keydown="containFocus">
+  <dialog ref="dialog" class="contribution" aria-labelledby="course-contribution-title" @cancel.prevent="close" @keydown="containFocus">
     <header class="heading"><div><h2 id="course-contribution-title">上传资料</h2><p>分享优质学习资源，共建课程知识库</p></div><button type="button" class="close" aria-label="关闭贡献表单" autofocus @click="close">×</button></header>
     <form novalidate @submit.prevent="flow.uploadAndRegister">
       <div class="columns">
@@ -142,7 +149,7 @@ defineExpose({ flow });
           <p v-if="stage === 'registering'" class="status" aria-live="polite">正在确认登记结果，请勿重复提交。</p>
         </aside>
       </div>
-      <footer><button type="button" @click="close">{{ flow.result.value ? '关闭' : '取消' }}</button><button v-if="flow.result.value" type="button" class="primary" @click="another">继续贡献</button><button v-else-if="uploadedRef" type="button" class="primary" :disabled="busy || !fileReady || flow.errorCode.value === 'CONFLICT'" @click="flow.retryRegistration">{{ (duplicateReviewRequired || ocrReviewRequired) ? '确认理由并继续登记' : '重试登记' }}</button><button v-else-if="uploadedRef" type="button" :disabled="busy" @click="flow.cancelOperation">放弃并重新填写</button><button v-else type="submit" class="primary" :disabled="busy || optionsLoading || !fileReady">{{ stage === 'uploading' ? '正在上传…' : stage === 'checking' ? '正在检查…' : '上传资料' }}</button></footer>
+      <footer><button type="button" @click="close">{{ flow.result.value ? '关闭' : '取消' }}</button><button v-if="flow.result.value" type="button" class="primary" @click="another">继续贡献</button><button v-else-if="uploadedRef" type="button" class="primary" :disabled="busy || !fileReady || flow.errorCode.value === 'CONFLICT'" @click="flow.retryRegistration">{{ (duplicateReviewRequired || ocrReviewRequired) ? '确认理由并继续登记' : '重试登记' }}</button><button v-if="uploadedRef && !flow.result.value" type="button" :disabled="busy" @click="flow.cancelOperation">放弃并重新填写</button><button v-if="!uploadedRef && !flow.result.value" type="submit" class="primary" :disabled="busy || optionsLoading || !fileReady">{{ stage === 'uploading' ? '正在上传…' : stage === 'checking' ? '正在检查…' : '上传资料' }}</button></footer>
     </form>
   </dialog>
 </template>

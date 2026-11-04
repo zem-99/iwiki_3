@@ -7,3 +7,7 @@ test('week grouping keeps legacy undated files separate and searches only the ch
  assert.equal(groups.find(g=>g.week===1)?.resources[0].id,'a');assert.equal(groups.find(g=>g.week===null)?.resources[0].id,'b');assert.ok(!groups.some(g=>g.resources.some(r=>r.id==='c')));
  assert.equal(module.scheduleGroups(resources as any,[],2026,'秋','PDF','')[0].resources[0].id,'b');
 });
+test('uploaded lesson dates are visible without a separately authored lesson record',()=>{
+ const groups=module!.scheduleGroups([{id:'r',year:2026,semester:'秋',week:3,lessonDate:'2026-09-15',title:'课件',kind:'课件',originalName:'a.pdf',note:''}] as any,[],2026,'秋','','');
+ assert.equal(groups.find(g=>g.week===3)?.lessonDate,'2026-09-15');
+});
