@@ -5,6 +5,7 @@ import { HOME_PATH } from '@/constants/home-sections';
 import { redirectLegacyGrowth } from '@/utils/growth-home';
 import { registerCourseDocumentViewLoader } from '@/utils/document-prefetch';
 import { isPublicPath } from '@/composables/auth/oauth-guard';
+import { useAuthStore } from '@/stores/auth';
 
 /**
  * 把「课程文档页」这一懒加载分块的入口交给预热工具（见 utils/document-prefetch.ts）。
@@ -221,13 +222,23 @@ const router = createRouter({
   ],
 });
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const growthRedirect = redirectLegacyGrowth(to);
   if (growthRedirect) return growthRedirect;
 
   if (isPublicPath(to.path) || to.meta.public) return true;
   if (to.name === 'not-found') return true;
   if (!getToken()) {
+    // 首次进站（无本地会话）先完成静默 SSO 再决定路由：父域 Cookie 有效
+    // 直接放行进站，不再先把用户摔到登录页等晚到跳转（时序竞态修复）。
+    // probe 每次页面加载只跑一次（store 内有闩锁）；组织中间态与
+    // useAppBootstrap 的处理保持一致。
+    const outcome = await useAuthStore().probeSharedSso();
+    if (outcome.status === 'ok') {
+      if (outcome.login.requiresOrgSelection) return { name: 'select-org' };
+      if (outcome.login.requiresOrganizationJoin) return { name: 'join-org' };
+      return true;
+    }
     return {
       name: 'login',
       query: { redirect: to.fullPath },
