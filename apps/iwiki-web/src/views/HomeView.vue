@@ -10,9 +10,9 @@ import { emptyPortalFeed, loadPortalFeeds, portalEntries, type PortalFeed, type 
 import type { HomeSectionKey } from '@/constants/home-sections';
 import { qaSearchText } from '@/utils/qa-search';
 import type { QaQuestion } from '@/types/qa';
-import CounselorPortalCard from '@/components/CounselorPortalCard.vue';
+import TeamPortalCard from '@/components/TeamPortalCard.vue';
 import ProductRulesBanner from '@/components/ProductRulesBanner.vue';
-import HackathonBanner from '@/features/hackathon/HackathonBanner.vue';
+import DingTalkAnnouncementsBanner from '@/components/DingTalkAnnouncementsBanner.vue';
 import AgentWorkspaceEntry from '@/components/agent-workspace/AgentWorkspaceEntry.vue';
 
 const router = useRouter();
@@ -222,7 +222,7 @@ function openOrgPage(spaceId: string, pageId: string) {
       <div class="portal-hero__content">
         <div class="portal-hero__eyebrow"><span class="portal-hero-rule" aria-hidden="true"></span>iWiki / 学院知识</div>
         <h1 id="portal-hero-title">软件改变世界，<span>工程铸就未来</span></h1>
-        <p class="portal-hero__lead">连接课程资源、科研项目、成长经验与学生工作，让有价值的知识持续留下。</p>
+        <p class="portal-hero__lead">连接课程资源、科研项目、成长经验与党团学工，让有价值的知识持续留下。</p>
         <form class="portal-search" data-home-search role="search" @submit.prevent="submitSearch">
           <label class="portal-sr-only" for="home-search-input">搜索知识库</label>
           <svg class="portal-search__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -250,7 +250,7 @@ function openOrgPage(spaceId: string, pageId: string) {
     </section>
 
     <AgentWorkspaceEntry />
-    <HackathonBanner />
+    <DingTalkAnnouncementsBanner />
 
     <div class="portal-main">
       <section class="portal-directory" data-knowledge-directory aria-labelledby="portal-directory-title">
@@ -305,7 +305,8 @@ function openOrgPage(spaceId: string, pageId: string) {
               <li v-for="row in feeds[section.key].rows" :key="row.id">
                 <RouterLink class="portal-content-link" :to="row.to"><span class="portal-row-kind">{{ row.kind }}</span><span class="portal-row-title">{{ row.title }}</span><time v-if="row.date">{{ row.date.slice(5, 10) }}</time></RouterLink>
               </li>
-              <li v-if="!feeds[section.key].rows.length" class="portal-space__empty" role="status">{{ loadingContent ? '正在加载内容…' : feeds[section.key].error || feeds[section.key].notice || '还没有可展示的内容' }}</li>
+              <li v-if="section.key==='student-work'" class="portal-space__empty">进入板块，选择组织库或党团板块。</li>
+              <li v-else-if="!feeds[section.key].rows.length" class="portal-space__empty" role="status">{{ loadingContent ? '正在加载内容…' : feeds[section.key].error || feeds[section.key].notice || '还没有可展示的内容' }}</li>
             </ul>
             <footer class="portal-space__footer"><span><b>0{{ index + 1 }}</b> / 04</span><small>{{ expandedSection === section.key ? '点击空白进入' : '悬停或点击展开' }}</small>
               <RouterLink v-if="section.destination" data-section-link :to="section.destination">进入板块 →</RouterLink>
@@ -316,7 +317,7 @@ function openOrgPage(spaceId: string, pageId: string) {
       </section>
 
       <div class="portal-side">
-      <CounselorPortalCard />
+      <TeamPortalCard />
       <aside class="portal-personal" aria-labelledby="portal-personal-title">
         <header>
           <h2 id="portal-personal-title">我的知识空间</h2>

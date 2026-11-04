@@ -1,5 +1,4 @@
 import { api } from '@/services/api';
-import { organizationApi } from '@/services/organization-work/api';
 import { HOME_SECTIONS, resolveHomeDestination, type HomeSectionKey } from '@/constants/home-sections';
 import { RESEARCH_HOME_INDEX } from '@/constants/research-home-index';
 import type { WikiSpace } from '@/stores/wiki';
@@ -22,8 +21,7 @@ export function portalEntries(key: HomeSectionKey, courseGrades: Partial<Record<
     { label: '实习工作精选', to: '/growth/career' },
   ];
   return [
-    { label: '组织介绍', to: null }, { label: '活动策划', to: '/student-work?section=plans' },
-    { label: '工作流程', to: '/student-work?section=methods' }, { label: '换届交接', to: null },
+    { label: '组织库', to: '/bluehub' }, { label: '党团板块', to: '/party' },
   ];
 }
 
@@ -59,15 +57,6 @@ export async function loadPortalFeeds(spaces: readonly WikiSpace[]) {
       const context = await api.getCourseContext(root.id);
       if (context.library?.enabled && context.library.rootSpaceId === root.id) courseGrades = context.library.gradeSpaceIds;
     })().catch(() => { /* Tags stay unavailable if the library is not configured. */ }),
-    (async () => {
-      const access = await organizationApi.access();
-      if (!access.allowed) { feeds['student-work'].notice = '完成成员认证后可查看组织内容'; return; }
-      const lists = await Promise.allSettled(['plans', 'methods'].map(section => organizationApi.items({ section: section as 'plans' | 'methods' })));
-      feeds['student-work'].rows = lists.flatMap(result => result.status === 'fulfilled' ? result.value : []).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 8).map(item => ({
-        id: item.id, title: item.title, to: `/student-work?${new URLSearchParams({ section: item.section, itemId: item.id })}`, kind: item.section === 'plans' ? '策划' : '流程', date: item.updatedAt,
-      }));
-      if (lists.some(result => result.status === 'rejected')) feeds['student-work'].error = '部分学生组织内容暂时无法加载';
-    })().catch(() => { feeds['student-work'].error = '学生组织内容暂时无法加载'; }),
     (async () => { questions = (await api.getQaQuestions({ limit: 4, offset: 0 })).questions; })().catch(() => { questionError = '知识问答暂时无法加载'; }),
   ];
   await Promise.all(jobs);

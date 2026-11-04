@@ -36,8 +36,8 @@ export const HOME_SECTIONS: readonly HomeSection[] = [
   },
   {
     key: 'student-work',
-    title: '学生工作知识空间',
-    description: '活动策划、工作流程与组织传承',
+    title: '党团学工板块',
+    description: '组织传承与党团事务',
     spaceNames: ['学生工作知识空间', '学生工作 / 组织工作知识空间', '学生组织知识空间'],
     icon: { paths: ['M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2', 'M5 7h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z', 'M3 12c5 3 13 3 18 0', 'M10 13v3h4v-3'] },
   },
@@ -56,7 +56,7 @@ interface HomeSpace {
 export function resolveHomeDestination(key: HomeSectionKey, visibleSpaces: readonly HomeSpace[]): string | null {
   if (key === 'research') return '/research';
   if (key === 'growth') return '/growth';
-  if (key === 'student-work') return '/student-work';
+  if (key === 'student-work') return '/student-affairs';
   const section = HOME_SECTIONS.find((item) => item.key === key);
   if (!section) return null;
   const matches = visibleSpaces.filter((space) =>
