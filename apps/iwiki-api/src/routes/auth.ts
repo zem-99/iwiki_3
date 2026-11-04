@@ -5,7 +5,7 @@ import { db } from '../db/init.js';
 import { getUserById } from '../services/permission.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
 import { verifySsoPassword, verifySsoSession, revokeSsoSession, type SsoIdentity, type SsoCookie } from '../services/sso-client.js';
-import { ssoConfig } from '../config/sso.js';
+import { ssoConfig, ssoCookieCompatNames } from '../config/sso.js';
 import { upsertSsoUser } from '../services/oauth-user.js';
 import {
   createPendingOrgLogin,
@@ -65,12 +65,20 @@ function setSsoCookie(res: import('express').Response, cookie: SsoCookie): void 
   res.append('Set-Cookie', ssoCookieHeader(cookie));
 }
 
-/** 清父域 Cookie：值不可信/登出/会话失效时用 */
+/** 改名过渡双读：unisso_sid 优先，sse_sso 兜底 */
+function readSsoSession(req: Request): string {
+  for (const name of ssoCookieCompatNames) {
+    const value = readCookie(req, name);
+    if (value) return value;
+  }
+  return '';
+}
+
+/** 清父域 Cookie：值不可信/登出/会话失效时用（改名过渡：新旧名都清） */
 function clearSsoCookie(res: import('express').Response): void {
-  res.append(
-    'Set-Cookie',
-    clearSsoCookieHeader(ssoConfig.ssoCookieName, ssoConfig.ssoCookieDomain)
-  );
+  for (const name of ssoCookieCompatNames) {
+    res.append('Set-Cookie', clearSsoCookieHeader(name, ssoConfig.ssoCookieDomain));
+  }
 }
 
 /** 静默登录限流：同一 IP 每分钟最多 10 次 */
@@ -318,7 +326,8 @@ router.post('/login', async (req, res) => {
 });
 
 /**
- * 静默 SSO 登录：浏览器带上父域 sse_sso Cookie，服务端向 UniSSO
+ * 静默 SSO 登录：浏览器带上父域共享 Cookie（unisso_sid，兼容旧名 sse_sso），
+ * 服务端向 UniSSO
  * session/verify 换取身份。Cookie 不可信，只当会话指针。
  *
  * 401 no_sso / invalid_sso、503 sso_unavailable 都由前端静默回落登录表单。
@@ -329,7 +338,7 @@ router.post('/sso/try', async (req, res) => {
     return;
   }
 
-  const session = readCookie(req, ssoConfig.ssoCookieName);
+  const session = readSsoSession(req);
   if (!session) {
     res.status(401).json({ error: '无统一登录会话', code: 'no_sso' });
     return;
@@ -586,8 +595,15 @@ router.post('/logout', async (req, res) => {
     if (!isApiToken(bearer)) revokeSession(bearer);
   }
 
-  const session = readCookie(req, ssoConfig.ssoCookieName);
-  if (session) await revokeSsoSession(session);
+  // 改名过渡：两个 Cookie 名的会话都尝试吊销（同名去重）
+  const revoked = new Set<string>();
+  for (const name of ssoCookieCompatNames) {
+    const session = readCookie(req, name);
+    if (session && !revoked.has(session)) {
+      revoked.add(session);
+      await revokeSsoSession(session);
+    }
+  }
   clearSsoCookie(res);
 
   res.json({ ok: true });
