@@ -36,7 +36,7 @@ const format=(file:OrganizationFile)=>file.name.split('.').pop()?.toUpperCase()|
  <section class="organization-work" :aria-busy="loading">
   <p v-if="!flow.ready.value&&loading" role="status">加载中…</p>
   <p v-else-if="!flow.ready.value&&error" class="organization-error" role="alert">{{error}} <button type="button" @click="flow.reload">重新加载</button></p>
-  <div v-else-if="!allowed" class="organization-empty"><h1>组织工作传承库</h1><OrganizationAccessRequest :client="client" @granted="flow.reload" /></div>
+  <div v-else-if="!allowed" class="organization-empty"><h1>组织工作传承库</h1><OrganizationAccessRequest :client="client" @granted="flow.reload" /><RouterLink v-if="canManage" :to="{name:'admin'}">管理成员认证</RouterLink></div>
   <template v-else>
    <header class="organization-heading"><div><h1>{{title}}</h1><p v-if="categoryName">{{categoryName}}</p></div><div class="organization-actions"><button v-if="item||activity||query.leaders" type="button" @click="back">返回列表</button><button v-if="!item&&!query.leaders&&query.section==='media'" type="button" :disabled="!canCreate" @click="newActivity()">新增活动</button><button v-if="!item&&!query.leaders" data-create type="button" class="primary" :disabled="!canCreate" @click="newItem()">{{query.section==='notices'?'发布帖子':'新增资料'}}</button></div></header>
    <OrganizationFilters v-if="!form" :query="query" :catalog="catalog"/>
