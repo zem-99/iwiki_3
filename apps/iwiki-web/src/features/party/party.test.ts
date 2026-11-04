@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { build } from 'esbuild';
 import { Window } from 'happy-dom';
@@ -32,7 +32,6 @@ const bundle = await build({
       "export { default } from './PartyLayout.vue';",
       "export { default as Organization } from './PartyOrganization.vue';",
       "export { default as MemberDetail } from './PartyMemberDetail.vue';",
-      "export { default as Atlas } from './PartyAtlas.vue';",
       "export { default as Review } from './PartyReview.vue';",
       "export { default as Messages } from './PartyMessages.vue';",
       "export { default as Apply } from './PartyApply.vue';",
@@ -49,9 +48,21 @@ const bundle = await build({
     setup(builder) {
       builder.onResolve({ filter: /^(vue|vue-router)$/ }, args => ({ path: import.meta.resolve(args.path), external: true }));
       builder.onLoad({ filter: /\.css$/ }, () => ({ contents: '', loader: 'js' }));
+      // AiChatPanel 间接把 sse-ui 富文本嵌入组件与全局 pinia stores 拉进 bundle；党务测试不覆盖
+      // 它们，桩掉以免测试挂载依赖整张 wiki 应用依赖图（tiptap 类型解析、pinia 激活等）。
+      builder.onLoad({ filter: /components\/AiChatPanel\.vue$/ }, () => ({
+        contents: 'export default { name: "AiChatPanelStub", props: { placement: { type: String, default: "" } }, render: () => null };',
+        loader: 'js',
+      }));
+      builder.onLoad({ filter: /packages\/sse-ui\/.+\.vue$/ }, () => ({
+        contents: 'export default { name: "SseUiStub", render: () => null };',
+        loader: 'js',
+      }));
       builder.onLoad({ filter: /\.vue$/ }, args => {
         const { descriptor } = parse(readFileSync(args.path, 'utf8'), { filename: args.path });
-        return { contents: compileScript(descriptor, { id: args.path, inlineTemplate: true }).content, loader: 'ts', resolveDir: dirname(args.path) };
+        // tsx 的 ESM 环境里 compiler-sfc 检测不到 Node，需显式提供 fs 才能解析外部类型。
+        const compiled = compileScript(descriptor, { id: args.path, inlineTemplate: true, fs: { fileExists: existsSync, readFile: (path: string) => readFileSync(path, 'utf-8') } });
+        return { contents: compiled.content, loader: 'ts', resolveDir: dirname(args.path) };
       });
     },
   }],
@@ -93,7 +104,6 @@ async function mountParty(path = '/party/organization', sessionPayload: Record<s
     { path: '/party', name: 'party-home', component: { render: () => null } },
     { path: '/party/organization', name: 'party-organization', component: components.Organization },
     { path: '/party/members/:userId', name: 'party-member', component: components.MemberDetail },
-    { path: '/party/atlas', name: 'party-atlas', component: components.Atlas },
     { path: '/party/review', name: 'party-review', component: components.Review },
     { path: '/party/messages', name: 'party-messages', component: components.Messages },
     { path: '/party/apply', name: 'party-apply', component: components.Apply },
@@ -130,7 +140,7 @@ test('member navigation shows member entries with an unread badge and no review 
   try {
     const nav = navHtml(page);
     assert.match(nav, />党团组织</);
-    assert.match(nav, />活动图谱</);
+    assert.doesNotMatch(nav, /活动图谱/);
     assert.match(nav, /我的足迹/);
     assert.match(nav, />消息</);
     assert.doesNotMatch(nav, /审批中心|申请加入/);
@@ -243,29 +253,52 @@ test('member detail renders profile facts, milestones, progress and review actio
   } finally { page.stop(); }
 });
 
-test('atlas renders year rings, month nodes and document links; teacher can create activities', async () => {
-  partyApi.classes = async () => [{ id: 'class-a', grade: '2023级', name: '软件工程1班', secretary: null, memberCount: 2, graduated: false, version: 1 }];
+test('organization activities tab lists overview cards; only teacher/secretary can create', async () => {
+  partyApi.organization = async () => ({
+    role: 'member',
+    canSeeAllMembers: false,
+    myMembership: { classId: 'class-a', memberType: 'member', politicalStatus: '入党积极分子' },
+    grades: [],
+  });
   partyApi.activities = async () => [
     { id: 'act-1', classId: 'class-a', title: '主题党日活动', brief: '参观校史馆。', category: '实践学习', categoryLabel: '', location: '校史馆', occurredAt: '2026-10-18', createdBy: 'user-9', docPageId: 'page-5', docSpaceId: 'space-9', version: 2, createdAt: '2026-10-18T08:00:00.000Z', updatedAt: '2026-10-18T08:00:00.000Z', creatorName: '李支书', grade: '2023级', className: '软件工程1班' },
     { id: 'act-2', classId: 'class-a', title: '党史学习会', brief: '', category: '理论学习', categoryLabel: '', location: '', occurredAt: '2026-11-01', createdBy: 'user-9', docPageId: null, docSpaceId: null, version: 1, createdAt: '2026-11-01T08:00:00.000Z', updatedAt: '2026-11-01T08:00:00.000Z', creatorName: '李支书', grade: '2023级', className: '软件工程1班' },
   ];
-  const memberPage = await mountParty('/party/atlas');
+  const openActivitiesTab = async (page: Awaited<ReturnType<typeof mountParty>>) => {
+    const tab = Array.from(page.host.querySelectorAll('.pa-tabs button')).find(item => item.textContent?.includes('活动概览'));
+    assert.ok(tab, 'activities tab must exist');
+    dispatchClick(tab);
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await nextTick();
+  };
+  const memberPage = await mountParty('/party/organization', memberSession);
   try {
+    await openActivitiesTab(memberPage);
     const html = memberPage.html();
-    assert.match(html, /2026</);
-    assert.match(html, />11 月</);
     assert.match(html, /主题党日活动/);
     assert.match(html, /href="\/space\/space-9\/page\/page-5"/);
     assert.match(html, /党史学习会/);
-    // 关闭的 <dialog> 也在 DOM 中，故只断言工具栏里的触发按钮。
-    const tools = memberPage.host.querySelector('.atlas-tools') as unknown as HTMLElement;
-    assert.ok(!tools.textContent?.includes('新增活动'), 'member must not see the create-activity button');
+    assert.match(html, /共 2 个活动/);
+    // 关闭的 <dialog> 也在 DOM 中，故只断言工具栏与卡片上的管理按钮不存在。
+    assert.ok(!memberPage.host.querySelector('.activities-head .pa-button'), 'member must not see the create-activity button');
+    assert.ok(!memberPage.host.querySelector('.activity-edit'), 'member must not see activity edit buttons');
   } finally { memberPage.stop(); }
-  const teacherPage = await mountParty('/party/atlas', adminSession);
+  const teacherOrg = partyApi.organization;
+  partyApi.organization = async () => ({
+    role: 'teacher',
+    canSeeAllMembers: true,
+    myMembership: null,
+    grades: [],
+  });
+  const teacherPage = await mountParty('/party/organization', adminSession);
   try {
-    const tools = teacherPage.host.querySelector('.atlas-tools') as unknown as HTMLElement;
-    assert.ok(tools.textContent?.includes('新增活动'), 'teacher must see the create-activity button');
+    await openActivitiesTab(teacherPage);
+    const html = teacherPage.html();
+    assert.match(html, /新增活动/, 'teacher must see the create-activity button');
+    assert.match(html, /编辑/, 'teacher can manage every activity');
   } finally { teacherPage.stop(); }
+  partyApi.organization = teacherOrg;
 });
 
 test('review center tabs follow role and pending records carry decision actions', async () => {
@@ -285,6 +318,20 @@ test('review center tabs follow role and pending records carry decision actions'
   const admin = await mountParty('/party/review', adminSession);
   try {
     assert.match(admin.html(), /党务管理/);
+    // 党务管理：活动文档空间按名称下拉选择、显示当前空间名，而不是让管理员认裸 ID（2026-11 验收反馈）。
+    partyApi.activitySpace = async () => ({ spaceId: 'space-9', spaceName: '党务活动' });
+    partyApi.activitySpaceOptions = async () => ({ spaces: [{ id: 'space-1', name: '产品文档' }, { id: 'space-9', name: '党务活动' }] });
+    const adminTab = Array.from(admin.host.querySelectorAll('.pa-tabs button')).find(item => item.textContent?.includes('党务管理'));
+    assert.ok(adminTab, 'admin tab must exist');
+    dispatchClick(adminTab);
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await nextTick();
+    const adminHtml = admin.html();
+    assert.match(adminHtml, /活动文档空间/);
+    assert.match(adminHtml, /<strong>党务活动<\/strong>/);
+    assert.match(adminHtml, /<option value="space-9">党务活动<\/option>/);
+    assert.match(adminHtml, /<option value="space-1">产品文档<\/option>/);
   } finally { admin.stop(); }
 });
 
@@ -318,7 +365,7 @@ test('apply page lists classes and surfaces the pending application banner', asy
     { id: 'class-old', grade: '2020级', name: '软件工程1班', secretary: null, memberCount: 3, graduated: true, version: 1 },
   ];
   partyApi.myApplications = async () => [
-    { id: 'app-1', userId: 'user-1', classId: 'class-a', memberType: 'member', politicalStatus: '共青团员', note: '', status: 'pending', decidedBy: null, decidedAt: null, decisionNote: '', version: 1, createdAt: '2026-10-30T08:00:00.000Z' },
+    { id: 'app-1', userId: 'user-1', classId: 'class-a', memberType: 'member', politicalStatus: '共青团员', note: '', realName: '陈同学', studentNo: '20230101', birthDate: '2004-06-01', status: 'pending', decidedBy: null, decidedAt: null, decisionNote: '', version: 1, createdAt: '2026-10-30T08:00:00.000Z' },
   ];
   const guestPage = await mountParty('/party/apply', { ...guestSession, pendingApplication: null });
   try {
@@ -327,6 +374,9 @@ test('apply page lists classes and surfaces the pending application banner', asy
     assert.match(html, /—— 历史班级 ——/);
     assert.match(html, /普通成员/);
     assert.match(html, /团支书/);
+    assert.match(html, /姓名/);
+    assert.match(html, /学号/);
+    assert.match(html, /出生日期/);
     assert.doesNotMatch(html, /你有一份待审批的申请/);
     assert.match(html, /待审批/);
   } finally { guestPage.stop(); }

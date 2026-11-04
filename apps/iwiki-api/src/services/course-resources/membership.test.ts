@@ -160,12 +160,36 @@ test('a second account can reject an application without granting rights and the
  assert.ok((db.prepare('SELECT title FROM course_messages WHERE user_id=?').all('rejected-applicant') as {title:string}[]).some(m=>m.title.includes('未通过')));
  assert.ok(!membership.applications('teacher','lib',true).some(item=>item.id===a.id));
 });
-test('switching to a teacher does not allow review of the same account application',async()=>{
+test('a non-test teacher still cannot review their own application',async()=>{
  const {membership}=services();
- const a=await membership.apply('teacher','lib',{role:'assistant',realName:'本人',courseName:'数据结构及实验',teacherName:'王老师',grade:'大一',category:'专必'});
- assert.ok(membership.applications('teacher','lib').some(item=>item.id===a.id));
- assert.ok(!membership.applications('teacher','lib',true).some(item=>item.id===a.id));
- await assert.rejects(membership.review('teacher',a.id,{status:'approved',expectedVersion:a.version}),{code:'FORBIDDEN'});
+ // 本套件早前已把 'teacher' 加入测试白名单（自审放行范围）；这里另立一名非白名单老师，
+ // 锁定“自审禁止只对非测试账号生效”的边界（2026-11 验收反馈调整口径后的回归）。
+ db.prepare('INSERT INTO users(id,name) VALUES (?,?)').run('strict-teacher','严老师');
+ db.prepare(`UPDATE course_libraries SET maintainer_ids='["teacher","strict-teacher"]' WHERE id='lib'`).run();
+ const a=await membership.apply('strict-teacher','lib',{role:'assistant',realName:'本人',courseName:'数据结构及实验',teacherName:'王老师',grade:'大一',category:'专必'});
+ assert.ok(membership.applications('strict-teacher','lib').some(item=>item.id===a.id));
+ assert.ok(!membership.applications('strict-teacher','lib',true).some(item=>item.id===a.id));
+ await assert.rejects(membership.review('strict-teacher',a.id,{status:'approved',expectedVersion:a.version}),{code:'FORBIDDEN'});
+});
+
+test('a whitelisted test account switched to teacher sees and reviews its own application',async()=>{
+ // 一人分饰多角：队列排除本人申请 + 自审禁令曾把单账号审核闭环彻底堵死——
+ // 表现为“切到老师后看不到申请”（2026-11 验收反馈）。非测试账号的旧行为由上一用例锁定。
+ const {access,membership}=services();
+ db.prepare('INSERT INTO users(id,name) VALUES (?,?)').run('tester-self','测试自审');
+ db.prepare("INSERT INTO heritage_test_accounts(userId,note,createdAt) VALUES ('tester-self','test',?)").run(clock.toISOString());
+ try{
+  const a=await membership.apply('tester-self','lib',{role:'teacher',realName:'测试老师'});
+  membership.switchRole('tester-self','lib',{target:'teacher'});
+  assert.ok(membership.applications('tester-self','lib',true).some(item=>item.id===a.id),'test account queue must include its own application');
+  const approved=await membership.review('tester-self',a.id,{status:'approved',expectedVersion:a.version});
+  assert.equal(approved.status,'approved');
+  // 通过即落真实授予：恢复真实身份后自然角色就是老师
+  membership.switchRole('tester-self','lib',{target:'clear'});
+  assert.equal(access.state('tester-self','lib').role,'teacher');
+ }finally{
+  db.prepare("DELETE FROM heritage_test_accounts WHERE userId='tester-self'").run();
+ }
 });
 
 test('cross-account comment replies populate both course messages and unread bell notifications, excluding the author',async()=>{

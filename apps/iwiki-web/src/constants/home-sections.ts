@@ -77,11 +77,11 @@ export const MILITARY_MODULE = {
   } as NavIcon,
 };
 
-/** 党务板块：模块级入口（党团组织/活动图谱/成员足迹/审批中心）。 */
+/** 党务板块：模块级入口（党团组织/成员足迹/审批中心）。 */
 export const PARTY_MODULE = {
   key: 'party' as const,
   title: '党务板块',
-  description: '党团事务、活动图谱与培养进度',
+  description: '党团事务、班级活动与培养进度',
   route: '/party',
   icon: {
     paths: ['M5 3v18', 'M5 4h13l-2.5 4L18 12H5'],

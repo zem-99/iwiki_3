@@ -35,6 +35,7 @@ export interface Membership {
 }
 
 export interface Application {
+  positionTitle?: string;
   admissionYear?: number | null;
   kind?: 'join' | 'leave';
   membershipId?: string | null;
@@ -114,6 +115,7 @@ export interface WorkRecord extends SourceChronology {
   departmentId: string | null;
   title: string;
   content: string;
+  reflectionTitle?: string;
   reflection: string;
   visibility: Visibility;
   createdAt: string;
@@ -216,6 +218,7 @@ export interface RecordHistoryEntry {
   version: number;
   title: string;
   content: string;
+  reflectionTitle?: string;
   reflection: string;
   tags: string[];
   visibility: Visibility;
@@ -318,7 +321,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 };
 
 export const VISIBILITY_LABEL: Record<Visibility, string> = {
-  public: '公开 · 进入传承书房',
+  public: '公开 · 附件进入书房，复盘进入成果池',
   organization: '仅组织内可见',
   private: '仅自己可见',
 };

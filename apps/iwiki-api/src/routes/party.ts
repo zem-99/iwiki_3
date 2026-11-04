@@ -280,14 +280,31 @@ export function createPartyRouter(options: {
     "/admin/activity-space",
     run((req, res) => {
       access.requireTeacher(actor(req));
-      res.json({
-        spaceId:
-          (
-            access.db
-              .prepare("SELECT value FROM party_meta WHERE key='activity_space_id'")
-              .get() as any
-          )?.value ?? null,
-      });
+      const spaceId =
+        (
+          access.db
+            .prepare("SELECT value FROM party_meta WHERE key='activity_space_id'")
+            .get() as any
+        )?.value ?? null;
+      // 附带空间名：管理界面展示“当前空间”用名称，而不是让管理员认 ID。
+      const spaceName = spaceId
+        ? ((access.db.prepare("SELECT name FROM spaces WHERE id=?").get(spaceId) as any)
+            ?.name ?? null)
+        : null;
+      res.json({ spaceId, spaceName });
+    }),
+  );
+  // 活动文档空间候选列表（组织共享空间）：前端下拉直接选名称，免去粘贴空间 ID。
+  router.get(
+    "/admin/activity-space-options",
+    run((req, res) => {
+      access.requireAdmin(actor(req));
+      const spaces = access.db
+        .prepare(
+          "SELECT id,name FROM spaces WHERE is_personal=0 ORDER BY name,id LIMIT 200",
+        )
+        .all();
+      res.json({ spaces });
     }),
   );
   router.post(

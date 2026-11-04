@@ -295,9 +295,9 @@ const milestoneDone = (type: string) => stats.value?.milestones[type] ?? null;
 
         <div v-if="!visibleItems.length" class="pa-empty"><h2>还没有记录</h2><p>提交第一条党团事务记录后，这里会形成个人足迹。</p></div>
         <ol v-else class="timeline">
-          <li v-for="item in visibleItems" :key="item.id" class="timeline-item" :data-status="item.status">
+          <li v-for="item in visibleItems" :key="item.id" class="timeline-item" :data-status="item.status" :data-type="item.recordType">
             <div class="timeline-head">
-              <span class="timeline-kind">{{ RECORD_TYPE_LABEL[item.recordType] }}</span>
+              <span class="timeline-kind" :data-type="item.recordType">{{ RECORD_TYPE_LABEL[item.recordType] }}</span>
               <strong>{{ item.recordType === 'milestone' ? item.milestoneType : item.title }}</strong>
               <span class="timeline-status" :data-status="item.status">{{ RECORD_STATUS_LABEL[item.status] }}</span>
               <span class="timeline-date"><PartyIcon name="clock" :size="13"/>{{ formatDate(item.occurredAt) }}</span>
@@ -411,6 +411,11 @@ const milestoneDone = (type: string) => stats.value?.milestones[type] ?? null;
 .timeline-item[data-status='rejected']{border-left:3px solid #9e3a30}
 .timeline-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .timeline-kind{font-size:11px;background:var(--pa-soft);color:var(--pa-red);border-radius:5px;padding:3px 8px;flex-shrink:0}
+/* 三类记录按类型区分颜色（2026-11 测试反馈）：时间节点=党务红（默认）、学时活动=蓝、志愿活动=绿。 */
+.timeline-kind[data-type='study']{background:#e7f0fa;color:#2b5fa8}
+.timeline-kind[data-type='volunteer']{background:#e8f2ea;color:#2c6a33}
+.timeline-item[data-type='study']{background:#f8fbfe}
+.timeline-item[data-type='volunteer']{background:#f8fcf8}
 .timeline-head strong{font-size:14px}
 .timeline-status{font-size:11px;border-radius:5px;padding:3px 8px;background:#f1f2f4;color:var(--pa-muted)}
 .timeline-status[data-status='approved']{background:#e8f2ea;color:#2c6a33}

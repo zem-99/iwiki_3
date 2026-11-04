@@ -30,6 +30,7 @@ const router = createRouter({
         { path: 'library/:recordId', name: 'bluehub-document', component: () => import('@/features/bluehub/BlueHubDocument.vue') },
         { path: 'activities/:activityId', name: 'bluehub-activity', component: () => import('@/features/bluehub/BlueHubActivity.vue') },
         { path: 'people/:userId', name: 'bluehub-person', component: () => import('@/features/bluehub/BlueHubPerson.vue') },
+        { path: 'archives/:personId/activities/:entryId', name: 'bluehub-archive-activity', component: () => import('@/features/bluehub/BlueHubArchiveActivity.vue') },
         { path: 'archives/:personId', name: 'bluehub-archive-person', component: () => import('@/features/bluehub/BlueHubArchivePerson.vue') },
         { path: 'archives/documents/:docId', name: 'bluehub-archive-doc', component: () => import('@/features/bluehub/BlueHubArchiveDoc.vue') },
         { path: 'join', name: 'bluehub-join', component: () => import('@/features/bluehub/BlueHubJoin.vue') },
@@ -42,13 +43,12 @@ const router = createRouter({
       ],
     },
     {
-      // 党务板块：党团组织/活动图谱/成员足迹/审批中心（权限由后端 /api/party 判定）。
+      // 党务板块：党团组织/成员足迹/审批中心（权限由后端 /api/party 判定）。
       path: '/party',
       component: () => import('@/features/party/PartyLayout.vue'),
       children: [
         { path: '', name: 'party-home', component: () => import('@/features/party/PartyLanding.vue') },
         { path: 'organization', name: 'party-organization', component: () => import('@/features/party/PartyOrganization.vue') },
-        { path: 'atlas', name: 'party-atlas', component: () => import('@/features/party/PartyAtlas.vue') },
         { path: 'members/:userId', name: 'party-member', component: () => import('@/features/party/PartyMemberDetail.vue') },
         { path: 'review', name: 'party-review', component: () => import('@/features/party/PartyReview.vue') },
         { path: 'messages', name: 'party-messages', component: () => import('@/features/party/PartyMessages.vue') },

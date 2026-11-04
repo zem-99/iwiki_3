@@ -68,25 +68,27 @@ export const EMPTY_AWARDS: ActivityAwards = { national: 0, provincial: 0, school
 export function activityState(startsAt: string | null, endsAt: string | null, now = new Date()): ActivityState {
   const time = now.getTime();
   const start = startsAt ? Date.parse(startsAt) : Number.NaN;
-  const end = endsAt ? Date.parse(endsAt) : Number.NaN;
+  const explicitEnd = endsAt ? Date.parse(endsAt) : Number.NaN;
+  const end = Number.isFinite(explicitEnd) ? explicitEnd : start;
   if (Number.isFinite(end) && time >= end + 30 * 86400000) return 'archived';
   if (Number.isFinite(end) && time >= end) return 'ended';
-  if (Number.isFinite(start) && time < start) return 'upcoming';
   if (Number.isFinite(end) && end - time <= 7 * 86400000) return 'deadline';
+  if (Number.isFinite(start) && time < start) return 'upcoming';
   return 'ongoing';
 }
 
 export function activityTimeLabel(state: ActivityState, startsAt: string | null, endsAt: string | null, now = new Date()): string {
   if (state === 'ended' || state === 'archived') return '已截止';
-  const target = state === 'upcoming' ? startsAt : endsAt;
+  const starting = state === 'upcoming' || (state === 'deadline' && !endsAt);
+  const target = starting ? startsAt : endsAt ?? startsAt;
   if (!target || !Number.isFinite(Date.parse(target))) return '时间待定';
   const milliseconds = Date.parse(target) - now.getTime();
-  const prefix = state === 'upcoming' ? '距开始' : '剩';
+  const prefix = starting ? '距开始' : '剩';
   if (milliseconds < 86400000) return `${prefix} ${Math.max(1, Math.ceil(milliseconds / 3600000))} 小时`;
   return `${prefix} ${Math.max(1, Math.ceil(milliseconds / 86400000))} 天`;
 }
 
 export function heatLevel(comments: number): 0 | 1 | 2 {
   if (comments >= 5) return 2;
-  return comments > 0 ? 1 : 0;
+  return comments >= 3 ? 1 : 0;
 }

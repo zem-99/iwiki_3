@@ -232,6 +232,7 @@ const editor = reactive({
   activityId: '',
   title: '',
   content: '',
+  reflectionTitle: '',
   reflection: '',
   visibility: 'public' as Visibility,
   tags: [] as string[],
@@ -289,6 +290,7 @@ function openCreate() {
   editor.activityId = '';
   editor.title = '';
   editor.content = '';
+  editor.reflectionTitle = '';
   editor.reflection = '';
   editor.visibility = 'public';
   editor.tags = [];
@@ -304,6 +306,7 @@ function openEdit(record: WorkRecord) {
   editor.activityId = record.activityId;
   editor.title = record.title;
   editor.content = record.content;
+  editor.reflectionTitle = record.reflectionTitle || (record.reflection ? record.title : '');
   editor.reflection = record.reflection;
   editor.visibility = record.visibility;
   editor.tags = [...record.tags];
@@ -357,6 +360,7 @@ async function submitEditor() {
       await heritageApi.updateRecord(editor.recordId, {
         title: editor.title.trim(),
         content: editor.content,
+        reflectionTitle: editor.reflectionTitle.trim(),
         reflection: editor.reflection.trim(),
         visibility: record && !ownsRecord(record) ? record.visibility : editor.visibility,
         tags: editor.tags,
@@ -380,6 +384,7 @@ async function submitEditor() {
         activityId: editor.activityId,
         title: editor.title.trim(),
         content: editor.content,
+        reflectionTitle: editor.reflectionTitle.trim(),
         reflection: editor.reflection.trim(),
         visibility: editor.visibility,
         tags: editor.tags,
@@ -418,6 +423,7 @@ async function withdraw(record: WorkRecord) {
     await heritageApi.updateRecord(record.id, {
       title: record.title,
       content: record.content,
+      reflectionTitle: record.reflectionTitle,
       reflection: record.reflection,
       visibility: 'private',
       tags: record.tags,
@@ -668,7 +674,7 @@ watch([orgId, userId, academicYear, () => route.query.membership, () => route.qu
               </dl>
               <div class="timeline-detail" v-if="expanded.includes(record.id)">
                 <div class="record-section"><h4>工作内容摘要</h4><p>{{ record.content.slice(0, 400) }}{{ record.content.length > 400 ? '…' : '' }}</p></div>
-                <div v-if="record.reflection" class="record-section"><h4>复盘成果</h4><p>{{ record.reflection.slice(0, 200) }}{{ record.reflection.length > 200 ? '…' : '' }}</p></div>
+                <div v-if="record.reflection" class="record-section"><h4>{{ record.reflectionTitle || '复盘成果' }}</h4><p>{{ record.reflection.slice(0, 200) }}{{ record.reflection.length > 200 ? '…' : '' }}</p></div>
                 <div class="timeline-links">
                   <RouterLink class="bh-button is-soft" :to="{ name: 'bluehub-document', params: { recordId: record.id } }">阅读全文</RouterLink>
                   <template v-if="record.canManage && (ownsRecord(record) || record.visibility !== 'private')">
@@ -682,7 +688,7 @@ watch([orgId, userId, academicYear, () => route.query.membership, () => route.qu
                   <p v-if="historyBusy === record.id" role="status">正在载入修改历史…</p>
                   <p v-else-if="historyErrors[record.id]" class="bh-error" role="alert">{{ historyErrors[record.id] }}</p>
                   <p v-else-if="!recordHistories[record.id]?.length">尚无修改记录。</p>
-                  <details v-for="entry in recordHistories[record.id] ?? []" :key="entry.id"><summary>{{ entry.editorName }} · {{ formatDate(entry.editedAt) }} · 版本 {{ entry.version }}</summary><h4>{{ entry.title }}</h4><p>{{ entry.content }}</p><p v-if="entry.reflection">复盘：{{ entry.reflection }}</p><small>{{ VISIBILITY_LABEL[entry.visibility] }} · {{ entry.tags.join('、') }}</small></details>
+                  <details v-for="entry in recordHistories[record.id] ?? []" :key="entry.id"><summary>{{ entry.editorName }} · {{ formatDate(entry.editedAt) }} · 版本 {{ entry.version }}</summary><h4>{{ entry.title }}</h4><p>{{ entry.content }}</p><template v-if="entry.reflection"><h4>{{ entry.reflectionTitle || entry.title }}</h4><p>{{ entry.reflection }}</p></template><small>{{ VISIBILITY_LABEL[entry.visibility] }} · {{ entry.tags.join('、') }}</small></details>
                 </section>
               </div>
             </div>
@@ -771,9 +777,10 @@ watch([orgId, userId, academicYear, () => route.query.membership, () => route.qu
         <p v-if="editor.recordId" class="editor-hint">任职与活动不可更换；如需归属其他活动，请新建记录。</p>
         <label class="bh-field">记录标题<input v-model="editor.title" class="bh-input" required maxlength="200" placeholder="例如：迎新季技术支持复盘"></label>
         <label class="bh-field">工作内容（Markdown）<textarea v-model="editor.content" class="bh-input" rows="7" required placeholder="做了什么、和谁一起、解决了什么问题？"></textarea></label>
+        <label class="bh-field">复盘标题（选填）<input v-model="editor.reflectionTitle" aria-label="复盘标题" class="bh-input" maxlength="200" placeholder="给这份经验起一个便于查找的标题"></label>
         <label class="bh-field">
-          复盘成果（选填，公开后进入复盘成果池）
-          <textarea v-model="editor.reflection" class="bh-input" rows="4" placeholder="这次工作沉淀了什么可复用的经验？"></textarea>
+          复盘正文（选填，公开后进入复盘成果池）
+          <textarea v-model="editor.reflection" aria-label="复盘正文" class="bh-input" rows="4" placeholder="这次工作沉淀了什么可复用的经验？"></textarea>
         </label>
         <fieldset class="visibility-group">
           <legend>可见范围</legend>
@@ -795,7 +802,7 @@ watch([orgId, userId, academicYear, () => route.query.membership, () => route.qu
         <p v-if="editor.error" class="bh-error" role="alert">{{ editor.error }}</p>
         <div class="dialog-actions">
           <button type="button" class="bh-button" :disabled="editor.busy" @click="closeEditor">取消</button>
-          <button type="submit" class="bh-button is-primary" :disabled="editor.busy">{{ editor.busy ? '正在保存…' : (editor.recordId ? '保存修改' : '保存记录') }}</button>
+          <button type="submit" class="bh-button is-primary" :disabled="editor.busy">{{ editor.busy ? '正在保存…' : '保存记录' }}</button>
         </div>
       </form>
     </dialog>

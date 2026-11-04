@@ -267,7 +267,7 @@ function isActiveModule(entry: ModuleEntry): boolean {
     research: ['research'],
     'student-work': ['student-work'],
     military: ['military'],
-    party: ['party-home', 'party-organization', 'party-atlas', 'party-member', 'party-review', 'party-messages', 'party-apply'],
+    party: ['party-home', 'party-organization', 'party-member', 'party-review', 'party-messages', 'party-apply'],
     competition: ['competition-games', 'competition-square', 'competition-me', 'competition-post', 'competition-signups'],
     courses: [],
   };
