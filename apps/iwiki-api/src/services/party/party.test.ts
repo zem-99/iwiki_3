@@ -455,6 +455,15 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
       409,
     );
     await json("/admin/activity-space", "admin", "POST", { spaceId: "party-space" });
+    // 管理界面按名称配置：GET 附带空间名；候选列表只给管理员（2026-11 验收反馈：让管理员认 ID 意义不明）。
+    const spaceConfig = await json("/admin/activity-space", "admin");
+    assert.equal(spaceConfig.spaceId, "party-space");
+    assert.equal(spaceConfig.spaceName, "党务活动文档");
+    const spaceOptions = await json("/admin/activity-space-options", "admin");
+    assert.ok(
+      spaceOptions.spaces.some((s: any) => s.id === "party-space" && s.name === "党务活动文档"),
+    );
+    assert.equal((await call("/admin/activity-space-options", "teacher1")).status, 403);
     assert.equal(
       (await call("/activities", "member1", "POST", { classId: classA, title: "x", category: "理论学习", occurredAt: "2026-03-01" })).status,
       403,
@@ -602,6 +611,33 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
     assert.ok(membership, "approved applicant must become a member");
     assert.equal(membership.studentNo, "20239999");
     assert.equal(membership.birthDate, "2004-02-29");
+  });
+
+  await t.test("identity switch takes effect for platform admins (2026-11 acceptance feedback)", async () => {
+    // 复现验收问题：平台管理员的“老师”来自管理员旁路，切换身份删掉老师行后
+    // 旁路仍在，界面永远显示老师。切换生效期间必须停用旁路。
+    db.prepare(
+      "INSERT INTO party_test_accounts(userId,note,createdAt) VALUES ('admin','验收账号',datetime('now'))",
+    ).run();
+    assert.equal((await json("/session", "admin")).role, "teacher");
+    assert.equal((await json("/session", "admin")).isPlatformAdmin, true);
+    const switched = await json("/test/roles", "admin", "POST", { target: `member:${classA}` });
+    assert.match(switched.current, /^member:/);
+    const memberSession = await json("/session", "admin");
+    assert.equal(memberSession.role, "member");
+    assert.equal(memberSession.isTeacher, false);
+    // 平台管理员是账号级属性，切换期间保持不变（党务管理入口仍按账号判定）。
+    assert.equal(memberSession.isPlatformAdmin, true);
+    // 旁路停用后，老师专属接口对切换中的管理员返回 403。
+    assert.equal(
+      (await call("/classes", "admin", "POST", { grade: "2099级", name: "一班" })).status,
+      403,
+    );
+    const cleared = await json("/test/roles", "admin", "POST", { target: "clear" });
+    assert.equal(cleared.current, "clear");
+    const restored = await json("/session", "admin");
+    assert.equal(restored.role, "teacher");
+    assert.equal(restored.isTeacher, true);
   });
 
   server.close();
