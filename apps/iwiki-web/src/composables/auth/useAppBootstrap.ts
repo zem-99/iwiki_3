@@ -4,7 +4,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useWikiStore } from '@/stores/wiki';
 import { getToken, api } from '@/services/api';
 import { loadPersistedUser, clearPersistedAuth, persistAuth } from './oauth-session';
-import { isOAuthPending, isPublicPath } from './oauth-guard';
+import { isPublicPath } from './oauth-guard';
 
 /** 进站失败的错误信息：把技术措辞换成用户能理解的说法 */
 function friendlyBootstrapError(e: unknown): string {
@@ -52,10 +52,34 @@ export function useAppBootstrap() {
   const wiki = useWikiStore();
 
   async function ensureAuthenticated() {
-    if (isOAuthPending()) return false;
-
     const browserPath = window.location.pathname;
     if (isPublicPath(browserPath)) return false;
+
+    /**
+     * 单点登出：父域 sse_sso 已失效（401）时本地会话必须跟着失效，
+     * 哪怕本地 token 还有效——别的平台登出后这里刷新就要回登录页。
+     * 503 / 网络失败（UniSSO 不可达）保留本地会话，不踢人。
+     * probe 每次页面加载只跑一次，后续路由切换直接跳过。
+     */
+    const ssoProbe = await auth.probeSharedSso();
+    if (ssoProbe.status === 'expired') {
+      auth.clearLocalSession();
+      await router.replace({
+        name: 'login',
+        query: { redirect: route.fullPath, reason: 'session' },
+      });
+      return false;
+    }
+    if (ssoProbe.status === 'ok') {
+      if (ssoProbe.login.requiresOrgSelection) {
+        await router.replace({ name: 'select-org' });
+        return false;
+      }
+      if (ssoProbe.login.requiresOrganizationJoin) {
+        await router.replace({ name: 'join-org' });
+        return false;
+      }
+    }
 
     if (!getToken()) {
       await router.replace({ name: 'login', query: { redirect: route.fullPath } });
@@ -151,7 +175,6 @@ export function useAppBootstrap() {
 
     const browserPath = window.location.pathname;
     if (isPublicPath(route.path) || isPublicPath(browserPath)) return;
-    if (isOAuthPending()) return;
 
     if (!(await ensureAuthenticated())) return;
     await ensureWikiReady();
@@ -163,11 +186,7 @@ export function useAppBootstrap() {
       void (async () => {
         await router.isReady();
         const browserPath = window.location.pathname;
-        if (
-          !isPublicPath(route.path) &&
-          !isPublicPath(browserPath) &&
-          !isOAuthPending()
-        ) {
+        if (!isPublicPath(route.path) && !isPublicPath(browserPath)) {
           await initApp();
         }
       })();

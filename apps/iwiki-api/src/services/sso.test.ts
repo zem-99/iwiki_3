@@ -2,20 +2,17 @@
  * UniSSO 登录安全约束测试：`npx tsx --test src/services/sso.test.ts`。
  *
  * 断言的是「不能省」的部分：
- * - PKCE 必须是 S256，state 一次性；
- * - id_token 必须验签（RS256）、校验 iss/aud/exp/nonce；
- * - 本地账号只按 sub / 显式 sse_sub 关联，绝不按 email 自动合并；
- * - 有 sse_sub 就是集市账号，登录时自动加入 SSE，没有才需要申请审批。
+ * - password/verify 客户端正确分类 200 / 401 / 429 / 不可用；
+ * - 身份只按 sub 落库，绝不按 email 自动合并；
+ * - internal 或有 sse_sub 自动加入 SSE；两者都没有才需要申请审批。
  */
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { exportJWK, SignJWT } from 'jose';
 
 const dataDir = mkdtempSync(join(tmpdir(), 'iwiki-sso-test-'));
 process.env.IWIKI_DATA_DIR = dataDir;
@@ -24,125 +21,111 @@ writeFileSync(process.env.IWIKI_ENV_FILE, '');
 
 const ISSUER = 'https://issuer.sso.test';
 const CLIENT_ID = 'client-test';
-const KID = 'test-key';
-
-const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const publicJwk = { ...(await exportJWK(publicKey)), kid: KID, alg: 'RS256', use: 'sig' };
-const jwksBody = JSON.stringify({ keys: [publicJwk] });
+const CLIENT_SECRET = 'super-secret';
 
 let server: Server;
+let verifyStatus = 200;
+let verifyBody = '';
 await new Promise<void>((resolve) => {
   server = createServer((req, res) => {
-    if (req.url === '/jwks.json') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(jwksBody);
+    if (req.url === '/api/oauth/password/verify') {
+      let raw = '';
+      req.on('data', (chunk) => (raw += chunk));
+      req.on('end', () => {
+        const params = new URLSearchParams(raw);
+        if (params.get('client_secret') !== CLIENT_SECRET) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'invalid_client' }));
+          return;
+        }
+        res.writeHead(verifyStatus, { 'Content-Type': 'application/json' });
+        res.end(verifyBody);
+      });
       return;
     }
     res.writeHead(404).end();
   });
   server.listen(0, '127.0.0.1', () => resolve());
 });
-const jwksUrl = `http://127.0.0.1:${(server!.address() as AddressInfo).port}/jwks.json`;
+const origin = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
 
 process.env.UNISSO_ISSUER = ISSUER;
 process.env.UNISSO_CLIENT_ID = CLIENT_ID;
-process.env.UNISSO_CLIENT_SECRET = 'super-secret';
-process.env.UNISSO_REDIRECT_URI = 'http://localhost:5173/oauth/callback';
-process.env.UNISSO_AUTHORIZE_URL = `${ISSUER}/authorize`;
-process.env.UNISSO_TOKEN_URL = `${ISSUER}/api/oauth/token`;
-process.env.UNISSO_USERINFO_URL = `${ISSUER}/api/oauth/userinfo`;
-process.env.UNISSO_JWKS_URL = jwksUrl;
+process.env.UNISSO_CLIENT_SECRET = CLIENT_SECRET;
+process.env.UNISSO_PASSWORD_VERIFY_URL = `${origin}/api/oauth/password/verify`;
 
 const { db, initSchema } = await import('../db/init.js');
 initSchema();
-const {
-  createSsoAuthRequest,
-  consumeSsoAuthRequest,
-} = await import('./sso-state.js');
-const { buildSsoAuthorizeUrl, verifySsoIdToken } = await import('./sso-client.js');
+const { verifySsoPassword, identityFromPasswordVerify } = await import('./sso-client.js');
 const { upsertSsoUser } = await import('./oauth-user.js');
 const { DEFAULT_ORG_ID } = await import('../constants/organization.js');
 const { backfillSseSubMembership } = await import('../db/organization-schema.js');
 
-async function signIdToken(claims: Record<string, unknown>, opts: { audience?: string; issuer?: string; expiresIn?: number } = {}) {
-  return new SignJWT(claims)
-    .setProtectedHeader({ alg: 'RS256', kid: KID })
-    .setIssuer(opts.issuer ?? ISSUER)
-    .setAudience(opts.audience ?? CLIENT_ID)
-    .setSubject(String(claims.sub ?? 'sso-sub-1'))
-    .setIssuedAt()
-    .setExpirationTime(Math.floor(Date.now() / 1000) + (opts.expiresIn ?? 300))
-    .sign(privateKey);
+const okBody = JSON.stringify({
+  ok: true,
+  user: {
+    sub: 'sso-sub-1',
+    sso_sub: 'sso-sub-1',
+    sse_sub: '561',
+    internal: true,
+    preferred_username: 'jack',
+    name: '杰克',
+    email: 'jack@example.com',
+    picture: 'https://example.com/a.png',
+  },
+});
+
+function withVerify(status: number, body: string) {
+  verifyStatus = status;
+  verifyBody = body;
 }
 
-test('PKCE：S256 challenge 由 verifier 派生，且 state 只能消费一次', () => {
-  const req = createSsoAuthRequest('http://localhost:5173/oauth/callback');
-  const expected = createHash('sha256').update(req.codeVerifier).digest('base64url');
-  assert.equal(req.codeChallenge, expected);
-  assert.match(req.state, /^[a-f0-9]{48}$/);
-  assert.notEqual(createSsoAuthRequest('x').state, req.state);
+test('identityFromPasswordVerify：字段映射；字符串 "true" 才算 internal；缺 sub 返回 null', () => {
+  const identity = identityFromPasswordVerify(JSON.parse(okBody).user);
+  assert.ok(identity);
+  assert.equal(identity.sub, 'sso-sub-1');
+  assert.equal(identity.ssoSub, 'sso-sub-1');
+  assert.equal(identity.sseSub, '561');
+  assert.equal(identity.internal, true);
+  assert.equal(identity.name, '杰克');
+  assert.equal(identity.avatarUrl, 'https://example.com/a.png');
 
-  const first = consumeSsoAuthRequest(req.state);
-  assert.equal(first?.codeVerifier, req.codeVerifier);
-  assert.equal(first?.nonce, req.nonce);
-  assert.equal(first?.redirectUri, 'http://localhost:5173/oauth/callback');
-  assert.equal(consumeSsoAuthRequest(req.state), null, '重放 state 必须失败');
-  assert.equal(consumeSsoAuthRequest('forged-state'), null);
-  assert.equal(consumeSsoAuthRequest('A'.repeat(300)), null);
+  const external = identityFromPasswordVerify({ sub: 'x', internal: 'false' });
+  assert.equal(external?.internal, false);
+  const noSub = identityFromPasswordVerify({ internal: true });
+  assert.equal(noSub, null);
 });
 
-test('过期的授权请求不能被消费', () => {
-  const req = createSsoAuthRequest('http://localhost:5173/oauth/callback');
-  db.prepare('UPDATE sso_auth_requests SET expires_at = ?').run(new Date(Date.now() - 1000).toISOString());
-  assert.equal(consumeSsoAuthRequest(req.state), null);
+test('verifySsoPassword：200 返回身份，且带上 client 凭据', async () => {
+  withVerify(200, okBody);
+  const result = await verifySsoPassword('jack@example.com', 'pw-123456');
+  assert.ok('identity' in result);
+  assert.equal(result.identity.sub, 'sso-sub-1');
 });
 
-test('授权地址：Code + PKCE S256，不带 client_secret', async () => {
-  const req = createSsoAuthRequest('http://localhost:5173/oauth/callback');
-  const url = new URL(
-    await buildSsoAuthorizeUrl({
-      state: req.state,
-      nonce: req.nonce,
-      codeChallenge: req.codeChallenge,
-      redirectUri: 'http://localhost:5173/oauth/callback',
-    })
-  );
-  assert.equal(url.searchParams.get('response_type'), 'code');
-  assert.equal(url.searchParams.get('client_id'), CLIENT_ID);
-  assert.equal(url.searchParams.get('redirect_uri'), 'http://localhost:5173/oauth/callback');
-  assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
-  assert.equal(url.searchParams.get('code_challenge'), req.codeChallenge);
-  assert.equal(url.searchParams.get('state'), req.state);
-  assert.equal(url.searchParams.get('nonce'), req.nonce);
-  assert.equal(url.searchParams.get('client_secret'), null);
-  assert.ok(!url.toString().includes('super-secret'));
+test('verifySsoPassword：401 → invalid_credentials；429 → rate_limited', async () => {
+  withVerify(401, JSON.stringify({ error: 'invalid_credentials' }));
+  let result = await verifySsoPassword('jack@example.com', 'wrong');
+  assert.deepEqual(result, { kind: 'invalid_credentials' });
+
+  withVerify(429, JSON.stringify({ error: 'too_many_attempts' }));
+  result = await verifySsoPassword('jack@example.com', 'wrong');
+  assert.deepEqual(result, { kind: 'rate_limited' });
 });
 
-test('id_token：验签 + iss/aud/nonce 全通过才返回身份', async () => {
-  const idToken = await signIdToken({ sub: 'sso-sub-1', nonce: 'n-1', sso_sub: 'sso-sub-1' });
-  const payload = await verifySsoIdToken(idToken, 'n-1');
-  assert.equal(payload.sub, 'sso-sub-1');
-  assert.equal(payload.sso_sub, 'sso-sub-1');
-});
+test('verifySsoPassword：网络不通 / 返回缺 sub → unavailable', async () => {
+  const { ssoConfig } = await import('../config/sso.js');
+  const realUrl = ssoConfig.passwordVerifyUrl;
+  // config 在 import 时已固化：测试里直接改端点字段验证网络失败行为
+  (ssoConfig as { passwordVerifyUrl: string }).passwordVerifyUrl =
+    'http://127.0.0.1:9/api/oauth/password/verify';
+  const down = await verifySsoPassword('jack@example.com', 'pw-123456');
+  assert.equal((down as { kind: string }).kind, 'unavailable');
 
-test('id_token：nonce / aud / iss / exp 任一不符都拒绝', async () => {
-  const valid = await signIdToken({ sub: 'sso-sub-1', nonce: 'n-1' });
-  await assert.rejects(() => verifySsoIdToken(valid, 'n-2'), /nonce/);
-  await assert.rejects(() => verifySsoIdToken(valid, ''), /nonce/);
-
-  const wrongAud = await signIdToken({ sub: 'sso-sub-1', nonce: 'n-1' }, { audience: 'other-app' });
-  await assert.rejects(() => verifySsoIdToken(wrongAud, 'n-1'));
-
-  const wrongIss = await signIdToken({ sub: 'sso-sub-1', nonce: 'n-1' }, { issuer: 'https://evil.test' });
-  await assert.rejects(() => verifySsoIdToken(wrongIss, 'n-1'));
-
-  const expired = await signIdToken({ sub: 'sso-sub-1', nonce: 'n-1' }, { expiresIn: -10 });
-  await assert.rejects(() => verifySsoIdToken(expired, 'n-1'));
-
-  // 篡改签名
-  const [h, p, s] = valid.split('.');
-  const tampered = `${h}.${p}.${s!.slice(0, -4)}AAAA`;
-  await assert.rejects(() => verifySsoIdToken(tampered, 'n-1'));
+  (ssoConfig as { passwordVerifyUrl: string }).passwordVerifyUrl = realUrl;
+  withVerify(200, JSON.stringify({ ok: true, user: { internal: true } }));
+  const noSub = await verifySsoPassword('jack@example.com', 'pw-123456');
+  assert.equal((noSub as { kind: string }).kind, 'unavailable');
 });
 
 test('本地账号：只按 sse_sub 精确关联历史用户，不按 email 自动合并', () => {
@@ -232,6 +215,21 @@ test('有 sse_sub 就是集市账号：首次登录自动加入 SSE，无需申�
     .prepare('SELECT COUNT(*) AS c FROM org_members WHERE org_id = ? AND user_id = ?')
     .get(DEFAULT_ORG_ID, user.id) as { c: number };
   assert.equal(count.c, 1);
+});
+
+test('internal=true 而无 sse_sub：同样自动加入 SSE', () => {
+  const user = upsertSsoUser({
+    sub: 'sso-internal-only',
+    ssoSub: 'sso-internal-only',
+    internal: true,
+    name: '院内新身份',
+    email: 'internal-only@example.com',
+    roles: [],
+  });
+  const member = db
+    .prepare('SELECT 1 FROM org_members WHERE org_id = ? AND user_id = ?')
+    .get(DEFAULT_ORG_ID, user.id);
+  assert.ok(member, 'internal=true 的院内用户应自动成为 SSE 成员');
 });
 
 test('没有 sse_sub 的 SSO 用户不自动进 SSE，仍需申请审批', () => {

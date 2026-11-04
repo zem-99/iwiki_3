@@ -16,6 +16,7 @@ import {
   formatSessionExpiry,
 } from '@/composables/wiki/useSessions';
 import { useUserAvatar } from '@/composables/useUserAvatar';
+import { useLocalPassword } from '@/composables/auth/useLocalPassword';
 import { api, type CodeWikiItem } from '@/services/api';
 import {
   computeCodeWikiDisplayProgress,
@@ -123,6 +124,17 @@ const {
   markTokenCopied,
 } = useApiTokens();
 
+const {
+  enabled: localPasswordEnabled,
+  loading: localPasswordLoading,
+  saving: localPasswordSaving,
+  error: localPasswordError,
+  saved: localPasswordSaved,
+  password: localPassword,
+  confirm: localPasswordConfirm,
+  save: saveLocalPassword,
+} = useLocalPassword();
+
 /*
  * MCP 接入说明的数据：地址跟随当前环境（getApiBase 已含 origin，见 app-base.ts:41，
  * 返回形如 https://iwiki.ssemarket.cn/iwiki-api 的绝对地址），让用户复制到 AI
@@ -165,6 +177,7 @@ const profileTabs = computed<ProfileTabDef[]>(() => [
   { key: 'codewiki', label: 'CodeWiki' },
   { key: 'tokens', label: 'MCP 接入' },
   { key: 'sessions', label: '登录设备' },
+  { key: 'security', label: '账号安全' },
   { key: 'appearance', label: '外观设置' },
 ]);
 
@@ -713,6 +726,48 @@ onBeforeUnmount(() => {
         </li>
       </ul>
       <p v-else-if="!codeWikiLoading" class="iwiki-empty">还没有 CodeWiki，点击「新建」粘贴 Git 地址开始生成</p>
+    </section>
+    </div>
+
+    <!-- 账号安全 -->
+    <div v-else-if="activeTab === 'security'">
+    <section class="profile-section">
+      <h2 class="iwiki-section-label">账号安全</h2>
+      <div class="profile-security iwiki-surface">
+        <p class="profile-security__desc">
+          日常登录使用 UniSSO 统一身份认证。这里的「故障备用密码」只在 UniSSO 不可用时
+          用于临时登录，平时不参与任何登录流程。
+        </p>
+        <p class="profile-security__status">
+          当前状态：
+          <strong>{{ localPasswordLoading ? '读取中…' : localPasswordEnabled ? '已设置' : '未设置' }}</strong>
+        </p>
+        <form class="profile-security__form" @submit.prevent="saveLocalPassword">
+          <label class="profile-security__field">
+            <span>新密码</span>
+            <input
+              v-model="localPassword"
+              type="password"
+              autocomplete="new-password"
+              placeholder="至少 8 位"
+            />
+          </label>
+          <label class="profile-security__field">
+            <span>确认密码</span>
+            <input
+              v-model="localPasswordConfirm"
+              type="password"
+              autocomplete="new-password"
+              placeholder="再次输入"
+            />
+          </label>
+          <SlButton size="sm" :disabled="localPasswordSaving" @click="saveLocalPassword">
+            {{ localPasswordSaving ? '保存中…' : localPasswordEnabled ? '更新备用密码' : '设置备用密码' }}
+          </SlButton>
+        </form>
+        <p v-if="localPasswordError" class="profile-security__error">{{ localPasswordError }}</p>
+        <p v-else-if="localPasswordSaved" class="profile-security__ok">备用密码已保存</p>
+      </div>
     </section>
     </div>
 
@@ -1545,4 +1600,21 @@ onBeforeUnmount(() => {
   .profile-cw__head { flex-wrap: wrap; }
   .profile-cw__actions { flex-wrap: wrap; }
 }
+/* ---- 账号安全：故障备用密码 ---- */
+.profile-security__desc { margin: 0 0 0.75rem; font-size: 0.875rem; color: var(--iwiki-muted-fg); }
+.profile-security__status { margin: 0 0 1rem; font-size: 0.875rem; }
+.profile-security__form { display: flex; flex-direction: column; gap: 0.75rem; max-width: 24rem; }
+.profile-security__field { display: flex; flex-direction: column; gap: 0.375rem; font-size: 0.875rem; }
+.profile-security__field input {
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 8px;
+  background: var(--iwiki-surface-raised, var(--iwiki-bg));
+  color: var(--iwiki-fg);
+  font-size: 0.9rem;
+}
+.profile-security__field input:focus { outline: 2px solid var(--iwiki-primary); outline-offset: 1px; }
+.profile-security__form .sl-button { align-self: flex-start; }
+.profile-security__error { margin: 0.5rem 0 0; color: var(--iwiki-danger, #d92d20); font-size: 0.875rem; }
+.profile-security__ok { margin: 0.5rem 0 0; color: var(--iwiki-success, #12805c); font-size: 0.875rem; }
 </style>

@@ -356,6 +356,49 @@ async function wikiCollabFetch<T>(path: string, options: RequestInit = {}): Prom
   return { ok: res.ok, status: res.status, body };
 }
 
+export type LoginProfile = {
+  userId: string | number;
+  name: string;
+  email?: string;
+  avatarUrl?: string;
+  intro?: string;
+  identity?: string;
+  identityKind?: string;
+  ssoSub?: string;
+  sseSub?: string;
+  username?: string;
+  studentId?: string;
+  roles?: string[];
+};
+
+export type LoginUser = {
+  id: string;
+  name: string;
+  email?: string;
+  avatarUrl?: string;
+  oauthId?: string;
+  ssoSub?: string;
+  isPlatformAdmin?: boolean;
+  onboardingCompleted?: boolean;
+  onboardingStep?: number;
+  organizationId?: string;
+  organization?: OrganizationSummary | null;
+  organizations?: OrganizationSummary[];
+};
+
+/** OIDC 与本地备用登录共用的登录结果 */
+export type LoginResponse = {
+  token?: string;
+  /** 用户属于多个组织时：先不签发会话，等用户选择组织 */
+  requiresOrgSelection?: boolean;
+  /** 新用户尚未加入任何组织：需先申请并等待审批 */
+  requiresOrganizationJoin?: boolean;
+  pendingToken?: string;
+  organizations?: OrganizationSummary[];
+  user?: LoginUser;
+  profile: LoginProfile;
+};
+
 export const api = {
   listHackathonProjects(manage = false) {
     return request<{ projects: HackathonRecord[]; canManage: boolean }>(`/hackathon/projects${manage ? '?manage=1' : ''}`);
@@ -381,73 +424,28 @@ export const api = {
   updateResource: courseApi.updateCourseResource,
   reportResource: courseApi.reportCourseResource,
   syncCourse: courseApi.retryCourseSync,
-  getOAuthConfig() {
-    return request<{ appName?: string; appIcon?: string; description?: string; provider?: string }>(
-      '/auth/oauth/config'
-    );
+  /** 邮箱+密码登录（后端到 UniSSO 校验，UniSSO 不可用时降级本地备用密码） */
+  login(email: string, password: string) {
+    return request<LoginResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
   },
 
-  getOAuthLoginUrl() {
-    return request<{ authorizeUrl: string; state: string }>('/auth/oauth/login-url');
+  /** 静默 SSO：浏览器自动带父域 sse_sso Cookie，成功返回与密码登录相同结构 */
+  trySso() {
+    return request<LoginResponse>('/auth/sso/try', { method: 'POST' });
   },
 
-  oauthExchangeToken(code: string, state: string) {
-    return request<{
-      sessionId: string;
-      tokenType: string;
-      expiresIn: number;
-      scope: string;
-    }>('/auth/oauth/token', { method: 'POST', body: JSON.stringify({ code, state }) });
+  getLocalPasswordStatus() {
+    return request<{ enabled: boolean }>('/auth/local/password');
   },
 
-  oauthFetchUserInfo(sessionId: string) {
-    return request<{
-      token?: string;
-      /** 用户属于多个组织时：先不签发会话，等用户选择组织 */
-      requiresOrgSelection?: boolean;
-      /** 新用户尚未加入任何组织：需先申请并等待审批 */
-      requiresOrganizationJoin?: boolean;
-      pendingToken?: string;
-      organizations?: OrganizationSummary[];
-      user?: {
-        id: string;
-        name: string;
-        email?: string;
-        avatarUrl?: string;
-        oauthId?: string;
-        isPlatformAdmin?: boolean;
-        organizationId?: string;
-        organization?: OrganizationSummary | null;
-        organizations?: OrganizationSummary[];
-      };
-      profile: {
-        userId: string | number;
-        name: string;
-        email?: string;
-        avatarUrl?: string;
-        intro?: string;
-        identity?: string;
-        identityKind?: string;
-        ssoSub?: string;
-        sseSub?: string;
-        username?: string;
-        studentId?: string;
-        roles?: string[];
-      };
-    }>('/auth/oauth/userinfo', { method: 'POST', body: JSON.stringify({ sessionId }) });
-  },
-
-  oauthCallback(code: string, state: string) {
-    return request<{
-      token: string;
-      user: {
-        id: string;
-        name: string;
-        avatarUrl?: string;
-        oauthId?: string;
-        isPlatformAdmin?: boolean;
-      };
-    }>('/auth/oauth/callback', { method: 'POST', body: JSON.stringify({ code, state }) });
+  setLocalPassword(password: string) {
+    return request<{ ok: boolean; enabled: boolean; updatedAt: string }>('/auth/local/password', {
+      method: 'PUT',
+      body: JSON.stringify({ password }),
+    });
   },
 
   getMe() {

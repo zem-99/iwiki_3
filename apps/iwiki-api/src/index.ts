@@ -246,8 +246,7 @@ const server = app.listen(PORT, () => {
   console.log(
     `UniSSO: ${isSsoConfigured() ? ssoConfig.issuer : '(未配置，请设置 UNISSO_CLIENT_ID / UNISSO_CLIENT_SECRET)'}`
   );
-  console.log(`UniSSO redirect: ${ssoConfig.redirectUri}`);
-  
+
   // 启动维护任务
   runCollabMaintenance();
   setInterval(runCollabMaintenance, 60 * 60 * 1000);

@@ -3,14 +3,12 @@ import { computed, ref } from 'vue';
 import DocumentMoveDialog from '@/components/DocumentMoveDialog.vue';
 import { useRoute } from 'vue-router';
 import { useAppBootstrap } from '@/composables/auth/useAppBootstrap';
-import { isPublicPath, isOAuthCallbackLocation } from '@/composables/auth/oauth-guard';
+import { isPublicPath } from '@/composables/auth/oauth-guard';
 
 const route = useRoute();
 const { wiki } = useAppBootstrap();
 
-const showPublicShell = computed(
-  () => isPublicPath(route.path) || isOAuthCallbackLocation()
-);
+const showPublicShell = computed(() => isPublicPath(route.path));
 
 const retrying = ref(false);
 async function onRetryBootstrap() {

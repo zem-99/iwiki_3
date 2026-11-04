@@ -1,5 +1,10 @@
 import { getUserById } from './permission.js';
-import { oauthConfig } from '../config/oauth.js';
+import { loadEnvFile } from '../config/load-env.js';
+
+loadEnvFile();
+
+/** 集市站点根地址：历史头像存的是 `/api/...` 相对路径，用它补成绝对地址 */
+const MARKET_BASE_URL = (process.env.MARKET_BASE_URL ?? 'https://ssemarket.cn').replace(/\/+$/, '');
 
 export function normalizeAvatarUrl(raw?: string | null): string | undefined {
   const trimmed = raw?.trim();
@@ -7,8 +12,7 @@ export function normalizeAvatarUrl(raw?: string | null): string | undefined {
   if (trimmed.startsWith('//')) return `https:${trimmed}`;
   if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
   if (trimmed.startsWith('/')) {
-    const base = oauthConfig.apiBaseUrl.replace(/\/$/, '');
-    return `${base}${trimmed}`;
+    return `${MARKET_BASE_URL}${trimmed}`;
   }
   return trimmed;
 }
