@@ -6,6 +6,7 @@ import { usePartySession } from './store';
 import PartyIcon from './PartyIcon.vue';
 import ModuleReturnBar from '@/components/ModuleReturnBar.vue';
 import type { PartyTestRolesState } from './types';
+import AiChatPanel from '@/components/AiChatPanel.vue';
 import '@/styles/course-topic.css';
 import '@/styles/topic-navigation.css';
 import './party.css';
@@ -163,5 +164,6 @@ onMounted(() => {
         </RouterView>
       </main>
     </div>
+    <AiChatPanel placement="float" />
   </div>
 </template>

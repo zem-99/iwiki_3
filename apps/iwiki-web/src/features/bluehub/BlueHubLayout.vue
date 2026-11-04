@@ -5,6 +5,7 @@ import { currentSemester, heritageApi } from './api';
 import { useHeritageSession } from './store';
 import BlueHubIcon from './BlueHubIcon.vue';
 import ModuleReturnBar from '@/components/ModuleReturnBar.vue';
+import AiChatPanel from '@/components/AiChatPanel.vue';
 import '@/styles/course-topic.css';
 import '@/styles/topic-navigation.css';
 import './bluehub.css';
@@ -225,6 +226,7 @@ onBeforeUnmount(() => {
         </RouterView>
       </main>
     </div>
+    <AiChatPanel placement="float" />
   </div>
 </template>
 

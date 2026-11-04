@@ -2,6 +2,7 @@ import { apiUrl } from '@/config/api-base';
 import { ApiError } from './api';
 import { getToken } from './auth-token';
 import { consumeAgentStream } from './agent-stream-transport';
+import type { AgentId } from './agent-definitions';
 
 /** 与后端 services/agent/loop.ts 的 AgentSseEvent 对应 */
 
@@ -84,7 +85,7 @@ export interface AgentStep {
 }
 
 export type AgentStreamEvent = (
-  | { type: 'meta'; model: string; agent: true; maxTurns: number }
+  | { type: 'meta'; model: string; agent: true; agentId: AgentId; maxTurns: number }
   | { type: 'ping'; ts: number }
   | { type: 'thinking'; content: string }
   | { type: 'interlude'; content: string }
@@ -133,6 +134,7 @@ export interface AgentRunOptions {
   webSearchFirst?: boolean;
   question: string;
   model?: string;
+  agentId?: AgentId;
   pageId?: string;
   spaceId?: string;
   /** 会话里挂载的知识库文档（自选文档模式）：告诉 Agent 它们存在，可按需读取 */
@@ -216,7 +218,7 @@ export interface AgentToolRetryResult {
 export async function retryAgentTool(
   name: string,
   args: Record<string, unknown> | undefined,
-  ctx: { pageId?: string; spaceId?: string } = {}
+  ctx: { pageId?: string; spaceId?: string; agentId?: AgentId } = {}
 ): Promise<AgentToolRetryResult> {
   return apiRequest<AgentToolRetryResult>('/ai/agent/tool', {
     method: 'POST',

@@ -179,6 +179,8 @@ export type StreamChunkHandlers = {
   onThinking: (text: string) => void;
   /** 流式返回 tool_calls 时在流结束后回调一次（Agent 工具循环用） */
   onToolCalls?: (toolCalls: ChatToolCall[], finishReason: string | null) => void;
+  /** 每个工具调用分片累积后的即时状态，供界面提前展示调用过程。 */
+  onToolCall?: (toolCall: ChatToolCall) => void;
 };
 
 export type ChatCompletionResult = {
@@ -460,6 +462,9 @@ export async function streamChatCompletion(
       emittedText += text;
       handlers.onContent(text);
     },
+    onToolCall: (call) => {
+      handlers.onToolCall?.(call);
+    },
     onToolCalls: (calls, finishReason) => {
       sawToolCalls = true;
       handlers.onToolCalls?.(calls, finishReason);
@@ -737,6 +742,13 @@ async function attemptStreamOnce(
           if (tc.function?.name) acc.name = tc.function.name;
           if (tc.function?.arguments) acc.arguments += tc.function.arguments;
           toolAcc.set(idx, acc);
+          if (acc.name) {
+            handlers.onToolCall?.({
+              id: acc.id || `call_${acc.name}`,
+              type: 'function',
+              function: { name: acc.name, arguments: acc.arguments || '{}' },
+            });
+          }
         }
       } catch (e) {
         if (e instanceof Error && e.message && !e.message.includes('JSON')) throw e;

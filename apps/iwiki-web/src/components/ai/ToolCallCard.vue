@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { agentProgressLabel } from '@/services/agent-message';
 import type { AgentStep } from '@/services/ai-agent-client';
+import { DEFAULT_AGENTS } from '@/services/agent-definitions';
 
 const props = defineProps<{ step: AgentStep }>();
 
@@ -34,8 +35,9 @@ const TOOL_ICONS: Record<string, string[]> = {
   recall_user: ['M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z'],
   ask_clarify: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M9.5 9a2.5 2.5 0 0 1 4.9.8c0 1.7-2.4 2.2-2.4 3.7', 'M12 17h.01'],
   list_doc_tree_alt: [],
+  delegate_agent: ['M12 3v4', 'M12 17v4', 'M3 12h4', 'M17 12h4', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8'],
 };
-const toolIcon = computed(() => TOOL_ICONS[props.step.name] ?? ['M4 5h16v14H4z']);
+const toolIcon = computed(() => TOOL_ICONS[props.step.name] ?? TOOL_ICONS.search_kb);
 
 const TOOL_LABELS: Record<string, string> = {
   list_spaces: '浏览空间',
@@ -51,11 +53,26 @@ const TOOL_LABELS: Record<string, string> = {
   write_note: '创建笔记',
   append_to_doc: '追加内容',
   ask_clarify: '向你确认',
+  search_course_resources: '检索课程资料',
+  get_my_party_progress: '查询培养进度',
+  get_party_records: '查询活动审核',
+  get_party_cohort_stats: '统计培养情况',
+  search_competition_and_teams: '检索竞赛与组队',
+  get_my_team_applications: '查询组队报名',
+  search_activity_notifications: '检索活动通知',
+  search_research_projects: '检索科研与项目',
+  search_student_work: '检索学生工作资料',
+  search_domain_kb: '检索领域文档',
 };
 
 /** 过渡旁白（模型在工具间隙的说明文字），渲染为轻量文本行 */
 const isNarration = computed(() => props.step.name === '_narration');
-const label = computed(() => TOOL_LABELS[props.step.name] ?? props.step.name);
+const delegatedLabel = computed(() => {
+  if (props.step.name !== 'delegate_agent') return '';
+  const id = String(props.step.args?.agent ?? '');
+  return DEFAULT_AGENTS.find((agent) => agent.id === id)?.label ?? '领域 Agent';
+});
+const label = computed(() => delegatedLabel.value || TOOL_LABELS[props.step.name] || props.step.name);
 
 /** 结果详情默认收起：卡片只留一行「动作：参数」，点开才看结果（失败时自动展开） */
 const defaultExpanded = computed(() => props.step.status === 'error');
@@ -114,6 +131,7 @@ const runningHint = computed(() => {
   if (props.step.name === 'write_note') return '正在保存…';
   if (props.step.name === 'fetch_url') return '正在抓取网页…';
   if (props.step.name === 'search_web') return '正在联网搜索…';
+  if (props.step.name === 'delegate_agent') return '正在检索…';
   return '';
 });
 </script>
@@ -145,6 +163,24 @@ const runningHint = computed(() => {
         <!-- 历史记录里反问曾被写成失败：旧数据也别再挂「失败」标签 -->
         <span v-if="step.status === 'error' && step.name !== 'ask_clarify'" class="tcc__fail">失败</span>
         <span v-else-if="isDegraded" class="tcc__degraded-label">已降级</span>
+        <svg
+          v-else-if="step.status === 'ok' && step.name === 'delegate_agent'"
+          class="tcc__returned"
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          role="img"
+          aria-label="已返回"
+        >
+          <title>已返回</title>
+          <circle cx="12" cy="12" r="9" />
+          <path d="m8 12 2.5 2.5L16 9" />
+        </svg>
         <span v-if="runningHint" class="tcc__hint">· {{ runningHint }}</span>
       </span>
       <span v-if="step.status === 'running'" class="tcc__spinner" aria-hidden="true" />
@@ -276,6 +312,12 @@ const runningHint = computed(() => {
 }
 .tcc--degraded {
   color: var(--iwiki-text-secondary, #64748b);
+}
+.tcc__returned {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: #24936e;
 }
 .tcc__degraded-label {
   flex: none;
