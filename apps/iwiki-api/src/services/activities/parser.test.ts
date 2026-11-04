@@ -21,3 +21,14 @@ test('activity parser rejects invalid responses and preserves non-activity class
   assert.throws(() => parseActivityJson('no json'), /JSON/);
   assert.throws(() => parseActivityJson('{"isActivity":true}'), /标题/);
 });
+
+test('activity parser splits independent notices and accepts legacy single-object responses', async () => {
+  const { parseActivitiesJson } = await import('./parser.js');
+  const items = parseActivitiesJson('{"activities":[{"title":"讲座","startsAt":"2026-11-08T10:00:00+08:00","endsAt":null},{"title":"竞赛报名","startsAt":"2026-11-01T00:00:00+08:00","endsAt":"2026-11-20T00:00:00+08:00"}]}');
+  assert.equal(items.length, 2);
+  assert.equal(items[0].title, '讲座');
+  assert.equal(items[0].endsAt, null);
+  assert.equal(items[1].title, '竞赛报名');
+  assert.equal(parseActivitiesJson('{"isActivity":false}')[0].isActivity, false);
+  assert.deepEqual(parseActivitiesJson('{"activities":[]}'), []);
+});

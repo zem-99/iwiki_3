@@ -9,7 +9,7 @@ const formatDate = (value: string | null) => value ? new Intl.DateTimeFormat('zh
 <template>
   <article class="activity-card" :class="`activity-card--${activity.state}`">
     <RouterLink :to="`/flows/activities/${activity.id}`" class="activity-card__main">
-      <div class="activity-card__heat" :class="`heat-${activity.heat}`" :title="activity.comments ? `${activity.comments} 条讨论` : undefined">{{ activity.heat ? '🔥' : '' }}</div>
+      <div v-if="activity.heat" class="activity-card__heat" :class="`heat-${activity.heat}`" :title="`${activity.comments} 条讨论`">🔥</div>
       <div class="activity-card__body">
         <div class="activity-card__top">
           <div>
@@ -18,7 +18,7 @@ const formatDate = (value: string | null) => value ? new Intl.DateTimeFormat('zh
           </div>
           <div class="activity-card__status">
             <strong>{{ activity.timeLabel }}</strong>
-            <span>{{ activity.state === 'upcoming' ? formatDate(activity.startsAt) : formatDate(activity.endsAt) }}</span>
+            <span>{{ formatDate(activity.state === 'upcoming' ? activity.startsAt : activity.endsAt ?? activity.startsAt) }}</span>
           </div>
         </div>
         <div class="activity-card__bottom">
