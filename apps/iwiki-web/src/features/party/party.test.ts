@@ -318,6 +318,20 @@ test('review center tabs follow role and pending records carry decision actions'
   const admin = await mountParty('/party/review', adminSession);
   try {
     assert.match(admin.html(), /党务管理/);
+    // 党务管理：活动文档空间按名称下拉选择、显示当前空间名，而不是让管理员认裸 ID（2026-11 验收反馈）。
+    partyApi.activitySpace = async () => ({ spaceId: 'space-9', spaceName: '党务活动' });
+    partyApi.activitySpaceOptions = async () => ({ spaces: [{ id: 'space-1', name: '产品文档' }, { id: 'space-9', name: '党务活动' }] });
+    const adminTab = Array.from(admin.host.querySelectorAll('.pa-tabs button')).find(item => item.textContent?.includes('党务管理'));
+    assert.ok(adminTab, 'admin tab must exist');
+    dispatchClick(adminTab);
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await nextTick();
+    const adminHtml = admin.html();
+    assert.match(adminHtml, /活动文档空间/);
+    assert.match(adminHtml, /<strong>党务活动<\/strong>/);
+    assert.match(adminHtml, /<option value="space-9">党务活动<\/option>/);
+    assert.match(adminHtml, /<option value="space-1">产品文档<\/option>/);
   } finally { admin.stop(); }
 });
 

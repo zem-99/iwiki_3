@@ -204,7 +204,9 @@ export const partyApi = {
   searchAccounts: (q: string) => request<Array<{ id: string; name: string }>>(`/admin/users${query({ q })}`),
   grantTeacher: (userId: string, enabled: boolean) =>
     request<{ userId: string; enabled: boolean }>('/admin/teachers', { method: 'POST', body: JSON.stringify({ userId, enabled }) }),
-  activitySpace: () => request<{ spaceId: string | null }>('/admin/activity-space'),
+  activitySpace: () => request<{ spaceId: string | null; spaceName: string | null }>('/admin/activity-space'),
+  activitySpaceOptions: () =>
+    request<{ spaces: Array<{ id: string; name: string }> }>('/admin/activity-space-options'),
   setActivitySpace: (spaceId: string | null) =>
     request<{ ok: boolean }>('/admin/activity-space', { method: 'POST', body: JSON.stringify({ spaceId }) }),
 };

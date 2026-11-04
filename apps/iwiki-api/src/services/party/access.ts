@@ -34,6 +34,10 @@ export class PartyAccess {
       .get(userId) as any;
   }
   teacher(userId: string) {
+    // 身份切换生效期间按真实角色行计算：旁路停用让切换对学生/团支书身份真正生效；
+    // 恢复真实身份（clear）或显式切到老师身份后，平台管理员旁路照常。
+    if (this.testSwitchActive(userId))
+      return !!this.db.prepare("SELECT 1 FROM party_teachers WHERE userId=?").get(userId);
     return (
       !!this.db.prepare("SELECT 1 FROM party_teachers WHERE userId=?").get(userId) ||
       this.isAdmin(userId)
@@ -47,6 +51,15 @@ export class PartyAccess {
     return !!this.db
       .prepare("SELECT 1 FROM party_test_accounts WHERE userId=?")
       .get(userId);
+  }
+  /** 测试账号正切换在非老师身份期间：管理员旁路一并停用（否则平台管理员切到学生/团支书仍是老师，2026-11 验收反馈）。 */
+  private testSwitchActive(userId: string) {
+    if (!this.isTestAccount(userId)) return false;
+    const row = this.db
+      .prepare("SELECT target FROM party_test_role_state WHERE userId=?")
+      .get(userId) as any;
+    const target = (row?.target as string) ?? "clear";
+    return target !== "clear" && target !== "teacher";
   }
   requireAdmin(userId: string) {
     if (!this.isAdmin(userId)) fail(403, "需要平台管理员权限");

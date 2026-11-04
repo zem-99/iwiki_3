@@ -181,6 +181,9 @@ const adminState = reactive({
   searchError: '',
   busyId: '',
   spaceId: '' as string,
+  spaceName: '' as string,
+  spaceOptions: [] as Array<{ id: string; name: string }>,
+  spaceOptionsLoading: false,
   spaceSaved: '',
   spaceBusy: false,
   spaceError: '',
@@ -207,18 +210,34 @@ async function toggleTeacher(userId: string, enabled: boolean) {
     adminState.busyId = '';
   }
 }
+const spaceLabel = (spaceId: string) =>
+  adminState.spaceOptions.find(space => space.id === spaceId)?.name || spaceId;
 async function loadSpace() {
+  adminState.spaceOptionsLoading = true;
+  adminState.spaceError = '';
   try {
-    const { spaceId } = await partyApi.activitySpace();
-    adminState.spaceId = spaceId ?? '';
-  } catch { /* 管理员未配置时保持空 */ }
+    const [current, options] = await Promise.all([
+      partyApi.activitySpace(),
+      partyApi.activitySpaceOptions(),
+    ]);
+    adminState.spaceId = current.spaceId ?? '';
+    adminState.spaceName = current.spaceName ?? '';
+    adminState.spaceOptions = options.spaces;
+  } catch (cause) {
+    adminState.spaceError = cause instanceof Error ? cause.message : '空间列表载入失败，请重试。';
+  } finally {
+    adminState.spaceOptionsLoading = false;
+  }
 }
 async function saveSpace() {
   adminState.spaceBusy = true;
   adminState.spaceError = '';
   try {
     await partyApi.setActivitySpace(adminState.spaceId.trim() || null);
-    adminState.spaceSaved = adminState.spaceId.trim() ? '活动文档空间已配置。' : '已清空活动文档空间。';
+    adminState.spaceSaved = adminState.spaceId.trim()
+      ? `活动文档空间已配置为「${spaceLabel(adminState.spaceId.trim())}」。`
+      : '已清空活动文档空间。';
+    adminState.spaceName = adminState.spaceId.trim() ? spaceLabel(adminState.spaceId.trim()) : '';
   } catch (cause) {
     adminState.spaceError = cause instanceof Error ? cause.message : '保存失败，请重试。';
   } finally {
@@ -333,10 +352,15 @@ watch(activeTab, value => {
         </section>
         <section class="pa-card" aria-label="活动文档空间">
           <h2>活动文档空间</h2>
-          <p class="stages-lead">团支书创建活动时，对应文档将建在该知识空间（ restricted 可见性，仅班级成员与老师可见）。</p>
-          <label class="pa-field">空间 ID
-            <input v-model="adminState.spaceId" class="pa-input" placeholder="在知识空间地址 /space/<id> 中可见">
+          <p class="stages-lead">团支书创建班级活动时，活动文档会建在这个知识空间里（仅班级成员与老师可见）。从下方选择空间即可，无需手填 ID。</p>
+          <p class="space-current">当前空间：<strong v-if="adminState.spaceId">{{ adminState.spaceName || adminState.spaceId }}</strong><span v-else>未配置（创建活动文档会提示先配置）</span></p>
+          <label class="pa-field">选择空间
+            <select v-model="adminState.spaceId" class="pa-input" :disabled="adminState.spaceOptionsLoading">
+              <option value="">未配置</option>
+              <option v-for="space in adminState.spaceOptions" :key="space.id" :value="space.id">{{ space.name }}</option>
+            </select>
           </label>
+          <p v-if="adminState.spaceOptionsLoading" class="pa-empty" role="status">正在载入空间列表…</p>
           <p v-if="adminState.spaceSaved" class="pa-toast" role="status">{{ adminState.spaceSaved }}</p>
           <p v-if="adminState.spaceError" class="pa-error" role="alert">{{ adminState.spaceError }}</p>
           <button class="pa-button is-primary" :disabled="adminState.spaceBusy" @click="saveSpace">{{ adminState.spaceBusy ? '保存中…' : '保存配置' }}</button>
@@ -386,6 +410,8 @@ watch(activeTab, value => {
 .admin-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
 .admin-grid h2{font-size:16px;font-weight:600;margin-bottom:6px}
 .admin-search{display:flex;gap:10px;margin:12px 0}
+.space-current{font-size:13px;margin:10px 0 0}
+.space-current strong{font-weight:600}
 .admin-users{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .admin-users li{display:flex;gap:10px;align-items:center;border:1px solid var(--pa-line);border-radius:8px;padding:9px 12px;font-size:13px}
 .admin-users li span{font-weight:600}
