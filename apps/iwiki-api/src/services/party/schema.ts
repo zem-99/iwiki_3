@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 
 /**
@@ -47,6 +48,9 @@ export function initPartySchema(db: Database.Database) {
       memberType TEXT NOT NULL CHECK(memberType IN ('secretary','member')),
       politicalStatus TEXT NOT NULL CHECK(politicalStatus IN ('共青团员','入党积极分子','发展对象','预备党员')),
       note TEXT NOT NULL DEFAULT '',
+      realName TEXT NOT NULL DEFAULT '',
+      studentNo TEXT NOT NULL DEFAULT '',
+      birthDate TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
       decidedBy TEXT REFERENCES users(id),
       decidedAt TEXT,
@@ -160,6 +164,34 @@ export function initPartySchema(db: Database.Database) {
       target TEXT NOT NULL
     );
   `);
+  // 2026-11 测试反馈：申请表补姓名/学号/出生日期列（老库幂等补齐，新库已在建表语句里）。
+  const applicationColumns = new Set(
+    (db.prepare("PRAGMA table_info(party_applications)").all() as any[]).map(
+      (column) => column.name as string,
+    ),
+  );
+  for (const column of ["realName", "studentNo", "birthDate"]) {
+    if (!applicationColumns.has(column))
+      db.exec(
+        `ALTER TABLE party_applications ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`,
+      );
+  }
+  // 行政班自动补齐（2026-11 测试反馈）：无需老师逐个手建；每年 8 月（与 gradeGraduated 学年
+  // 口径一致）往后自动新增一个年级 × 4 个班，首次启动补齐 2023 级至今。已建的班级不动。
+  db.transaction(() => {
+    const ts = new Date().toISOString();
+    const nowDate = new Date();
+    const latestGrade =
+      nowDate.getMonth() >= 7 ? nowDate.getFullYear() : nowDate.getFullYear() - 1;
+    const insert = db.prepare(
+      "INSERT OR IGNORE INTO party_classes(id,grade,name,sortOrder,createdAt,updatedAt) VALUES (?,?,?,?,?,?)",
+    );
+    for (let grade = 2023; grade <= latestGrade; grade++) {
+      ["一班", "二班", "三班", "四班"].forEach((name, sortOrder) =>
+        insert.run(randomUUID(), `${grade}级`, name, sortOrder, ts, ts),
+      );
+    }
+  })();
   db.transaction(() => {
     if (db.prepare("SELECT 1 FROM party_meta WHERE key='seed-v1'").get()) return;
     // 阶段要求按 PRD 初始值：积极分子阶段 10 理论/实践学时 + 10 志愿时长，培养考察满 1 年。

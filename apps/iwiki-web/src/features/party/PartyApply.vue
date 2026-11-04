@@ -16,6 +16,9 @@ const form = reactive({
   classId: '',
   memberType: 'member' as 'secretary' | 'member',
   politicalStatus: '共青团员',
+  realName: '',
+  studentNo: '',
+  birthDate: '',
   note: '',
   busy: false,
   error: '',
@@ -54,15 +57,33 @@ async function submit() {
     form.error = '请选择要加入的班级。';
     return;
   }
+  if (!form.realName.trim()) {
+    form.error = '请填写姓名。';
+    return;
+  }
+  if (!form.studentNo.trim()) {
+    form.error = '请填写学号。';
+    return;
+  }
+  if (!form.birthDate) {
+    form.error = '请选择出生日期。';
+    return;
+  }
   form.busy = true;
   try {
     await partyApi.apply({
       classId: form.classId,
       memberType: form.memberType,
       politicalStatus: form.politicalStatus,
+      realName: form.realName.trim(),
+      studentNo: form.studentNo.trim(),
+      birthDate: form.birthDate,
       note: form.note.trim(),
     });
     form.success = '申请已提交，指导老师审批通过后即可加入。';
+    form.realName = '';
+    form.studentNo = '';
+    form.birthDate = '';
     form.note = '';
     await load();
     await session.loadSession();
@@ -116,6 +137,18 @@ const classLabel = (classId: string) => {
               <option value="member">普通成员</option>
               <option value="secretary">团支书</option>
             </select>
+          </label>
+          <label class="pa-field">
+            姓名
+            <input v-model="form.realName" class="pa-input" maxlength="40" placeholder="与学籍一致的姓名"></input>
+          </label>
+          <label class="pa-field">
+            学号
+            <input v-model="form.studentNo" class="pa-input" maxlength="20" placeholder="如 20230101"></input>
+          </label>
+          <label class="pa-field">
+            出生日期
+            <input v-model="form.birthDate" type="date" class="pa-input"></input>
           </label>
           <label class="pa-field">
             当前政治面貌

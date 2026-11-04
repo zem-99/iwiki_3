@@ -113,7 +113,7 @@ export const partyApi = {
   }) => request<MembershipRow>(`/members/${id(userId)}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   // ---- 申请 ----
-  apply: (body: { classId: string; memberType: string; politicalStatus: string; note?: string }) =>
+  apply: (body: { classId: string; memberType: string; politicalStatus: string; realName: string; studentNo: string; birthDate: string; note?: string }) =>
     request<PartyApplication>('/applications', { method: 'POST', body: JSON.stringify(body) }),
   myApplications: () => request<PartyApplication[]>('/applications/mine'),
   applications: () => request<PartyApplication[]>('/applications'),

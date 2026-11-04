@@ -128,20 +128,26 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
   let classA: string;
   let classB: string;
   await t.test("classes managed by teachers", async () => {
-    const a = await json("/classes", "teacher1", "POST", { grade: "2023级", name: "一班" });
+    // 启动即自动补齐行政班：2023 级起每年 4 个班（2026-11 测试反馈），老师手动建班在其上叠加。
+    const seeded = await json("/classes", "outsider");
+    assert.ok(seeded.length >= 16, "应自动补齐 2023-2026 级各 4 个班");
+    assert.ok(seeded.some((c: any) => c.grade === "2023级" && c.name === "一班"));
+    assert.ok(seeded.every((c: any) => ["一班", "二班", "三班", "四班"].includes(c.name)));
+    // 班级名避开自动补齐的默认名（一班~四班），避免撞唯一约束。
+    const a = await json("/classes", "teacher1", "POST", { grade: "2023级", name: "软件一班" });
     classA = a.id;
-    const b = await json("/classes", "teacher1", "POST", { grade: "2025级", name: "一班" });
+    const b = await json("/classes", "teacher1", "POST", { grade: "2025级", name: "软件一班" });
     classB = b.id;
-    await json("/classes", "teacher1", "POST", { grade: "2020级", name: "一班" }); // 已毕业年级
+    await json("/classes", "teacher1", "POST", { grade: "2020级", name: "软件一班" }); // 已毕业年级
     const list = await json("/classes", "outsider");
-    assert.equal(list.length, 3);
+    assert.equal(list.length, seeded.length + 3);
     const byGrade = new Map(list.map((c: any) => [c.grade, c.graduated]));
     assert.equal(byGrade.get("2023级"), false); // 2023+4=2027 > 2026 学年，尚未毕业
     assert.equal(byGrade.get("2020级"), true); // 2020+4=2024 ≤ 2026，历史班级
-    assert.equal((await call("/classes", "teacher1", "POST", { grade: "2023级", name: "一班" })).status, 409);
+    assert.equal((await call("/classes", "teacher1", "POST", { grade: "2023级", name: "软件一班" })).status, 409);
     const renamed = await json(`/classes/${classB}`, "teacher2", "PUT", {
       grade: "2025级",
-      name: "二班",
+      name: "软件二班",
       expectedVersion: 1,
     });
     assert.equal(renamed.version, 2);
@@ -152,31 +158,37 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
   });
 
   await t.test("membership applications decided by teachers", async () => {
-    // 普通成员申请
-    const app1 = await json("/applications", "member1", "POST", {
-      classId: classA,
-      memberType: "member",
-      politicalStatus: "共青团员",
-    });
+    const applyBase = { classId: classA, memberType: "member", politicalStatus: "共青团员", realName: "陈一", studentNo: "20230101", birthDate: "2004-06-01" };
+    // 普通成员申请；备注为选填——空串也必须能提交（2026-11 测试反馈 #2）。
+    const app1 = await json("/applications", "member1", "POST", { ...applyBase, note: "" });
     assert.equal(app1.status, "pending");
+    assert.equal(app1.realName, "陈一");
+    assert.equal(app1.studentNo, "20230101");
     assert.equal(
-      (await call("/applications", "member1", "POST", {
-        classId: classA,
-        memberType: "member",
-        politicalStatus: "共青团员",
-      })).status,
+      (await call("/applications", "member1", "POST", applyBase)).status,
       409,
+    );
+    // 出生日期必须是合法的年月日
+    assert.equal(
+      (await call("/applications", "member1", "POST", { ...applyBase, birthDate: "2004-13-40" })).status,
+      400,
     );
     // 团支书申请
     await json("/applications", "secretary", "POST", {
       classId: classA,
       memberType: "secretary",
       politicalStatus: "共青团员",
+      realName: "李支书",
+      studentNo: "20230102",
+      birthDate: "2003-01-15",
     });
     await json("/applications", "member2", "POST", {
       classId: classB,
       memberType: "member",
       politicalStatus: "入党积极分子",
+      realName: "王二",
+      studentNo: "20250201",
+      birthDate: "2005-09-09",
     });
     const queue = await json("/applications", "teacher1");
     assert.equal(queue.length, 3);
@@ -215,7 +227,7 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
     assert.equal(classAView.secretary.userId, "secretary");
     // 重复申请/已在任申请被拒
     assert.equal(
-      (await call("/applications", "member1", "POST", { classId: classB, memberType: "member", politicalStatus: "共青团员" })).status,
+      (await call("/applications", "member1", "POST", { classId: classB, memberType: "member", politicalStatus: "共青团员", realName: "陈一", studentNo: "20230101", birthDate: "2004-06-01" })).status,
       409,
     );
     // 审批通过的消息
@@ -559,6 +571,37 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
       (await fetch(`${base}/export/member1/proof-materials.docx`, { headers: { Authorization: `Bearer ${tokens.secretary}` } })).status,
       200,
     );
+  });
+
+  await t.test("test accounts may approve their own applications (2026-11 feedback #6/#7)", async () => {
+    // 复现现场问题：一个账号先以真实身份递交申请，再切到指导老师身份审批——
+    // 身份切换不换 userId，旧逻辑的“不能审批自己的申请”把流程彻底堵死。
+    // 非测试账号的自审限制保持不变（见上方“自己不能审批自己”403 断言）。
+    db.prepare(
+      "INSERT INTO party_test_accounts(userId,note,createdAt) VALUES ('outsider','一人分饰多角',datetime('now'))",
+    ).run();
+    await json("/admin/teachers", "admin", "POST", { userId: "outsider", enabled: true });
+    const app = await json("/applications", "outsider", "POST", {
+      classId: classA,
+      memberType: "member",
+      politicalStatus: "共青团员",
+      realName: "测一人",
+      studentNo: "20239999",
+      birthDate: "2004-02-29",
+    });
+    assert.equal(app.status, "pending");
+    // 自己审批自己：测试账号放行，审批通过后申请人的成员任职落库（学号/出生日期随之带入）。
+    const decided = await json(`/applications/${app.id}/decision`, "outsider", "POST", {
+      decision: "approved",
+      expectedVersion: 1,
+    });
+    assert.equal(decided.status, "approved");
+    const membership = db
+      .prepare("SELECT * FROM party_members WHERE userId='outsider' AND endedAt IS NULL")
+      .get() as any;
+    assert.ok(membership, "approved applicant must become a member");
+    assert.equal(membership.studentNo, "20239999");
+    assert.equal(membership.birthDate, "2004-02-29");
   });
 
   server.close();
