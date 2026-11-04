@@ -78,3 +78,7 @@ node scripts/verify-agent-demo-browser.mjs
 聊天区的静态任务计划替换为 `AgentThinkingCarousel.vue`。每次提问均依次展示课程、科研、成长、组织四个图标与“Agent 思考中…”文案，750ms 切换一次；圆形轨道跟随轮播旋转，图标保持正向。动画只负责展示，不产生调度事件，单 Agent 模式也不额外调用其他 Agent。实际调用名单与原任务说明在轮播下方的折叠详情内，右侧星图与时间线继续反映真实执行。完成和停止后冻结动画；卸载清理轮播定时器；减少动效设置禁用旋转与过渡。
 
 专项浏览器检查：`node scripts/verify-agent-thinking-carousel.mjs`，覆盖真题只调用课程 Agent 但四领域完整轮播、问候无业务调用但仍轮播、单 Agent 模式、停止冻结、窄屏、关闭清空、减少动效与零 API 请求。
+
+## 导航名称（2026-11-04）
+
+左侧体系入口改为“iwiki Multi-agent体系”。四个领域导航使用完整、加粗加深的“课程资料agent / 科研与项目agent / 学生成长经验agent / 学生组织agent”标题，取消独立的小号 Agent 副标题；长标题在窄屏自动换行。此变更仅影响导航展示。

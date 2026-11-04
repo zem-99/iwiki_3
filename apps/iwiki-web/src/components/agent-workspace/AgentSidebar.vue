@@ -8,10 +8,10 @@ defineEmits<{ select: [id: AgentId]; super: [] }>();
 <template>
   <aside class="aw-sidebar" aria-label="Agent 导航">
     <div class="aw-sidebar-heading">你的智能协作团队<span>01 + 04</span></div>
-    <button v-if="mode === 'multi'" class="aw-super-card" :class="{ selected: !inspected }" @click="$emit('super')"><span class="aw-avatar aw-avatar-super"><AgentIcon name="spark" /></span><span><strong>iWiki 超级助手</strong><small>理解 · 拆解 · 协调</small></span><span class="aw-small-label">主调度</span></button>
+    <button v-if="mode === 'multi'" class="aw-super-card" :class="{ selected: !inspected }" @click="$emit('super')"><span class="aw-avatar aw-avatar-super"><AgentIcon name="spark" /></span><span><strong>iwiki Multi-agent体系</strong><small>理解 · 拆解 · 协调</small></span></button>
     <p class="aw-sidebar-caption">{{ mode === 'multi' ? '领域伙伴 / SPECIALISTS' : '先选择一位专属 Agent' }}</p>
     <button v-for="a in AGENTS" :key="a.id" class="aw-agent-card" :class="{ selected: (mode === 'single' ? selected : inspected) === a.id }" :style="{ '--agent-color': a.color }" :aria-pressed="(mode === 'single' ? selected : inspected) === a.id" @click="$emit('select', a.id)">
-      <span class="aw-agent-card-top"><span class="aw-avatar"><AgentIcon :name="a.icon" /></span><strong>{{ a.short }}<small>Agent</small></strong><span class="aw-card-arrow"><AgentIcon name="chevron" :size="13" /></span></span>
+      <span class="aw-agent-card-top"><span class="aw-avatar"><AgentIcon :name="a.icon" /></span><strong>{{ a.short }}agent</strong><span class="aw-card-arrow"><AgentIcon name="chevron" :size="13" /></span></span>
       <span class="aw-agent-description">{{ a.description }}</span>
       <span class="aw-agent-status" :class="'is-' + tasks[a.id].status"><i />{{ STATUS_LABEL[tasks[a.id].status] }}</span>
     </button>
@@ -19,3 +19,14 @@ defineEmits<{ select: [id: AgentId]; super: [] }>();
     <div class="aw-demo-pill"><span />交互演示 · 模拟数据</div>
   </aside>
 </template>
+
+<style scoped>
+.aw-super-card{gap:8px}
+.aw-super-card>span:nth-child(2){min-width:0;flex:1}
+.aw-super-card strong{font-size:12px;font-weight:700;line-height:1.55;white-space:normal;color:#293d5e}
+.aw-agent-card-top{gap:6px}
+.aw-agent-card-top strong{min-width:0;font-size:12.5px;font-weight:700;line-height:1.55;color:#293d5e;white-space:normal}
+.aw-card-arrow{flex-shrink:0}
+@media(max-width:900px){.aw-super-card strong{font-size:11px}.aw-agent-card-top strong{font-size:11px}}
+@media(max-width:640px){.aw-super-card{min-width:85px}.aw-super-card strong{font-size:9px;max-width:85px}.aw-agent-card{min-width:87px}.aw-agent-card-top strong{font-size:9px;white-space:normal;overflow-wrap:anywhere}.aw-agent-card-top{gap:4px}}
+</style>
