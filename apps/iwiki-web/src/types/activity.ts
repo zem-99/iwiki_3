@@ -64,7 +64,7 @@ export interface ActivityComment {
   parentId: string | null;
   content: string;
   createdAt: string;
-  user: { id: string; name: string };
+  user: { id: string; name: string; avatarUrl?: string };
 }
 
 export type FavoriteItem =

@@ -234,13 +234,13 @@ export function listFavorites(db: Database.Database, organizationId: string, use
 export function listComments(db: Database.Database, organizationId: string, targetType: ActivityTargetType, targetId: string) {
   if (!targetExists(db, organizationId, targetType, targetId)) throw Object.assign(new Error('内容不存在'), { status: 404 });
   return db.prepare(`
-    SELECT c.id,c.parent_id,c.content,c.created_at,u.id AS user_id,u.name AS user_name
+    SELECT c.id,c.parent_id,c.content,c.created_at,u.id AS user_id,u.name AS user_name,u.avatar_url AS user_avatar_url
     FROM activity_comments c JOIN users u ON u.id=c.user_id
     WHERE c.organization_id=? AND c.target_type=? AND c.target_id=?
     ORDER BY c.created_at ASC
   `).all(organizationId, targetType, targetId).map((row) => {
-    const item = row as { id: string; parent_id: string | null; content: string; created_at: string; user_id: string; user_name: string };
-    return { id: item.id, parentId: item.parent_id, content: item.content, createdAt: item.created_at, user: { id: item.user_id, name: item.user_name } };
+    const item = row as { id: string; parent_id: string | null; content: string; created_at: string; user_id: string; user_name: string; user_avatar_url: string | null };
+    return { id: item.id, parentId: item.parent_id, content: item.content, createdAt: item.created_at, user: { id: item.user_id, name: item.user_name, avatarUrl: item.user_avatar_url?.trim() || undefined } };
   });
 }
 
@@ -253,17 +253,29 @@ export function addComment(
   if (!content) throw Object.assign(new Error('评论内容不能为空'), { status: 400 });
   if (content.length > 8000) throw Object.assign(new Error('评论不能超过 8000 字'), { status: 400 });
   let parentId: string | null = null;
+  let parentUserId: string | null = null;
   if (options.parentId) {
-    const parent = db.prepare('SELECT id,parent_id FROM activity_comments WHERE id=? AND organization_id=? AND target_type=? AND target_id=?')
-      .get(options.parentId, options.organizationId, options.targetType, options.targetId) as { id: string; parent_id: string | null } | undefined;
+    const parent = db.prepare('SELECT id,parent_id,user_id FROM activity_comments WHERE id=? AND organization_id=? AND target_type=? AND target_id=?')
+      .get(options.parentId, options.organizationId, options.targetType, options.targetId) as { id: string; parent_id: string | null; user_id: string } | undefined;
     if (!parent) throw Object.assign(new Error('被回复的评论不存在'), { status: 404 });
     if (parent.parent_id) throw Object.assign(new Error('只支持两级评论'), { status: 400 });
     parentId = parent.id;
+    parentUserId = parent.user_id;
   }
   const id = randomUUID();
   const now = new Date().toISOString();
-  db.prepare('INSERT INTO activity_comments(id,organization_id,target_type,target_id,user_id,parent_id,content,created_at) VALUES(?,?,?,?,?,?,?,?)')
-    .run(id, options.organizationId, options.targetType, options.targetId, options.userId, parentId, content, now);
+  db.transaction(() => {
+    db.prepare('INSERT INTO activity_comments(id,organization_id,target_type,target_id,user_id,parent_id,content,created_at) VALUES(?,?,?,?,?,?,?,?)')
+      .run(id, options.organizationId, options.targetType, options.targetId, options.userId, parentId, content, now);
+    if (!parentUserId || parentUserId === options.userId) return;
+    const replier = db.prepare('SELECT name FROM users WHERE id=?').get(options.userId) as { name: string };
+    const target = options.targetType === 'activity'
+      ? db.prepare('SELECT title AS name FROM activities WHERE id=?').get(options.targetId) as { name: string }
+      : db.prepare('SELECT name FROM activity_series WHERE id=?').get(options.targetId) as { name: string };
+    const path = options.targetType === 'activity' ? `/flows/activities/${options.targetId}` : `/flows/series/${options.targetId}`;
+    db.prepare(`INSERT INTO notifications(id,user_id,type,title,content,related_id,related_type,is_read,created_at,metadata)
+      VALUES(?,?,?,?,?,?,?,0,?,?)`).run(randomUUID(), parentUserId, 'activity_comment_reply', `${replier.name} 回复了你的评论`, `${target.name}：${content.slice(0, 200)}`, options.targetId, options.targetType, now, JSON.stringify({ path }));
+  })();
   return listComments(db, options.organizationId, options.targetType, options.targetId).find((item) => item.id === id)!;
 }
 
