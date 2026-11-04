@@ -291,6 +291,18 @@ test('未归属组织时按失败关闭：只有个人空间可见', () => {
   assert.equal(listOrganizationSpaceIds(undefined).has(personalId), true);
 });
 
+test('删号后遗留的个人空间不会让 /bootstrap 修复流程崩掉', async () => {
+  const { repairPersonalSpaces } = await import('./personal-space.js');
+  db.pragma('foreign_keys = OFF');
+  db.prepare(
+    `INSERT INTO spaces (id, team_id, name, description, visibility, updated_at, owner_id, is_personal)
+     VALUES ('space-personal-ghost-user', 'team-default', '幽灵空间', '个人私密文稿', 'private', '2026-01-01', 'ghost-user', 1)`
+  ).run();
+  db.pragma('foreign_keys = ON');
+  assert.doesNotThrow(() => repairPersonalSpaces());
+  assert.ok(db.prepare("SELECT 1 FROM spaces WHERE id='space-personal-ghost-user'").get());
+});
+
 after(() => {
   db.close();
   rmSync(dataDir, { recursive: true, force: true });

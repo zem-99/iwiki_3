@@ -18,7 +18,12 @@ export class OrganizationService {
     members(userId: string) { this.requireAdmin(userId); return (this.db.prepare('SELECT u.id,u.name,u.oauth_id,m.enabled FROM users u LEFT JOIN organization_members m ON m.user_id=u.id ORDER BY u.name,u.id').all() as Row[]).map(r => ({ id: r.id, name: r.name, ...(r.oauth_id ? { oauthId: r.oauth_id } : {}), enabled: Boolean(r.enabled) })); }
     setMember(actor: string, id: string, input: unknown) { this.requireAdmin(actor); const data = object(input, ['enabled']); if (typeof data.enabled !== 'boolean')
         fail(400, 'enabled 必须是布尔值'); const user = this.db.prepare('SELECT id,name FROM users WHERE id=?').get(id) as Row | undefined; if (!user)
-        fail(404, '用户不存在'); this.db.prepare('INSERT INTO organization_members(user_id,enabled,updated_by,updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=excluded.updated_at').run(id, Number(data.enabled), actor, new Date().toISOString()); return { ...user, enabled: data.enabled }; }
+        fail(404, '用户不存在'); return this.db.transaction(() => {
+            const now = new Date().toISOString();
+            this.db.prepare('INSERT INTO organization_members(user_id,enabled,updated_by,updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=excluded.updated_at').run(id, Number(data.enabled), actor, now);
+            this.db.prepare("UPDATE organization_access_requests SET status=?,decided_at=?,decided_by=? WHERE user_id=? AND status='pending'").run(data.enabled ? 'approved' : 'rejected', now, actor, id);
+            return { ...user, enabled: data.enabled };
+        })(); }
     catalog() { return { activityTypes, hosts, methodTypes: this.db.prepare('SELECT id,name FROM organization_method_types ORDER BY position,id').all() }; }
     createMethod(input: unknown) { const data = object(input, ['name']); const name = text(data.name, '方法类型', 100); if (this.db.prepare('SELECT 1 FROM organization_method_types WHERE name=?').get(name))
         fail(409, '方法类型已存在'); const id = randomUUID(); this.db.prepare('INSERT INTO organization_method_types(id,name,position) VALUES (?,?,(SELECT COALESCE(MAX(position),-1)+1 FROM organization_method_types))').run(id, name); return { id, name }; }

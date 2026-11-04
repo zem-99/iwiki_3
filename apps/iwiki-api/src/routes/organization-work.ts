@@ -5,6 +5,7 @@ import { initOrganizationSchema } from '../services/organization-work/schema.js'
 import { OrganizationService } from '../services/organization-work/service.js';
 import { OrganizationFiles, MAX_UPLOAD, type OfficeConverter } from '../services/organization-work/files.js';
 import { OrganizationError, fail } from '../services/organization-work/contracts.js';
+import { OrganizationAccessRequests } from '../services/organization-work/access-requests.js';
 export function createOrganizationWorkRouter(options: {
     db: Database.Database;
     privateRoot: string;
@@ -15,12 +16,16 @@ export function createOrganizationWorkRouter(options: {
 }) {
     initOrganizationSchema(options.db);
     const service = new OrganizationService(options.db, options.isAdmin), files = new OrganizationFiles(service, options.privateRoot, options.forbiddenRoots, options.convertOffice);
+    const requests = new OrganizationAccessRequests(options.db, service);
     const router = express.Router();
     router.use(options.authMiddleware);
     const actor = (req: express.Request) => { if (!req.user?.id)
         fail(401, '未登录'); return req.user.id; };
-    const run = (fn: (req: express.Request, res: express.Response) => unknown): RequestHandler => (req, res, next) => { Promise.resolve().then(() => { if (req.path !== '/access') {
-        if (/^\/members(?:\/|$)/.test(req.path))
+    const run = (fn: (req: express.Request, res: express.Response) => unknown): RequestHandler => (req, res, next) => { Promise.resolve().then(() => {
+        const path = req.path.replace(/\/+$/, '') || '/';
+        const applicantRoute = (path === '/access' && req.method === 'GET') || (path === '/access-request' && ['GET', 'POST'].includes(req.method));
+        if (!applicantRoute) {
+        if (/^\/(?:members|access-requests)(?:\/|$)/.test(path))
             service.requireAdmin(actor(req));
         else
             service.requireAccess(actor(req));
@@ -65,6 +70,14 @@ export function createOrganizationWorkRouter(options: {
         res.send(result.bytes);
     }));
     router.use(express.json({ limit: '2mb' }));
+    router.get('/access-request', run((req, res) => res.json(requests.own(actor(req)))));
+    router.post('/access-request', run((req, res) => {
+        const result = requests.submit(actor(req), req.body);
+        res.status(result.created ? 201 : 200).json(result.request);
+    }));
+    router.get('/access-requests', run((req, res) => res.json(requests.list(actor(req)))));
+    router.post('/access-requests/:id/approve', run((req, res) => res.json(requests.decide(actor(req), req.params.id, 'approve', req.body))));
+    router.post('/access-requests/:id/reject', run((req, res) => res.json(requests.decide(actor(req), req.params.id, 'reject', req.body))));
     router.get('/catalog', run((_req, res) => res.json(service.catalog())));
     router.post('/method-types', run((req, res) => res.status(201).json(service.createMethod(req.body))));
     router.get('/members', run((req, res) => res.json(service.members(actor(req)))));
