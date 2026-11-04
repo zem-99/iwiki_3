@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import OrganizationCertificates from '@/components/organization-work/OrganizationCertificates.vue';
 import AdminOrganizationsSection from '@/components/organization/AdminOrganizationsSection.vue';
+import AnnouncementAdminSection from '@/components/AnnouncementAdminSection.vue';
 import { ref, watch } from 'vue';
 import { useAdminSettings } from '@/composables/admin/useAdminSettings';
 import { useAuditLogs } from '@/composables/admin/useAuditLogs';
@@ -134,6 +135,7 @@ type SectionKey =
   | 'codewiki-quota'
   | 'codewiki-git'
   | 'pages'
+  | 'announcements'
   | 'organization-members';
 
 const activeSection = ref<SectionKey>('users');
@@ -172,6 +174,7 @@ const navGroups: { label: string; items: { key: SectionKey; label: string }[] }[
       { key: 'concurrency', label: 'API 并发' },
       { key: 'audit', label: '操作审计' },
       { key: 'pages', label: '删除文档' },
+      { key: 'announcements', label: '开屏公告' },
     ],
   },
 ];
@@ -220,6 +223,7 @@ watch(activeSection, (section) => {
       </nav>
 
       <div class="admin-content">
+        <AnnouncementAdminSection v-if="activeSection === 'announcements'" class="admin-section iwiki-surface" />
         <section v-if="activeSection === 'organization-members'" class="admin-section iwiki-surface"><OrganizationCertificates /></section>
         <section v-if="activeSection === 'organizations'" class="admin-section iwiki-surface">
           <AdminOrganizationsSection />

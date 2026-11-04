@@ -82,6 +82,7 @@ import { startDingTalkRobot } from './services/dingtalk/robot.js';
 import { createActivityProcessor } from './services/activities/processor.js';
 import { runDueActivityReminders } from './services/activities/service.js';
 import { createActivitiesRouter } from './routes/activities.js';
+import { createAnnouncementsRouter } from './routes/announcements.js';
 
 // 确保 .env 已加载（oauth 也会加载；此处再调一次保证 PORT 等生效）
 loadEnvFile();
@@ -246,6 +247,7 @@ const competition = createCompetitionRouter({ db, authMiddleware, isAdmin: isPla
 app.use('/api/competition', competition.router);
 app.use('/api/forms', createFormsRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'form-uploads'), authMiddleware, optionalAuth, onSubmitted: (event) => competition.applications.recordFromForm(event) }));
 app.use('/api/activities', createActivitiesRouter({ db, authMiddleware, isAdmin: isPlatformAdmin, processor: activityProcessor }));
+app.use('/api/announcements', createAnnouncementsRouter({ db, authMiddleware, isAdmin: isPlatformAdmin }));
 app.use('/api/uploads', uploadsRoutes);
 app.use('/api/course-resources', createCourseResourcesRouter({ membership:courseMembership,activity:courseActivity,query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, uploadHandler: courseAttachments?.uploadHandler ?? ((_req, _res, next) => { void unavailableAttachment().catch(next); }), fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler, ocrStatus: courseAttachments?.platform.ocrStatus?.bind(courseAttachments.platform), ocrAdmin: { backfillStart: () => courseOcr.backfill.start(), backfillPause: () => courseOcr.backfill.pause(), backfillStatus: () => courseOcr.backfill.status() } }));
 app.use('/api/heritage', createHeritageRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'heritage-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
