@@ -42,7 +42,7 @@ export const formApi = {
   templates: () => request<FormTemplate[]>('/templates'),
   list: () => request<FormSummary[]>('/'),
   users: (q = '') => request<{ id: string; name: string }[]>(`/users?q=${id(q)}`),
-  create: (input: { title: string; description?: string; template: string }) => request<FormDetail>('/', { method: 'POST', ...jsonBody(input) }),
+  create: (input: { title: string; description?: string; template: string; businessType?: string; businessId?: string }) => request<FormDetail>('/', { method: 'POST', ...jsonBody(input) }),
   detail: (formId: string) => request<FormDetail>(`/${id(formId)}`),
   update: (formId: string, input: { title: string; description: string; mode: string; questions: FormQuestion[]; settings: FormSettings; approvalNodes: ApprovalNode[]; businessType: string; businessId: string }) => request<FormDetail>(`/${id(formId)}`, { method: 'PUT', ...jsonBody(input) }),
   publish: (formId: string) => request<{ version: number; shareToken: string; status: string }>(`/${id(formId)}/publish`, { method: 'POST' }),

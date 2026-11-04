@@ -173,6 +173,8 @@ export type CompetitionDto = {
   isFeatured: boolean;
   status: 'active' | 'inactive';
   version: number;
+  createdByUserId?: string;
+  canEdit?: boolean;
 };
 export type CatalogCompetition = {
   competitionName: string; organizer: string; classLevel: string; bonusLevel: string;

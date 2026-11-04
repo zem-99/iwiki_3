@@ -88,6 +88,17 @@ export const PARTY_MODULE = {
   } as NavIcon,
 };
 
+/** 竞赛与组队板块：模块级入口（竞赛活动/组队广场/我的）。 */
+export const COMPETITION_MODULE = {
+  key: 'competition' as const,
+  title: '竞赛与组队',
+  description: '赛事信息、活动通知与组队招募',
+  route: '/competition',
+  icon: {
+    paths: ['M8 4h8v5a4 4 0 0 1-8 0Z', 'M8 5H5v2a3 3 0 0 0 3 3M16 5h3v2a3 3 0 0 1-3 3', 'M12 13v4', 'M9 21h6', 'M10 17h4'],
+  } as NavIcon,
+};
+
 interface ModuleSpaceProbe {
   id: string;
   name: string;

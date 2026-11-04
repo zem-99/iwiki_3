@@ -250,8 +250,6 @@
     {id:'meetings',title:'组会橱窗',icon:'message'},
     {id:'groups',title:'科研组',icon:'network'},
     {id:'projects',title:'项目与招聘',icon:'file'},
-    {id:'competitions',title:'竞赛与活动',icon:'star'},
-    {id:'teams',title:'组队信息',icon:'user'},
     {id:'admin-settings',title:'管理设置',icon:'edit'}
   ];
   const isPortal = () => portalSections.some(section=>section.id===current.kind);
@@ -264,8 +262,6 @@
     meetings:'按课题组、导师和星期查找公开组会，查看时间与参与方式。',
     groups:'了解科研组和实验室的研究主题与相关导师。',
     projects:'了解导师项目、参与岗位与招募进展。',
-    competitions:'浏览竞赛目录、时间轴和活动通知，授权发布者可以维护活动。',
-    teams:'普通登录用户可以发布组队信息，维护岗位并在完成后结束帖子。',
     'admin-settings':'维护导师、研究方向、科研组与科研角色。'
   };
   function renderDirectoryResults(query='') {

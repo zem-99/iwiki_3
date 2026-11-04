@@ -61,6 +61,9 @@ async function load() {
   try { [form.value] = await Promise.all([formApi.detail(formId), loadResponses()]); }
   catch (e) { error.value = e instanceof Error ? e.message : '加载失败'; }
   finally { loading.value = false; }
+  // 来自组队报名汇总：?focus=<responseId> 直接打开该答卷详情。
+  const focus = typeof route.query.focus === 'string' ? route.query.focus : '';
+  if (focus) await openDetail(focus);
 }
 async function switchTab(next: typeof tab.value) {
   tab.value = next; error.value = '';

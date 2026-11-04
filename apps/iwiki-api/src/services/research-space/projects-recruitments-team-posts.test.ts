@@ -96,7 +96,15 @@ test('competitions and activities expose authenticated catalog CRUD with frozen 
   const competition = publicCatalog.createCompetition({ name: 'Innovation Challenge', category: 'engineering', officialUrl: 'https://example.org', isFeatured: true }, 'admin-c06');
   assert.equal(competition.status, 'active');
   assert.equal(publicCatalog.listCompetitions({ pagination }, 'student-c06').items[0]?.id, competition.id);
-  assert.throws(() => publicCatalog.createCompetition({ name: 'No permission' }, 'student-c06'), /管理员/);
+  assert.throws(() => publicCatalog.createCompetition({ name: 'No permission' }, 'student-c06'), /发布权限/);
+  // PRD 权限③：指定负责人（content_publisher）可发布竞赛，且只有本人与管理员可编辑/撤销（权限④）。
+  const publishedByOwner = publicCatalog.createCompetition({ name: 'Publisher Challenge' }, 'publisher-c06');
+  assert.equal(publishedByOwner.canEdit, true);
+  assert.equal(publicCatalog.getCompetition(publishedByOwner.id, 'student-c06').canEdit, false);
+  assert.throws(() => publicCatalog.updateCompetition(publishedByOwner.id, { expectedVersion: 1, name: 'hijack' }, 'student-c06'), /管理员/);
+  assert.equal(publicCatalog.updateCompetition(publishedByOwner.id, { expectedVersion: 1, name: 'Published Rename' }, 'publisher-c06').name, 'Published Rename');
+  assert.throws(() => publicCatalog.deleteCompetition(publishedByOwner.id, 'publisher-c06'), /管理员/);
+  assert.equal(publicCatalog.deleteCompetition(publishedByOwner.id, 'admin-c06').ok, true);
   const activity = publicCatalog.createActivity({ title: 'Open Day', activityType: 'activity', sourceName: 'Lab', pageId: 'activity-page-c06', startsAt: '2026-11-01T00:00:00Z' }, 'admin-c06');
   assert.equal(activity.status, 'draft');
   assert.equal(publicCatalog.listActivities({ pagination }, 'student-c06').items.some((item) => item.id === activity.id), false);

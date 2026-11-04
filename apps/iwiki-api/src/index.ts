@@ -33,6 +33,7 @@ import codeWikiRoutes from './routes/code-wiki.js';
 import uploadsRoutes from './routes/uploads.js';
 import { authMiddleware, optionalAuth } from './middleware/auth.js';
 import { createFormsRouter } from './routes/forms.js';
+import { createCompetitionRouter } from './routes/competition.js';
 import { createCourseResourcesRouter } from './routes/course-resources.js';
 import { createHeritageRouter } from './routes/heritage.js';
 import { createPartyRouter } from './routes/party.js';
@@ -192,7 +193,7 @@ const hostJsonParser = express.json({ limit: '2mb' });
 app.use((req, res, next) => {
   // Private module requests keep concurrency/audit protection below, then use their
   // authenticated parser/error boundaries. Ordinary routes retain the host parser.
-  if (/^\/api\/(?:course-resources|organization-work|military-resources|heritage|hackathon|party)(?:\/|$)/i.test(req.path)) next();
+  if (/^\/api\/(?:course-resources|organization-work|military-resources|heritage|hackathon|party|competition)(?:\/|$)/i.test(req.path)) next();
   else hostJsonParser(req, res, next);
 });
 
@@ -239,7 +240,11 @@ app.use('/api/tokens', tokensRoutes);
 
 
 app.use('/api/code-wiki', codeWikiRoutes);
-app.use('/api/forms', createFormsRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'form-uploads'), authMiddleware, optionalAuth }));
+// 竞赛组队板块：组队帖 / 入队申请 / 板块内消息。applications 暴露给 forms 提交钩子，
+// 组队帖绑定的报名问卷每收到一份答卷，就自动登记申请并提醒发起者。
+const competition = createCompetitionRouter({ db, authMiddleware, isAdmin: isPlatformAdmin });
+app.use('/api/competition', competition.router);
+app.use('/api/forms', createFormsRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'form-uploads'), authMiddleware, optionalAuth, onSubmitted: (event) => competition.applications.recordFromForm(event) }));
 app.use('/api/activities', createActivitiesRouter({ db, authMiddleware, isAdmin: isPlatformAdmin, processor: activityProcessor }));
 app.use('/api/uploads', uploadsRoutes);
 app.use('/api/course-resources', createCourseResourcesRouter({ membership:courseMembership,activity:courseActivity,query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, uploadHandler: courseAttachments?.uploadHandler ?? ((_req, _res, next) => { void unavailableAttachment().catch(next); }), fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler, ocrStatus: courseAttachments?.platform.ocrStatus?.bind(courseAttachments.platform), ocrAdmin: { backfillStart: () => courseOcr.backfill.start(), backfillPause: () => courseOcr.backfill.pause(), backfillStatus: () => courseOcr.backfill.status() } }));
