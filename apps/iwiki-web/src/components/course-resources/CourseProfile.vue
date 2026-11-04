@@ -6,6 +6,8 @@ const emit=defineEmits<{upload:[courseIds:string[]];openCourse:[course:Course];o
 const profile=ref<CourseProfile|null>(null),error=ref(''),notice=ref(''),loading=ref(false),busy=ref(false);
 const application=ref<'teacher'|'assistant'|null>(null),testTarget=ref('clear'),testCourseId=ref(''),addingCourse=ref(false),savedId=ref('');
 const draft=reactive({realName:'',courseName:'',teacherName:'',grade:'大一',category:'专必'});
+const courseAliases:Record<string,string>={'程设':'程序设计','高数':'高等数学','线代':'线性代数','数构':'数据结构','大物':'大学物理'};
+const courseSuggestions=computed(()=>{const q=draft.courseName.normalize('NFKC').trim().toLocaleLowerCase();return q?(profile.value?.courses??[]).filter(c=>c.name.toLocaleLowerCase().includes(courseAliases[q]??q)).slice(0,10):[];});
 const reasons=reactive<Record<string,string>>({});
 const reviewError=ref('');
 const teacher=computed(()=>profile.value?.identity.role==='teacher');
@@ -61,11 +63,11 @@ function upload(){emit('upload',uploadCourses.value.map(c=>c.id));}
    </section>
    <form v-if="application" class="profile-panel profile-application" @submit.prevent="apply">
     <div class="profile-section-heading"><h2>申请{{application==='teacher'?'老师':'助教'}}</h2><button type="button" @click="application=null">取消</button></div>
-    <p class="profile-muted">此处填写实名用于身份审核，账号昵称保持不变。</p>
+    <p v-if="profile.identity.testAccount" class="profile-muted">切换测试身份仍是同一账号，申请和评论记录会保留。自己的申请需要另一位老师账号审核；自己的评论不会通知自己。</p><p class="profile-muted">此处填写实名用于身份审核，账号昵称保持不变。</p>
     <div class="profile-form-grid">
      <label>真实姓名<input v-model="draft.realName" name="realName" required maxlength="80" autocomplete="name" placeholder="请输入真实姓名"/></label>
      <template v-if="application==='assistant'">
-      <label>课程全称<input v-model="draft.courseName" required maxlength="200" list="course-application-suggestions" placeholder="请写课程全称，实验和理论可以归为一节课"/><datalist id="course-application-suggestions"><option v-for="c in profile.courses" :key="c.id" :value="c.name">{{c.grade}} · {{c.category??'其他'}}</option></datalist></label>
+      <label>课程全称<input v-model="draft.courseName" required maxlength="200" list="course-application-suggestions" placeholder="请写课程全称，实验和理论可以归为一节课"/><datalist id="course-application-suggestions"><option v-for="c in profile.courses" :key="c.id" :value="c.name">{{c.grade}} · {{c.category??'其他'}}</option></datalist><span v-if="courseSuggestions.length" aria-label="匹配的已有课程"><button v-for="c in courseSuggestions" :key="c.id" type="button" :data-course-suggestion="c.id" @click="draft.courseName=c.name;draft.grade=c.grade;draft.category=c.category??'其他'">{{c.name}} · {{c.grade}}</button></span></label>
       <label>任课老师<input v-model="draft.teacherName" required maxlength="80" placeholder="例如：王老师"/></label>
       <label>课程年级<select v-model="draft.grade"><option v-for="g in ['大一','大二','大三','大四','其他']" :key="g">{{g}}</option></select></label>
       <label>课程类别<select v-model="draft.category"><option v-for="c in ['专必','专选','公必','其他']" :key="c">{{c}}</option></select></label>

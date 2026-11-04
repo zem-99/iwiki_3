@@ -8,6 +8,6 @@ export function scheduleGroups(resources:Resource[],lessons:CourseLesson[],year:
  return [...weeks].sort((a,b)=>(a??99)-(b??99)).map(week=>{
   const lesson=lessons.find(l=>l.year===year&&l.semester===semester&&l.week===week);
   const items=selected.filter(r=>(r.week??null)===week).sort((a,b)=>(a.sequence??999)-(b.sequence??999)||a.title.localeCompare(b.title,'zh'));
-  return {week,introduction:lesson?.introduction??'',lessonDate:lesson?.lessonDate??null,version:lesson?.version??0,resources:items};
+  return {week,introduction:lesson?.introduction??'',lessonDate:lesson?.lessonDate??items.find(r=>r.lessonDate)?.lessonDate??null,version:lesson?.version??0,resources:items};
  });
 }

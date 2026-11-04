@@ -147,3 +147,47 @@ test('assistants manage peer assistant resources in their course but never teach
  const now=new Date('2026-11-02T02:00:00Z');db.prepare('INSERT INTO page_comments(id,page_id,user_id,content,created_at,updated_at) VALUES (?,?,?,?,?,?)').run('fixture-comment',taFile.pageId,'member','课程问题',now.toISOString(),now.toISOString());notifyCourseComment(db,{id:'fixture-comment',pageId:taFile.pageId,userId:'member',parentId:null},now);
  assert.equal((await activity.profile('member','lib')).comments.length,1);assert.ok((await activity.profile('ta','lib')).messages.some(m=>m.pageId===taFile.pageId));assert.ok((await activity.profile('other','lib')).messages.some(m=>m.pageId===taFile.pageId));assert.equal((await activity.profile('member','lib')).messages.filter(m=>m.pageId===taFile.pageId).length,0);
 });
+
+test('a second account can reject an application without granting rights and the applicant receives the outcome',async()=>{
+ const {access,membership}=services();
+ db.prepare('INSERT INTO users(id,name) VALUES (?,?)').run('rejected-applicant','待审核同学');
+ const a=await membership.apply('rejected-applicant','lib',{role:'assistant',realName:'同学',courseName:'数据结构及实验',teacherName:'王老师',grade:'大一',category:'专必'});
+ assert.ok(membership.applications('teacher','lib',true).some(item=>item.id===a.id));
+ const result=await membership.review('teacher',a.id,{status:'rejected',expectedVersion:a.version,reason:'信息需补充'});
+ assert.equal(result.status,'rejected');assert.equal(result.reason,'信息需补充');
+ assert.equal(access.state('rejected-applicant','lib').role,'member');
+ assert.equal(access.state('rejected-applicant','lib').grants.length,0);
+ assert.ok((db.prepare('SELECT title FROM course_messages WHERE user_id=?').all('rejected-applicant') as {title:string}[]).some(m=>m.title.includes('未通过')));
+ assert.ok(!membership.applications('teacher','lib',true).some(item=>item.id===a.id));
+});
+test('switching to a teacher does not allow review of the same account application',async()=>{
+ const {membership}=services();
+ const a=await membership.apply('teacher','lib',{role:'assistant',realName:'本人',courseName:'数据结构及实验',teacherName:'王老师',grade:'大一',category:'专必'});
+ assert.ok(membership.applications('teacher','lib').some(item=>item.id===a.id));
+ assert.ok(!membership.applications('teacher','lib',true).some(item=>item.id===a.id));
+ await assert.rejects(membership.review('teacher',a.id,{status:'approved',expectedVersion:a.version}),{code:'FORBIDDEN'});
+});
+
+test('cross-account comment replies populate both course messages and unread bell notifications, excluding the author',async()=>{
+ const {ensureNotificationsTable}=await import('../../db/notifications-init.js');ensureNotificationsTable();
+ const {access,membership}=services();
+ const {CourseActivity,notifyCourseComment}=await import('./activity.js');
+ const {createCourseQueryService}=await import('./query.js');
+ const host=new hostModule.CourseHostAdapter(renderCourseIndex);
+ const activity=new CourseActivity(access,membership,createCourseQueryService({db,host}),host);
+ const parent=db.prepare("SELECT page_id AS pageId,user_id AS userId FROM page_comments WHERE id='fixture-comment'").get() as {pageId:string;userId:string};
+ assert.equal(parent.userId,'member');
+ const now=new Date('2026-11-02T03:00:00Z');
+ db.prepare('INSERT INTO page_comments(id,page_id,user_id,parent_id,content,created_at,updated_at) VALUES (?,?,?,?,?,?,?)').run('fixture-reply',parent.pageId,'ta','fixture-comment','助教回复',now.toISOString(),now.toISOString());
+ const selfBefore=(db.prepare('SELECT count(*) AS n FROM notifications WHERE user_id=?').get('ta') as {n:number}).n;
+ notifyCourseComment(db,{id:'fixture-reply',pageId:parent.pageId,userId:'ta',parentId:'fixture-comment'},now);
+ const messages=(await activity.profile('member','lib')).messages;
+ assert.ok(messages.some(m=>m.pageId===parent.pageId&&m.title.startsWith('你的评论收到回复')&&!m.readAt));
+ const bell=db.prepare("SELECT title,is_read AS isRead,related_id AS pageId FROM notifications WHERE user_id=? AND type='course_comment' AND created_at=?").all('member',now.toISOString()) as {title:string;isRead:number;pageId:string}[];
+ const {notificationManager}=await import('../notification/notification-service.js');
+ assert.ok(await notificationManager.getUnreadCount('member')>0);
+ assert.ok((await notificationManager.getNotifications({user_id:'member'})).some(n=>n.related_id===parent.pageId&&n.type==='course_comment'));
+ assert.equal(bell.length,1);assert.equal(bell[0].isRead,0);assert.equal(bell[0].pageId,parent.pageId);assert.ok(bell[0].title.startsWith('你的评论收到回复'));
+ assert.equal((db.prepare('SELECT count(*) AS n FROM notifications WHERE user_id=?').get('ta') as {n:number}).n,selfBefore);
+ activity.readMessages('member','lib');assert.ok((await activity.profile('member','lib')).messages.every(m=>m.readAt));
+});

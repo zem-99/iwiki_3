@@ -13,3 +13,10 @@ test('missing PDF worker source fails the build instead of silently shipping a b
   copyFileSync(resolve('scripts/copy-pdf-worker.mjs'),join(root,'scripts/copy-pdf-worker.mjs'));
   try{const result=spawnSync(process.execPath,[join(root,'scripts/copy-pdf-worker.mjs')],{encoding:'utf8'});assert.equal(result.status,1);assert.match(result.stderr,/worker/);}finally{rmSync(root,{recursive:true,force:true});}
 });
+
+test('preview deployment contains the JBIG2 decoder and CJK maps required by scanned course PDFs',()=>{
+ const result=spawnSync(process.execPath,[resolve('scripts/copy-pdf-worker.mjs')],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);
+ for(const file of ['wasm/jbig2.wasm','wasm/jbig2_nowasm_fallback.js','wasm/openjpeg.wasm','cmaps/UniGB-UCS2-H.bcmap','standard_fonts/FoxitFixed.pfb']){
+  assert.deepEqual(readFileSync(resolve('apps/iwiki-web/public/pdfjs',file)),readFileSync(resolve('node_modules/pdfjs-dist',file)));
+ }
+});
