@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { competitionApi } from './api';
 import CompetitionIcon from './CompetitionIcon.vue';
 import FormEditView from '@/views/forms/FormEditView.vue';
+import { useModalDialog } from './use-modal-dialog';
 import { POST_LIMITS, POST_STATUS_LABEL, dateTime, type CompetitionPost } from './types';
 
 const route = useRoute();
@@ -18,9 +19,13 @@ const copied = ref(false);
 
 const editOpen = ref(false);
 const editing = reactive({ title: '', grade: '', summary: '', rolesNeeded: '', contact: '' });
+const editDialog = ref<HTMLDialogElement>();
 /** 报名问卷编辑器：以浮窗打开，关闭后回到组队帖详情。 */
 const formEditorOpen = ref(false);
 const editingFormId = ref('');
+const formEditorDialog = ref<HTMLDialogElement>();
+useModalDialog(editOpen, editDialog);
+useModalDialog(formEditorOpen, formEditorDialog);
 
 function openFormEditor() {
   const value = post.value;
@@ -30,11 +35,13 @@ function openFormEditor() {
 }
 
 async function closeFormEditor() {
+  if (!formEditorOpen.value) return;
   formEditorOpen.value = false;
   await load();
 }
 
 async function onFormPublished() {
+  if (!formEditorOpen.value) return;
   formEditorOpen.value = false;
   notice.value = '报名问卷已发布，组队帖状态已同步。';
   await load();
@@ -183,7 +190,7 @@ onMounted(load);
       </div>
 
       <!-- 编辑基础信息：不修改报名问卷（PRD 权限⑤）。 -->
-      <dialog :open="editOpen" aria-labelledby="ct-edit-dialog" @close="editOpen = false">
+      <dialog ref="editDialog" aria-labelledby="ct-edit-dialog" @close="editOpen = false">
         <form @submit.prevent="saveEdit">
           <div class="ct-dialog-head"><h2 id="ct-edit-dialog">编辑组队帖</h2><button type="button" class="ct-button is-ghost" aria-label="关闭" @click="editOpen = false">✕</button></div>
           <div class="ct-dialog-body">
@@ -198,11 +205,11 @@ onMounted(load);
         </form>
       </dialog>
 
-      <div v-if="formEditorOpen" class="ct-editor-mask" role="dialog" aria-modal="true" aria-label="编辑报名问卷">
+      <dialog ref="formEditorDialog" class="ct-editor-dialog" aria-label="编辑报名问卷" @close="closeFormEditor">
         <div class="ct-editor-window">
-          <FormEditView :form-id="editingFormId" embedded @close="closeFormEditor" @published="onFormPublished" />
+          <FormEditView v-if="formEditorOpen" :form-id="editingFormId" embedded @close="closeFormEditor" @published="onFormPublished" />
         </div>
-      </div>
+      </dialog>
     </template>
   </section>
 </template>

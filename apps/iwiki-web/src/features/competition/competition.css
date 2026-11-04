@@ -46,8 +46,9 @@
 @media(max-width:800px){.ct-header{flex-wrap:wrap;padding:12px 20px;gap:10px}.ct-session{margin-left:auto}.ct-identity{max-width:110px}.ct-identity strong{overflow-wrap:anywhere}.ct-shell{flex-direction:column}.ct-sidebar{position:static;width:100%;height:auto;flex-basis:auto;padding:18px 20px 12px;border-right:0;border-bottom:1px solid var(--ct-line)}.ct-rail{flex-direction:row;gap:8px;overflow-x:auto}.ct-rail a{flex-shrink:0;padding:9px 13px;font-size:12px}.ct-main{width:100%;padding:22px 18px 48px}.ct-heading{font-size:24px}.ct-posts,.ct-grid{grid-template-columns:1fr}.ct-card,.ct-detail__card{padding:16px}.ct-post{padding:16px}.ct-detail__row{flex-direction:column;gap:2px}.ct-detail__row b{flex:auto}.ct-msg{flex-direction:column}.ct-msg__actions{justify-content:flex-start}}
 @media(prefers-reduced-motion:reduce){.ct-app *,.ct-app *::before,.ct-app *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
-/* 报名问卷编辑器浮窗：盖在组队广场之上，背后保留绑定面板 */
-.ct-editor-mask{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:clamp(12px,2.4vw,28px);background:#0f172a59;backdrop-filter:blur(2px)}
-.ct-editor-window{display:flex;flex-direction:column;width:min(1180px,100%);height:min(92vh,980px);max-height:100%;overflow:hidden;background:var(--iwiki-bg,#f7f9fd);border:1px solid var(--ct-line);border-radius:14px;box-shadow:0 30px 90px #0f172a52}
+/* 报名问卷编辑器浮窗：以 dialog.showModal() 进入 top layer，盖在绑定面板等模态窗口之上 */
+.ct-app dialog.ct-editor-dialog{width:min(1180px,calc(100vw - 48px));max-width:none;height:min(92vh,980px);max-height:none;padding:0;border:0;border-radius:14px;background:transparent;box-shadow:0 30px 90px #0f172a52;overflow:visible}
+.ct-app dialog.ct-editor-dialog::backdrop{background:#0f172a59;backdrop-filter:blur(2px)}
+.ct-editor-window{display:flex;flex-direction:column;height:100%;overflow:hidden;background:var(--iwiki-bg,#f7f9fd);border:1px solid var(--ct-line);border-radius:14px}
 .ct-editor-window>.editor-page{flex:1;min-height:0}
-@media(max-width:720px){.ct-editor-mask{padding:0}.ct-editor-window{width:100%;height:100dvh;border-radius:0;border:0}}
+@media(max-width:720px){.ct-app dialog.ct-editor-dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0}.ct-editor-window{border-radius:0;border:0}}

@@ -10,7 +10,7 @@ import { build } from 'esbuild';
 import { Window } from 'happy-dom';
 
 const dom = new Window();
-for (const name of ['window', 'document', 'localStorage', 'Node', 'Document', 'Element', 'HTMLElement', 'SVGElement', 'Event', 'location', 'navigator', 'history'] as const) {
+for (const name of ['window', 'document', 'localStorage', 'Node', 'Document', 'Element', 'HTMLElement', 'SVGElement', 'Event', 'ShadowRoot', 'location', 'navigator', 'history'] as const) {
   Object.defineProperty(globalThis, name, {
     configurable: true,
     value: name === 'window' ? dom : dom[name as keyof Window],
@@ -192,13 +192,23 @@ test('组队帖详情按权限显示申请入口与管理者操作', async () =>
     assert.match(actions, /标记完成/);
     assert.doesNotMatch(actions, /申请入队/);
 
+    const editInfo = findButton(manager.host, '编辑基础信息');
+    assert.ok(editInfo);
+    dispatchClick(editInfo);
+    await nextTick();
+    const editDialog = manager.host.querySelector('#ct-edit-dialog')?.closest('dialog');
+    assert.ok(editDialog?.hasAttribute('open'), '编辑基础信息应作为模态浮窗打开，而不是落在页面末尾');
+    dispatchClick(findButton(editDialog, '取消'));
+    await nextTick();
+
     const editForm = findButton(manager.host, '编辑问卷');
     assert.ok(editForm, '管理者应可从详情页打开问卷编辑器');
     dispatchClick(editForm);
     await new Promise(resolve => setTimeout(resolve, 0));
     await nextTick();
-    const mask = manager.host.querySelector('.ct-editor-mask');
+    const mask = manager.host.querySelector('dialog.ct-editor-dialog');
     assert.ok(mask, '问卷编辑器应以浮窗打开');
+    assert.ok(mask.hasAttribute('open'), '编辑器对话框应通过 showModal 处于打开状态');
     assert.match(mask.innerHTML, /编辑题目/);
   } finally { manager.stop(); }
 });
@@ -319,8 +329,9 @@ test('报名问卷编辑器以浮窗打开，发布后回到绑定面板即可�
     await new Promise(resolve => setTimeout(resolve, 0));
     await nextTick();
 
-    const mask = page.host.querySelector('.ct-editor-mask');
+    const mask = page.host.querySelector('dialog.ct-editor-dialog');
     assert.ok(mask, '编辑器应以浮窗形式出现，而不是跳到独立页面');
+    assert.ok(mask.hasAttribute('open'), '编辑器对话框应通过 showModal 处于打开状态');
     assert.match(mask.innerHTML, /编辑题目/, '浮窗内应渲染编辑器正文');
     assert.match(mask.innerHTML, /姓名/, '浮窗内应渲染题目卡片');
 
@@ -332,7 +343,7 @@ test('报名问卷编辑器以浮窗打开，发布后回到绑定面板即可�
     await new Promise(resolve => setTimeout(resolve, 0));
     await nextTick();
 
-    assert.equal(page.host.querySelector('.ct-editor-mask'), null, '发布后浮窗应关闭');
+    assert.equal(page.host.querySelector('dialog.ct-editor-dialog')?.hasAttribute('open') ?? false, false, '发布后浮窗应关闭');
     assert.match(page.html(), /问卷已发布收集/, '绑定面板应刷新为已发布状态');
     assert.match(page.html(), /发布组队帖/, '绑定面板应可上架组队帖');
   } finally { page.stop(); }

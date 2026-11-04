@@ -5,6 +5,7 @@ import { competitionApi } from './api';
 import CompetitionIcon from './CompetitionIcon.vue';
 import { formApi } from '@/services/form-api';
 import FormEditView from '@/views/forms/FormEditView.vue';
+import { useModalDialog } from './use-modal-dialog';
 import { POST_LIMITS, POST_STATUS_LABEL, dateTime, type CompetitionPost, type PostDraft } from './types';
 
 const route = useRoute();
@@ -17,17 +18,23 @@ const query = ref('');
 const tab = ref<'all' | 'open'>('all');
 
 const dialogOpen = ref(false);
+const postDialog = ref<HTMLDialogElement>();
 const creating = ref(false);
 const draft = reactive<PostDraft>({ title: '', grade: '', summary: '', rolesNeeded: '', contact: '', signupMode: 'contact' });
 
 /** 问卷模式的草稿绑定流程：?publish=<postId> 从表单编辑器回流。 */
 const bindOpen = ref(false);
+const bindDialog = ref<HTMLDialogElement>();
 const binding = ref<CompetitionPost>();
 const bindLoading = ref(false);
 const publishBusy = ref(false);
 /** 报名问卷编辑器以弹窗形式浮在组队广场之上，关闭/发布后回到绑定面板。 */
 const editorOpen = ref(false);
 const editingFormId = ref('');
+const editorDialog = ref<HTMLDialogElement>();
+useModalDialog(dialogOpen, postDialog);
+useModalDialog(bindOpen, bindDialog);
+useModalDialog(editorOpen, editorDialog);
 
 const canSubmit = computed(() => Boolean(draft.title.trim() && draft.summary.trim() && draft.rolesNeeded.trim() && (draft.signupMode !== 'contact' || draft.contact.trim())));
 /** 只有已发布收集的问卷才能上架组队帖（后端同样校验）。 */
@@ -115,12 +122,14 @@ function openEditor(formId: string) {
 }
 
 async function closeEditor() {
+  if (!editorOpen.value) return;
   editorOpen.value = false;
   const post = binding.value;
   if (post) await openBind(post.id);
 }
 
 async function onEditorPublished() {
+  if (!editorOpen.value) return;
   editorOpen.value = false;
   const post = binding.value;
   notice.value = '报名问卷已发布，可以上架组队帖了。';
@@ -148,6 +157,7 @@ async function publishBound() {
 }
 
 function closeBind() {
+  if (!bindOpen.value) return;
   bindOpen.value = false;
   if (route.query.publish) void router.replace({ name: 'competition-square' });
 }
@@ -217,7 +227,7 @@ onMounted(async () => {
     </div>
 
     <!-- 发布组队帖弹窗（PRD 原型） -->
-    <dialog :open="dialogOpen" aria-labelledby="ct-post-dialog" @close="dialogOpen = false">
+    <dialog ref="postDialog" aria-labelledby="ct-post-dialog" @close="dialogOpen = false">
       <form @submit.prevent="submit">
         <div class="ct-dialog-head"><h2 id="ct-post-dialog">发布组队帖</h2><button type="button" class="ct-button is-ghost" aria-label="关闭" @click="dialogOpen = false">✕</button></div>
         <div class="ct-dialog-body">
@@ -244,7 +254,7 @@ onMounted(async () => {
     </dialog>
 
     <!-- 问卷绑定回流面板 -->
-    <dialog :open="bindOpen" aria-labelledby="ct-bind-dialog" @close="closeBind">
+    <dialog ref="bindDialog" aria-labelledby="ct-bind-dialog" @close="closeBind">
       <div class="ct-dialog-head"><h2 id="ct-bind-dialog">绑定报名问卷</h2><button type="button" class="ct-button is-ghost" aria-label="关闭" @click="closeBind">✕</button></div>
       <div class="ct-dialog-body">
         <p v-if="bindLoading" class="ct-count">正在载入组队帖…</p>
@@ -279,11 +289,11 @@ onMounted(async () => {
       </div>
     </dialog>
 
-    <!-- 报名问卷编辑器：作为浮窗盖在组队广场之上，背后保留绑定面板 -->
-    <div v-if="editorOpen" class="ct-editor-mask" role="dialog" aria-modal="true" aria-label="编辑报名问卷">
+    <!-- 报名问卷编辑器：浮窗（dialog top layer）盖在组队广场与绑定面板之上 -->
+    <dialog ref="editorDialog" class="ct-editor-dialog" aria-label="编辑报名问卷" @close="closeEditor">
       <div class="ct-editor-window">
-        <FormEditView :form-id="editingFormId" embedded @close="closeEditor" @published="onEditorPublished" />
+        <FormEditView v-if="editorOpen" :form-id="editingFormId" embedded @close="closeEditor" @published="onEditorPublished" />
       </div>
-    </div>
+    </dialog>
   </section>
 </template>

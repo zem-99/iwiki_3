@@ -4,6 +4,7 @@ import { competitionApi } from './api';
 import CompetitionIcon from './CompetitionIcon.vue';
 import { researchSpaceApi } from '@/services/research-space-api';
 import { dateOnly, type ActivityItem, type CatalogCompetition, type CompetitionCatalog, type CompetitionItem } from './types';
+import { useModalDialog } from './use-modal-dialog';
 
 const tab = ref<'competitions' | 'activities' | 'catalog'>('competitions');
 const loading = ref(true);
@@ -17,6 +18,8 @@ const query = ref('');
 
 // ---- 竞赛发布/编辑（PRD 权限③④：指定负责人可发布，编辑/撤销仅管理员和发布者可见） ----
 const dialogOpen = ref(false);
+const dialog = ref<HTMLDialogElement>();
+useModalDialog(dialogOpen, dialog);
 const editing = ref<CompetitionItem>();
 const saving = ref(false);
 const form = reactive({ name: '', category: '', summary: '', typicalSchedule: '', bonusInfo: '', details: '', officialUrl: '' });
@@ -213,7 +216,7 @@ onMounted(load);
     </template>
 
     <!-- 竞赛发布/编辑弹窗 -->
-    <dialog :open="dialogOpen" aria-labelledby="ct-comp-dialog" @close="dialogOpen = false">
+    <dialog ref="dialog" aria-labelledby="ct-comp-dialog" @close="dialogOpen = false">
       <form @submit.prevent="saveCompetition">
         <div class="ct-dialog-head"><h2 id="ct-comp-dialog">{{ editing ? '编辑竞赛' : '发布竞赛' }}</h2><button type="button" class="ct-button is-ghost" aria-label="关闭" @click="dialogOpen = false">✕</button></div>
         <div class="ct-dialog-body">
