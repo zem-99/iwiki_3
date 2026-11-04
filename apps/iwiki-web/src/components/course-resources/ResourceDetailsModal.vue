@@ -27,7 +27,8 @@ function openDocument(event: MouseEvent) {
   if (handled) emit('update:open', false);
 }
 const size = computed(() => props.resource ? formatCourseFileSize(props.resource.sizeBytes) : '');
-const previewSupported = computed(() => Boolean(props.resource && /\.(pdf|txt|md|png|jpe?g|gif|webp)$/i.test(props.resource.originalName)));
+/** 与 originalPreviewKind 的可预览格式保持一致（此处此前漏了 bmp，会把可预览的 bmp 误报“不支持”） */
+const previewSupported = computed(() => Boolean(props.resource && /\.(pdf|txt|md|png|jpe?g|gif|webp|bmp)$/i.test(props.resource.originalName)));
 watch(() => props.open, async open => { await nextTick(); if (open && !dialog.value?.open) dialog.value?.showModal(); else if (!open && dialog.value?.open) dialog.value.close(); }, { immediate: true });
 onBeforeUnmount(() => dialog.value?.close());
 </script>
@@ -36,7 +37,7 @@ onBeforeUnmount(() => dialog.value?.close());
   <dialog ref="dialog" class="resource-details" aria-labelledby="resource-details-title" @keydown="containFocus" @close="emit('update:open', false)" @cancel.prevent="emit('update:open', false)" @click="($event.target === dialog) && emit('update:open', false)">
     <template v-if="resource">
       <header><div><span class="resource-details__kind">{{ resource.kind }}</span><h3 id="resource-details-title">{{ resource.title }}</h3></div><button type="button" class="resource-details__close" aria-label="关闭资料详情" autofocus @click="emit('update:open', false)">×</button></header>
-      <dl><dt>教师</dt><dd>{{ teacher?.name ?? '未登记教师' }}</dd><dt>教学年份 / 学期</dt><dd>{{ resource.year }}年 · {{ resource.semester }}</dd><dt>贡献时间</dt><dd>{{ resource.createdAt.replace('T', ' ').replace('Z', ' UTC') }}</dd><dt>原文件名</dt><dd>{{ resource.originalName }}</dd><dt>文件大小</dt><dd>{{ size }}</dd><dt>补充说明</dt><dd>{{ resource.note || '暂无补充说明' }}</dd></dl>
+      <dl><dt>教师</dt><dd>{{ teacher?.name ?? '未登记教师' }}</dd><dt>教学年份 / 学期</dt><dd>{{ resource.year }}年 · {{ resource.semester }}</dd><dt>周次 / 上课日期</dt><dd>{{ resource.week ? `第 ${resource.week} 周` : '未标注周次' }}{{ resource.lessonDate ? ` · ${resource.lessonDate}` : '' }}</dd><dt>贡献时间</dt><dd>{{ resource.createdAt.replace('T', ' ').replace('Z', ' UTC') }}</dd><dt>原文件名</dt><dd>{{ resource.originalName }}</dd><dt>文件大小</dt><dd>{{ size }}</dd><dt>补充说明</dt><dd>{{ resource.note || '暂无补充说明' }}</dd></dl>
       <p v-if="!previewSupported" class="resource-details__hint">此格式不支持直接预览，请下载原文件后打开。</p>
       <footer><component :is="href ? 'a' : 'button'" :href="href" :type="href ? undefined : 'button'" class="resource-details__document" @click="openDocument($event)">打开资料文档</component><button type="button" @click="emit('report', resource)">举报</button><button type="button" class="resource-details__download" :disabled="!downloadable || resource.status !== 'active'" @click="emit('download', resource.id)">下载原文件</button></footer>
     </template>

@@ -5,6 +5,7 @@ import { CourseMembership, requiredText } from './membership.js';
 import type { CourseLesson, CourseProfile, CourseHost, Resource, Semester } from './contracts.js';
 import { SEMESTERS } from './contracts.js';
 import type { CourseQueryService } from './query.js';
+import { pushNotificationToUser } from '../../websocket-server-new.js';
 
 export class CourseActivity {
   constructor(private access:CourseAccess,private membership:CourseMembership,private query:CourseQueryService,private host:CourseHost){}
@@ -70,5 +71,17 @@ export function notifyCourseComment(db:Database.Database,comment:{id:string;page
   const parent=comment.parentId?db.prepare('SELECT user_id FROM page_comments WHERE id=? AND page_id=?').get(comment.parentId,comment.pageId) as {user_id:string}|undefined:undefined;
   if(parent)recipients.add(parent.user_id);
   recipients.delete(comment.userId);
-  for(const user of recipients)db.prepare('INSERT INTO course_messages(id,user_id,library_id,title,page_id,created_at) VALUES (?,?,?,?,?,?)').run(nanoid(),user,r.library_id,`${parent?.user_id===user?'你的评论收到回复':'课程资料收到评论'}：${r.title}`,comment.pageId,now.toISOString());
+  for(const user of recipients){
+    const title=`${parent?.user_id===user?'你的评论收到回复':'课程资料收到评论'}：${r.title}`;
+    db.prepare('INSERT INTO course_messages(id,user_id,library_id,title,page_id,created_at) VALUES (?,?,?,?,?,?)').run(nanoid(),user,r.library_id,title,comment.pageId,now.toISOString());
+    // 平台铃铛（NotificationBell）只读 notifications 表：补写一条让红点可见。
+    // course 资源测试库可能没有该表/推送通道不可用——尽力而为，不影响站内信主链路。
+    try{
+      const notificationId=nanoid();
+      const metadata=JSON.stringify({page_id:comment.pageId,comment_id:comment.id,course_id:r.course_id});
+      db.prepare('INSERT INTO notifications(id,user_id,type,title,content,related_id,related_type,is_read,created_at,metadata) VALUES (?,?,?,?,?,?,?,0,?,?)')
+        .run(notificationId,user,'course_comment',title,'课程资料有新评论，点击查看。',comment.pageId,'page',now.toISOString(),metadata);
+      pushNotificationToUser(user,{id:notificationId,user_id:user,type:'course_comment',title,content:'课程资料有新评论，点击查看。',related_id:comment.pageId,related_type:'page',is_read:0,created_at:now.toISOString(),priority:1,metadata:{page_id:comment.pageId,comment_id:comment.id,course_id:r.course_id}});
+    }catch{ /* notifications 表缺失（如模块级测试库）时跳过 */ }
+  }
 }

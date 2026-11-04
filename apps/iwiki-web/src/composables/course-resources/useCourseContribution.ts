@@ -240,9 +240,24 @@ export function useCourseContribution(client: ContributionClient, library: Maybe
   }
   function cancelOperation() {
     if (stage.value === 'registering') { message.value = '登记请求已发出，正在确认结果，请勿重复提交。'; return false; }
-    if (creating.value || frozen.value) return false;
-    ++operation; running = false; stage.value = 'editing'; progress.value = 0;
-    message.value = '已停止本次流程。上传请求可能仍在传输，迟到结果不会登记，私有文件不会公开。'; return true;
+    if (creating.value || result.value) return false;
+    ++operation; running = false; progress.value = 0;
+    errors.value = {}; errorCode.value = null; stage.value = 'editing';
+    if (uploadedRef.value || registration) {
+      // 死锁恢复：上传成功但登记失败/中断时，旧逻辑永远冻结（只能刷新页面）。
+      // 丢弃未确认的上传与登记上下文（私有文件不会公开、不会登记），保留已填写的
+      // 资料信息，允许改选课程后重新上传。库绑定按当前草稿课程重算，避免误报
+      // “资料库上下文已变化”。
+      registration = null; registrationLibraryId = ''; registrationContext.value = null;
+      selectedLibraryId.value = toValue(authorizedCourses).find(course => course.id === draft.courseId)?.libraryId ?? '';
+      reselectionRequired.value = false; uploadedRef.value = null; idempotencyKey.value = '';
+      checkedInput = ''; duplicates.value = []; draft.overrideDuplicate = false; draft.duplicateNote = '';
+      duplicateReviewRequired.value = false; ocrReviewRequired.value = false; ocrState.value = null; ocrPolling.value = false; ++pollSeq;
+      message.value = '已放弃本次流程：未登记的上传不会生效，私有文件不会公开。请检查资料信息后重新上传。';
+    } else {
+      message.value = '已停止本次流程。上传请求可能仍在传输，迟到结果不会登记，私有文件不会公开。';
+    }
+    return true;
   }
   function resetAfterSuccess() {
     if (!result.value || busy.value) return false;

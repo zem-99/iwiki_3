@@ -149,7 +149,7 @@ export function useCourseLibrary(libraryId: Ref<string>, client: CourseClient, o
     searchError.value = null; searchStatus.value = context ? 'loading' : 'idle';
     if (!context) return;
     try {
-      const result = await client.searchCourseLibrary(context,q);
+      const result = await client.searchCourseLibrary(context,q,query.value.grade??undefined);
       if (disposed || generation !== searchGeneration || libraryToken !== libraryGeneration || context !== libraryId.value) return;
       courses.value = result.courses.filter(course => course.libraryId === context);
       searchResult.value = { courses: courses.value, resources: result.resources.filter(resource => resource.status === 'active') };

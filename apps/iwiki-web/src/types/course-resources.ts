@@ -33,7 +33,7 @@ export type CourseApiMethods = {
   listCourses(libraryId: string, grade?: Grade): Promise<Course[]>;
   getCourse(courseId: string): Promise<CourseDetail>;
   listTeachers(libraryId: string, q?: string): Promise<Teacher[]>;
-  searchCourseLibrary(libraryId: string, q: string): Promise<CourseSearchResult>;
+  searchCourseLibrary(libraryId: string, q: string, grade?: string): Promise<CourseSearchResult>;
   createCourse(libraryId: string, input: { grade: Grade; name: string; introduction?: string; coverUrl?: string | null }): Promise<Course>;
   createTeacher(libraryId: string, input: { name: string; pageId?: string | null }): Promise<Teacher>;
   precheckResource(input: ResourceInput): Promise<{ duplicates: Resource[] }>;

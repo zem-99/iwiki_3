@@ -3,7 +3,8 @@ import {computed,nextTick,onBeforeUnmount,reactive,ref,watch} from 'vue';
 import type {Course,CourseLesson,CourseProfileClient,Resource,ResourceKind,Semester,Teacher} from '@/types/course-resources';
 import {scheduleGroups,type ScheduleGroup} from '@/utils/course-resources/schedule';
 import {formatCourseFileSize} from '@/utils/course-resources/file-size';
-const props=defineProps<{course:Course;resources:Resource[];teachers:Teacher[];client:Pick<CourseProfileClient,'getCourseLessons'|'saveCourseLesson'>;focusedKind?:ResourceKind|null;canManage?:boolean;manageableIds?:string[];downloadableIds:readonly string[];selectedIds:readonly string[];rootSpaceId?:string;notice?:string;pending?:boolean}>();
+import {COURSE_SELECTION_LIMIT} from '@/utils/course-resources-selection';
+const props=defineProps<{course:Course;resources:Resource[];teachers:Teacher[];client:Pick<CourseProfileClient,'getCourseLessons'|'saveCourseLesson'>;focusedKind?:ResourceKind|null;canManage?:boolean;manageableIds?:string[];downloadableIds:readonly string[];selectedIds:readonly string[];rootSpaceId?:string;notice?:string;selectionNotice?:string;pending?:boolean}>();
 const emit=defineEmits<{openDocument:[resource:Resource];download:[ids:string[]];toggleResource:[id:string];clearSelection:[];upload:[context:{week:number;year:number;semester:Semester}];manageResource:[resource:Resource];viewChanged:[];setFocusedKind:[kind:ResourceKind|null]}>();
 const lessons=ref<CourseLesson[]>([]),q=ref(''),kind=ref<ResourceKind|''>(''),year=ref(new Date().getFullYear()),semester=ref<Semester>('秋'),error=ref(''),busy=ref(false),editing=ref<number|null>(null);
 const draft=reactive({introduction:'',lessonDate:'',expectedVersion:0});
@@ -23,21 +24,27 @@ watch(()=>props.course.id,async id=>{
 },{immediate:true});
 watch(()=>props.resources,resources=>{if(periodChosen.value||periodAutoApplied||!resources.length)return;const r=[...resources].sort((a,b)=>b.year-a.year||(a.semester==='秋'?-1:1))[0];year.value=r.year;semester.value=r.semester;periodAutoApplied=true;},{immediate:true});
 onBeforeUnmount(()=>generation++);
-watch([year,semester,q,kind],()=>{editing.value=null;emit('clearSelection');});
+watch([year,semester,q,kind],()=>{editing.value=null;error.value='';emit('clearSelection');});
 watch(groups,async()=>{await nextTick();emit('viewChanged');},{flush:'post'});
 function jump(week:number|null){const el=document.getElementById(`course-week-${week??'unknown'}`) as HTMLDetailsElement|null;if(el){el.open=true;el.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});}}
 function edit(g:ScheduleGroup){if(g.week===null)return;editing.value=g.week;draft.introduction=g.introduction;draft.lessonDate=g.lessonDate??'';draft.expectedVersion=g.version;}
 async function save(){if(editing.value===null||busy.value)return;const week=editing.value,token=generation;busy.value=true;error.value='';try{const l=await props.client.saveCourseLesson(props.course.id,{week,year:year.value,semester:semester.value,introduction:draft.introduction,lessonDate:draft.lessonDate||null,expectedVersion:draft.expectedVersion});if(token!==generation)return;lessons.value=[...lessons.value.filter(x=>!(x.week===l.week&&x.year===l.year&&x.semester===l.semester)),l];editing.value=null;}catch(e){if(token===generation)error.value=(e as {detail?:{message:string}}).detail?.message??'课时保存失败，请刷新后重试。';}finally{if(token===generation)busy.value=false;}}
-function selectAll(){const needed=downloadable.value.filter(r=>!props.selectedIds.includes(r.id));if(!needed.length)emit('clearSelection');else for(const r of needed)emit('toggleResource',r.id);}
+function selectAll(){
+ const needed=downloadable.value.filter(r=>!props.selectedIds.includes(r.id));
+ if(!needed.length){emit('clearSelection');return;}
+ for(const r of needed)emit('toggleResource',r.id);
+ // 上限是产品规则（后端下载同样限制 20 项）：超过时明确提示，而不是静默丢掉多余项。
+ if(props.selectedIds.length+needed.length>COURSE_SELECTION_LIMIT)error.value=`每批最多选择 ${COURSE_SELECTION_LIMIT} 项：已选中前 ${COURSE_SELECTION_LIMIT} 项，请分批下载其余资料。`;
+}
 function downloadAll(){if(downloadable.value.length>20){error.value='每批最多20项，请分批选择下载。';return;}emit('download',downloadable.value.map(r=>r.id));}
 </script>
 <template>
  <article class="course-schedule">
   <header class="schedule-hero"><p class="schedule-eyebrow">{{course.grade}} · {{course.category??'其他'}} <span v-if="teachers.length">· {{teachers.map(t=>t.name).join('、')}}</span></p><h1>{{course.name}}</h1><details v-if="course.introduction.length>160" class="schedule-intro"><summary>课程介绍</summary><p>{{course.introduction}}</p></details><p v-else-if="course.introduction" class="schedule-intro">{{course.introduction}}</p></header>
   <div class="schedule-controls"><label>教学年份<select v-model="year" @change="periodChosen=true" aria-label="教学年份"><option v-for="y in years" :value="y" :key="y">{{y}}年</option></select></label><label>学期<select v-model="semester" @change="periodChosen=true" aria-label="教学学期"><option value="秋">秋季</option><option value="春">春季</option><option value="其他">其他</option></select></label><label class="schedule-search">课程内搜索<input v-model="q" type="search" placeholder="查找本课程文档、文件格式或关键词" aria-label="搜索本课程资料"/></label></div>
-  <p v-if="notice" class="schedule-notice" role="status">{{notice}}</p><p v-if="error" class="schedule-notice" role="alert">{{error}}</p><p v-if="pending" role="status">正在加载课程资料…</p>
+  <p v-if="notice" class="schedule-notice" role="status">{{notice}}</p><p v-if="selectionNotice" class="schedule-notice" role="status">{{selectionNotice}}</p><p v-if="error" class="schedule-notice" role="alert">{{error}}</p><p v-if="pending" role="status">正在加载课程资料…</p>
   <div class="schedule-layout"><div class="schedule-main">
-   <div class="schedule-toolbar"><div class="schedule-kinds" aria-label="资料分类"><button v-for="k in ['', '课件','真题','其他']" :key="k" :aria-pressed="kind===k" @click="selectKind(k as ResourceKind|'')">{{k||'全部'}}</button></div><div class="schedule-batch"><button :disabled="!downloadable.length" @click="selectAll">{{downloadable.length&&selection.length===downloadable.length?'取消全选':'全选'}}</button><button :disabled="!selection.length" @click="emit('download',selection.map(r=>r.id))">下载所选 {{selection.length||''}}</button><button :disabled="!downloadable.length" @click="downloadAll">打包下载</button></div></div>
+   <div class="schedule-toolbar"><div class="schedule-kinds" aria-label="资料分类"><button v-for="k in ['', '课件','真题','其他']" :key="k" :aria-pressed="kind===k" @click="selectKind(k as ResourceKind|'')">{{k||'全部'}}</button></div><div class="schedule-batch"><button :disabled="!downloadable.length" @click="selectAll">{{downloadable.length&&selection.length===downloadable.length?'取消全选':'全选'}}</button><button :disabled="!selection.length" @click="emit('download',selection.map(r=>r.id))">下载所选 {{selection.length||''}}</button><button :disabled="!selection.length" @click="emit('clearSelection')">清空选择</button><button :disabled="!downloadable.length" @click="downloadAll">打包下载</button></div></div>
    <p v-if="!groups.length&&!pending" class="schedule-empty">没有找到相关资料，可调整年份、分类或搜索词。</p>
    <details v-for="(g,i) in groups" :id="`course-week-${g.week??'unknown'}`" :key="`${year}-${semester}-${g.week}`" :open="i===0||q.length>0" class="schedule-week"><summary><span class="schedule-week-tag">{{g.week?'W'+g.week:'—'}}</span><strong>{{g.introduction|| (g.week?'第 '+g.week+' 周':'未标课时的历史资料')}}</strong><span v-if="g.lessonDate" class="schedule-date">{{g.lessonDate}}</span><span class="schedule-file-count">{{g.resources.length}} 份资料</span></summary>
     <div v-if="canManage&&g.week" class="schedule-week-actions"><button @click="emit('upload',{week:g.week,year,semester})">＋ 上传到 W{{g.week}}</button><button @click="edit(g)">编辑课时简介</button></div>

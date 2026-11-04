@@ -72,7 +72,7 @@ function identityChanged(){clearCourseContextCache();invalidateCourseLibrary();i
 async function openPersonalPage(pageId:string){const {page}=await api.getPage(pageId);void router.push({name:'page',params:{spaceId:page.spaceId,pageId}});}
 function openPersonalResource(r:Resource){void openPersonalPage(r.pageId);}
 function managePersonalCourse(c:Course){const id=registeredLibrary.value?.gradeSpaceIds[c.grade];if(id)void router.push({name:'page',params:{spaceId:id,pageId:c.indexPageId},query:{courseMaintain:'1'}});}
-function courseSearch(q: string) { const library = registeredLibrary.value; if (library) void router.push({ name: 'search', query: { q, mode: 'courses', courseSpaceId: library.rootSpaceId } }); }
+function courseSearch(q: string) { const library = registeredLibrary.value; if (library) void router.push({ name: 'search', query: { q, mode: 'courses', courseSpaceId: library.rootSpaceId, ...(activeGrade.value ? { courseGrade: activeGrade.value } : {}) } }); }
 function selectGrade(grade: Grade | null) { const library = registeredLibrary.value; const id = grade ? library?.gradeSpaceIds[grade] : library?.rootSpaceId; if (id) void router.push({ name: 'space', params: { spaceId: id } });else if(grade&&library)void router.push({name:'space',params:{spaceId:library.rootSpaceId},query:{grade}}); }
 /** 悬停课程卡时预取该课程文档页的上下文：点击后页面不再等“正在确认空间内容” */
 function warmCourse(course: Course) {

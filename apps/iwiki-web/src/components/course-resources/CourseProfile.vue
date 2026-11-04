@@ -7,8 +7,11 @@ const profile=ref<CourseProfile|null>(null),error=ref(''),notice=ref(''),loading
 const application=ref<'teacher'|'assistant'|null>(null),testTarget=ref('clear'),testCourseId=ref(''),addingCourse=ref(false),savedId=ref('');
 const draft=reactive({realName:'',courseName:'',teacherName:'',grade:'大一',category:'专必'});
 const reasons=reactive<Record<string,string>>({});
+const reviewError=ref('');
 const teacher=computed(()=>profile.value?.identity.role==='teacher');
 const assistant=computed(()=>profile.value?.identity.role==='assistant');
+// 后端待审队列已排除本人申请；这里再兜底过滤一次，并让审核错误就近展示而不是只在页顶横幅。
+const pending=computed(()=>profile.value?.pending.filter(a=>a.userId!==profile.value?.user.id)??[]);
 const uploadCourses=computed(()=>profile.value?.courses.filter(c=>teacher.value||profile.value?.identity.grants.some(g=>g.courseId===c.id))??[]);
 const mine=computed(()=>profile.value?.courses.filter(c=>profile.value?.savedCourseIds.includes(c.id))??[]);
 const label=computed(()=>teacher.value?'老师':assistant.value?'助教':'普通成员');
@@ -28,7 +31,11 @@ async function action(fn:()=>Promise<unknown>,message:string){
  finally{if(current())busy.value=false;}
 }
 async function apply(){const role=application.value;if(!role)return;const ok=await action(()=>props.client.applyCourseRole(props.libraryId,{role,realName:draft.realName,...(role==='assistant'?{courseName:draft.courseName,teacherName:draft.teacherName,grade:draft.grade,category:draft.category}:{})}),'申请已提交，可在申请记录中查看进度。');if(ok)application.value=null;}
-function review(id:string,status:'approved'|'rejected',version:number){void action(()=>props.client.reviewCourseApplication(id,{status,expectedVersion:version,...(reasons[id]?.trim()?{reason:reasons[id].trim()}:{})}),'申请已处理。');}
+async function review(id:string,status:'approved'|'rejected',version:number){
+ reviewError.value='';
+ const ok=await action(()=>props.client.reviewCourseApplication(id,{status,expectedVersion:version,...(reasons[id]?.trim()?{reason:reasons[id].trim()}:{})}),'申请已处理。');
+ if(!ok){reviewError.value=error.value||'处理未完成，请刷新后重试。';error.value='';}
+}
 function revoke(id:string){if(window.confirm('撤销此助教的课程管理权限？已上传资料会保留。'))void action(()=>props.client.revokeCourseGrant(id),'助教权限已撤销，资料已保留。');}
 async function switchRole(){const ok=await action(()=>props.client.switchCourseRole(props.libraryId,{target:testTarget.value,...(testTarget.value==='assistant'?{courseId:testCourseId.value}:{})}),'测试身份已切换。');if(ok)emit('identityChanged');}
 async function removeCourse(c:Course){if(!props.client.deletePage||!window.confirm(`将课程“${c.name}”移入回收站？课程登记和资料记录会保留。`))return;const ok=await action(()=>props.client.deletePage!(c.indexPageId),'课程已移入回收站。');if(ok)emit('catalogChanged');}
@@ -68,9 +75,10 @@ function upload(){emit('upload',uploadCourses.value.map(c=>c.id));}
     <button class="profile-primary" type="submit" :disabled="busy">{{busy?'正在提交…':'提交申请'}}</button>
    </form>
    <section v-if="teacher" data-section="reviews" class="profile-panel">
-    <div class="profile-section-heading"><h2>待处理申请 <span>{{profile.pending.length}}</span></h2><span class="profile-muted">{{profile.courses.length}} 门课程 · {{profile.assistants.length}} 位助教</span></div>
-    <p v-if="!profile.pending.length" class="profile-muted">暂时没有待处理的身份申请。</p>
-    <div v-for="a in profile.pending" :key="a.id" class="profile-review">
+    <div class="profile-section-heading"><h2>待处理申请 <span>{{pending.length}}</span></h2><span class="profile-muted">{{profile.courses.length}} 门课程 · {{profile.assistants.length}} 位助教</span></div>
+    <p v-if="reviewError" role="alert" class="profile-error">{{reviewError}}</p>
+    <p v-if="!pending.length" class="profile-muted">暂时没有待处理的身份申请。</p>
+    <div v-for="a in pending" :key="a.id" class="profile-review">
      <div><strong>{{a.realName}}</strong> <span class="profile-role">{{a.role==='teacher'?'老师':'助教'}}</span><p v-if="a.role==='assistant'">{{a.courseName}} · {{a.teacherName}} · {{a.grade}} · {{a.category}}</p><small class="profile-muted">{{a.createdAt.slice(0,10)}}</small></div>
      <div class="profile-review-actions"><input v-model="reasons[a.id]" :aria-label="`${a.realName}的审核说明`" placeholder="审核说明（可选）" maxlength="1000"/><button :disabled="busy" class="profile-primary" @click="review(a.id,'approved',a.version)">通过</button><button :disabled="busy" @click="review(a.id,'rejected',a.version)">驳回</button></div>
     </div>

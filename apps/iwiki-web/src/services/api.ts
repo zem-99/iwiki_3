@@ -161,7 +161,7 @@ const courseApi = {
     for (const [key, value] of Object.entries(options)) if (value !== undefined && value !== '') params.set(key, String(value));
     return requestCourseJson<PlazaResult>(`/libraries/${cid(libraryId)}/resources?${params}`);
   },
-  searchCourseLibrary: (libraryId: string, q: string) => requestCourseJson<CourseSearchResult>(`/libraries/${cid(libraryId)}/search?q=${cid(q)}`),
+  searchCourseLibrary: (libraryId: string, q: string, grade?: string) => requestCourseJson<CourseSearchResult>(`/libraries/${cid(libraryId)}/search?q=${cid(q)}${grade ? `&grade=${cid(grade)}` : ''}`),
   precheckCourseResource: (input: ResourceInput) => requestCourseJson<{ duplicates: Resource[] }>('/resources/precheck', { method: 'POST', body: JSON.stringify(input) }),
   registerCourseResource: (input: RegisterInput) => requestCourseJson<RegisterResult>('/resources', { method: 'POST', body: JSON.stringify(input) }),
   updateCourseResource: (resourceId: string, input: ResourcePatch & { expectedVersion: number }) => requestCourseJson<Resource & { indexSync: 'synced' | 'pending' }>(`/resources/${cid(resourceId)}`, { method: 'PATCH', body: JSON.stringify(input) }),

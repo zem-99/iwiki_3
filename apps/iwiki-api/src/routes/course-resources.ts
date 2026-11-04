@@ -152,7 +152,7 @@ export function createCourseResourcesRouter(deps: CourseRouteDependencies): Rout
             limit: numeric('limit', 20), offset: numeric('offset', 0),
         });
     }));
-    router.get('/libraries/:libraryId/search', route(req => deps.query.searchLibrary(actor(req), id(req, 'libraryId'), queryString(req, 'q', true))));
+    router.get('/libraries/:libraryId/search', route(req => deps.query.searchLibrary(actor(req), id(req, 'libraryId'), queryString(req, 'q', true), undefined, false, queryString(req, 'grade') as import('../services/course-resources/contracts.js').Grade | '')));
     router.post('/resources/precheck', route(async (req) => {
         const a = actor(req);
         const result = await deps.registration.precheckResource(a, body(req, resourceKeys, requiredResourceKeys) as ResourceInput);

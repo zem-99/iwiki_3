@@ -17,7 +17,7 @@ const browseAll = ref(false);
 const saved = computed(() => props.courses.filter(c => props.savedCourseIds?.includes(c.id)).slice(0, 3));
 const recent = computed(() => props.courses.filter(c => c.updatedAt).sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, 6));
 const recommended = computed(() => [...props.courses].sort((a, b) => (b.resourceCount ?? 0) - (a.resourceCount ?? 0)).slice(0, 5));
-const visibleCourses = computed(() => props.courses.filter(c => (!props.activeGrade || props.query.trim() || c.grade === props.activeGrade) && (!category.value || (c.category ?? '其他') === category.value)));
+const visibleCourses = computed(() => props.courses.filter(c => (!props.activeGrade || c.grade === props.activeGrade) && (!category.value || (c.category ?? '其他') === category.value)));
 const isHome = computed(() => !props.activeGrade && !props.query.trim());
 const categories = [{ value: '专必' as const, label: '专业必修', icon: 'M3 9 12 4l9 5-9 5-9-5Zm4 3v6c3 2 7 2 10 0v-6M21 9v7' }, { value: '专选' as const, label: '专业选修', icon: 'M12 5C9 3 5 3 3 4v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-2-1-6-1-9 1Zm0 0v15' }, { value: '公必' as const, label: '公共必修', icon: 'm3 8 9-5 9 5H3Zm2 3v8m5-8v8m4-8v8m5-8v8M3 21h18' }];
 const categoryLabel = computed(() => categories.find(c => c.value === category.value)?.label ?? '全部');

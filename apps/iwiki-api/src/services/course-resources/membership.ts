@@ -13,7 +13,8 @@ export class CourseMembership {
   private get db(){return this.access.db;}
   applications(user:string,library:string,all=false):CourseApplication[]{
     if(all)this.access.assertTeacher(user,library);
-    return this.db.prepare(applicationSelect+` WHERE library_id=? ${all?"AND status='pending'":'AND user_id=?'} ORDER BY created_at DESC,id LIMIT 200`).all(...(all?[library]:[library,user])) as CourseApplication[];
+    // 待审队列（all=true）排除教师本人的申请：后端禁止自审（review 内 FORBIDDEN），展示只会造成"点了没反应"。
+    return this.db.prepare(applicationSelect+` WHERE library_id=? ${all?"AND status='pending' AND user_id<>?":'AND user_id=?'} ORDER BY created_at DESC,id LIMIT 200`).all(...(all?[library,user]:[library,user])) as CourseApplication[];
   }
   async apply(user:string,library:string,input:Record<string,unknown>):Promise<CourseApplication>{
     await this.host.assertLibrary({userId:user},library,'view');

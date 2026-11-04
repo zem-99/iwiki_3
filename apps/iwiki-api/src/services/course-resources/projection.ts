@@ -31,7 +31,9 @@ export function renderCourseIndex(course: Course, teachers: Teacher[], resources
     for (const resource of ordered.filter(resource => resource.kind === kind)) {
       const teacher = teachers.find(value => value.id === resource.teacherId);
       const details = [String(resource.year) + resource.semester, teacher?.name,
-        kind === '课件' ? `顺序号 ${resource.sequence}` : undefined].filter(Boolean).map(value => label(value!)).join(' · ');
+        kind === '课件' ? `顺序号 ${resource.sequence}` : undefined,
+        resource.week ? `第 ${resource.week} 周` : undefined,
+        resource.lessonDate ?? undefined].filter(Boolean).map(value => label(value!)).join(' · ');
       const file = url(`/api/course-resources/resources/${encodeURIComponent(resource.id)}/file`);
       lines.push(`- ${documentLink(resource.title, resource.pageId, context)} — ${details} · [原文件](${file})`);
     }

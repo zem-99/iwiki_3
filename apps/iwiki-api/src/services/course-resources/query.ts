@@ -229,14 +229,18 @@ export function createCourseQueryService({ db, host }: {
         }
         return out;
     }
-    async function searchLibrary(actor: Actor, id: string, q: string, outerScope?: QueryScope, includeCourseResources=false): Promise<CourseSearchResult> {
+    async function searchLibrary(actor: Actor, id: string, q: string, outerScope?: QueryScope, includeCourseResources=false, grade: Grade | '' = ''): Promise<CourseSearchResult> {
         const scope = scopeOf(actor, outerScope);
         await getLibrary(actor, id, scope);
         const terms=searchTerms(q);
         const out: CourseSearchResult = { courses: [], resources: [] };
-        for (const { id: courseId } of db.prepare('SELECT id FROM course_courses WHERE library_id=? ORDER BY normalized_name,id').all(id) as {
+        for (const { id: courseId, grade: courseGrade } of db.prepare('SELECT id,grade FROM course_courses WHERE library_id=? ORDER BY normalized_name,id').all(id) as {
             id: string;
+            grade: Grade;
         }[]) {
+            // 年级范围过滤：板块内搜索不得泄漏其他年级的课程（测试 #22）。
+            if (grade && courseGrade !== grade)
+                continue;
             let d: CourseDetail;
             try {
                 d = await queryCourse(actor, courseId, scope);
@@ -263,7 +267,7 @@ export function createCourseQueryService({ db, host }: {
             !Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0)
             moduleFailure('VALIDATION', '资料筛选条件无效');
         // Reuse the per-course and per-page authorization before counting or paginating.
-        const result = await searchLibrary(actor, id, q, queryScope(actor),true);
+        const result = await searchLibrary(actor, id, q, queryScope(actor),true, grade);
         const courses = new Map(result.courses.map(course => [course.id, course]));
         const resources = result.resources.flatMap(resource => {
             const course = courses.get(resource.courseId);

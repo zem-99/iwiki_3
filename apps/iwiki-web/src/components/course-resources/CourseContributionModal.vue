@@ -57,13 +57,20 @@ async function copyName() {
   }
 }
 let returnFocus: HTMLElement | null = null;
+/** 已应用过的打开上下文：同一课程/周次内不重复重置，避免覆盖用户正在编辑的内容。 */
+let appliedInitialCourseId: string | undefined;
+let appliedInitialWeek: number | undefined;
 /**
  * 预选当前课程。目录可能晚于弹窗到达（贡献弹窗已改为先开窗后取数），
  * 课程不在列表时不能调用 selectCourse——那会被判成“资料库与课程上下文不一致”。
+ * 打开上下文（课程/周次）变化时强制重绑：残留上一次的 draft.courseId 会把
+ * 资料上传进旧课程（测试 #44），进行中或已冻结的流程则不打扰。
  */
 function selectInitialCourse() {
-  if (!props.open || draft.courseId || !props.initialCourseId) return;
+  if (!props.open || busy.value || frozen.value || !props.initialCourseId) return;
+  if (appliedInitialCourseId === props.initialCourseId && appliedInitialWeek === props.initialWeek && draft.courseId) return;
   if (!courses.value.some(course => course.id === props.initialCourseId)) return;
+  appliedInitialCourseId = props.initialCourseId; appliedInitialWeek = props.initialWeek;
   flow.selectCourse(props.initialCourseId);
   draft.week=props.initialWeek?String(props.initialWeek):'';draft.lessonDate='';
   if(props.initialYear)draft.year=String(props.initialYear);
@@ -131,11 +138,11 @@ defineExpose({ flow });
           <section class="naming"><h3>生成的规范文件名</h3><p>系统根据登记信息生成文件名，便于统一管理。</p><div class="naming-output"><output>{{ displayedName }}</output><button type="button" aria-label="复制规范文件名" :disabled="!canCopyName" @click="copyName">复制</button></div><p v-if="copyNotice" role="status">{{ copyNotice }}</p><p class="naming-rule">课程名_教师（仅课件）_四位年份与学期_类型_顺序号（仅课件）_标题.原扩展名。最终以服务器登记结果为准；原文件内容保持不变。</p></section>
           <section v-if="stage === 'uploading'" class="status" aria-live="polite"><p>正在上传 {{ progress }}%</p><progress :value="progress" max="100"></progress><button type="button" @click="flow.cancelOperation">停止本次流程</button></section>
           <p v-if="message" class="status" role="status">{{ message }}</p>
-          <p v-if="uploadedRef && stage === 'failed' && !duplicateReviewRequired && !ocrReviewRequired" class="status">文件已上传，表单已锁定。仅重试原登记请求，复用文件与幂等键。</p>
+          <p v-if="uploadedRef && stage === 'failed' && !duplicateReviewRequired && !ocrReviewRequired" class="status">文件已上传；可重试原登记请求（复用已上传文件与幂等键），或「放弃并重新填写」重新开始。</p>
           <p v-if="stage === 'registering'" class="status" aria-live="polite">正在确认登记结果，请勿重复提交。</p>
         </aside>
       </div>
-      <footer><button type="button" @click="close">{{ flow.result.value ? '关闭' : '取消' }}</button><button v-if="flow.result.value" type="button" class="primary" @click="another">继续贡献</button><button v-else-if="uploadedRef" type="button" class="primary" :disabled="busy || !fileReady || flow.errorCode.value === 'CONFLICT'" @click="flow.retryRegistration">{{ (duplicateReviewRequired || ocrReviewRequired) ? '确认理由并继续登记' : '重试登记' }}</button><button v-else type="submit" class="primary" :disabled="busy || optionsLoading || !fileReady">{{ stage === 'uploading' ? '正在上传…' : stage === 'checking' ? '正在检查…' : '上传资料' }}</button></footer>
+      <footer><button type="button" @click="close">{{ flow.result.value ? '关闭' : '取消' }}</button><button v-if="flow.result.value" type="button" class="primary" @click="another">继续贡献</button><button v-else-if="uploadedRef" type="button" class="primary" :disabled="busy || !fileReady || flow.errorCode.value === 'CONFLICT'" @click="flow.retryRegistration">{{ (duplicateReviewRequired || ocrReviewRequired) ? '确认理由并继续登记' : '重试登记' }}</button><button v-else-if="uploadedRef" type="button" :disabled="busy" @click="flow.cancelOperation">放弃并重新填写</button><button v-else type="submit" class="primary" :disabled="busy || optionsLoading || !fileReady">{{ stage === 'uploading' ? '正在上传…' : stage === 'checking' ? '正在检查…' : '上传资料' }}</button></footer>
     </form>
   </dialog>
 </template>
