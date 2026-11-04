@@ -21,7 +21,7 @@ Object.defineProperty(globalThis, 'requestAnimationFrame', {
   value: (callback: (time: number) => void) => setTimeout(() => callback(Date.now()), 0) as unknown as number,
 });
 Object.defineProperty(globalThis, 'cancelAnimationFrame', { configurable: true, value: () => {} });
-const { createApp, nextTick } = await import('vue');
+const { createApp, h, nextTick } = await import('vue');
 const { createMemoryHistory, createRouter } = await import('vue-router');
 const { compileScript, parse } = await import('@vue/compiler-sfc');
 
@@ -102,6 +102,15 @@ async function mountView(component: unknown, path: string) {
   const host = dom.document.createElement('div');
   dom.document.body.append(host);
   const app = createApp(component as never);
+  // 问卷编辑器浮窗内部使用 @sse/ui 的全局组件；测试里用最小按钮占位。
+  app.component('SlButton', {
+    inheritAttrs: false,
+    setup(_: unknown, { slots, attrs }: { slots: Record<string, () => unknown>; attrs: Record<string, unknown> }) {
+      return () => h('button', { disabled: attrs.disabled, onClick: attrs.onClick }, slots.default?.() as never);
+    },
+  } as never);
+  app.component('SlModal', { render: () => null });
+  app.component('SlEmpty', { render: () => null });
   app.use(router);
   app.mount(host as unknown as Element);
   await nextTick();
@@ -172,7 +181,9 @@ test('组队帖详情按权限显示申请入口与管理者操作', async () =>
     assert.equal(applicant.router.currentRoute.value.query.label, '数学建模竞赛找两名队友');
   } finally { applicant.stop(); }
 
-  competitionApi.post = async () => makePost({ canManage: true, canApply: false, status: 'open', formId: 'f-1', formTitle: '报名问卷', formShareToken: 'tok' });
+  competitionApi.post = async () => makePost({ canManage: true, canApply: false, status: 'open', signupMode: 'form', formId: 'f-1', formTitle: '报名问卷', formShareToken: 'tok' });
+  formApi.detail = async () => makeFormDetail('collecting');
+  formApi.users = async () => [];
   const manager = await mountView(components.PostDetail, '/competition/post/p1');
   try {
     const actions = manager.host.querySelector('.ct-detail__actions')?.innerHTML ?? '';
@@ -180,6 +191,15 @@ test('组队帖详情按权限显示申请入口与管理者操作', async () =>
     assert.match(actions, /删除/);
     assert.match(actions, /标记完成/);
     assert.doesNotMatch(actions, /申请入队/);
+
+    const editForm = findButton(manager.host, '编辑问卷');
+    assert.ok(editForm, '管理者应可从详情页打开问卷编辑器');
+    dispatchClick(editForm);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await nextTick();
+    const mask = manager.host.querySelector('.ct-editor-mask');
+    assert.ok(mask, '问卷编辑器应以浮窗打开');
+    assert.match(mask.innerHTML, /编辑题目/);
   } finally { manager.stop(); }
 });
 
@@ -258,5 +278,62 @@ test('问卷回流：从表单编辑器返回组队广场时自动打开绑定�
     assert.ok(findButton(page.host, '预览'), '已发布问卷应显示预览');
     assert.ok(findButton(page.host, '编辑问卷'), '应可回到表单编辑器');
     assert.ok(findButton(page.host, '发布组队帖'), '绑定完成后应可发布组队帖');
+  } finally { page.stop(); }
+});
+
+function makeFormDetail(status: 'draft' | 'collecting' = 'draft') {
+  return {
+    id: 'f-1', title: '《数学建模竞赛找两名队友》报名问卷', description: '报名申请问卷', status,
+    mode: 'collect', responseCount: 0, createdAt: '2026-11-04T08:00:00.000Z', updatedAt: '2026-11-04T08:00:00.000Z',
+    publishedVersion: status === 'collecting' ? 1 : 0, shareToken: 'tok', accessRole: 'owner',
+    businessType: 'competition-post', businessId: 'p1',
+    questions: [{ id: 'q1', type: 'text', title: '姓名', description: '', required: true, options: [], maxLength: 50 }],
+    settings: { successMessage: '提交成功', deadline: null, identityMode: 'identified', realNameQuestionId: 'q1', studentIdQuestionId: '' },
+    approvalNodes: [], collaborators: [], canEdit: true,
+    permissions: { export: true, attachments: true, manageFields: true, questionIds: null, managementFieldIds: null },
+    managementFields: [],
+  };
+}
+
+test('报名问卷编辑器以浮窗打开，发布后回到绑定面板即可上架组队帖', async () => {
+  let published = false;
+  competitionApi.posts = async () => ({ items: [] });
+  competitionApi.post = async () => makePost({
+    status: 'draft', signupMode: 'form', canManage: true, canApply: false,
+    formId: published ? 'f-1' : null, formTitle: published ? '报名问卷' : null,
+    formStatus: published ? 'collecting' : null, formShareToken: published ? 'tok' : null,
+  });
+  formApi.create = async () => makeFormDetail('draft');
+  formApi.detail = async () => makeFormDetail(published ? 'collecting' : 'draft');
+  formApi.update = async () => makeFormDetail(published ? 'collecting' : 'draft');
+  formApi.users = async () => [];
+  formApi.publish = async () => { published = true; return { version: 1, shareToken: 'tok' }; };
+
+  const page = await mountView(components.Square, '/competition/square?publish=p1');
+  try {
+    const create = findButton(page.host, '创建报名问卷');
+    assert.ok(create, '未绑定时应提供创建问卷入口');
+    dispatchClick(create);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await nextTick();
+
+    const mask = page.host.querySelector('.ct-editor-mask');
+    assert.ok(mask, '编辑器应以浮窗形式出现，而不是跳到独立页面');
+    assert.match(mask.innerHTML, /编辑题目/, '浮窗内应渲染编辑器正文');
+    assert.match(mask.innerHTML, /姓名/, '浮窗内应渲染题目卡片');
+
+    const publish = findButton(mask, '发布');
+    assert.ok(publish, '浮窗内应提供发布按钮');
+    dispatchClick(publish);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await nextTick();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await nextTick();
+
+    assert.equal(page.host.querySelector('.ct-editor-mask'), null, '发布后浮窗应关闭');
+    assert.match(page.html(), /问卷已发布收集/, '绑定面板应刷新为已发布状态');
+    assert.match(page.html(), /发布组队帖/, '绑定面板应可上架组队帖');
   } finally { page.stop(); }
 });

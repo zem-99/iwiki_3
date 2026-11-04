@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { competitionApi } from './api';
 import CompetitionIcon from './CompetitionIcon.vue';
 import { formApi } from '@/services/form-api';
+import FormEditView from '@/views/forms/FormEditView.vue';
 import { POST_LIMITS, POST_STATUS_LABEL, dateTime, type CompetitionPost, type PostDraft } from './types';
 
 const route = useRoute();
@@ -24,6 +25,9 @@ const bindOpen = ref(false);
 const binding = ref<CompetitionPost>();
 const bindLoading = ref(false);
 const publishBusy = ref(false);
+/** 报名问卷编辑器以弹窗形式浮在组队广场之上，关闭/发布后回到绑定面板。 */
+const editorOpen = ref(false);
+const editingFormId = ref('');
 
 const canSubmit = computed(() => Boolean(draft.title.trim() && draft.summary.trim() && draft.rolesNeeded.trim() && (draft.signupMode !== 'contact' || draft.contact.trim())));
 /** 只有已发布收集的问卷才能上架组队帖（后端同样校验）。 */
@@ -59,7 +63,8 @@ async function submit() {
       await load();
       return;
     }
-    // 问卷模式：先创建报名问卷（带业务关联），再进入表单编辑器；发布后经 return 参数回流到绑定面板。
+    // 问卷模式：创建报名问卷（带业务关联）后，用弹窗编辑器完成题目与发布；
+    // 编辑器浮在组队广场之上，关闭或发布后回到绑定面板上架。
     const form = await formApi.create({
       title: `《${post.title}》报名问卷`,
       description: `组队帖「${post.title}」的报名申请问卷，由发起人维护。`,
@@ -67,7 +72,9 @@ async function submit() {
       businessType: 'competition-post',
       businessId: post.id,
     });
-    await router.push({ name: 'form-edit', params: { id: form.id }, query: { return: `/competition/square?publish=${post.id}`, from: 'competition', label: post.title } });
+    binding.value = post;
+    bindOpen.value = true;
+    openEditor(form.id);
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '发布失败，请稍后重试';
   } finally { creating.value = false; }
@@ -91,14 +98,33 @@ async function createBindForm() {
       businessType: 'competition-post',
       businessId: post.id,
     });
-    await router.push({ name: 'form-edit', params: { id: form.id }, query: { return: `/competition/square?publish=${post.id}`, from: 'competition', label: post.title } });
+    openEditor(form.id);
   } catch (cause) { error.value = cause instanceof Error ? cause.message : '创建问卷失败'; }
 }
 
 function editBindForm() {
   const post = binding.value;
   if (!post?.formId) return;
-  void router.push({ name: 'form-edit', params: { id: post.formId }, query: { return: `/competition/square?publish=${post.id}`, from: 'competition', label: post.title } });
+  openEditor(post.formId);
+}
+
+/** 问卷编辑器弹窗：浮在组队广场之上，保留背后的绑定面板。 */
+function openEditor(formId: string) {
+  editingFormId.value = formId;
+  editorOpen.value = true;
+}
+
+async function closeEditor() {
+  editorOpen.value = false;
+  const post = binding.value;
+  if (post) await openBind(post.id);
+}
+
+async function onEditorPublished() {
+  editorOpen.value = false;
+  const post = binding.value;
+  notice.value = '报名问卷已发布，可以上架组队帖了。';
+  if (post) await openBind(post.id);
 }
 
 function previewBindForm() {
@@ -252,5 +278,12 @@ onMounted(async () => {
         <button type="button" class="ct-button is-primary" :disabled="publishBusy || !bindFormReady" @click="publishBound">{{ publishBusy ? '发布中…' : bindFormReady ? '发布组队帖' : '请先发布问卷' }}</button>
       </div>
     </dialog>
+
+    <!-- 报名问卷编辑器：作为浮窗盖在组队广场之上，背后保留绑定面板 -->
+    <div v-if="editorOpen" class="ct-editor-mask" role="dialog" aria-modal="true" aria-label="编辑报名问卷">
+      <div class="ct-editor-window">
+        <FormEditView :form-id="editingFormId" embedded @close="closeEditor" @published="onEditorPublished" />
+      </div>
+    </div>
   </section>
 </template>

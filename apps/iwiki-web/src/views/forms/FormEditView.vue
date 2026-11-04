@@ -7,7 +7,10 @@ import type { FormDetail, FormQuestion, QuestionType } from '@/types/form';
 
 const route = useRoute();
 const router = useRouter();
-const formId = String(route.params.id);
+/** 嵌入模式：以弹窗形式在业务页面内打开（如组队广场的报名问卷），formId 由父组件传入。 */
+const props = withDefaults(defineProps<{ formId?: string; embedded?: boolean }>(), { formId: '', embedded: false });
+const emit = defineEmits<{ close: []; published: [{ shareToken: string }] }>();
+const formId = props.formId || String(route.params.id);
 const form = ref<FormDetail>();
 const loading = ref(true);
 const saving = ref(false);
@@ -20,11 +23,12 @@ const previewDevice = ref<'desktop' | 'mobile'>('desktop');
 const previewAnswers = ref({});
 const publishUrl = ref('');
 /** 业务回流：从竞赛组队等模块进入时带上 return/label，发布后自动返回原流程。 */
-const returnTo = computed(() => typeof route.query.return === 'string' ? route.query.return : '');
+const returnTo = computed(() => props.embedded ? '' : typeof route.query.return === 'string' ? route.query.return : '');
 const flowLabel = computed(() => typeof route.query.label === 'string' ? route.query.label : '');
-const fromModuleFlow = computed(() => Boolean(returnTo.value) && (route.query.from === 'competition' || returnTo.value.includes('/competition')));
+const fromModuleFlow = computed(() => props.embedded || (Boolean(returnTo.value) && (route.query.from === 'competition' || returnTo.value.includes('/competition'))));
 let returnTimer: ReturnType<typeof setTimeout> | undefined;
 function back() {
+  if (props.embedded) { emit('close'); return; }
   if (returnTo.value) void router.push(returnTo.value);
   else void router.push({ name: 'forms' });
 }
@@ -107,6 +111,11 @@ async function publish() {
   try {
     const result = await formApi.publish(formId);
     form.value = await formApi.detail(formId);
+    if (props.embedded) {
+      notice.value = `已发布 v${result.version}`;
+      emit('published', { shareToken: result.shareToken });
+      return;
+    }
     if (!returnTo.value) publishUrl.value = `${window.location.origin}${router.resolve({ name: 'form-fill', params: { token: result.shareToken } }).href}`;
     if (returnTo.value) {
       notice.value = `已发布 v${result.version}，3 秒后返回组队广场`;
@@ -152,9 +161,9 @@ onBeforeUnmount(() => clearTimeout(returnTimer));
 </script>
 
 <template>
-  <div class="editor-page">
+  <div class="editor-page" :class="{ 'editor-page--embedded': embedded }">
     <header class="editor-head">
-      <div class="editor-head__title"><button class="back" @click="back()">← 返回</button><input v-if="form" v-model="form.title" :disabled="!form.canEdit" maxlength="200" aria-label="表单标题" /></div>
+      <div class="editor-head__title"><button class="back" @click="back()">{{ embedded ? '✕ 关闭' : '← 返回' }}</button><input v-if="form" v-model="form.title" :disabled="!form.canEdit" maxlength="200" aria-label="表单标题" /></div>
       <div v-if="form" class="editor-head__actions"><span v-if="notice" class="notice">{{ notice }}</span><SlButton size="sm" variant="secondary" @click="preview = true">预览</SlButton><SlButton size="sm" variant="secondary" :disabled="saving || !form.canEdit" @click="save()">{{ saving ? '保存中…' : '保存草稿' }}</SlButton><SlButton size="sm" :disabled="saving || !form.canEdit" @click="publish">发布</SlButton></div>
     </header>
     <p v-if="error" class="editor-error">{{ error }}</p><p v-if="loading" class="editor-loading">加载中…</p>
@@ -208,7 +217,7 @@ onBeforeUnmount(() => clearTimeout(returnTimer));
 </template>
 
 <style scoped>
-.editor-page { min-height: 100%; background: var(--iwiki-bg); }.editor-head { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .75rem 1.25rem; border-bottom: 1px solid var(--iwiki-border-subtle); background: var(--iwiki-card); }.editor-head__title { display: flex; align-items: center; gap: .75rem; min-width: 0; }.editor-head__title input { width: min(32rem,40vw); padding: .4rem .5rem; border: 1px solid transparent; border-radius: var(--iwiki-radius); background: transparent; color: var(--iwiki-fg); font: inherit; font-size: 1rem; font-weight: 600; }.editor-head__title input:hover,.editor-head__title input:focus { border-color: var(--iwiki-border); background: var(--iwiki-card); }.back { border: 0; background: none; color: var(--iwiki-fg-secondary); cursor: pointer; white-space: nowrap; }.editor-head__actions { display: flex; align-items: center; gap: .5rem; }.notice { color: #237804; font-size: .75rem; }.editor-error,.editor-readonly { margin: 1rem 1.25rem 0; padding: .65rem .8rem; border-radius: var(--iwiki-radius); background: #fff1f0; color: #b42318; }.editor-readonly { background: #fff7e6; color: #ad6800; }.editor-flow { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: .75rem 1.25rem 0; padding: .6rem .85rem; border: 1px solid #b9cdee; border-radius: var(--iwiki-radius); background: #eef4ff; color: #1d4ed8; font-size: .8rem; line-height: 1.6; }.editor-flow button { flex-shrink: 0; border: 0; background: none; color: #1d4ed8; font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }.editor-loading { padding: 2rem; color: var(--iwiki-muted-fg); }.editor-tabs { display: flex; gap: .25rem; padding: .65rem 1.25rem; border-bottom: 1px solid var(--iwiki-border-subtle); background: var(--iwiki-card); }.editor-tabs button { padding: .45rem .75rem; border: 0; border-radius: var(--iwiki-radius); background: transparent; color: var(--iwiki-fg-secondary); cursor: pointer; }.editor-tabs button.active { background: var(--iwiki-primary-soft); color: var(--iwiki-primary); font-weight: 600; }
+.editor-page { min-height: 100%; background: var(--iwiki-bg); }.editor-page--embedded { min-height: 0; height: 100%; overflow: auto; }.editor-head { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .75rem 1.25rem; border-bottom: 1px solid var(--iwiki-border-subtle); background: var(--iwiki-card); }.editor-head__title { display: flex; align-items: center; gap: .75rem; min-width: 0; }.editor-head__title input { width: min(32rem,40vw); padding: .4rem .5rem; border: 1px solid transparent; border-radius: var(--iwiki-radius); background: transparent; color: var(--iwiki-fg); font: inherit; font-size: 1rem; font-weight: 600; }.editor-head__title input:hover,.editor-head__title input:focus { border-color: var(--iwiki-border); background: var(--iwiki-card); }.back { border: 0; background: none; color: var(--iwiki-fg-secondary); cursor: pointer; white-space: nowrap; }.editor-head__actions { display: flex; align-items: center; gap: .5rem; }.notice { color: #237804; font-size: .75rem; }.editor-error,.editor-readonly { margin: 1rem 1.25rem 0; padding: .65rem .8rem; border-radius: var(--iwiki-radius); background: #fff1f0; color: #b42318; }.editor-readonly { background: #fff7e6; color: #ad6800; }.editor-flow { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: .75rem 1.25rem 0; padding: .6rem .85rem; border: 1px solid #b9cdee; border-radius: var(--iwiki-radius); background: #eef4ff; color: #1d4ed8; font-size: .8rem; line-height: 1.6; }.editor-flow button { flex-shrink: 0; border: 0; background: none; color: #1d4ed8; font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }.editor-loading { padding: 2rem; color: var(--iwiki-muted-fg); }.editor-tabs { display: flex; gap: .25rem; padding: .65rem 1.25rem; border-bottom: 1px solid var(--iwiki-border-subtle); background: var(--iwiki-card); }.editor-tabs button { padding: .45rem .75rem; border: 0; border-radius: var(--iwiki-radius); background: transparent; color: var(--iwiki-fg-secondary); cursor: pointer; }.editor-tabs button.active { background: var(--iwiki-primary-soft); color: var(--iwiki-primary); font-weight: 600; }
 .editor-layout { display: grid; grid-template-columns: 10.5rem minmax(20rem,1fr) 17rem; gap: 1rem; max-width: 85rem; margin: 0 auto; padding: 1rem 1.25rem 3rem; }.question-palette,.question-settings { align-self: start; position: sticky; top: 5rem; padding: .85rem; border: 1px solid var(--iwiki-border-subtle); border-radius: var(--iwiki-radius-lg); background: var(--iwiki-card); }.question-palette h2,.question-settings h2,.settings-panel h2 { margin: 0 0 .75rem; font-size: .875rem; }.question-palette { display: grid; grid-template-columns: 1fr 1fr; gap: .45rem; }.question-palette h2,.question-palette p { grid-column: 1/-1; }.question-palette button { display: grid; gap: .25rem; padding: .55rem .25rem; border: 1px solid var(--iwiki-border-subtle); border-radius: var(--iwiki-radius); background: var(--iwiki-card); color: var(--iwiki-fg-secondary); font-size: .75rem; cursor: pointer; }.question-palette button:hover { border-color: var(--iwiki-primary); color: var(--iwiki-primary); }.question-palette button span { font-size: 1rem; }.question-palette p { color: var(--iwiki-muted-fg); font-size: .72rem; line-height: 1.5; }
 .question-list { min-width: 0; }.form-description { width: 100%; margin-bottom: .8rem; padding: .8rem 1rem; border: 1px solid var(--iwiki-border-subtle); border-radius: var(--iwiki-radius-lg); background: var(--iwiki-card); color: var(--iwiki-fg-secondary); font: inherit; resize: vertical; }.question-card { position: relative; margin-bottom: .75rem; padding: 1rem 1.1rem .65rem; border: 1px solid var(--iwiki-border-subtle); border-radius: var(--iwiki-radius-lg); background: var(--iwiki-card); cursor: pointer; }.question-card.selected { border-color: var(--iwiki-primary); box-shadow: 0 0 0 2px var(--iwiki-ring); }.question-card__top { display: flex; align-items: center; gap: .5rem; }.question-card__top strong { flex: 1; line-height: 1.5; }.drag-handle { color: var(--iwiki-muted-fg); cursor: grab; }.question-type { color: var(--iwiki-muted-fg); font-size: .72rem; }.required { margin-left: .2rem; color: var(--iwiki-danger); }.question-card p { color: var(--iwiki-fg-secondary); font-size: .8rem; }.question-options { display: grid; gap: .5rem; margin-top: .8rem; color: var(--iwiki-fg-secondary); font-size: .8rem; }.question-placeholder { margin-top: .8rem; padding: .55rem; border-radius: var(--iwiki-radius); background: var(--iwiki-muted); color: var(--iwiki-muted-fg); font-size: .8rem; }.question-card__actions { display: flex; justify-content: flex-end; gap: .75rem; margin-top: .65rem; padding-top: .5rem; border-top: 1px solid var(--iwiki-border-subtle); }.question-card__actions button { padding: 0; border: 0; background: none; color: var(--iwiki-fg-secondary); font-size: .72rem; cursor: pointer; }.question-card__actions button.danger { color: var(--iwiki-danger); }
 .question-settings { display: grid; gap: .75rem; }.question-settings label,.settings-panel label { display: grid; gap: .35rem; color: var(--iwiki-fg-secondary); font-size: .78rem; }.question-settings input,.question-settings textarea,.settings-panel input,.settings-panel textarea,.settings-panel select { width: 100%; padding: .5rem .6rem; border: 1px solid var(--iwiki-border); border-radius: var(--iwiki-radius); background: var(--iwiki-card); color: var(--iwiki-fg); font: inherit; font-size: .8rem; }.question-settings label.inline { display: flex; align-items: center; }.question-settings label.inline input { width: auto; }.option-edit { display: flex; gap: .35rem; margin-bottom: .35rem; }.option-edit button { border: 0; background: none; color: var(--iwiki-danger); cursor: pointer; }.add-option { padding: .4rem; border: 1px dashed var(--iwiki-border); border-radius: var(--iwiki-radius); background: transparent; color: var(--iwiki-primary); cursor: pointer; }.settings-empty { color: var(--iwiki-muted-fg); font-size: .8rem; }

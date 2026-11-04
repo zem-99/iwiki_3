@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { competitionApi } from './api';
 import CompetitionIcon from './CompetitionIcon.vue';
+import FormEditView from '@/views/forms/FormEditView.vue';
 import { POST_LIMITS, POST_STATUS_LABEL, dateTime, type CompetitionPost } from './types';
 
 const route = useRoute();
@@ -17,6 +18,27 @@ const copied = ref(false);
 
 const editOpen = ref(false);
 const editing = reactive({ title: '', grade: '', summary: '', rolesNeeded: '', contact: '' });
+/** 报名问卷编辑器：以浮窗打开，关闭后回到组队帖详情。 */
+const formEditorOpen = ref(false);
+const editingFormId = ref('');
+
+function openFormEditor() {
+  const value = post.value;
+  if (!value?.formId) return;
+  editingFormId.value = value.formId;
+  formEditorOpen.value = true;
+}
+
+async function closeFormEditor() {
+  formEditorOpen.value = false;
+  await load();
+}
+
+async function onFormPublished() {
+  formEditorOpen.value = false;
+  notice.value = '报名问卷已发布，组队帖状态已同步。';
+  await load();
+}
 
 const isDraftOwner = computed(() => Boolean(post.value?.canManage && post.value.status === 'draft'));
 const contactLabel = computed(() => post.value?.contact?.trim() || '未填写');
@@ -144,7 +166,7 @@ onMounted(load);
             </div>
             <div class="ct-bound__actions">
               <RouterLink v-if="post.canManage" class="ct-button is-small" :to="{ name: 'competition-signups', params: { postId: post.id } }">报名汇总<CompetitionIcon name="arrow" :size="13" /></RouterLink>
-              <button v-if="post.canManage && post.formId" class="ct-button is-small" @click="router.push({ name: 'form-edit', params: { id: post.formId }, query: { return: `/competition/post/${post.id}`, from: 'competition', label: post.title } })">编辑问卷</button>
+              <button v-if="post.canManage && post.formId" class="ct-button is-small" @click="openFormEditor">编辑问卷</button>
             </div>
           </div>
 
@@ -175,6 +197,12 @@ onMounted(load);
           <div class="ct-dialog-foot"><button type="button" class="ct-button" @click="editOpen = false">取消</button><button type="submit" class="ct-button is-primary" :disabled="busy">{{ busy ? '保存中…' : '保存修改' }}</button></div>
         </form>
       </dialog>
+
+      <div v-if="formEditorOpen" class="ct-editor-mask" role="dialog" aria-modal="true" aria-label="编辑报名问卷">
+        <div class="ct-editor-window">
+          <FormEditView :form-id="editingFormId" embedded @close="closeFormEditor" @published="onFormPublished" />
+        </div>
+      </div>
     </template>
   </section>
 </template>
