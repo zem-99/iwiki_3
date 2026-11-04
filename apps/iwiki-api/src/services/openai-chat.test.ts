@@ -265,3 +265,26 @@ test('无图片的 400 不会触发去图重发（避免掩盖真实错误）', 
   );
   assert.equal(calls.length, 1);
 });
+
+test('工具调用分片在整轮结束前回调，参数保持完整', async () => {
+  const args = JSON.stringify({ agent: 'research', task: '查找 AI 导师' });
+  reset(() => sseResponse([
+    JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call-research', type: 'function', function: { name: 'delegate_agent', arguments: args } }] } }] }),
+    '{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}',
+  ]));
+  const events: string[] = [];
+  await streamChatCompletion(
+    [{ role: 'user', content: '查找导师' }],
+    {
+      onContent: () => {}, onThinking: () => {},
+      onToolCall: (call) => {
+        assert.equal(call.function.arguments, args);
+        events.push(`incremental:${call.function.name}`);
+      },
+      onToolCalls: () => { events.push('final'); },
+    },
+    'deepseek-v4-flash',
+    { retries: 0 },
+  );
+  assert.deepEqual(events, ['incremental:delegate_agent', 'final']);
+});
