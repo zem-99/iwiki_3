@@ -595,8 +595,9 @@ def write_marker(path: Path, value: str) -> None:
 # ---------------------------------------------------------------------------
 # 命令：pull —— 拉代码并构建 release 快照
 # ---------------------------------------------------------------------------
-def dirty_paths(repo: Path = REPO) -> list[str]:
+def dirty_paths(repo: Path | None = None) -> list[str]:
     """工作区未提交改动（排除构建/依赖噪音）。"""
+    repo = repo or REPO
     return [
         line for line in run_out(["git", "status", "--porcelain"], cwd=repo).splitlines()
         if line.strip() and not any(n in line for n in NOISE_PATHS)
@@ -654,11 +655,12 @@ def restore_stash() -> None:
     warn("stash 恢复失败，改动仍保留在 stash 中：git stash list")
 
 
-def make_release(branch_label: str, repo: Path = REPO) -> str:
+def make_release(branch_label: str, repo: Path | None = None) -> str:
     """在已检出的工作区上安装依赖 + 构建 + 生成 release 快照，返回 release 名。
 
     调用方需确保构建工作区干净；分支模式由独立 worktree 提供隔离。
     """
+    repo = repo or REPO
     if dirty_paths(repo):
         die("构建前工作区必须干净，请先提交并推送改动")
     commit = run_out(["git", "rev-parse", "HEAD"], cwd=repo).strip()
@@ -711,7 +713,8 @@ def make_release(branch_label: str, repo: Path = REPO) -> str:
     return stamp
 
 
-def require_pushed_commit(commit: str, repo: Path = REPO) -> None:
+def require_pushed_commit(commit: str, repo: Path | None = None) -> None:
+    repo = repo or REPO
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         die("源码 commit 无效")
     run(["git", "fetch", "--prune", "origin"], cwd=repo, quiet=True)
