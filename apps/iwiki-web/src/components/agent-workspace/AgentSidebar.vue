@@ -24,9 +24,9 @@ defineEmits<{ select: [id: AgentId]; super: [] }>();
 .aw-super-card{gap:8px}
 .aw-super-card>span:nth-child(2){min-width:0;flex:1}
 .aw-super-card strong{font-size:12px;font-weight:700;line-height:1.55;white-space:normal;color:#293d5e}
-.aw-agent-card-top{gap:6px}
-.aw-agent-card-top strong{min-width:0;font-size:12.5px;font-weight:700;line-height:1.55;color:#293d5e;white-space:normal}
-.aw-card-arrow{flex-shrink:0}
-@media(max-width:900px){.aw-super-card strong{font-size:11px}.aw-agent-card-top strong{font-size:11px}}
+.aw-agent-card-top{gap:6px;position:relative;padding-right:5px}
+.aw-agent-card-top strong{min-width:0;font-size:12.5px;font-weight:700;line-height:1.55;color:#293d5e;white-space:nowrap}
+.aw-card-arrow{flex-shrink:0;position:absolute;right:-4px;top:50%;transform:translateY(-50%)}
+@media(max-width:900px){.aw-super-card strong{font-size:11px}.aw-agent-card-top strong{font-size:11px;white-space:normal}}
 @media(max-width:640px){.aw-super-card{min-width:85px}.aw-super-card strong{font-size:9px;max-width:85px}.aw-agent-card{min-width:87px}.aw-agent-card-top strong{font-size:9px;white-space:normal;overflow-wrap:anywhere}.aw-agent-card-top{gap:4px}}
 </style>
