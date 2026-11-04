@@ -130,6 +130,7 @@ const bundle = await build({
       // node 平台打包：样式只参与构建产物，不影响行为测试
       builder.onLoad({ filter: /\.css$/ }, () => ({ contents: '', loader: 'js' }));
       builder.onLoad({ filter: /\.vue$/ }, args => {
+        if (args.path.endsWith('/AiChatPanel.vue')) return { contents: 'export default { render: () => null }', loader: 'js' };
         const { descriptor } = parse(readFileSync(args.path, 'utf8'), { filename: args.path });
         return { contents: compileScript(descriptor, { id: args.path, inlineTemplate: true }).content, loader: 'ts', resolveDir: dirname(args.path) };
       });
@@ -1560,7 +1561,7 @@ test('精确评价链接读取任职评价的后续分页，保留旧评价版�
   } finally { await page.stop(); }
 });
 
-test('申请页行政班先选年级再选班级，切年级清空班级，子部门负责人提交有效岗位', async()=>{
+test('申请页行政班先选年级再选班级，切年级清空班级，班委职务提交具体岗位', async()=>{
   fresh();
   const classes=[{id:'g24',organizationId:'org-classes',parentId:null,name:'2024级',version:1},{id:'g25',organizationId:'org-classes',parentId:null,name:'2025级',version:1},{id:'c24',organizationId:'org-classes',parentId:'g24',name:'一班',version:1},{id:'c25',organizationId:'org-classes',parentId:'g25',name:'一班',version:1}];
   bootstrapHandler({...GUEST_BOOT,departments:[...DEPTS,...classes]});
@@ -1579,13 +1580,13 @@ test('申请页行政班先选年级再选班级，切年级清空班级，子�
     setInput(page.host.querySelector('.join-form input'),'李四');
     page.host.querySelector('.join-form form').dispatchEvent(new dom.Event('submit',{bubbles:true,cancelable:true}));await settle();
     assert.equal(posts.length,0,'未选有效班级不能提交');
-    setSelect(page.host.querySelectorAll('.join-form select')[1],'subdepartment_leader');await nextTick();
+    setSelect(page.host.querySelectorAll('.join-form select')[1],'班长');await nextTick();
     grade=page.host.querySelector('select[aria-label="班级所属年级"]');setSelect(grade,'g24');await nextTick();
     classSelect=page.host.querySelectorAll('.join-form select')[3];setSelect(classSelect,'c24');
     setSelect(page.host.querySelector('select[aria-label="入学年级"]'),'2025');
     page.host.querySelector('.join-form form').dispatchEvent(new dom.Event('submit',{bubbles:true,cancelable:true}));
-    await waitFor(()=>posts.length===1,'子部门负责人申请');
-    assert.deepEqual(posts[0],{organizationId:'org-classes',departmentId:'c24',role:'department_leader',applicantName:'李四',admissionYear:2025});
+    await waitFor(()=>posts.length===1,'班长职务申请');
+    assert.deepEqual(posts[0],{organizationId:'org-classes',departmentId:'c24',role:'department_leader',positionTitle:'班长',applicantName:'李四',admissionYear:2025});
   }finally{await page.stop();}
 });
 
@@ -1851,4 +1852,53 @@ test('较慢的旧审批名单不会覆盖新计数，计数刷新缓慢也不�
     await waitFor(()=>page.button('编辑个人信息'),'计数未返回也先显示资料');
     assert.equal(session.state.pendingApprovalCount,2,'旧名单一条不能把新计数二条覆盖');
   }finally{resolveCounter?.(json({count:2}));await page.stop();}
+});
+
+test('复盘成果池逐条展示独立标题、正文预览与组织，并保留关键词和组织筛选', async () => {
+  fresh(); bootstrapHandler(MEMBER_BOOT);
+  const record={tags:['经验'],id:'reflection-1',title:'工作记录原标题',reflectionTitle:'舞台应急经验',reflection:'备用话筒要在开场前逐一测试。',content:'工作正文',organizationId:'org-bluehub',departmentId:'dept-blue-tech',authorName:'张三',activityTitle:'迎新晚会',files:[],updatedAt:'2026-10-01',createdAt:'2026-10-01',sourceDate:'2026-10-01',sourceDateLabel:'2026年10月1日',sourceAcademicYear:2026};
+  on(url=>url.includes('/heritage/reflections'),()=>json([record,{...record,id:'reflection-2',reflectionTitle:'人员交接清单',reflection:'交接时确认责任人。'}]));
+  const page=await mount('/bluehub/library?pool=reflection');
+  try {
+    await waitFor(()=>page.text().includes('舞台应急经验'),'复盘独立标题');
+    const rows=page.host.querySelectorAll('.reflection-row');
+    assert.equal(rows.length,2);
+    assert.match(rows[0].textContent,/备用话筒/);
+    assert.match(rows[0].textContent,/Blue Hub/);
+    assert.equal(page.host.querySelector('.document-cover'),null,'复盘无需书籍封面');
+    assert.equal(page.host.querySelector('.layout-toggle'),null,'复盘保持一行一条');
+    assert.ok(page.links().some(link=>link.href.endsWith('/library/reflection-1')));
+    setInput(page.host.querySelector('.library-search input'),'话筒');
+    await waitFor(()=>calls.some(call=>call.url.includes('/reflections?')&&call.url.includes('search='+encodeURIComponent('话筒'))),'复盘关键词请求');
+    [...page.host.querySelectorAll('.category-tabs button')].find(button=>button.textContent==='Blue Hub').click();
+    await waitFor(()=>calls.some(call=>call.url.includes('/reflections?')&&call.url.includes('organizationId=org-bluehub')),'组织筛选请求');
+  } finally {await page.stop();}
+});
+
+test('足迹编辑将复盘标题和复盘正文分别提交，重新编辑时分别回填', async () => {
+  fresh(); bootstrapHandler(MEMBER_BOOT);
+  const record={tags:[],id:'reflection-edit',userId:'u-self',membershipId:'mem-1',activityId:'act-1',organizationId:'org-bluehub',departmentId:'dept-blue-tech',title:'工作标题',content:'工作正文',reflectionTitle:'经验标题',reflection:'经验正文',visibility:'public',createdAt:'2026-09-20',updatedAt:'2026-09-20',version:1,authorName:'张三',activityTitle:'纳新宣讲',canManage:true,files:[]};
+  on(url=>url.includes('/heritage/members/u-self/timeline'),()=>json([record]));
+  on(url=>url.includes('/heritage/organizations/org-bluehub'),()=>json({organization:ORGS[4],departments:DEPTS.filter(d=>d.organizationId==='org-bluehub'),members:[{...MEMBER_BOOT.memberships[0],name:'张三',canViewTimeline:true}]}));
+  on(url=>url.includes('/heritage/activities'),()=>json([{id:'act-1',organizationId:'org-bluehub',departmentId:'dept-blue-tech',title:'纳新宣讲',date:'2026-09-20'}]));
+  const saves=[];
+  on((url,options)=>url.endsWith('/heritage/records/reflection-edit')&&options.method==='PUT',(_url,options)=>{saves.push(JSON.parse(options.body));return json({...record,...saves.at(-1)});});
+  const page=await mount('/bluehub/people/u-self?org=org-bluehub');
+  try {
+    await waitFor(()=>page.host.querySelector('.timeline-title'),'已有记录');
+    page.host.querySelector('.timeline-title').click();await settle();
+    page.button('编辑').click();await settle();
+    const dialog=page.host.querySelector('dialog[open]');
+    const title=dialog.querySelector('[aria-label="复盘标题"]');
+    assert.ok(title,'复盘标题有单独的输入框');
+    assert.equal(title.value,'经验标题');
+    const body=dialog.querySelector('[aria-label="复盘正文"]');
+    assert.equal(body.value,'经验正文');
+    setInput(title,'修订经验标题');setInput(body,'修订经验正文');
+    page.button('保存记录').click();
+    await waitFor(()=>saves.length===1,'编辑请求');
+    assert.equal(saves[0].reflectionTitle,'修订经验标题');
+    assert.equal(saves[0].reflection,'修订经验正文');
+    assert.equal(saves[0].title,'工作标题');
+  } finally {await page.stop();}
 });

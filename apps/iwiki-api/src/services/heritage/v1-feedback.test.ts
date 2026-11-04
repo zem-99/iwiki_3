@@ -117,6 +117,7 @@ test('grade/ancestor material and activity filtering includes descendants withou
  const {d,a,db}=fixture();
  db.exec("INSERT INTO heritage_activities(id,organizationId,departmentId,title,content,date,createdBy) VALUES ('deep-activity','student-union','deep','子部门活动','','2025-10-01','chief'),('sibling-activity','student-union','union-4','旁支活动','','2025-10-01','chief'); INSERT INTO heritage_archive_documents(id,organizationId,departmentId,title,content,fileKind,fileName,sha256,sizeBytes,createdBy,createdAt) VALUES ('doc','student-union','deep','资料','正文','txt','资料.txt','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',10,'chief','2025-10-01');");
  const record=d.save('member',{membershipId:'member',activityId:'deep-activity',title:'资料',content:'',reflection:'',visibility:'public'}) as any;
+ db.prepare("INSERT INTO heritage_files(id,recordId,name,sizeBytes,createdAt) VALUES ('deep-file',?,'资料附件.txt',10,'2025-10-02')").run(record.id);
  assert.deepEqual(d.activities('parent',{organizationId:'student-union',departmentId:'union-3'}).map(x=>x.id),['deep-activity']);
  assert.deepEqual(d.list('parent',{organizationId:'student-union',departmentId:'union-3'},true).map(x=>x.id),[record.id]);
  assert.deepEqual(a.libraryDocuments('parent',{organizationId:'student-union',departmentId:'union-3'}).map(x=>x.id),['doc']);

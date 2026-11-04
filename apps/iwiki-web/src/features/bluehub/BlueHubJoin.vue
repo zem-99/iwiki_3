@@ -15,6 +15,7 @@ const form = reactive({
   organizationId: '',
   departmentId: '',
   role: 'member' as Role | 'subdepartment_leader',
+  positionTitle: '',
   applicantName: '',
   admissionYear: '' as number | '',
   busy: false,
@@ -25,10 +26,16 @@ const refreshing = ref(false);
 
 const admissionYears = computed(() => [...new Set([...Array.from({length:10},(_,i)=>new Date().getFullYear()-i),...(session.state.admissionYear?[session.state.admissionYear]:[])])].sort((a,b)=>b-a));
 const organizations = computed(() => session.state.organizations);
-const isClasses = computed(() => organizations.value.find(item=>item.id===form.organizationId)?.name==='行政班');
-const departments = computed(() => session.departmentsOf(form.organizationId));
+const classPositions = ['班长','团支书','副班长','学习委员','组织委员','文娱委员','体育委员','生活委员'];
+const isClasses = computed(() => form.organizationId==='classes' || organizations.value.find(item=>item.id===form.organizationId)?.name==='行政班');
+const departments = computed(() => {
+  const nodes=session.departmentsOf(form.organizationId);
+  const presidium=new Set(nodes.filter(item=>form.organizationId==='student-union'&&(item.id==='union-presidium'||item.name==='主席团')).map(item=>item.id));
+  return nodes.filter(item=>!presidium.has(item.id)).map(item=>presidium.has(item.parentId??'')?{...item,parentId:null}:item);
+});
 const grades = computed(() => departments.value.filter(item=>!item.parentId));
-const needsClass = computed(() => isClasses.value && form.role!=='organization_leader' && form.role!=='department_leader');
+const needsClass = computed(() => isClasses.value);
+const applicationRole = computed<Role>(() => isClasses.value ? form.positionTitle ? 'department_leader' : 'member' : form.role==='subdepartment_leader'?'department_leader':form.role);
 const departmentOptions = computed(() => departments.value.filter(item => {
   if(needsClass.value) return item.parentId===gradeId.value;
   if(form.role==='department_leader') return !item.parentId;
@@ -38,8 +45,9 @@ const departmentOptions = computed(() => departments.value.filter(item => {
 /** 部门负责人必须选部门；组织负责人不选部门；成员可选组织级。 */
 const needsDepartment = computed(() => (form.role === 'department_leader' || form.role === 'subdepartment_leader'));
 const departmentOptional = computed(() => form.role === 'member' && !isClasses.value);
-watch(()=>form.organizationId,()=>{form.departmentId='';gradeId.value='';});
+watch(()=>form.organizationId,()=>{form.departmentId='';gradeId.value='';form.positionTitle='';});
 watch(()=>form.role,()=>{form.departmentId='';gradeId.value='';});
+watch(()=>form.positionTitle,()=>{if(isClasses.value){form.departmentId='';gradeId.value='';}});
 watch(gradeId,()=>{form.departmentId='';});
 watch(()=>session.state.admissionYear,year=>{if(!form.admissionYear&&year)form.admissionYear=year;},{immediate:true});
 watch(()=>session.state.realName,name=>{if(!form.applicantName)form.applicantName=name;},{immediate:true});
@@ -72,7 +80,7 @@ async function submit() {
     form.error = needsClass.value ? '请选择班级所属年级和班级。' : '申请部门负责人必须选择具体部门。';
     return;
   }
-  if (form.role !== 'organization_leader' && form.departmentId && !departmentOptions.value.some(item=>item.id===form.departmentId)) {
+  if (applicationRole.value !== 'organization_leader' && form.departmentId && !departmentOptions.value.some(item=>item.id===form.departmentId)) {
     form.error = '所选部门已变更，请重新选择。';
     return;
   }
@@ -89,12 +97,13 @@ async function submit() {
   try {
     await heritageApi.submitApplication({
       organizationId: form.organizationId,
-      departmentId: form.role === 'organization_leader' || !form.departmentId ? null : form.departmentId,
-      role: form.role === 'subdepartment_leader' ? 'department_leader' : form.role,
+      departmentId: applicationRole.value === 'organization_leader' || !form.departmentId ? null : form.departmentId,
+      role: applicationRole.value,
+      positionTitle: form.positionTitle.trim(),
       applicantName: name,
       admissionYear: Number(form.admissionYear),
     });
-    form.success = '申请已提交，等待对应负责人审批。你可以继续申请其他部门或职务。';
+    form.success = applicationRole.value==='member' ? '申请已提交，等待对应负责人审批。你可以继续申请其他部门或职务。' : '申请已提交，等待平台管理员审批。你可以继续申请其他部门或职务。';
     form.departmentId = '';
     await refreshSession();
   } catch (cause) {
@@ -137,17 +146,22 @@ const statusLabel: Record<Application['status'], string> = {
           <p v-if="form.organizationId" class="join-org-desc">{{ organizations.find(org => org.id === form.organizationId)?.description }}</p>
           <label class="bh-field">
             申请职务
-            <select v-model="form.role" class="bh-input">
+            <select v-if="isClasses" v-model="form.positionTitle" class="bh-input">
+              <option value="">成员</option>
+              <option v-for="position in classPositions" :key="position" :value="position">{{position}}</option>
+            </select>
+            <select v-else v-model="form.role" class="bh-input">
               <option value="member">成员</option>
               <option value="department_leader">部门负责人</option>
               <option value="subdepartment_leader">子部门负责人</option>
               <option value="organization_leader">组织负责人</option>
             </select>
           </label>
+          <p class="join-org-desc">{{applicationRole==='member'?'成员申请由对应负责人审批。':'负责人申请统一由平台管理员审批。'}}</p>
           <label v-if="needsClass" class="bh-field">班级所属年级
             <select v-model="gradeId" class="bh-input" aria-label="班级所属年级" :disabled="!form.organizationId"><option value="" disabled>选择班级所属年级</option><option v-for="grade in grades" :key="grade.id" :value="grade.id">{{grade.name}}</option></select>
           </label>
-          <label v-if="form.role !== 'organization_leader'" class="bh-field">
+          <label v-if="needsClass || form.role !== 'organization_leader'" class="bh-field">
             {{needsClass?'班级':(isClasses?'班级所属年级':'部门')}}{{ departmentOptional ? '（可选）' : '' }}
             <select v-model="form.departmentId" class="bh-input" :disabled="!form.organizationId || (needsClass && !gradeId)">
               <option value="" :disabled="!departmentOptional">{{ departmentOptional ? '组织级（不分部门）' : '选择部门' }}</option>
@@ -161,6 +175,9 @@ const statusLabel: Record<Application['status'], string> = {
           <label class="bh-field">入学年级（必填）
             <select v-model="form.admissionYear" class="bh-input" aria-label="入学年级" required><option value="" disabled>选择入学年级</option><option v-for="year in admissionYears" :key="year" :value="year">{{year}}级</option></select>
             <small>填写入学年份，与任职学年和班级选择分别记录。</small>
+          </label>
+          <label v-if="!isClasses" class="bh-field">岗位名称（可选）
+            <input v-model="form.positionTitle" class="bh-input" maxlength="100" placeholder="例如：主席、副主席、部长">
           </label>
           <p v-if="form.error" class="bh-error" role="alert">{{ form.error }}</p>
           <p v-if="form.success" class="bh-toast" role="status">{{ form.success }}</p>
@@ -180,7 +197,7 @@ const statusLabel: Record<Application['status'], string> = {
         <ul v-else class="join-list">
           <li v-for="application in myApplications" :key="application.id" :data-status="application.status">
             <div class="join-info">
-              <strong>{{ session.organizationName(application.organizationId) }} · {{ application.role === 'organization_leader' ? '组织负责人' : (application.departmentId ? session.departmentName(application.departmentId) : '组织级') }} {{ ROLE_LABEL[application.role] }}</strong>
+              <strong>{{ session.organizationName(application.organizationId) }} · {{ application.role === 'organization_leader' ? '组织级' : (application.departmentId ? session.departmentName(application.departmentId) : '组织级') }} {{ application.positionTitle || ROLE_LABEL[application.role] }}</strong>
               <small>申请姓名：{{ application.applicantName || application.name || session.state.user.name }} · {{application.admissionYear?`${application.admissionYear}级`:application.kind==='leave'?'':'未填写入学年级'}} · 提交于 {{ formatDate(application.createdAt) }}</small>
               <small v-if="application.kind!=='leave' && application.status==='pending' && !application.admissionYear">此旧申请需由负责人拒绝后，再填写入学年级重新申请。</small>
             </div>

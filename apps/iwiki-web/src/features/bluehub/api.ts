@@ -135,8 +135,9 @@ export const heritageApi = {
     request<{ deleted: boolean }>(`/departments/${id(departmentId)}${query({expectedVersion, academicYear})}`, { method: 'DELETE' }).then(() => undefined),
 
   // ---- 申请、审批与管理员引导 ----
-  submitApplication: (body: { organizationId: string; departmentId: string | null; role: Role; applicantName?: string; admissionYear: number }) =>
-    request<Application>('/applications', { method: 'POST', body: JSON.stringify(body) }),
+  submitApplication: (body: { organizationId: string; departmentId: string | null; role: Role; positionTitle?: string; applicantName?: string; admissionYear: number }) =>
+    // 空岗位名称不进请求体：成员申请与非班委岗位不带 positionTitle 字段。
+    request<Application>('/applications', { method: 'POST', body: JSON.stringify({ ...body, positionTitle: body.positionTitle?.trim() || undefined }) }),
   pendingApprovalCount: () => request<{ count: number }>('/applications/pending-count'),
   async listApplications(organizationId?: string): Promise<Application[]> {
     const result: Application[] = [];
@@ -178,10 +179,10 @@ export const heritageApi = {
   updateActivity: (activityId: string, body: { title: string; content: string; date: string; expectedVersion: number }) =>
     request<Activity>(`/activities/${id(activityId)}`, { method: 'PUT', body: JSON.stringify(body) }),
 
-  createRecord: (body: { membershipId: string; activityId: string; title: string; content: string; reflection: string; visibility: WorkRecord['visibility']; tags?: string[] }) =>
+  createRecord: (body: { membershipId: string; activityId: string; title: string; content: string; reflectionTitle?: string; reflection: string; visibility: WorkRecord['visibility']; tags?: string[] }) =>
     request<WorkRecord>('/records', { method: 'POST', body: JSON.stringify(body) }),
   getRecord: (recordId: string) => request<WorkRecord>(`/records/${id(recordId)}`),
-  updateRecord: (recordId: string, body: { title: string; content: string; reflection: string; visibility: WorkRecord['visibility']; tags?: string[]; expectedVersion: number }) =>
+  updateRecord: (recordId: string, body: { title: string; content: string; reflectionTitle?: string; reflection: string; visibility: WorkRecord['visibility']; tags?: string[]; expectedVersion: number }) =>
     request<WorkRecord>(`/records/${id(recordId)}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteRecord: (recordId: string, expectedVersion: number) =>
     request<{ deleted: boolean }>(`/records/${id(recordId)}?expectedVersion=${expectedVersion}`, { method: 'DELETE' }),

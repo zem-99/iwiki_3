@@ -30,6 +30,7 @@ const router = createRouter({
         { path: 'library/:recordId', name: 'bluehub-document', component: () => import('@/features/bluehub/BlueHubDocument.vue') },
         { path: 'activities/:activityId', name: 'bluehub-activity', component: () => import('@/features/bluehub/BlueHubActivity.vue') },
         { path: 'people/:userId', name: 'bluehub-person', component: () => import('@/features/bluehub/BlueHubPerson.vue') },
+        { path: 'archives/:personId/activities/:entryId', name: 'bluehub-archive-activity', component: () => import('@/features/bluehub/BlueHubArchiveActivity.vue') },
         { path: 'archives/:personId', name: 'bluehub-archive-person', component: () => import('@/features/bluehub/BlueHubArchivePerson.vue') },
         { path: 'archives/documents/:docId', name: 'bluehub-archive-doc', component: () => import('@/features/bluehub/BlueHubArchiveDoc.vue') },
         { path: 'join', name: 'bluehub-join', component: () => import('@/features/bluehub/BlueHubJoin.vue') },

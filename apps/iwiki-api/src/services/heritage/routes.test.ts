@@ -120,11 +120,14 @@ test("real sessions, scoped approvals, document privacy and durable organization
     const other = boot.organizations.find(
       (o: any) => o.name === "图灵科竞协会",
     ).id;
-    await json("/admin/grants", "admin", "POST", {
-      userId: personRef("leader"),
+    const leaderApplication=await json("/applications", "leader", "POST", {
       role: "organization_leader",
       organizationId: org,
+      departmentId:null,
+      applicantName:'实名leader',
+      admissionYear:2025,
     });
+    await json(`/applications/${leaderApplication.id}/decision`,"admin","POST",{decision:'approved',expectedVersion:1});
     await json("/admin/grants", "admin", "POST", {
       userId: personRef("teacher"),
       role: "teacher",
@@ -158,7 +161,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
         expectedVersion: 1,
       });
     const dl = await apply("dept", dep.id, "department_leader");
-    await approve(dl.id);
+    await approve(dl.id,"admin");
     await t.test(
       "approval scope, self approval, duplicate and multi appointments",
       async () => {
@@ -221,7 +224,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
           ).status,
           403,
         );
-        await approve(c.id);
+        await approve(c.id,"admin");
         const d = await apply("outsider", null, "member", other);
         assert.equal(
           (
@@ -304,7 +307,7 @@ test("real sessions, scoped approvals, document privacy and durable organization
       const subApp = await apply("dept", subgroup.id, "department_leader");
       const subApproved = await json(
         `/applications/${subApp.id}/decision`,
-        "leader",
+        "admin",
         "POST",
         { decision: "approved", expectedVersion: subApp.version },
       );
@@ -600,10 +603,11 @@ test("real sessions, scoped approvals, document privacy and durable organization
           tags: ["策划案", "活动纪实"],
         });
         assert.deepEqual(tagged.tags, ["策划案", "活动纪实"]);
+        // 书房只收有附件的记录；带复盘无附件的记录改在复盘池按标签可见。
         assert.ok(
           (
             await json(
-              "/library?tag=" + encodeURIComponent("策划案"),
+              "/reflections?tag=" + encodeURIComponent("策划案"),
               "outsider",
             )
           ).some((r: any) => r.id === tagged.id),
@@ -869,11 +873,14 @@ test("real sessions, scoped approvals, document privacy and durable organization
           ).status,
           403,
         );
-        await json("/admin/grants", "admin", "POST", {
-          userId: personRef("leader"),
+        const renewed=await json("/applications", "leader", "POST", {
           role: "organization_leader",
           organizationId: org,
+          departmentId:null,
+          applicantName:'实名leader',
+          admissionYear:2025,
         });
+        await approve(renewed.id,'admin');
       },
     );
     await t.test("member placement endpoint authenticates and preserves old appointments", async () => {
