@@ -1,7 +1,7 @@
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import type Database from 'better-sqlite3';
 import { FormError, fail } from '../services/forms/contracts.js';
-import { FormService } from '../services/forms/service.js';
+import { FormService, type FormSubmittedEvent } from '../services/forms/service.js';
 import { FormFiles } from '../services/forms/files.js';
 import { initFormSchema } from '../services/forms/schema.js';
 
@@ -10,9 +10,11 @@ export function createFormsRouter(options: {
   privateRoot: string;
   authMiddleware: RequestHandler;
   optionalAuth: RequestHandler;
+  /** 表单提交成功后的业务钩子（竞赛组队：自动登记入队申请）。 */
+  onSubmitted?: (event: FormSubmittedEvent) => void;
 }) {
   initFormSchema(options.db);
-  const service = new FormService(options.db);
+  const service = new FormService(options.db, { onSubmitted: options.onSubmitted });
   const files = new FormFiles(options.db, service, options.privateRoot);
   const router = express.Router();
   const limits = new Map<string, number[]>();

@@ -58,7 +58,9 @@ test('research operation routes are separate destinations and omit legacy docume
     assert.ok(w.document.querySelector('#research-module-status'));
     assert.equal(w.document.querySelector('[data-action="upload"]'),null);
     assert.equal(w.document.querySelector('[data-action="general-question"]'),null);
-    for(const id of ['directions','teachers','meetings','groups','projects','competitions','teams','admin-settings']) assert.ok(w.document.querySelector(`#module-navigation a[href="#/${id}"]`));
+    for(const id of ['directions','teachers','meetings','groups','projects','admin-settings']) assert.ok(w.document.querySelector(`#module-navigation a[href="#/${id}"]`));
+    assert.equal(w.document.querySelector('#module-navigation a[href="#/competitions"]'),null);
+    assert.equal(w.document.querySelector('#module-navigation a[href="#/teams"]'),null);
     assert.equal(w.document.querySelector('#module-navigation a[href="#/materials"]'),null);
   } finally {await w.happyDOM.abort();}
 });

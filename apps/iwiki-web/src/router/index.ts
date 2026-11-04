@@ -62,6 +62,21 @@ const router = createRouter({
       ],
     },
     {
+      // 竞赛与组队板块（PRD 20261103）：竞赛活动 / 组队广场 / 我的。
+      // 组队数据走 /api/competition，竞赛与活动复用科研空间既有端点。
+      path: '/competition',
+      component: () => import('@/features/competition/CompetitionLayout.vue'),
+      children: [
+        { path: '', redirect: { name: 'competition-games' } },
+        { path: 'games', name: 'competition-games', component: () => import('@/features/competition/CompetitionGames.vue') },
+        { path: 'square', name: 'competition-square', component: () => import('@/features/competition/CompetitionSquare.vue') },
+        { path: 'me', name: 'competition-me', component: () => import('@/features/competition/CompetitionMy.vue') },
+        { path: 'post/:id', name: 'competition-post', component: () => import('@/features/competition/CompetitionPostDetail.vue') },
+        { path: 'signups/:postId', name: 'competition-signups', component: () => import('@/features/competition/CompetitionSignups.vue') },
+        { path: ':pathMatch(.*)*', redirect: { name: 'competition-square' } },
+      ],
+    },
+    {
       path: '/ai',
       name: 'ai-chat',
       component: () => import('@/views/AiChatView.vue'),

@@ -186,6 +186,7 @@ export const researchSpaceApi = {
   },
   createCompetition(payload: Record<string, unknown>) { return write<CompetitionDto>('/competitions', 'POST', payload); },
   updateCompetition(id: string, payload: Record<string, unknown>) { return write<CompetitionDto>(`/competitions/${encodeURIComponent(id)}`, 'PATCH', payload); },
+  deleteCompetition(id: string) { return request<{ ok: boolean }>(`${BASE}/competitions/${encodeURIComponent(id)}`, { method: 'DELETE' }); },
   getActivities(query: ActivityListQuery = {}) {
     return get<PageResult<ActivityDto>>('/activities', query);
   },

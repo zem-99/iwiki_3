@@ -4,7 +4,7 @@ import { authMiddleware } from '../middleware/auth.js';
 import { ResearchSpaceError, toResearchApiError } from '../services/research-space/errors.js';
 import { parsePagination } from '../services/research-space/pagination.js';
 import {
-  createActivity, createCompetition, getActivity, getCompetition, listActivities, listCompetitions,
+  createActivity, createCompetition, deleteCompetition, getActivity, getCompetition, listActivities, listCompetitions,
   restoreActivity, updateActivity, updateCompetition, withdrawActivity,
 } from '../services/research-space/competitions-activities.js';
 import {
@@ -97,6 +97,7 @@ router.get('/competitions', (req, res) => run(res, () => listCompetitions({ q: r
 router.get('/competitions/:id', (req, res) => run(res, () => getCompetition(req.params.id, userId(req))));
 router.post('/competitions', (req, res) => run(res, () => createCompetition(body(req), userId(req)), 201));
 router.patch('/competitions/:id', (req, res) => run(res, () => updateCompetition(req.params.id, body(req), userId(req))));
+router.delete('/competitions/:id', (req, res) => run(res, () => deleteCompetition(req.params.id, userId(req))));
 
 router.get('/activities', (req, res) => run(res, () => listActivities({ q: req.query.q, source: req.query.source, type: req.query.type, status: req.query.status, upcoming: req.query.upcoming, pagination: pagination(req) }, userId(req))));
 router.get('/activities/:id', (req, res) => run(res, () => getActivity(req.params.id, userId(req))));
