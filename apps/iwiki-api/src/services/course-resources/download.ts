@@ -74,7 +74,7 @@ export function courseContentDisposition(name: string): string {
 }
 export function createCourseDownloadService(deps: CourseDownloadDependencies) {
   const tempRoot=resolve(deps.tempRoot ?? tmpdir()), uploadRoot=resolve(deps.uploadRoot), clock=deps.clock ?? Date.now;
-  type Authorized = { row:ResourceRow; path:string; handle:FileHandle; info:Stats; uploaderId:string|null; libraryId:string };
+  type Authorized = { row:ResourceRow; path:string; storageFilename:string; handle:FileHandle; info:Stats; uploaderId:string|null; libraryId:string };
   async function pathInfo(path:string, filename:string): Promise<Stats> {
     if (!constants.O_NOFOLLOW) fail('PLATFORM_DEPENDENCY');
     if (!filename || basename(filename)!==filename || /[\\/\u0000-\u001f\u007f]/.test(filename) || filename==='.' || filename==='..' || isAbsolute(filename) || !isAbsolute(path) || basename(path)!==filename) fail();
@@ -93,21 +93,21 @@ export function createCourseDownloadService(deps: CourseDownloadDependencies) {
     const {resource:row,library}=await interruptible(deps.query.resolveDownloadResource(actor,id),signal);
     if(!library.enabled || library.attachmentMode!=='verified' || row.status!=='active')fail('PLATFORM_DEPENDENCY');
     const binding=await interruptible(deps.platform.resolveAuthorized(actor,id),signal);checkAbort(signal);
-    const info=await pathInfo(binding.absolutePath,row.filename);
+    const info=await pathInfo(binding.absolutePath,binding.storageFilename??row.filename);
     if(!Number.isSafeInteger(info.size) || info.size<0 || info.size>FILE_CAP)fail('LIMIT_EXCEEDED');
     const handle=await open(binding.absolutePath,constants.O_RDONLY|constants.O_NOFOLLOW);
     try{
       const actual=await handle.stat();if(!actual.isFile() || !sameFile(info,actual))fail();
-      if(!sameFile(actual,await pathInfo(binding.absolutePath,row.filename)))fail();checkAbort(signal);
-      return {row:{...row},path:binding.absolutePath,handle,info:actual,uploaderId:binding.verifiedUploaderId,libraryId:library.id};
+      if(!sameFile(actual,await pathInfo(binding.absolutePath,binding.storageFilename??row.filename)))fail();checkAbort(signal);
+      return {row:{...row},path:binding.absolutePath,storageFilename:binding.storageFilename??row.filename,handle,info:actual,uploaderId:binding.verifiedUploaderId,libraryId:library.id};
     }catch(error){await handle.close();throw error;}
   }
   async function recheck(actor:Actor,file:Authorized,signal:AbortSignal):Promise<void>{
     const {resource,library}=await interruptible(deps.query.resolveDownloadResource(actor,file.row.id),signal);
     if(!sameRegistration(file.row,resource) || library.id!==file.libraryId || !library.enabled || library.attachmentMode!=='verified')fail();
     const binding=await interruptible(deps.platform.resolveAuthorized(actor,file.row.id),signal);
-    if(binding.absolutePath!==file.path || binding.verifiedUploaderId!==file.uploaderId)fail();
-    const current=await pathInfo(binding.absolutePath,resource.filename);
+    if(binding.absolutePath!==file.path || (binding.storageFilename??resource.filename)!==file.storageFilename || binding.verifiedUploaderId!==file.uploaderId)fail();
+    const current=await pathInfo(binding.absolutePath,file.storageFilename);
     if(!sameFile(file.info,current) || !sameFile(file.info,await file.handle.stat()))fail();
     file.row.downloadName=safeName(resource.downloadName);checkAbort(signal);
   }

@@ -163,5 +163,59 @@ export function initCourseSchema(db: Database.Database): void {
         WHERE r.course_id=NEW.id AND t.library_id!=NEW.library_id)
       BEGIN SELECT RAISE(ABORT,'teacher library mismatch'); END;
     `);
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS course_grants (
+        id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), library_id TEXT NOT NULL REFERENCES course_libraries(id),
+        role TEXT NOT NULL CHECK(role IN ('teacher','assistant')), real_name TEXT NOT NULL, course_id TEXT REFERENCES course_courses(id),
+        teacher_name TEXT NOT NULL DEFAULT '', expires_at TEXT, revoked_at TEXT, granted_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL,
+        CHECK((role='teacher' AND course_id IS NULL AND expires_at IS NULL) OR (role='assistant' AND course_id IS NOT NULL AND expires_at IS NOT NULL))
+      );
+      CREATE INDEX IF NOT EXISTS course_grants_actor ON course_grants(user_id,library_id,revoked_at,expires_at);
+      CREATE TABLE IF NOT EXISTS course_applications (
+        id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),library_id TEXT NOT NULL REFERENCES course_libraries(id),
+        role TEXT NOT NULL CHECK(role IN ('teacher','assistant')),real_name TEXT NOT NULL,course_name TEXT NOT NULL DEFAULT '',teacher_name TEXT NOT NULL DEFAULT '',
+        grade TEXT NOT NULL DEFAULT '其他',category TEXT NOT NULL DEFAULT '其他',status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+        reason TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,reviewed_at TEXT,reviewed_by TEXT REFERENCES users(id),version INTEGER NOT NULL DEFAULT 1
+      );
+      CREATE INDEX IF NOT EXISTS course_applications_pending ON course_applications(library_id,status,created_at);
+      CREATE TABLE IF NOT EXISTS course_test_roles(user_id TEXT NOT NULL REFERENCES users(id),library_id TEXT NOT NULL REFERENCES course_libraries(id),target TEXT NOT NULL CHECK(target IN ('teacher','assistant','member')),course_id TEXT REFERENCES course_courses(id),PRIMARY KEY(user_id,library_id));
+      CREATE TABLE IF NOT EXISTS course_lessons(course_id TEXT NOT NULL REFERENCES course_courses(id),year INTEGER NOT NULL,semester TEXT NOT NULL CHECK(semester IN ('春','秋','其他')),week INTEGER NOT NULL CHECK(week BETWEEN 1 AND 30),introduction TEXT NOT NULL DEFAULT '',lesson_date TEXT,version INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(course_id,year,semester,week));
+      CREATE TABLE IF NOT EXISTS course_saved_courses(user_id TEXT NOT NULL REFERENCES users(id),course_id TEXT NOT NULL REFERENCES course_courses(id),created_at TEXT NOT NULL,PRIMARY KEY(user_id,course_id));
+      CREATE TABLE IF NOT EXISTS course_download_history(user_id TEXT NOT NULL REFERENCES users(id),resource_id TEXT NOT NULL REFERENCES course_resources(id),created_at TEXT NOT NULL,PRIMARY KEY(user_id,resource_id));
+      CREATE TABLE IF NOT EXISTS course_messages(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),library_id TEXT NOT NULL REFERENCES course_libraries(id),title TEXT NOT NULL,page_id TEXT REFERENCES pages(id),created_at TEXT NOT NULL,read_at TEXT);
+      CREATE INDEX IF NOT EXISTS course_messages_actor ON course_messages(user_id,library_id,created_at);
+    `);
+    const addColumn = (table:string,name:string,definition:string) => {
+      if (!(db.prepare(`PRAGMA table_info(${table})`).all() as {name:string}[]).some(c=>c.name===name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+    };
+    addColumn('course_courses','category',"TEXT NOT NULL DEFAULT '其他' CHECK(category IN ('专必','专选','公必','其他'))");
+    addColumn('course_resources','week','INTEGER CHECK(week IS NULL OR week BETWEEN 1 AND 30)');
+    addColumn('course_resources','lesson_date','TEXT');
+    addColumn('course_uploads','storage_filename','TEXT');
+    addColumn('course_uploads','content_signature','TEXT');
+    db.exec('CREATE INDEX IF NOT EXISTS course_uploads_hash ON course_uploads(sha256,size_bytes)');
+    // NULL needs_ocr marks legacy rows whose OCR eligibility is not yet determined; backfill decides later.
+    addColumn('course_uploads','needs_ocr','INTEGER');
+    // Extraction cache keyed by content identity + engine identity; hits stay visible-scope free.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS course_ocr_cache (
+        sha256 TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        provider_id TEXT NOT NULL,
+        provider_version TEXT NOT NULL,
+        config_hash TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('queued','processing','success','failed')),
+        ocr_signature TEXT CHECK(ocr_signature IS NULL OR json_valid(ocr_signature)),
+        text_chars INTEGER NOT NULL DEFAULT 0,
+        error_code TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts>=0),
+        task_id TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY(sha256,size_bytes,provider_id,provider_version,config_hash)
+      );
+      CREATE INDEX IF NOT EXISTS course_ocr_cache_active ON course_ocr_cache(status,updated_at);
+    `);
+    // Existing uploads remain available; only new known assistant uploads gain assistant-management rights.
+    addColumn('course_resources','contributor_role',"TEXT NOT NULL DEFAULT 'teacher' CHECK(contributor_role IN ('teacher','assistant'))");
   })();
 }

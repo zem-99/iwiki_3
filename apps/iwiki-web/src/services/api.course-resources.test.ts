@@ -83,3 +83,24 @@ test('course upload uses the dedicated course endpoint, native bearer and struct
    status=429;await assert.rejects(client.api.uploadCourseFile('c',file),error=>{assert.ok(error instanceof client.CourseApiError);assert.equal(error.status,429);assert.equal((error.detail as {retryAfterSeconds:number}).retryAfterSeconds,12);return true;});
  }finally{Object.defineProperty(globalThis,'XMLHttpRequest',{value:old,configurable:true,writable:true});}
 });
+test('ocr status client queries the per-upload endpoint with bearer auth and returns the status field', async () => {
+ const old = globalThis.fetch;
+ let observed: { url: string; options?: RequestInit } | undefined;
+ globalThis.fetch = async (url, options) => {
+  observed = { url: String(url), options };
+  return new Response(JSON.stringify({ status: 'pending' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+ };
+ try {
+  assert.equal(await client.api.getUploadOcrStatus('course /', 'scan file.png'), 'pending');
+  assert.equal(observed!.url, '/synthetic-api/course-resources/courses/course%20%2F/uploads/scan%20file.png/ocr');
+  assert.equal(new Headers(observed!.options!.headers).get('authorization'), 'Bearer synthetic-user-token');
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: '无此上传' } }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+  await assert.rejects(client.api.getUploadOcrStatus('c', 'f'), error => {
+   assert.ok(error instanceof client.CourseApiError);
+   assert.equal(error.status, 404);
+   assert.equal((error.detail as { code: string }).code, 'NOT_FOUND');
+   return true;
+  });
+ }
+ finally { globalThis.fetch = old; }
+});

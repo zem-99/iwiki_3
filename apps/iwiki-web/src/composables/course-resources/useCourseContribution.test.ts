@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ref } from 'vue';
-import type { ContributionClient, Course, LibraryDto, RegisterInput, Resource } from '../../types/course-resources';
+import type { ContributionClient, Course, LibraryDto, OcrCoverageState, RegisterInput, Resource } from '../../types/course-resources';
 import { useCourseContribution } from './useCourseContribution';
 const library: LibraryDto = {id:'library',rootSpaceId:'root',gradeSpaceIds:{大一:'g1'},enabled:true,attachmentMode:'verified',version:1};
 const course: Course={id:'c',libraryId:'library',indexPageId:'page-c',name:'数学',grade:'大一',introduction:'',coverUrl:null,teacherIds:['t'],version:1};
@@ -10,7 +10,7 @@ const file={name:'synthetic.txt',type:'text/plain',size:9} as File;
 function deferred<T>() {let resolve!:(value:T)=>void;const promise=new Promise<T>(r=>resolve=r);return {resolve,promise};}
 function setup(overrides:Partial<ContributionClient>={}) {
  const uploads:File[]=[]; const registrations:RegisterInput[]=[];
- const client:ContributionClient={createCourse:async()=>course,createTeacher:async()=>({id:'t',libraryId:'library',name:'老师',pageId:null}),precheckResource:async()=>({duplicates:[]}),registerResource:async input=>{registrations.push(structuredClone(input));return {resource,indexSync:'synced',replayed:false};},updateCourse:async()=>({...course,indexSync:'synced'}),updateResource:async()=>({...resource,indexSync:'synced'}),reportResource:async()=>({reportId:'report',status:'open'}),syncCourse:async()=>({indexSync:'synced'}),uploadCourseFile:async (_courseId,f)=>{uploads.push(f);return {size:9,url:'/unused',filename:'bound.txt',name:f.name,type:f.type};},...overrides};
+ const client:ContributionClient={createCourse:async()=>course,createTeacher:async()=>({id:'t',libraryId:'library',name:'老师',pageId:null}),precheckResource:async()=>({duplicates:[]}),registerResource:async input=>{registrations.push(structuredClone(input));return {resource,indexSync:'synced',replayed:false};},updateCourse:async()=>({...course,indexSync:'synced'}),updateResource:async()=>({...resource,indexSync:'synced'}),reportResource:async()=>({reportId:'report',status:'open'}),syncCourse:async()=>({indexSync:'synced'}),uploadCourseFile:async (_courseId,f)=>{uploads.push(f);return {size:9,url:'/unused',filename:'bound.txt',name:f.name,type:f.type};},getUploadOcrStatus:async()=>'none',...overrides};
  const ready=ref<LibraryDto|null>(library);const authorizedCourses=ref<Course[]>([course]);const flow=useCourseContribution(client,ready,authorizedCourses);
  Object.assign(flow.draft,{courseId:'c',teacherId:'t',year:'2026',semester:'秋',kind:'课件',title:'章节',sequence:'1',note:'原备注',file});
  return {flow,client,uploads,registrations,ready,authorizedCourses};
@@ -124,4 +124,43 @@ test('final_duplicate_amendment_keeps_original_context_and_uncertain_retry_keeps
 test('course upload sends the frozen authorized course ID to its dedicated client method', async () => {
  let observed='';const {flow}=setup({uploadCourseFile:async(id,f)=>{observed=id;return {filename:'private.txt',name:f.name,type:f.type,size:f.size};}});
  await flow.uploadAndRegister();assert.equal(observed,'c');assert.equal(flow.stage.value,'complete');
+});
+
+const ocrReview = {status:409,detail:{code:'OCR_REVIEW_REQUIRED',message:'OCR 尚未完成或不可用，内容相似度尚未评估'}};
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+test('ocr_pending_blocks_registration_and_auto_clears_when_status_becomes_ok',async()=>{
+ const calls:RegisterInput[]=[];const statuses:OcrCoverageState[]=['pending','ok'];let polls=0;
+ const {flow,uploads}=setup({registerResource:async input=>{calls.push(structuredClone(input));if(calls.length===1)throw ocrReview;return {resource,indexSync:'pending',replayed:false};},getUploadOcrStatus:async():Promise<OcrCoverageState>=>{polls++;return statuses.shift() ?? 'ok';}});
+ await flow.uploadAndRegister();await flush();
+ assert.equal(uploads.length,1);assert.equal(calls.length,1);assert.equal(flow.stage.value,'duplicate-review');
+ assert.equal(flow.ocrReviewRequired.value,true);assert.equal(flow.ocrState.value,'pending');assert.equal(flow.ocrPolling.value,true);assert.equal(polls,1);
+ assert.equal(flow.duplicateReviewRequired.value,false);assert.equal(flow.result.value,null);assert.match(flow.message.value,/尚未登记/);
+ const start=Date.now();while((polls<2||flow.ocrReviewRequired.value)&&Date.now()-start<5000)await new Promise(resolve=>setTimeout(resolve,20));
+ assert.equal(flow.ocrReviewRequired.value,false);assert.equal(flow.ocrState.value,'ok');assert.equal(flow.ocrPolling.value,false);assert.match(flow.message.value,/文字识别已完成/);
+ await flow.retryRegistration();
+ assert.equal(calls.length,2);assert.equal(uploads.length,1);assert.deepEqual(calls[1],calls[0]);assert.equal(flow.idempotencyKey.value,calls[0].idempotencyKey);
+ assert.equal(flow.stage.value,'registered-pending');assert.equal(flow.ocrReviewRequired.value,false);
+});
+test('ocr_failed_and_unavailable_require_informed_continue_without_reupload',async()=>{
+ for(const status of ['failed','unavailable'] as const) {
+  const calls:RegisterInput[]=[];
+  const {flow,uploads}=setup({registerResource:async input=>{calls.push(structuredClone(input));if(calls.length===1)throw ocrReview;return {resource,indexSync:'synced',replayed:false};},getUploadOcrStatus:async()=>status});
+  await flow.uploadAndRegister();await flush();
+  assert.equal(flow.ocrReviewRequired.value,true);assert.equal(flow.ocrState.value,status);assert.match(flow.message.value,status==='failed'?/处理失败/:/未配置/);
+  await flow.retryRegistration();assert.equal(calls.length,1);assert.ok(flow.errors.value.duplicateNote);assert.match(flow.message.value,/仍登记/);
+  flow.draft.overrideDuplicate=true;await flow.retryRegistration();assert.equal(calls.length,1);assert.ok(flow.errors.value.duplicateNote);
+  flow.draft.duplicateNote='已知 OCR 未完成，确认内容不重复';
+  await flow.retryRegistration();
+  assert.equal(calls.length,2);assert.equal(uploads.length,1);assert.deepEqual(calls[1],{...calls[0],overrideDuplicate:true,duplicateNote:'已知 OCR 未完成，确认内容不重复'});
+  assert.equal(flow.stage.value,'complete');assert.equal(flow.ocrReviewRequired.value,false);
+ }
+});
+test('ocr_status_query_failure_keeps_informed_continue_available',async()=>{
+ const calls:RegisterInput[]=[];
+ const {flow,uploads}=setup({registerResource:async input=>{calls.push(structuredClone(input));if(calls.length===1)throw ocrReview;return {resource,indexSync:'synced',replayed:false};},getUploadOcrStatus:async()=>{throw new Error('状态接口断网');}});
+ await flow.uploadAndRegister();await flush();
+ assert.equal(flow.stage.value,'duplicate-review');assert.equal(flow.ocrReviewRequired.value,true);assert.equal(flow.result.value,null);assert.equal(flow.ocrPolling.value,false);
+ flow.draft.overrideDuplicate=true;flow.draft.duplicateNote='无法查询状态，知情继续';
+ await flow.retryRegistration();
+ assert.equal(calls.length,2);assert.equal(uploads.length,1);assert.equal(flow.stage.value,'complete');
 });

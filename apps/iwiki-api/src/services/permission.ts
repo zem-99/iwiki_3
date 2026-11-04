@@ -1,3 +1,4 @@
+import { CourseAccess } from './course-resources/access.js';
 import { db } from '../db/init.js';
 import { DEFAULT_TEAM_ID } from './default-team.js';
 import { getAssignmentViewerPageIds, getAssignmentViewerRole } from './assignments.js';
@@ -714,9 +715,17 @@ export function canViewPage(
   );
 }
 
+function courseNativeReadable(page:Page,space:Space,userId:string):boolean{
+  return canViewPageCore(page,space,userId,new Set(getGrantedPageIds(userId)),getPageTeamAccess(page.id,userId)??getAssignmentViewerRole(page.id,userId),canViewSpace(space,userId),isPlatformAdmin(userId));
+}
+
 export function canEditPage(page: Page, space: Space, userId: string, _userRole?: string): boolean {
   if (page.deletedAt) return false;
   if (!canViewSpace(space, userId)) return false;
+  const registered=db.prepare("SELECT 1 FROM sqlite_master WHERE name='course_resources'").get()?db.prepare('SELECT id FROM course_resources WHERE page_id=?').get(page.id) as {id:string}|undefined:undefined;
+  if(registered){if(!courseNativeReadable(page,space,userId))return false;try{new CourseAccess(db,isPlatformAdmin).assertResource(userId,registered.id);return true;}catch{return false;}}
+  const courseIndex=db.prepare("SELECT 1 FROM sqlite_master WHERE name='course_courses'").get()?db.prepare('SELECT library_id FROM course_courses WHERE index_page_id=?').get(page.id) as {library_id:string}|undefined:undefined;
+  if(courseIndex){try{new CourseAccess(db,isPlatformAdmin).assertTeacher(userId,courseIndex.library_id);return courseNativeReadable(page,space,userId);}catch{return false;}}
   if (isPlatformAdmin(userId)) return true;
   const researchEligibility = getBoundProfessorDocumentEditorEligibility(page.id, userId);
   if (researchEligibility !== undefined) {
@@ -739,6 +748,10 @@ export function canEditPage(page: Page, space: Space, userId: string, _userRole?
 export function canDeletePage(page: Page, space: Space, userId: string): boolean {
   if (page.deletedAt) return false;
   if (space.isPersonal && space.ownerId !== userId) return false;
+  const registered=db.prepare("SELECT 1 FROM sqlite_master WHERE name='course_resources'").get()?db.prepare('SELECT id FROM course_resources WHERE page_id=?').get(page.id) as {id:string}|undefined:undefined;
+  if(registered){if(!courseNativeReadable(page,space,userId))return false;try{new CourseAccess(db,isPlatformAdmin).assertResource(userId,registered.id);return true;}catch{return false;}}
+  const courseIndex=db.prepare("SELECT 1 FROM sqlite_master WHERE name='course_courses'").get()?db.prepare('SELECT library_id FROM course_courses WHERE index_page_id=?').get(page.id) as {library_id:string}|undefined:undefined;
+  if(courseIndex){try{new CourseAccess(db,isPlatformAdmin).assertTeacher(userId,courseIndex.library_id);return courseNativeReadable(page,space,userId);}catch{return false;}}
   if (isPlatformAdmin(userId)) return true;
   if (!canViewSpace(space, userId)) return false;
   return page.editorId === userId;

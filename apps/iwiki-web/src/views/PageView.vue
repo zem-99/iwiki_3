@@ -55,7 +55,7 @@ import { parseEmbedPageAnchor, buildEmbedPageAnchorJson } from '@/utils/embed-pa
 import type { Course, CourseContext, Grade, RegisterResult, Resource, Teacher } from '@/types/course-resources';
 import { useCourseLibrary } from '@/composables/course-resources/useCourseLibrary';
 import { createCourseDownloadController } from '@/services/course-resources-download';
-import CourseDocumentContent from '@/components/course-resources/CourseDocumentContent.vue';
+import CourseScheduleContent from '@/components/course-resources/CourseScheduleContent.vue';
 import CourseOriginalPreview from '@/components/course-resources/CourseOriginalPreview.vue';
 import CourseContributionModal from '@/components/course-resources/CourseContributionModal.vue';
 import CourseMaintenanceModal from '@/components/course-resources/CourseMaintenanceModal.vue';
@@ -80,7 +80,7 @@ const {
   space,
   page,
   canView,
-  canEdit,
+  canEdit:nativeCanEdit,
   resolving,
   notFound,
   loadError,
@@ -97,8 +97,10 @@ const courseLibraryId = computed(() => courseContext.value?.library?.id ?? '');
 const courseState = useCourseLibrary(courseLibraryId, api);
 const isRegisteredCourse = computed(() => courseContext.value?.kind === 'course');
 const registeredResource = computed(() => courseState.allResources.value.find(resource => resource.id === courseContext.value?.resourceId) ?? null);
+const canEdit=computed(()=>courseContextLoading.value?false:courseContext.value?.kind==='course'?courseContext.value.canMaintain:courseContext.value?.kind==='resource'?Boolean(registeredResource.value&&courseState.manageableResourceIds.value.includes(registeredResource.value.id)):nativeCanEdit.value);
 const courseSpaceId = computed(() => courseState.currentCourse.value ? courseContext.value?.library?.gradeSpaceIds[courseState.currentCourse.value.grade] : undefined);
 const teacherSpaceIds = ref<Record<string,string>>({});
+const uploadWeek=ref<number|undefined>(),uploadYear=ref<number|undefined>(),uploadSemester=ref<string|undefined>();
 const courseNotice = ref(''), contributionOpen = ref(false), contributionLoading = ref(false), maintenanceOpen = ref(false), reportOpen = ref(false);
 /**
  * 从课程卡点入时随路由 state 带过来的课程对象。课程页拿到它能立刻渲染页头与资料骨架，
@@ -174,7 +176,9 @@ async function refreshCourse() {
   if (id) await courseState.loadCourse(id);
   await retryLoad();
 }
-async function openCourseContribution() {
+async function openCourseContribution(context?:{week:number;year:number;semester:string}) {
+  if(!courseState.canUpload.value)return;
+  uploadWeek.value=context?.week;uploadYear.value=context?.year;uploadSemester.value=context?.semester;
   const id = courseLibraryId.value, generation = ++contributionGeneration;
   if (!id) return;
   // 先开窗后取数：弹窗立即上屏并显示加载态，不再让用户等 6 连请求。
@@ -207,8 +211,9 @@ async function onCourseSaved(entity: (Course | Resource) & { indexSync: 'synced'
   }
   await refreshCourse();
 }
+function manageScheduleResource(r:Resource){if(!courseState.manageableResourceIds.value.includes(r.id))return;const id=courseSpaceId.value;if(id)void router.push({name:'page',params:{spaceId:id,pageId:r.pageId},query:{courseMaintain:'1'}});}
 function beginReport(resource: Resource) { if (courseState.allResources.value.some(r => r.id === resource.id)) { reportResource.value = resource; reportOpen.value = true; } }
-const canMaintainCurrent = computed(() => Boolean(courseContext.value?.canMaintain || (registeredResource.value && registeredResource.value.contributorId === wiki.currentUser.id)));
+const canMaintainCurrent = computed(() => Boolean(registeredResource.value?courseState.manageableResourceIds.value.includes(registeredResource.value.id):courseState.canMaintain.value));
 function openMaintenance(fresh = false) {
   if (!courseState.currentCourse.value || !canMaintainCurrent.value) return;
   if (fresh || !maintenanceCourse.value) {
@@ -221,7 +226,7 @@ function openMaintenance(fresh = false) {
 }
 async function freshMaintenanceSession() { maintenanceOpen.value = false; await refreshCourse(); maintenanceSession.value++; openMaintenance(true); }
 watch([() => route.query.courseMaintain, () => courseState.currentCourse.value?.id], ([request,id]) => {
-  if (request === '1' && id && courseContext.value?.canMaintain) { openMaintenance(); void router.replace({ query: { ...route.query,courseMaintain: undefined } }); }
+  if (request === '1' && id && canMaintainCurrent.value) { openMaintenance(); void router.replace({ query: { ...route.query,courseMaintain: undefined } }); }
 });
 async function downloadCourseResources(ids: string[]) {
   if (downloadLoading.value) return;
@@ -233,13 +238,13 @@ async function downloadCourseResources(ids: string[]) {
   if (admitted.length !== selected.length) { courseNotice.value = '资料不可用或无权访问。'; return; }
   if (admitted.reduce((total,resource) => total+resource.sizeBytes,0) > 100*1024*1024) { courseNotice.value = '所选原文件总量超过 100 MiB，请减少选择。'; return; }
   downloadLoading.value = true; courseNotice.value = '';
-  try { await downloadController.save(selected,downloadSignal.signal); courseNotice.value = '完整文件已交给浏览器保存。'; }
+  try { await downloadController.save(selected,downloadSignal.signal); void api.recordCourseDownload(selected).catch(()=>undefined); courseNotice.value = '完整文件已交给浏览器保存。'; }
   catch (error) { if ((error as Error).name !== 'AbortError') { courseNotice.value = (error as { status?:number }).status === 404 ? '资料不可用或无权访问，未保存文件。' : '下载失败，未保存文件，请重试。'; await courseState.loadCourse(courseContext.value?.courseId ?? ''); } }
   finally { downloadLoading.value = false; }
 }
 async function removeRegisteredResource() {
   const resource = registeredResource.value;
-  if (!resource || !wiki.isPlatformAdmin) return;
+  if (!resource || !canMaintainCurrent.value) return;
   const generation = courseContextGeneration, originRoute = route.fullPath;
   const destination = { spaceId: courseSpaceId.value, pageId: courseState.currentCourse.value?.indexPageId };
   if (!destination.spaceId || !destination.pageId) return;
@@ -2080,15 +2085,15 @@ function formatReadTime(readAt: string): string {
         <!-- 同一条操作工具栏：左侧课程板块动作（贡献/维护），右侧全站文档动作（成员/分享/权限/收藏/检索/导出） -->
         <div class="doc-article__actions-row">
         <div v-if="courseContext?.library && courseState.currentCourse.value" class="course-host-actions">
-          <button type="button" class="course-host-actions__btn course-host-actions__btn--primary" @click="openCourseContribution">贡献资料</button>
+          <button v-if="courseState.canUpload.value" type="button" class="course-host-actions__btn course-host-actions__btn--primary" @click="openCourseContribution()">上传资料</button>
           <template v-if="isRegisteredCourse && (courseState.selectedCount.value > 0 || downloadLoading)"><button type="button" class="course-host-actions__btn" :disabled="!courseState.selectedCount.value || downloadLoading" @click="downloadCourseResources([...courseState.selection.value.selectedIds])">{{ downloadLoading ? '正在生成完整文件…' : `下载所选（${courseState.selectedCount.value}）` }}</button><button v-if="downloadLoading" type="button" class="course-host-actions__btn" @click="downloadController.cancel">取消下载</button></template>
-          <details class="course-host-menu">
-            <summary class="course-host-actions__btn">维护</summary>
+          <details v-if="canMaintainCurrent||registeredResource" class="course-host-menu">
+            <summary class="course-host-actions__btn">{{canMaintainCurrent?'维护':'资料反馈'}}</summary>
             <div class="course-host-menu__list">
               <button v-if="canMaintainCurrent" type="button" @click="openMaintenance()">{{ registeredResource ? '维护资料信息' : '维护课程信息' }}</button>
               <button v-if="canMaintainCurrent" type="button" @click="freshMaintenanceSession">刷新后新建编辑会话</button>
               <button v-if="registeredResource" type="button" @click="beginReport(registeredResource)">举报资料</button>
-              <button v-if="registeredResource && wiki.isPlatformAdmin" type="button" @click="removeRegisteredResource">移除登记</button>
+              <button v-if="registeredResource && canMaintainCurrent" type="button" @click="removeRegisteredResource">移除登记</button>
             </div>
           </details>
           <span v-if="isRegisteredCourse" class="course-host-actions__hint">每批最多 20 项，原文件及 ZIP 各不超过 100 MiB</span>
@@ -2096,7 +2101,7 @@ function formatReadTime(readAt: string): string {
         <div v-if="page" class="doc-article__fav" :class="{ 'doc-article__fav--toolbar': slidesEditorMode }">
             <!-- 编辑入口已收敛到全局顶栏（搜索右侧），正文操作行不再重复；
                  无编辑权限时保留「申请编辑」 -->
-            <EditRequestButton v-if="!canEdit && page" :page="page" />
+            <EditRequestButton v-if="!canEdit && page && !courseContext?.library" :page="page" />
             <!-- 在线状态：仅共享在线文档显示谁在看 / 谁在编辑；点击打开成员面板 -->
             <OnlineAvatars
               v-if="page && isSharedPage && isCollabDoc && !isPersonalDoc"
@@ -2272,7 +2277,7 @@ function formatReadTime(readAt: string): string {
           >
           <p v-if="courseContextLoading" class="doc-article__loading" role="status">正在确认文档内容…</p>
           <p v-else-if="courseContextError" class="doc-article__loading" role="alert">文档内容加载失败，请刷新重试。</p>
-          <CourseDocumentContent v-else-if="isRegisteredCourse && displayCourse" :course="displayCourse" :focused-kind="courseResourceRoute.focusedKind.value" :root-space-id="courseContext?.library?.rootSpaceId" @focus-kind-changed="courseResourceRoute.setFocusedKind" @view-changed="scheduleToc" :teachers="courseState.teachers.value" :resources="courseState.resources.value" :space-id="courseSpaceId" :teacher-space-ids="teacherSpaceIds" :selected-ids="courseState.selection.value.selectedIds" :downloadable-ids="courseState.downloadableIds.value" :year-options="courseState.yearOptions.value" :filters="courseState.filters.value" :notice="courseState.selection.value.notice || courseState.downloadNotice.value || courseState.error.value || undefined" :index-sync="courseState.indexSync.value ?? undefined" :pending="!courseState.currentCourse.value && !courseState.error.value" @filters-changed="courseState.setFilters" @toggle-resource="courseState.toggleResource" @clear-selection="courseState.clearSelection" @download="downloadCourseResources" @report="beginReport" @open-document="openCourseResource" @contribute="openCourseContribution" />
+          <CourseScheduleContent v-else-if="isRegisteredCourse && displayCourse" :course="displayCourse" :client="api" :teachers="courseState.teachers.value" :resources="courseState.allResources.value" :focused-kind="courseResourceRoute.focusedKind.value" @set-focused-kind="courseResourceRoute.setFocusedKind" :can-manage="courseState.canUpload.value" :manageable-ids="courseState.manageableResourceIds.value" :selected-ids="courseState.selection.value.selectedIds" :downloadable-ids="courseState.downloadableIds.value" :root-space-id="courseContext?.library?.rootSpaceId" :notice="courseNotice||courseState.downloadNotice.value||courseState.error.value||undefined" :selection-notice="courseState.selection.value.notice||undefined" :pending="!courseState.currentCourse.value&&!courseState.error.value" @toggle-resource="courseState.toggleResource" @clear-selection="courseState.clearSelection" @download="downloadCourseResources" @open-document="openCourseResource" @upload="openCourseContribution" @manage-resource="manageScheduleResource" @view-changed="scheduleToc" />
           <p v-else-if="isRegisteredCourse" class="doc-article__loading" :role="!courseContext?.library || courseState.error.value ? 'alert' : 'status'">{{ !courseContext?.library ? '课程资源库不可用，课程索引保持只读。' : courseState.error.value || '正在加载课程资料…' }}</p>
           <p v-else-if="resolving && !page.content" class="doc-article__loading">正在加载文档…</p>
           <CanvasViewer v-else-if="page.pageType === 'canvas'" :config="page.pageConfig" />
@@ -2668,7 +2673,7 @@ function formatReadTime(readAt: string): string {
     @cut="annotationLayer.cutSelection"
   />
   <CourseContributionModal v-model:open="contributionOpen" :client="api" :library="courseContext?.library ?? null"
-    :courses="contributionCourses" :teachers="contributionTeachers" :initial-course-id="courseContext?.courseId ?? undefined"
+    :courses="contributionCourses" :teachers="contributionTeachers" :initial-course-id="courseContext?.courseId ?? undefined" :initial-week="uploadWeek" :initial-year="uploadYear" :initial-semester="uploadSemester" :allow-catalog-creation="courseState.canMaintain.value"
     :options-loading="contributionLoading"
     @course-created="onCourseCreated" @teacher-created="onTeacherCreated" @registered="onCourseRegistered" @open-resource="openCourseResource" />
   <CourseMaintenanceModal v-if="maintenanceCourse && canView" :key="maintenanceSession" v-model:open="maintenanceOpen" :client="api"

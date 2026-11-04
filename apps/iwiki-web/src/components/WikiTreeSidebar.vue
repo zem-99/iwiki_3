@@ -23,6 +23,7 @@ import {
 import {
   HOME_SECTIONS,
   MILITARY_MODULE,
+  PARTY_MODULE,
   isModuleSpace,
   resolveHomeDestination,
 } from '@/constants/home-sections';
@@ -236,6 +237,13 @@ const moduleEntries = computed<ModuleEntry[]>(() => {
     route: MILITARY_MODULE.route,
     spaceId: null,
   });
+  entries.push({
+    key: PARTY_MODULE.key,
+    title: PARTY_MODULE.title,
+    icon: PARTY_MODULE.icon,
+    route: PARTY_MODULE.route,
+    spaceId: null,
+  });
   return entries.filter((entry) => entry.route);
 });
 
@@ -251,6 +259,7 @@ function isActiveModule(entry: ModuleEntry): boolean {
     research: ['research'],
     'student-work': ['student-work'],
     military: ['military'],
+    party: ['party-home', 'party-organization', 'party-atlas', 'party-member', 'party-review', 'party-messages', 'party-apply'],
     courses: [],
   };
   return (routeNames[entry.key] ?? []).includes(String(route.name));

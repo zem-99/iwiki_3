@@ -1,3 +1,4 @@
+import {enrollFixtureUsers,grantFixtureTeacher} from './native-test-support.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
@@ -20,6 +21,7 @@ for (const [id, parent] of [['root', null], ['g1', 'root'], ['g2', 'root'], ['g4
     db.prepare('INSERT INTO spaces(id,team_id,name,visibility,updated_at,owner_id,parent_id) VALUES (?,?,?,?,?,?,?)').run(id, 'team', id, 'public', '2026-10-04', 'maintainer', parent);
 db.prepare(`INSERT INTO course_libraries(id,root_space_id,grade_space_ids,enabled,attachment_mode,maintainer_ids) VALUES ('lib','root','{"大一":"g1","大二":"g2","大四":"g4"}',1,'verified','["maintainer"]')`).run();
 db.prepare("INSERT INTO course_teachers(id,library_id,name) VALUES ('teacher','lib','张老师')").run();
+enrollFixtureUsers(db);grantFixtureTeacher(db,'contributor','lib');
 const host = new CourseHostAdapter(renderCourseIndex);
 const sync = createCourseSyncService({ db, host });
 const filename = 'synthetic.txt';
@@ -53,7 +55,7 @@ test('maintenance_uses_versions_and_private_reports', async () => {
     }).title, 'New title');
     await assert.rejects(m.updateResource(contributor, resource.id, 1, { title: 'Stale' }), { code: 'CONFLICT' });
     await assert.rejects(m.updateResource(denied, resource.id, 2, { title: 'Forbidden' }), { code: 'FORBIDDEN' });
-    await assert.rejects(m.removeResource(contributor, resource.id, 2, 'remove'), { code: 'FORBIDDEN' });
+    await assert.rejects(m.removeResource(denied, resource.id, 2, 'remove'), { code: 'FORBIDDEN' });
     const report = await m.reportResource(contributor, resource.id, 'Synthetic reason');
     assert.equal((await m.listReports(contributor, resource.id)).length, 1);
     assert.equal((await m.listReports(denied, resource.id)).length, 0);
@@ -198,7 +200,7 @@ test('production_config_never_claims_verified_and_initial_zero_is_creation_only'
     assert.equal(blocked.attachmentMode, 'blocked');
     assert.equal(blocked.version, 2);
 });
-test('resource_removal_requires_actual_admin_while_nonadmin_metadata_maintenance_remains_available', async () => {
+test('teacher_can_remove_resources_while_members_cannot_and_CAS_preserves_metadata', async () => {
     const { course, resource } = await fixture('Admin removal');
     const nonadmin = { userId: 'library-manager' };
     db.prepare('INSERT INTO users(id,name,oauth_id) VALUES (?,?,?)').run(nonadmin.userId, 'Library manager', 'library-manager-oauth');
@@ -250,15 +252,15 @@ test('resource_removal_requires_actual_admin_while_nonadmin_metadata_maintenance
         const before = snapshot();
         assert.equal(before.rag.length, 1);
         assert.match((db.prepare('SELECT content FROM pages WHERE id=?').get(course.indexPageId) as { content: string }).content, /Maintainer edited title/);
-        await assert.rejects(m.removeResource(nonadmin, resource.id, ownEdited.version, 'Synthetic remove'), { code: 'FORBIDDEN', message: '无权管理课程资料' });
+        await assert.rejects(m.removeResource(denied, resource.id, ownEdited.version, 'Synthetic remove'), { code: 'FORBIDDEN' });
         assert.deepEqual(snapshot(), before);
         await assert.rejects(m.removeResource(maintainer, resource.id, ownEdited.version - 1, 'Synthetic stale removal'), { code: 'CONFLICT' });
         assert.deepEqual(snapshot(), before);
-        await m.removeResource(maintainer, resource.id, ownEdited.version, 'Actual admin verified removal');
+        await m.removeResource(nonadmin, resource.id, ownEdited.version, 'Teacher verified removal');
         await settleProjection(maintainer);
         assert.deepEqual(db.prepare('SELECT status,version,filename FROM course_resources WHERE id=?').get(resource.id), { status: 'removed', version: ownEdited.version + 1, filename });
         const finalHistory = db.prepare("SELECT actor_id,after_json FROM course_history WHERE entity_type='resource' AND entity_id=? AND version=?").get(resource.id, ownEdited.version + 1) as { actor_id: string; after_json: string };
-        assert.equal(finalHistory.actor_id, maintainer.userId);
+        assert.equal(finalHistory.actor_id, nonadmin.userId);
         assert.equal(JSON.parse(finalHistory.after_json).status, 'removed');
         assert.equal(db.prepare("SELECT 1 FROM page_rag_chunks WHERE id='admin-removal-rag'").get(), undefined);
         assert.doesNotMatch((db.prepare('SELECT content FROM pages WHERE id=?').get(course.indexPageId) as { content: string }).content, /Maintainer edited title/);

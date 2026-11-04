@@ -143,3 +143,7 @@ test('a failed request is not cached and the next caller can retry', async () =>
   http.respond(0, 'root');
   assert.equal((await retry).library?.rootSpaceId, 'root');
 });
+
+test('clearing identity context prevents an older in-flight request from repopulating the cache',async()=>{
+ cache.clearCourseContextCache();token='same-user';const http=stubFetch();const old=cache.loadCourseContext('grade-one');cache.clearCourseContextCache();const fresh=cache.loadCourseContext('grade-one');http.respond(1,'new-identity');await fresh;http.respond(0,'old-identity');await old;assert.equal(cache.peekCourseContext('grade-one')?.library?.rootSpaceId,'new-identity');
+});

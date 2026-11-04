@@ -1,3 +1,4 @@
+import {enrollFixtureUsers,grantFixtureTeacher} from './native-test-support.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm, stat, symlink, readdir, truncate, rename, utimes } from 'node:fs/promises';
@@ -213,6 +214,7 @@ test('real_T4_query_and_host_preserve_fail_closed_mode_and_recheck_native_access
     db.prepare("INSERT INTO teams(id,name) VALUES ('t7-team','Synthetic')").run();
     for(const [id,parent] of [['t7-root',null],['t7-g1','t7-root']])db.prepare('INSERT INTO spaces(id,team_id,name,visibility,updated_at,owner_id,parent_id) VALUES (?,?,?,?,?,?,?)').run(id,'t7-team',id,'public','2026-10-04','t7-author',parent);
     db.prepare(`INSERT INTO course_libraries(id,root_space_id,grade_space_ids,enabled,attachment_mode,maintainer_ids) VALUES ('t7-lib','t7-root','{"大一":"t7-g1"}',1,'verified','[]')`).run();
+    enrollFixtureUsers(db);grantFixtureTeacher(db,'t7-author','t7-lib');
     await f.add('synthetic');const host=new CourseHostAdapter(renderCourseIndex),query=createCourseQueryService({db,host});
     const platform={async validateContribution(a:Actor,u:any){return {filename:u.filename,sizeBytes:18,verifiedUploaderId:a.userId};},async resolveAuthorized(){return {absolutePath:join(f.uploads,'synthetic.txt'),sizeBytes:18,verifiedUploaderId:'t7-author'};}};
     const registration=createCourseRegistrationService({db,host,platform,sync:{async syncCourseIndex(){return 'pending' as const;}}});

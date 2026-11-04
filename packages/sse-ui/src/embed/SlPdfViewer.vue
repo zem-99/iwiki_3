@@ -90,7 +90,7 @@ let rendering = false;
 let renderTask: { cancel: () => void } | null = null;
 
 /* ---------- 连续平铺模式（continuous）：全页瀑布 + 视口附近懒渲染 ---------- */
-interface FlowPage { no: number; width: number; height: number; rendered: boolean }
+interface FlowPage { no: number; width: number; height: number; rendered: boolean; failed: boolean }
 const flowPages = ref<FlowPage[]>([]);
 const flowRef = ref<HTMLElement | null>(null);
 const flowCanvases = new Map<number, HTMLCanvasElement>();
@@ -106,38 +106,50 @@ async function renderFlowPage(pageNo: number) {
   const entry = flowPages.value.find(p => p.no === pageNo);
   const canvas = flowCanvases.get(pageNo);
   if (!pdf || !entry || !canvas || entry.rendered) return;
-  const target = await pdf.getPage(pageNo);
-  const host = flowRef.value;
-  const availableW = Math.max(240, (host?.clientWidth ?? 720) - 44);
-  const base = target.getViewport({ scale: 1 });
-  const scale = Math.min(2.2, Math.max(0.4, availableW / base.width));
-  const viewport = target.getViewport({ scale });
-  const ratio = Math.min(2, window.devicePixelRatio || 1);
-  canvas.width = Math.floor(viewport.width * ratio);
-  canvas.height = Math.floor(viewport.height * ratio);
-  canvas.style.width = `${Math.floor(viewport.width)}px`;
-  canvas.style.height = `${Math.floor(viewport.height)}px`;
-  const task = target.render({
-    canvas,
-    viewport,
-    transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
-  } as Parameters<typeof target.render>[0]);
-  flowTasks.set(pageNo, task);
   try {
+    const target = await pdf.getPage(pageNo);
+    const host = flowRef.value;
+    const availableW = Math.max(240, (host?.clientWidth ?? 720) - 44);
+    const base = target.getViewport({ scale: 1 });
+    const scale = Math.min(2.2, Math.max(0.4, availableW / base.width));
+    const viewport = target.getViewport({ scale });
+    const ratio = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.floor(viewport.width * ratio);
+    canvas.height = Math.floor(viewport.height * ratio);
+    canvas.style.width = `${Math.floor(viewport.width)}px`;
+    canvas.style.height = `${Math.floor(viewport.height)}px`;
+    // 该页真实高宽可能不同于第 1 页（混合页面尺寸的 PDF）：渲染前先修正占位高度，
+    // 避免后续页沿用第 1 页宽高比导致的排版错位。
+    entry.height = Math.floor(viewport.height);
+    const task = target.render({
+      canvas,
+      viewport,
+      transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
+    } as Parameters<typeof target.render>[0]);
+    flowTasks.set(pageNo, task);
     await task.promise;
     entry.rendered = true;
   } catch {
     flowTasks.delete(pageNo);
+    // 渲染失败不再静默吞掉：此前占位格永远停在“第 N 页”，看起来就像“PDF 只有一页”。
+    if (doc.value) entry.failed = true;
   }
+}
+
+/** 单页重试：IntersectionObserver 只在交叉状态变化时触发，失败后必须给手动入口。 */
+function retryFlowPage(pageNo: number) {
+  const entry = flowPages.value.find(p => p.no === pageNo);
+  if (entry) entry.failed = false;
+  void renderFlowPage(pageNo);
 }
 
 function setupFlowPages() {
   const pdf = doc.value;
   const host = flowRef.value;
-  console.error('[DBG-flow] entry', { hasPdf: Boolean(pdf), hasHost: Boolean(host), numPages: numPages.value, continuous: props.continuous });
   if (!pdf || !host) return;
   const width = Math.max(240, host.clientWidth - 44);
   const base = pdf.getPage(1).then(page1 => page1.getViewport({ scale: 1 }));
+  base.catch(() => { failed.value = 'PDF 页面信息加载失败，请重试。'; });
   base.then(viewport => {
     if (!doc.value) return;
     const ratio = viewport.height / viewport.width;
@@ -147,6 +159,7 @@ function setupFlowPages() {
       width,
       height: Math.floor(width * ratio),
       rendered: false,
+      failed: false,
     }));
     void nextTick(() => {
       flowObserver?.disconnect();
@@ -201,7 +214,6 @@ function stopPrivateWorker() {
 }
 
 async function load() {
-  console.error('[DBG-load] entry', { continuous: props.continuous, url: String(props.url).slice(-24) });
   loading.value = true;
   failed.value = '';
   // 渲染前先校验地址：地址缺失/非法直接给友好提示，别让 pdfjs 把
@@ -410,6 +422,13 @@ function measureWide() {
   void render();
 }
 
+/** 加载失败后的手动重试入口（错误行内的「重试」按钮） */
+function retryLoad() { started = true; void load(); }
+/** 视口懒加载的兜底：预览区在折叠/被裁剪的容器里时 IntersectionObserver 可能永不触发（表现为一片空白），
+ *  点击或悬停即开始加载，保证用户永远有办法把 PDF 拉起来。 */
+function startNow() { if (started) return; started = true; void load(); }
+function onEnter() { hovering.value = true; startNow(); }
+
 onMounted(() => {
   window.addEventListener('scroll', onFlowScroll, { passive: true });
   observer = new ResizeObserver(measureWide);
@@ -465,10 +484,11 @@ watch(() => props.url, load);
     class="sl-pdf"
     :class="{ 'sl-pdf--wide': wide, 'sl-pdf--flow': continuous }"
     @wheel="onWheel"
-    @mouseenter="hovering = true"
+    @mouseenter="onEnter"
+    @click="startNow"
     @mouseleave="hovering = false"
   >
-    <p v-if="failed" class="sl-pdf__error" role="alert">{{ failed }}</p>
+    <p v-if="failed" class="sl-pdf__error" role="alert">{{ failed }} <button type="button" class="sl-pdf__btn" @click.stop="retryLoad">重试</button></p>
     <p v-else-if="loading || !started" class="sl-pdf__loading">
       {{ started ? 'PDF 加载中…' : '滚动到这里即加载 PDF' }}
     </p>
@@ -482,7 +502,8 @@ watch(() => props.url, load);
         :style="{ height: p.height + 'px' }"
       >
         <canvas :ref="el => { if (el) flowCanvases.set(p.no, el as HTMLCanvasElement); }" class="sl-pdf__canvas" v-show="p.rendered" />
-        <span v-if="!p.rendered" class="sl-pdf__flow-loading">第 {{ p.no }} 页</span>
+        <span v-if="p.failed && !p.rendered" class="sl-pdf__flow-failed">第 {{ p.no }} 页渲染失败<button type="button" class="sl-pdf__btn" @click.stop="retryFlowPage(p.no)">重试</button></span>
+        <span v-else-if="!p.rendered" class="sl-pdf__flow-loading">第 {{ p.no }} 页</span>
         <button
           v-if="props.onCommentPage"
           type="button"
@@ -664,6 +685,16 @@ watch(() => props.url, load);
   display: grid;
   place-items: center;
   color: var(--iwiki-muted-fg, #6b7280);
+  font-size: 0.78rem;
+}
+.sl-pdf__flow-failed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: var(--iwiki-danger, #dc2626);
   font-size: 0.78rem;
 }
 .sl-pdf__flow-no {

@@ -149,7 +149,7 @@ export function useCourseLibrary(libraryId: Ref<string>, client: CourseClient, o
     searchError.value = null; searchStatus.value = context ? 'loading' : 'idle';
     if (!context) return;
     try {
-      const result = await client.searchCourseLibrary(context,q);
+      const result = await client.searchCourseLibrary(context,q,query.value.grade??undefined);
       if (disposed || generation !== searchGeneration || libraryToken !== libraryGeneration || context !== libraryId.value) return;
       courses.value = result.courses.filter(course => course.libraryId === context);
       searchResult.value = { courses: courses.value, resources: result.resources.filter(resource => resource.status === 'active') };
@@ -178,7 +178,7 @@ export function useCourseLibrary(libraryId: Ref<string>, client: CourseClient, o
   const stopLibraryWatch = watch(libraryId,() => { void loadLibrary(null); },{ immediate: true, flush: 'sync' });
   function dispose(): void { disposed = true; ++libraryGeneration; ++courseGeneration; ++searchGeneration; stopLibraryWatch(); stopEligibilityWatch(); }
   if (getCurrentScope()) onScopeDispose(dispose);
-  return { library: shallowReadonly(library), courses: shallowReadonly(courses), libraryTeachers: shallowReadonly(libraryTeachers), currentCourse,
+  return { canUpload:computed(()=>detail.value?.canUpload===true),manageableResourceIds:computed(()=>detail.value?.manageableResourceIds??[]),canMaintain:computed(()=>detail.value?.canMaintain===true),library: shallowReadonly(library), courses: shallowReadonly(courses), libraryTeachers: shallowReadonly(libraryTeachers), currentCourse,
     teachers, allResources, resources, yearOptions, downloadableIds, selection: readonly(selection), selectedResources, selectedCount, selectedSizeBytes,
     filters: readonly(filters), query: readonly(query), searchResult: shallowReadonly(searchResult), searchResources, indexSync, syncNotice, downloadNotice,
     status, error, loading, loadLibrary, loadCourse, search,
