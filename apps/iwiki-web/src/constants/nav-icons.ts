@@ -76,6 +76,11 @@ export const NAV_ICON_ASSIGNMENTS: NavIcon = {
   ],
 };
 
+/** 通用表单：带勾选框的表单。 */
+export const NAV_ICON_FORMS: NavIcon = {
+  paths: ['M6 3h12a1 1 0 0 1 1 1v16H5V4a1 1 0 0 1 1-1z', 'M8 8l1 1 2-2M13 8h3M8 13l1 1 2-2M13 13h3M8 17h8'],
+};
+
 /** 流程与通知：日历与提醒圆点。 */
 export const NAV_ICON_FLOWS: NavIcon = {
   paths: ['M5 4h14a1 1 0 0 1 1 1v15H4V5a1 1 0 0 1 1-1z', 'M8 2v4M16 2v4M4 9h16', 'M8 13h3M8 16h6'],
