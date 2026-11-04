@@ -11,6 +11,7 @@ import AgentComposer from './AgentComposer.vue';
 import AgentDetailPanel from './AgentDetailPanel.vue';
 import AgentResultCard from './AgentResultCard.vue';
 import AgentTaskTimeline from './AgentTaskTimeline.vue';
+import AgentThinkingCarousel from './AgentThinkingCarousel.vue';
 import './agent-workspace.css';
 
 const emit = defineEmits<{ close: [] }>();
@@ -72,8 +73,7 @@ onBeforeUnmount(() => { document.body.style.overflow = previousOverflow; if (app
                 <article v-for="message in messages" :key="message.id" class="aw-message" :class="'aw-message-' + message.role">
                   <template v-if="message.role === 'user'"><div class="aw-user-bubble">{{ message.text }}</div><span class="aw-user-avatar">我</span></template>
                   <template v-else><span class="aw-reply-avatar"><AgentIcon :name="message.agent ? agentById(message.agent).icon : 'spark'" :size="18" /></span><div class="aw-reply"><div class="aw-message-label"><strong>{{ message.label }}</strong><span>{{ message.mode === 'single' ? '专属模式' : '智能协作' }}</span><small>模拟</small></div>
-                    <div v-if="message.plan?.agents.length" class="aw-plan"><div><AgentIcon name="network" :size="15" /><strong>{{ message.plan.fallback ? '检索路径 · 跨领域接力' : `任务计划 · ${message.plan.agents.length} 位领域伙伴` }}</strong><small>{{ message.state === 'running' ? '进行中' : message.state === 'cancelled' ? '已中止' : '已完成' }}</small></div><ul><li v-for="id in message.plan.agents" :key="id"><span :style="{ background: agentById(id).color }" /><b>{{ agentById(id).short }}</b><p>{{ message.plan.tasks[id] }}</p></li></ul></div>
-                    <div v-if="message.state === 'running' && !message.text" class="aw-thinking"><span><i /><i /><i /></span>{{ phase }}</div>
+                    <AgentThinkingCarousel :state="message.state ?? 'completed'" :plan="message.plan" />
                     <div v-if="message.text" class="aw-answer" :class="{ 'is-streaming': message.state === 'running' }"><SlMarkdownView :content="message.text" /></div>
                     <div v-if="message.results.length && message.text" class="aw-results"><AgentResultCard v-for="result in message.results" :key="result.id" :result="result" @preview="preview = $event" @source="selectSource" /></div>
                     <div v-if="message.state === 'cancelled'" class="aw-cancelled">■ 任务已中止，未完成的执行已停止</div>

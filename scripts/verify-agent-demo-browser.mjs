@@ -37,9 +37,9 @@ try {
   await reset(); assert.equal(await page.getByRole('button', { name: '发送消息', exact: true }).isDisabled(), true);
   for (let i=0; i<4; i++) { await page.locator('.aw-agent-card').nth(i).click(); assert.equal(await page.locator('.aw-agent-card.selected').count(), 1); }
   await fill('帮我找数据结构的历年真题。'); await done();
-  assert.match(await page.locator('.aw-answer').innerText(), /多 Agent 协作/); assert.equal(await page.locator('.aw-plan').count(), 0); passed('切换保留消息、四个单 Agent、超范围不调用');
+  assert.match(await page.locator('.aw-answer').innerText(), /多 Agent 协作/); assert.equal(await page.locator('.aw-thinking-tasks').count(), 0); passed('切换保留消息、四个单 Agent、超范围不调用');
   await reset(); await page.locator('.aw-agent-card').nth(0).click(); await fill('帮我找数据结构的历年真题。'); await done();
-  assert.equal(await page.locator('.aw-plan li').count(), 1); assert.match(await page.locator('.aw-plan').innerText(), /课程资料/); passed('单 Agent 独立执行');
+  assert.equal(await page.locator('.aw-thinking-tasks li').count(), 1); assert.match(await page.locator('.aw-thinking-tasks').innerText(), /课程资料/); passed('单 Agent 独立执行');
   await page.getByRole('button', { name: '多 Agent 协作', exact: true }).click(); await reset();
   await page.locator('.aw-scenario').nth(1).click(); await done();
   assert.equal(await page.locator('.aw-graph-node.is-empty').count(), 1); assert.equal(await page.locator('.aw-graph-node.is-returned').count(), 1);
