@@ -35,12 +35,20 @@ export const ssoConfig = {
     process.env.UNISSO_SESSION_REVOKE_URL ?? `${issuer}/api/oauth/session/revoke`
   ).trim(),
   /** 共享父域 Cookie 的默认属性（登录响应带 meta 时以响应为准） */
-  ssoCookieName: (process.env.UNISSO_SSO_COOKIE_NAME ?? 'sse_sso').trim() || 'sse_sso',
+  ssoCookieName: (process.env.UNISSO_SSO_COOKIE_NAME ?? 'unisso_sid').trim() || 'unisso_sid',
   ssoCookieDomain: (process.env.UNISSO_SSO_COOKIE_DOMAIN ?? '.ssemarket.cn').trim() || '.ssemarket.cn',
   ssoCookieMaxAge: Number(process.env.UNISSO_SSO_MAX_AGE ?? 604800) || 604800,
   /** 授权页展示名（未配置应用名时用于登录页文案） */
   displayName: (process.env.UNISSO_DISPLAY_NAME ?? 'UniSSO').trim() || 'UniSSO',
 } as const;
+
+/**
+ * 共享 Cookie 改名过渡（sse_sso→unisso_sid）的兼容序列：
+ * 读时按序取第一个非空值（新名优先），清除时两个名都清。
+ */
+export const ssoCookieCompatNames: readonly string[] = Array.from(
+  new Set([ssoConfig.ssoCookieName, 'unisso_sid', 'sse_sso'])
+);
 
 export function isSsoConfigured() {
   return Boolean(ssoConfig.clientId);

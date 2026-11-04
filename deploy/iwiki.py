@@ -12,7 +12,7 @@ iWiki 发布流水线：拉代码 → 部署测试 → 部署正式
 分支模式：
   iwiki pull -b <分支>        构建指定分支（如 iwiki pull -b feat/ui-feishu-redesign）
   iwiki test -b <分支>        一步到位：构建该分支并直接部署到测试站
-  说明：分支必须先推送到 origin；构建完成后会自动切回执行前的分支。
+  说明：分支必须先推送到 origin；分支构建使用独立临时 worktree，不改变源码目录。
 
 附加：
   iwiki status                查看测试/正式当前部署的 release 与健康状态
@@ -83,7 +83,7 @@ TEST_CONTAINER = "iwiki-api-test"
 PROD_CONTAINER = "iwiki-api-api-1"
 
 # 构建/依赖安装产生的噪音文件（仓库误跟踪或 npm 版本差异），不视为业务改动。
-# pdf.worker.min.js 由新构建脚本生成，切回旧分支后会留在工作区。
+# pdf.worker.min.js 由新构建脚本生成，可能留在工作区。
 NOISE_PATHS = (
     "apps/iwiki-web/tsconfig.tsbuildinfo",
     "apps/iwiki-web/public/pdf.worker.min.js",
@@ -595,10 +595,11 @@ def write_marker(path: Path, value: str) -> None:
 # ---------------------------------------------------------------------------
 # 命令：pull —— 拉代码并构建 release 快照
 # ---------------------------------------------------------------------------
-def dirty_paths() -> list[str]:
+def dirty_paths(repo: Path | None = None) -> list[str]:
     """工作区未提交改动（排除构建/依赖噪音）。"""
+    repo = repo or REPO
     return [
-        line for line in run_out(["git", "status", "--porcelain"], cwd=REPO).splitlines()
+        line for line in run_out(["git", "status", "--porcelain"], cwd=repo).splitlines()
         if line.strip() and not any(n in line for n in NOISE_PATHS)
     ]
 
@@ -654,25 +655,26 @@ def restore_stash() -> None:
     warn("stash 恢复失败，改动仍保留在 stash 中：git stash list")
 
 
-def make_release(branch_label: str) -> str:
+def make_release(branch_label: str, repo: Path | None = None) -> str:
     """在已检出的工作区上安装依赖 + 构建 + 生成 release 快照，返回 release 名。
 
-    调用方需自行负责工作区干净（必要时先 stash）与切回原分支。
+    调用方需确保构建工作区干净；分支模式由独立 worktree 提供隔离。
     """
-    if dirty_paths():
+    repo = repo or REPO
+    if dirty_paths(repo):
         die("构建前工作区必须干净，请先提交并推送改动")
-    commit = run_out(["git", "rev-parse", "HEAD"], cwd=REPO).strip()
-    require_pushed_commit(commit)
+    commit = run_out(["git", "rev-parse", "HEAD"], cwd=repo).strip()
+    require_pushed_commit(commit, repo=repo)
     sha = commit[:7]
 
     step("安装依赖")
-    run(["npm", "ci"], cwd=REPO)
+    run(["npm", "ci"], cwd=repo)
 
     step("构建前后端（npm run pack:prod）")
-    run(["npm", "run", "pack:prod"], cwd=REPO)
-    if run_out(["git", "rev-parse", "HEAD"], cwd=REPO).strip() != commit:
+    run(["npm", "run", "pack:prod"], cwd=repo)
+    if run_out(["git", "rev-parse", "HEAD"], cwd=repo).strip() != commit:
         die("构建期间源码检出发生变化，已停止生成 release；请保持构建工作区独占")
-    if dirty_paths():
+    if dirty_paths(repo):
         die("构建改变了已跟踪源码或依赖锁文件，已停止生成 release；请检查并提交")
 
     step("生成 release 快照")
@@ -682,7 +684,7 @@ def make_release(branch_label: str) -> str:
         die(f"release 目录已存在：{out_dir}")
     out_dir.mkdir(parents=True)
 
-    split_out = REPO / "deploy" / "split-out"
+    split_out = repo / "deploy" / "split-out"
     shutil.copytree(split_out / "api", out_dir / "api", symlinks=True)
     shutil.copytree(split_out / "web", out_dir / "web", symlinks=True)
 
@@ -711,12 +713,13 @@ def make_release(branch_label: str) -> str:
     return stamp
 
 
-def require_pushed_commit(commit: str) -> None:
+def require_pushed_commit(commit: str, repo: Path | None = None) -> None:
+    repo = repo or REPO
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         die("源码 commit 无效")
-    run(["git", "fetch", "--prune", "origin"], cwd=REPO, quiet=True)
+    run(["git", "fetch", "--prune", "origin"], cwd=repo, quiet=True)
     refs = run_out(["git", "for-each-ref", f"--contains={commit}",
-                    "--format=%(refname)", "refs/remotes/origin/"], cwd=REPO).splitlines()
+                    "--format=%(refname)", "refs/remotes/origin/"], cwd=repo).splitlines()
     if not any(ref != "refs/remotes/origin/HEAD" for ref in refs):
         die(f"提交 {commit[:7]} 尚未推送到 origin 分支，禁止发布仅存本机的代码")
 
@@ -750,40 +753,33 @@ def cmd_pull(allow_dirty: bool = False) -> None:
 
 
 def cmd_pull_branch(branch: str, allow_dirty: bool = False) -> str:
-    """构建指定分支并生成 release 快照（构建后自动切回原分支）。"""
+    """在独立临时 worktree 构建指定分支，不改动源码目录的检出和未提交文件。"""
     check_deps()
     step(f"1/4 定位分支 {branch}")
 
     run(["git", "fetch", "--prune", "origin"], cwd=REPO)
-
-    orig_branch = run_out(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=REPO).strip()
-    orig_sha = run_out(["git", "rev-parse", "HEAD"], cwd=REPO).strip()
-
     remote_ref = f"origin/{branch}"
-    if run_ok(["git", "rev-parse", "--verify", "--quiet", remote_ref], cwd=REPO):
-        target = remote_ref
-    else:
+    if not run_ok(["git", "rev-parse", "--verify", "--quiet", remote_ref], cwd=REPO):
         die(f"origin 上没有分支 {branch}，请先提交并推送该分支")
 
-    target_sha = run_out(["git", "rev-parse", "--short", target], cwd=REPO).strip()
-    info(f"目标：{target} @ {target_sha}")
+    target_sha = run_out(["git", "rev-parse", "--short", remote_ref], cwd=REPO).strip()
+    info(f"目标：{remote_ref} @ {target_sha}")
 
-    # 切换分支前先处理未提交改动，否则 checkout 会失败或把改动带过去
-    stashed = stash_if_dirty(allow_dirty)
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", branch).strip(".-")[:60] or "branch"
+    worktree_root = ROOT / "worktrees"
+    worktree = worktree_root / f"{slug}-{datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}"
+    worktree_root.mkdir(parents=True, exist_ok=True)
     stamp = ""
+    step(f"2/4 创建独立 worktree：{worktree}")
     try:
-        step(f"2/4 切换到 {target}（构建后切回 {orig_branch or orig_sha}）")
-        if not run_ok(["git", "checkout", "--detach", target], cwd=REPO):
-            die(f"切换失败：git checkout --detach {target}")
-        stamp = make_release(branch)
+        run(["git", "worktree", "add", "--detach", str(worktree), remote_ref], cwd=REPO)
+        stamp = make_release(branch, repo=worktree)
     finally:
-        back = orig_branch if orig_branch and orig_branch != "HEAD" else orig_sha
-        if run_ok(["git", "checkout", back], cwd=REPO):
-            info(f"已切回 {back}")
+        if run_ok(["git", "worktree", "remove", "--force", str(worktree)], cwd=REPO):
+            info(f"已清理临时 worktree：{worktree}")
         else:
-            warn(f"切回 {back} 失败，请手动执行：git checkout {back}")
-        if stashed:
-            restore_stash()
+            warn(f"临时 worktree 清理失败，请手动执行：git worktree remove --force {worktree}")
+        run(["git", "worktree", "prune"], cwd=REPO, quiet=True)
 
     log(f"分支 {branch} 构建完成：{stamp}")
     return stamp
@@ -1041,7 +1037,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "示例：\n"
             "  iwiki pull                 拉代码 + 构建\n"
-            "  iwiki pull -b feat/x       构建指定分支（构建后切回原分支）\n"
+            "  iwiki pull -b feat/x       构建指定分支（使用独立临时 worktree）\n"
             "  iwiki test                 部署测试站\n"
             "  iwiki test -b feat/x       构建该分支并直接部署到测试站\n"
             "  iwiki prod                 部署正式站\n"
@@ -1055,9 +1051,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_pull = sub.add_parser("pull", help="拉取代码并构建 release")
     p_pull.add_argument("-f", "--allow-dirty", action="store_true",
-                        help="临时 stash 并恢复未提交改动；这些改动不会进入发布包")
+                        help="默认 pull 时临时 stash 并恢复改动；分支构建使用独立 worktree")
     p_pull.add_argument("-b", "--branch", metavar="分支",
-                        help="构建指定分支（构建后自动切回原分支）")
+                        help="构建指定分支（使用独立临时 worktree）")
 
     p_test = sub.add_parser("test", help="部署到测试站")
     p_test.add_argument("release", nargs="?", help="release 名称（默认最新）")
