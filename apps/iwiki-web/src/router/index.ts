@@ -31,6 +31,7 @@ const router = createRouter({
         { path: 'library/:recordId', name: 'bluehub-document', component: () => import('@/features/bluehub/BlueHubDocument.vue') },
         { path: 'activities/:activityId', name: 'bluehub-activity', component: () => import('@/features/bluehub/BlueHubActivity.vue') },
         { path: 'people/:userId', name: 'bluehub-person', component: () => import('@/features/bluehub/BlueHubPerson.vue') },
+        { path: 'archives/:personId/activities/:entryId', name: 'bluehub-archive-activity', component: () => import('@/features/bluehub/BlueHubArchiveActivity.vue') },
         { path: 'archives/:personId', name: 'bluehub-archive-person', component: () => import('@/features/bluehub/BlueHubArchivePerson.vue') },
         { path: 'archives/documents/:docId', name: 'bluehub-archive-doc', component: () => import('@/features/bluehub/BlueHubArchiveDoc.vue') },
         { path: 'join', name: 'bluehub-join', component: () => import('@/features/bluehub/BlueHubJoin.vue') },
@@ -43,18 +44,32 @@ const router = createRouter({
       ],
     },
     {
-      // 党务板块：党团组织/活动图谱/成员足迹/审批中心（权限由后端 /api/party 判定）。
+      // 党务板块：党团组织/成员足迹/审批中心（权限由后端 /api/party 判定）。
       path: '/party',
       component: () => import('@/features/party/PartyLayout.vue'),
       children: [
         { path: '', name: 'party-home', component: () => import('@/features/party/PartyLanding.vue') },
         { path: 'organization', name: 'party-organization', component: () => import('@/features/party/PartyOrganization.vue') },
-        { path: 'atlas', name: 'party-atlas', component: () => import('@/features/party/PartyAtlas.vue') },
         { path: 'members/:userId', name: 'party-member', component: () => import('@/features/party/PartyMemberDetail.vue') },
         { path: 'review', name: 'party-review', component: () => import('@/features/party/PartyReview.vue') },
         { path: 'messages', name: 'party-messages', component: () => import('@/features/party/PartyMessages.vue') },
         { path: 'apply', name: 'party-apply', component: () => import('@/features/party/PartyApply.vue') },
         { path: ':pathMatch(.*)*', redirect: { name: 'party-home' } },
+      ],
+    },
+    {
+      // 竞赛与组队板块（PRD 20261103）：竞赛活动 / 组队广场 / 我的。
+      // 组队数据走 /api/competition，竞赛与活动复用科研空间既有端点。
+      path: '/competition',
+      component: () => import('@/features/competition/CompetitionLayout.vue'),
+      children: [
+        { path: '', redirect: { name: 'competition-games' } },
+        { path: 'games', name: 'competition-games', component: () => import('@/features/competition/CompetitionGames.vue') },
+        { path: 'square', name: 'competition-square', component: () => import('@/features/competition/CompetitionSquare.vue') },
+        { path: 'me', name: 'competition-me', component: () => import('@/features/competition/CompetitionMy.vue') },
+        { path: 'post/:id', name: 'competition-post', component: () => import('@/features/competition/CompetitionPostDetail.vue') },
+        { path: 'signups/:postId', name: 'competition-signups', component: () => import('@/features/competition/CompetitionSignups.vue') },
+        { path: ':pathMatch(.*)*', redirect: { name: 'competition-square' } },
       ],
     },
     {
@@ -121,7 +136,8 @@ const router = createRouter({
         { path: 'research', name: 'research', component: () => import('@/views/KnowledgeTopicView.vue'), props: { topic: 'research' } },
         { path: 'research/recruitments/:id', redirect: to => ({ path: '/research', hash: `#/projects?recruitment=${encodeURIComponent(String(to.params.id))}` }) },
         { path: 'research/projects/:id', redirect: to => ({ path: '/research', hash: `#/projects?project=${encodeURIComponent(String(to.params.id))}` }) },
-        { path: 'student-work', name: 'student-work', redirect: { name: 'bluehub-home' } },
+        { path: 'student-affairs', name: 'student-affairs', component: () => import('@/views/StudentAffairsView.vue') },
+        { path: 'student-work', name: 'student-work', redirect: { name: 'student-affairs' } },
         { path: 'growth', name: 'growth', component: () => import('@/views/GrowthView.vue') },
         { path: 'flows', name: 'flows', redirect: '/flows/activities' },
         { path: 'flows/activities/:id', name: 'flow-activity', component: () => import('@/views/flows/FlowDetailView.vue') },

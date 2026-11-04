@@ -23,6 +23,17 @@ type Actor = { id: string; organizationId?: string };
 type ResponseQuery = { q?: string; fieldId?: string; value?: string; sort?: string; order?: string; ids?: string };
 type FormPermissions = { export: boolean; attachments: boolean; manageFields: boolean; questionIds: string[] | null; managementFieldIds: string[] | null };
 
+/** 表单提交成功事件：business 关联的业务方（如竞赛组队）据此登记申请。 */
+export type FormSubmittedEvent = {
+  formId: string;
+  formTitle: string;
+  businessType: string;
+  businessId: string;
+  responseId: string;
+  submitterId: string | null;
+  applicantName: string;
+};
+
 export function hashFormToken(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
@@ -34,7 +45,7 @@ function json<T>(value: string, fallback: T): T {
 function now(): string { return new Date().toISOString(); }
 
 export class FormService {
-  constructor(readonly db: Database.Database) {}
+  constructor(readonly db: Database.Database, private hooks: { onSubmitted?: (event: FormSubmittedEvent) => void } = {}) {}
 
   templates() { return FORM_TEMPLATES; }
 
@@ -163,8 +174,11 @@ export class FormService {
       settings.realNameQuestionId = questions[0]?.id ?? '';
       settings.studentIdQuestionId = questions[1]?.id ?? '';
     }
-    this.db.prepare(`INSERT INTO form_forms(id,owner_id,organization_id,title,description,status,mode,draft_schema,settings,share_token,created_at,updated_at)
-      VALUES(?,?,?,?,?,'draft',?,?,?,?,?,?)`).run(id, actor.id, actor.organizationId, text(body.title || '未命名表单', '表单标题', 200), optionalText(body.description, '表单简介', 2000), templateMode(template), JSON.stringify(questions), JSON.stringify(settings), nanoid(24), timestamp, timestamp);
+    const businessType = optionalText(body.businessType, '关联业务类型', 50);
+    const businessId = optionalText(body.businessId, '关联业务 ID', 100);
+    if (Boolean(businessType) !== Boolean(businessId)) fail(400, '关联业务类型和 ID 需要同时填写');
+    this.db.prepare(`INSERT INTO form_forms(id,owner_id,organization_id,title,description,status,mode,draft_schema,settings,share_token,business_type,business_id,created_at,updated_at)
+      VALUES(?,?,?,?,?,'draft',?,?,?,?,?,?,?,?)`).run(id, actor.id, actor.organizationId, text(body.title || '未命名表单', '表单标题', 200), optionalText(body.description, '表单简介', 2000), templateMode(template), JSON.stringify(questions), JSON.stringify(settings), nanoid(24), businessType, businessId, timestamp, timestamp);
     return this.detail(id, actor.id);
   }
 
@@ -595,6 +609,12 @@ export class FormService {
       this.matchTarget(row, this.db.prepare('SELECT * FROM form_responses WHERE id=?').get(id) as Row, true, settings);
       this.db.prepare('INSERT INTO form_approval_logs(id,response_id,node_id,node_name,actor_id,action,comment,created_at) VALUES(?,?,?,?,?,?,?,?)').run(nanoid(12), id, approval ? nodes[0]!.id : null, approval ? nodes[0]!.name : '提交', null, 'submit', '', timestamp);
     })();
+    // 业务钩子（竞赛组队报名等）：提交已落库后触发，业务侧自行容错，不影响本次提交结果。
+    this.hooks.onSubmitted?.({
+      formId: row.id, formTitle: row.title, businessType: row.business_type ?? '', businessId: row.business_id ?? '',
+      responseId: id, submitterId: settings.identityMode === 'identified' ? submitterId || null : null,
+      applicantName: settings.realNameQuestionId ? String(answers[settings.realNameQuestionId] ?? '').trim().slice(0, 50) : '',
+    });
     return { id, receiptToken, queryCode, duplicate: false, approvalStatus: approval ? 'pending' : 'none', successMessage: settings.successMessage };
   }
 

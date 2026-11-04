@@ -28,6 +28,8 @@ import {
   type AgentToolContext,
 } from '../services/agent/tools.js';
 import { isPlatformUploadUrl } from '../services/agent/image-resolver.js';
+import { AGENT_DEFINITIONS, DOMAIN_AGENT_IDS, isAgentId, isDomainAgentId, type AgentId } from '../services/agent/domains.js';
+import { domainToolDefinitions, executeDomainTool } from '../services/agent/domain-tools.js';
 
 const AGENT_TOOL_NAMES = new Set(AGENT_TOOLS.map((t) => t.function.name));
 
@@ -247,6 +249,11 @@ function listModelsPayload(isAdmin: boolean) {
     configured: availableIds.length > 0,
     /** Wiki Agent 工具模式总开关（管理后台） */
     agentEnabled: isAgentEnabled(),
+    agents: ['super' as const, ...DOMAIN_AGENT_IDS].map((id) => ({
+      id,
+      label: AGENT_DEFINITIONS[id].label,
+      greeting: AGENT_DEFINITIONS[id].greeting,
+    })),
   };
 }
 
@@ -673,6 +680,7 @@ type AgentStreamBody = {
   resume?: boolean;
   question?: string;
   model?: string;
+  agentId?: AgentId;
   pageId?: string;
   spaceId?: string;
   mountedDocs?: { id?: string; title?: string }[];
@@ -720,6 +728,8 @@ router.post('/agent/stream', authMiddleware, (req, res) => {
       if (body.model !== undefined && typeof body.model !== 'string') throw new RunStoreError(400, '无效的 model');
       if (body.allowWeb !== undefined && typeof body.allowWeb !== 'boolean') throw new RunStoreError(400, '无效的 allowWeb');
       if (body.webSearchFirst !== undefined && typeof body.webSearchFirst !== 'boolean') throw new RunStoreError(400, '无效的 webSearchFirst');
+      if (body.agentId !== undefined && !isAgentId(body.agentId)) throw new RunStoreError(400, '无效的 Agent');
+      const agentId = body.agentId ?? 'super';
       const question = String(body.question ?? '').trim();
       if (!question || question.length > 4000) throw new RunStoreError(400, 'question 需要 1–4000 字符');
       const docsRes = sanitizeContextDocs(body);
@@ -741,15 +751,15 @@ router.post('/agent/stream', authMiddleware, (req, res) => {
       const allowWeb = body.allowWeb !== false;
       const webSearchFirst = body.webSearchFirst === true;
       if (webSearchFirst && !allowWeb) throw new RunStoreError(400, '联网补充需要开启含全网');
-      // images 必须进指纹：同一 run_id 换了图不能被当成同一次运行（重放语义会错乱）
-      const fingerprint = createHash('sha256').update(JSON.stringify({ question, model: body.model?.trim() || '', ctx, images: imagesRes.images, history, allowWeb, webSearchFirst })).digest('hex');
+      // 所有影响执行的选项都进指纹：同一 run_id 不能换成另一 Agent 或另一组图片。
+      const fingerprint = createHash('sha256').update(JSON.stringify({ question, model: body.model?.trim() || '', agentId, ctx, images: imagesRes.images, history, allowWeb, webSearchFirst })).digest('hex');
       if (!agentRunStore.existing(userId, runId, fingerprint)) {
         if (after !== 0) throw new RunStoreError(410, '运行不存在，不能从此事件继续');
         if (!isAgentEnabled()) throw new RunStoreError(403, 'Agent 工具模式未开启，请联系管理员');
         const modelRes = resolveModelForRequest(body.model, isPlatformAdmin(userId));
         if ('error' in modelRes) throw new RunStoreError(modelRes.status, modelRes.error);
         agentRunStore.create(userId, runId, fingerprint, req.get('X-Agent-Creation-Token'),
-          (write, signal) => runAgentStream({ userId, ctx, question, model: modelRes.model,
+          (write, signal) => runAgentStream({ userId, ctx, question, model: modelRes.model, agentId,
             history, images: imagesRes.images, allowWeb, webSearchFirst, signal, write, isAborted: () => signal.aborted }), legacy);
       }
     }
@@ -808,11 +818,20 @@ router.post('/agent/tool', authMiddleware, async (req, res) => {
   const body = (req.body ?? {}) as {
     name?: string;
     args?: Record<string, unknown>;
+    agentId?: AgentId;
     pageId?: string;
     spaceId?: string;
   };
   const name = String(body.name ?? '');
-  if (!AGENT_TOOL_NAMES.has(name)) {
+  const agentId = body.agentId ?? 'super';
+  if (!isAgentId(agentId)) {
+    res.status(400).json({ error: '不支持的 Agent' });
+    return;
+  }
+  const supported = agentId === 'super'
+    ? AGENT_TOOL_NAMES.has(name)
+    : domainToolDefinitions(agentId).some((tool) => tool.function.name === name);
+  if (!supported || name === 'delegate_agent') {
     res.status(400).json({ error: '不支持的工具' });
     return;
   }
@@ -826,7 +845,9 @@ router.post('/agent/tool', authMiddleware, async (req, res) => {
   };
   const started = Date.now();
   try {
-    const result = await executeTool(req.user!.id, ctx, name, body.args ?? {});
+    const result = agentId === 'super'
+      ? await executeTool(req.user!.id, ctx, name, body.args ?? {})
+      : await executeDomainTool(req.user!.id, agentId, name, body.args ?? {});
     res.json({
       ok: result.ok && !result.needClarify,
       ms: Date.now() - started,

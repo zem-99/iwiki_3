@@ -19,9 +19,10 @@ function parsed(overrides: Partial<ParsedActivity> = {}): ParsedActivity {
 function fixture() {
   const db = new Database(':memory:');
   db.pragma('foreign_keys=ON');
-  db.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT NOT NULL);
+  db.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT NOT NULL,avatar_url TEXT NOT NULL DEFAULT '');
     CREATE TABLE notifications(id TEXT PRIMARY KEY,user_id TEXT,type TEXT,title TEXT,content TEXT,related_id TEXT,related_type TEXT,is_read INTEGER,created_at TEXT,metadata TEXT);
-    INSERT INTO users VALUES('u1','同学'),('u2','学长');`);
+    INSERT INTO users(id,name) VALUES('u1','同学'),('u2','学长');
+    UPDATE users SET avatar_url='https://example.org/senior.jpg' WHERE id='u2';`);
   initDingTalkRobotSchema(db);
   initActivitySchema(db);
   return db;
@@ -69,15 +70,21 @@ test('favorites, two-level comments and start reminders persist', async () => {
     setFavorite(db, { organizationId: 'org-sse', userId: 'u1', targetType: 'series', targetId: activity.seriesId, favorite: true });
     assert.equal(listFavorites(db, 'org-sse', 'u1').total, 2);
     const parent = addComment(db, { organizationId: 'org-sse', userId: 'u1', targetType: 'activity', targetId: activity.id, content: '需要组队吗？' });
-    addComment(db, { organizationId: 'org-sse', userId: 'u2', targetType: 'activity', targetId: activity.id, parentId: parent.id, content: '建议三人组队。' });
+    const reply = addComment(db, { organizationId: 'org-sse', userId: 'u2', targetType: 'activity', targetId: activity.id, parentId: parent.id, content: '建议三人组队。' });
     assert.equal(listComments(db, 'org-sse', 'activity', activity.id).length, 2);
+    assert.equal(reply.user.avatarUrl, 'https://example.org/senior.jpg');
+    const replyNotification = db.prepare("SELECT user_id,type,metadata FROM notifications WHERE type='activity_comment_reply'").get() as { user_id: string; type: string; metadata: string };
+    assert.equal(replyNotification.user_id, 'u1');
+    assert.equal(JSON.parse(replyNotification.metadata).path, `/flows/activities/${activity.id}`);
+    addComment(db, { organizationId: 'org-sse', userId: 'u1', targetType: 'activity', targetId: activity.id, parentId: parent.id, content: '补充自己的问题。' });
+    assert.equal(db.prepare("SELECT COUNT(*) FROM notifications WHERE type='activity_comment_reply'").pluck().get(), 1);
     assert.throws(() => addComment(db, { organizationId: 'org-sse', userId: 'u1', targetType: 'activity', targetId: activity.id, parentId: 'missing', content: 'x' }), /不存在/);
     assert.equal(listActivities(db, { organizationId: 'org-sse', userId: 'u1', now: new Date('2026-11-03') }).items[0].heat, 1);
     assert.deepEqual(setReminder(db, 'org-sse', 'u1', activity.id, true), { subscribed: true });
     assert.equal(runDueActivityReminders(db, new Date('2026-11-04')), 0);
     assert.equal(runDueActivityReminders(db, new Date('2026-11-11')), 1);
     assert.equal(runDueActivityReminders(db, new Date('2026-11-12')), 0);
-    assert.equal(db.prepare('SELECT COUNT(*) FROM notifications').pluck().get(), 1);
+    assert.equal(db.prepare('SELECT COUNT(*) FROM notifications').pluck().get(), 2);
     setFavorite(db, { organizationId: 'org-sse', userId: 'u1', targetType: 'activity', targetId: activity.id, favorite: false });
     assert.equal(listFavorites(db, 'org-sse', 'u1').total, 1);
   } finally { db.close(); }
@@ -101,5 +108,25 @@ test('non-activity messages and parser failures are retained for retry', async (
     assert.equal(processor.retry('bad'), true);
     await processor.settled();
     assert.equal(processor.retry('missing'), false);
+  } finally { db.close(); }
+});
+
+test('one robot message creates independent activities without duplicates on retry', async () => {
+  const db = fixture();
+  try {
+    message(db, 'multi', 'two notices');
+    const processor = createActivityProcessor({ db, extract: async () => [
+      parsed({ title: 'AI 讲座', seriesName: 'AI 讲座', startsAt: '2026-11-08T10:00:00.000Z', endsAt: null }),
+      parsed({ title: '蓝桥杯报名', seriesName: '蓝桥杯', aliases: [], startsAt: '2026-11-01T00:00:00.000Z' }),
+    ] });
+    processor.enqueue('multi');
+    await processor.settled();
+    assert.equal(db.prepare('SELECT COUNT(*) FROM activities').pluck().get(), 2);
+    assert.equal(db.prepare("SELECT COUNT(*) FROM activities WHERE source_message_id='multi'").pluck().get(), 1);
+    assert.equal(processor.retry('multi'), true);
+    await processor.settled();
+    assert.equal(db.prepare('SELECT COUNT(*) FROM activities').pluck().get(), 2);
+    const result = listActivities(db, { organizationId: 'org-sse', userId: 'u1', now: new Date('2026-11-03T00:00:00.000Z') });
+    assert.deepEqual(result.items.map((item) => item.title).sort(), ['AI 讲座', '蓝桥杯报名']);
   } finally { db.close(); }
 });

@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 import { DEFAULT_ORG_ID } from '../../constants/organization.js';
 import { pickConfiguredModelId } from '../code-wiki-llm.js';
 import { robotMessageText } from '../dingtalk/robot-store.js';
-import { extractActivity } from './parser.js';
+import { extractActivities } from './parser.js';
 import { initActivitySchema } from './schema.js';
 import type { ParsedActivity } from './contracts.js';
 
@@ -16,7 +16,7 @@ interface ProcessorLogger {
 export interface ActivityProcessorOptions {
   db: Database.Database;
   logger?: ProcessorLogger;
-  extract?: (text: string, messageTime: Date) => Promise<ParsedActivity>;
+  extract?: (text: string, messageTime: Date) => Promise<ParsedActivity | ParsedActivity[]>;
   organizationId?: string;
 }
 
@@ -36,7 +36,7 @@ function mergeAliases(existing: string[], incoming: string[]): string[] {
 export function createActivityProcessor(options: ActivityProcessorOptions) {
   const { db } = options;
   const logger = options.logger ?? console;
-  const extract = options.extract ?? extractActivity;
+  const extract = options.extract ?? extractActivities;
   const organizationId = options.organizationId ?? DEFAULT_ORG_ID;
   initActivitySchema(db);
   let queue = Promise.resolve();
@@ -55,28 +55,25 @@ export function createActivityProcessor(options: ActivityProcessorOptions) {
     }
     if (!options.extract && !pickConfiguredModelId()) return;
     try {
-      const parsed = await extract(text, new Date(message.received_at));
+      const extracted = await extract(text, new Date(message.received_at));
+      const parsedItems = (Array.isArray(extracted) ? extracted : [extracted]).filter((item) => item.isActivity);
       const now = new Date().toISOString();
-      if (!parsed.isActivity) {
+      if (!parsedItems.length) {
         db.prepare(`INSERT INTO activity_processing(message_id,status,error,updated_at) VALUES(?,'ignored','',?)
           ON CONFLICT(message_id) DO UPDATE SET status='ignored',activity_id=NULL,error='',updated_at=excluded.updated_at`).run(messageId, now);
         logger.log(`[activities] 消息 ${messageId} 不是活动通知，已跳过`);
         return;
       }
-      const activityId = db.transaction(() => {
-        const manualId = createHash('sha256').update(messageId).digest('hex').slice(0, 32);
-        const manual = db.prepare('SELECT edited_at FROM activities WHERE id=? AND source_message_id=?').get(manualId, messageId) as { edited_at: string | null } | undefined;
-        if (manual?.edited_at) {
-          db.prepare(`INSERT INTO activity_processing(message_id,status,activity_id,error,updated_at) VALUES(?,'ready',?,'',?)
-            ON CONFLICT(message_id) DO UPDATE SET status='ready',activity_id=excluded.activity_id,error='',updated_at=excluded.updated_at`).run(messageId, manualId, now);
-          return manualId;
-        }
+      const activityIds = db.transaction(() => parsedItems.map((parsed, index) => {
+        const id = createHash('sha256').update(index ? `${messageId}:${index}` : messageId).digest('hex').slice(0, 32);
+        const manual = db.prepare('SELECT edited_at FROM activities WHERE id=?').get(id) as { edited_at: string | null } | undefined;
+        if (manual?.edited_at) return id;
         const candidates = db.prepare('SELECT id,name,aliases_json FROM activity_series WHERE organization_id=?').all(organizationId) as Array<{ id: string; name: string; aliases_json: string }>;
         const seriesKey = normalizeName(parsed.seriesName);
         const aliasKeys = new Set(parsed.aliases.map(normalizeName));
         const existing = candidates.find((series) => normalizeName(series.name) === seriesKey || (JSON.parse(series.aliases_json) as string[]).some((alias) => normalizeName(alias) === seriesKey || aliasKeys.has(normalizeName(alias))));
         const seriesId = existing?.id ?? randomUUID();
-        const aliases = mergeAliases(existing ? JSON.parse((candidates.find((item) => item.id === seriesId)!).aliases_json) as string[] : [], [parsed.seriesName, ...parsed.aliases]);
+        const aliases = mergeAliases(existing ? JSON.parse(existing.aliases_json) as string[] : [], [parsed.seriesName, ...parsed.aliases]);
         if (existing) {
           db.prepare('UPDATE activity_series SET name=?,aliases_json=?,typical_month=COALESCE(?,typical_month),updated_at=? WHERE id=?')
             .run(existing.name, JSON.stringify(aliases), parsed.typicalMonth, now, seriesId);
@@ -84,16 +81,15 @@ export function createActivityProcessor(options: ActivityProcessorOptions) {
           db.prepare('INSERT INTO activity_series(id,organization_id,name,aliases_json,typical_month,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')
             .run(seriesId, organizationId, parsed.seriesName, JSON.stringify(aliases), parsed.typicalMonth, now, now);
         }
-        const id = createHash('sha256').update(messageId).digest('hex').slice(0, 32);
         db.prepare(`INSERT INTO activities(id,organization_id,series_id,title,aliases_json,summary,source_message_id,starts_at,ends_at,edition_year,awards_json,links_json,created_at,updated_at)
           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-          ON CONFLICT(source_message_id) DO UPDATE SET series_id=excluded.series_id,title=excluded.title,aliases_json=excluded.aliases_json,summary=excluded.summary,starts_at=excluded.starts_at,ends_at=excluded.ends_at,edition_year=excluded.edition_year,awards_json=excluded.awards_json,links_json=excluded.links_json,updated_at=excluded.updated_at`)
-          .run(id, organizationId, seriesId, parsed.title, JSON.stringify(parsed.aliases), parsed.summary || text, messageId, parsed.startsAt, parsed.endsAt, parsed.editionYear, JSON.stringify(parsed.awards), JSON.stringify(parsed.links), now, now);
-        db.prepare(`INSERT INTO activity_processing(message_id,status,activity_id,error,updated_at) VALUES(?,'ready',?,'',?)
-          ON CONFLICT(message_id) DO UPDATE SET status='ready',activity_id=excluded.activity_id,error='',updated_at=excluded.updated_at`).run(messageId, id, now);
+          ON CONFLICT(id) DO UPDATE SET series_id=excluded.series_id,title=excluded.title,aliases_json=excluded.aliases_json,summary=excluded.summary,starts_at=excluded.starts_at,ends_at=excluded.ends_at,edition_year=excluded.edition_year,awards_json=excluded.awards_json,links_json=excluded.links_json,updated_at=excluded.updated_at`)
+          .run(id, organizationId, seriesId, parsed.title, JSON.stringify(parsed.aliases), parsed.summary || text, index === 0 ? messageId : null, parsed.startsAt, parsed.endsAt, parsed.editionYear, JSON.stringify(parsed.awards), JSON.stringify(parsed.links), now, now);
         return id;
-      })();
-      logger.log(`[activities] 消息 ${messageId} 已解析为活动 ${activityId}`);
+      }))();
+      db.prepare(`INSERT INTO activity_processing(message_id,status,activity_id,error,updated_at) VALUES(?,'ready',?,'',?)
+        ON CONFLICT(message_id) DO UPDATE SET status='ready',activity_id=excluded.activity_id,error='',updated_at=excluded.updated_at`).run(messageId, activityIds[0], now);
+      logger.log(`[activities] 消息 ${messageId} 已解析为 ${activityIds.length} 个活动：${activityIds.join(', ')}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       db.prepare(`INSERT INTO activity_processing(message_id,status,error,updated_at) VALUES(?,'failed',?,?)

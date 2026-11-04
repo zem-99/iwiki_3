@@ -138,6 +138,9 @@ export interface PartyApplication {
   memberType: MemberType;
   politicalStatus: PoliticalStatus;
   note: string;
+  realName: string;
+  studentNo: string;
+  birthDate: string;
   status: 'pending' | 'approved' | 'rejected';
   decidedBy: string | null;
   decidedAt: string | null;

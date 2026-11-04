@@ -113,7 +113,7 @@ export const partyApi = {
   }) => request<MembershipRow>(`/members/${id(userId)}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   // ---- 申请 ----
-  apply: (body: { classId: string; memberType: string; politicalStatus: string; note?: string }) =>
+  apply: (body: { classId: string; memberType: string; politicalStatus: string; realName: string; studentNo: string; birthDate: string; note?: string }) =>
     request<PartyApplication>('/applications', { method: 'POST', body: JSON.stringify(body) }),
   myApplications: () => request<PartyApplication[]>('/applications/mine'),
   applications: () => request<PartyApplication[]>('/applications'),
@@ -204,7 +204,9 @@ export const partyApi = {
   searchAccounts: (q: string) => request<Array<{ id: string; name: string }>>(`/admin/users${query({ q })}`),
   grantTeacher: (userId: string, enabled: boolean) =>
     request<{ userId: string; enabled: boolean }>('/admin/teachers', { method: 'POST', body: JSON.stringify({ userId, enabled }) }),
-  activitySpace: () => request<{ spaceId: string | null }>('/admin/activity-space'),
+  activitySpace: () => request<{ spaceId: string | null; spaceName: string | null }>('/admin/activity-space'),
+  activitySpaceOptions: () =>
+    request<{ spaces: Array<{ id: string; name: string }> }>('/admin/activity-space-options'),
   setActivitySpace: (spaceId: string | null) =>
     request<{ ok: boolean }>('/admin/activity-space', { method: 'POST', body: JSON.stringify({ spaceId }) }),
 };

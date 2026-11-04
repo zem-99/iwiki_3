@@ -8,3 +8,5 @@ export const SlMarkdownView = defineComponent({
     return () => h('div', { class: 'md-stub' }, props.content);
   },
 });
+
+export function setFileBasePath(_path: string): void {}

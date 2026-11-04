@@ -182,7 +182,7 @@ const META_LABELS: Record<string, string> = {
   request_message: '留言',
   request_type: '类型'
 };
-const HIDDEN_META = new Set(['access_request_id', 'requester_id', 'page_id']);
+const HIDDEN_META = new Set(['access_request_id', 'requester_id', 'page_id', 'path']);
 const displayMeta = (n: NotificationRow) => {
   if (!n.metadata) return [];
   return Object.entries(n.metadata)

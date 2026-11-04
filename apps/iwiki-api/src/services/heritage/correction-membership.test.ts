@@ -111,9 +111,10 @@ test('new maintenance routes enforce scope, versions and transactional person re
   assert.equal((await call(`/archives/${person.id}`,'parent','PUT',{name:'修订实名',departmentId:'nested',roleTitle:'部长',termLabel:'2024—2025学年',contextLabel:'',expectedVersion:1})).status,200);
   assert.equal((await call(`/archives/${person.id}`,'parent','PUT',{name:'旧版本',departmentId:'nested',roleTitle:'部长',termLabel:'',contextLabel:'',expectedVersion:1})).status,409);
   const update={departmentId:'nested',expectedDepartmentId:'nested',positionTitle:'部长',role:'department_leader',expectedVersion:1};
-  const updated=await call('/organizations/student-union/members/member/appointment','parent','PUT',update); assert.equal(updated.status,200); const appointment=await updated.json() as any;
-  assert.notEqual(appointment.id,'member'); assert.equal(appointment.positionTitle,'部长');
-  assert.ok((db.prepare("SELECT endedAt FROM heritage_memberships WHERE id='member'").get() as any).endedAt);
+  assert.equal((await call('/organizations/student-union/members/member/appointment','parent','PUT',update)).status,403);
+  const updated=await call('/organizations/student-union/members/member/appointment','parent','PUT',{...update,role:'member',positionTitle:'骨干'}); assert.equal(updated.status,200); const appointment=await updated.json() as any;
+  assert.equal(appointment.id,'member'); assert.equal(appointment.positionTitle,'骨干');
+  assert.equal((db.prepare("SELECT endedAt FROM heritage_memberships WHERE id='member'").get() as any).endedAt,null);
   assert.equal((await call('/organizations/student-union/members/other/appointment','parent','PUT',{...update,expectedDepartmentId:'union-4'})).status,403);
   assert.equal((await call(`/organizations/student-union/members/${appointment.id}/revocation?kind=membership&departmentId=union-3`,'peer')).status,403);
   const preview=await (await call(`/organizations/student-union/members/${appointment.id}/revocation?kind=membership&departmentId=union-3`,'parent')).json() as any;

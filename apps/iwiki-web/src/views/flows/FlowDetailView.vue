@@ -67,7 +67,7 @@ watch([id, type], load, { immediate: true });
         <section class="detail-time" :class="`detail-time--${activity.state}`">
           <strong>{{ activity.timeLabel }}</strong>
           <div><span>开始时间</span>{{ formatDate(activity.startsAt) }}</div>
-          <div><span>截止时间</span>{{ formatDate(activity.endsAt) }}</div>
+          <div v-if="activity.endsAt"><span>截止时间</span>{{ formatDate(activity.endsAt) }}</div>
           <button v-if="activity.state === 'upcoming'" type="button" @click="reminder">{{ activity.reminderSubscribed ? '取消开始提醒' : '订阅开始提醒' }}</button>
         </section>
         <section class="detail-section"><h2>通知内容</h2><p class="detail-summary">{{ activity.summary || '暂无详细内容' }}</p></section>
@@ -111,7 +111,7 @@ h1 { margin: 0; color: #111827; font-size: 25px; line-height: 1.4; }
 .detail-time > button { margin-left: auto; padding: 7px 11px; border: 1px solid #bfdbfe; border-radius: 7px; background: #eff6ff; color: #2563eb; cursor: pointer; }
 .detail-section { margin-top: 26px; padding: 22px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; }
 .detail-section h2 { margin: 0 0 14px; color: #1f2937; font-size: 16px; }
-.detail-summary { margin: 0; white-space: pre-wrap; color: #4b5563; font-size: 14px; line-height: 1.9; }
+.detail-summary { margin: 0; white-space: pre-wrap; color: #374151; font-size: 16px; line-height: 2; }
 .detail-section a { display: block; margin-top: 8px; color: #2563eb; text-decoration: none; font-size: 13px; }
 .detail-series-link { display: inline-block; margin-top: 20px; color: #2563eb; text-decoration: none; font-size: 13px; }
 .detail-editions { display: flex; flex-direction: column; gap: 12px; }

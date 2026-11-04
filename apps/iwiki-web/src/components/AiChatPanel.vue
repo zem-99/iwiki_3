@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
 import { useWikiUiStore, type AiContext } from '@/stores/wiki-ui';
 import {
@@ -27,6 +27,13 @@ import {
 } from '@/services/ai-agent-client';
 
 import { canOfferWebFollowup, agentProgressLabel } from '@/services/agent-message';
+import {
+  agentDefinition,
+  agentForRoute,
+  DEFAULT_AGENTS,
+  type AgentDefinition,
+  type AgentId,
+} from '@/services/agent-definitions';
 
 const aiModels = ref<{ id: string; label: string; available: boolean }[]>([]);
 /** 后端 Agent 工具模式总开关（GET /models 返回） */
@@ -64,6 +71,7 @@ const isPage = computed(() => props.placement === 'page');
 const pageTitle = computed(() => (chat.activeSession?.title ?? '').trim() || '新对话');
 const isHero = computed(() => props.size === 'hero' && !isFloat.value);
 
+const route = useRoute();
 const router = useRouter();
 const wiki = useWikiStore();
 const ui = useWikiUiStore();
@@ -94,15 +102,60 @@ let pendingStreamContent = '';
 const abortRef = ref<AbortController | null>(null);
 const aiAvailable = ref<boolean | null>(null);
 const thinkingExpanded = ref<Record<string, boolean>>({});
+const agentStepsCollapsed = ref<Record<string, boolean>>({});
 
 const messages = computed(() => {
   void chat.messagesRevision;
   return chat.messages;
 });
 
+function hasDelegateSteps(message: RagMessage): boolean {
+  return Boolean(message.agentSteps?.some((step) => step.name === 'delegate_agent'));
+}
+
+function delegateStepStats(message: RagMessage) {
+  const steps = (message.agentSteps ?? []).filter((step) => step.name === 'delegate_agent');
+  return { total: steps.length, returned: steps.filter((step) => step.status === 'ok').length };
+}
+
+function isAgentStepsCollapsed(message: RagMessage): boolean {
+  return agentStepsCollapsed.value[message.id] === true;
+}
+
+function toggleAgentSteps(message: RagMessage) {
+  agentStepsCollapsed.value[message.id] = !isAgentStepsCollapsed(message);
+}
+
 const effectiveContext = computed(() => props.context ?? ui.aiContext);
 const effectivePageId = computed(() => props.pageId ?? ui.currentPageId);
 const effectiveSpaceId = computed(() => props.spaceId ?? ui.currentSpaceId);
+
+const aiAgents = ref<AgentDefinition[]>(DEFAULT_AGENTS);
+const selectedAgent = ref<AgentId>('super');
+const agentOpen = ref(false);
+const agentManuallySelected = ref(false);
+const routeAgent = computed(() => agentForRoute(
+  route.path,
+  route.hash,
+  effectiveSpaceId.value ? wiki.getSpace(effectiveSpaceId.value)?.name ?? '' : '',
+));
+const currentAgent = computed(() => agentDefinition(selectedAgent.value, aiAgents.value));
+const isSuperAgent = computed(() => selectedAgent.value === 'super');
+watch(routeAgent, (id) => {
+  if (!agentManuallySelected.value) selectedAgent.value = id;
+}, { immediate: true });
+watch(() => route.fullPath, () => {
+  agentManuallySelected.value = false;
+  selectedAgent.value = routeAgent.value;
+});
+function selectAgent(id: AgentId) {
+  selectedAgent.value = id;
+  agentManuallySelected.value = true;
+  agentOpen.value = false;
+  mountOpen.value = false;
+  writingOpen.value = false;
+  if (id !== 'super') pickerOpen.value = false;
+}
 
 function defaultMount(): AiMountConfig {
   if (effectiveContext.value === 'document' && effectivePageId.value) {
@@ -178,6 +231,8 @@ async function refreshAiStatus() {
     aiModels.value = res.models;
     aiAvailable.value = res.configured;
     agentEnabled.value = Boolean((res as { agentEnabled?: boolean }).agentEnabled);
+    const agents = (res as { agents?: AgentDefinition[] }).agents;
+    if (agents?.length) aiAgents.value = agents;
     const current = res.models.find((model) => model.id === ui.aiModel && model.available);
     if (!current && res.default) {
       ui.setAiModel(res.default);
@@ -241,14 +296,26 @@ const mountLabel = computed(() => {
 
 const welcomeText = computed(() => {
   const m = currentMount.value;
+  if (agentActive.value && !isSuperAgent.value) return currentAgent.value.greeting;
   if (m.mode === 'document') return '我可以基于当前文档回答你的问题，并引用相关段落。';
   if (m.mode === 'space') return '我只会检索本空间内已挂载的文档来回答。';
   if (m.mode === 'pages') return '我只会检索你选中的文档来回答。';
-  return '我可以检索您有权限的文档并回答问题，回答会标注引用来源。';
+  return agentActive.value ? currentAgent.value.greeting : '我可以检索您有权限的文档并回答问题，回答会标注引用来源。';
 });
+
+const DOMAIN_PROMPTS: Partial<Record<AgentId, string[]>> = {
+  courses: ['数据结构有哪些课件？', '帮我找历年真题'],
+  party: ['我现在还差多少学时？', '我之前提交的活动审核通过了吗？'],
+  competition: ['有没有正在招人的队伍？', '我发布的组队招募有多少申请？'],
+  flows: ['大创申报还有几天截止？', '国家奖学金申请要准备哪些材料？'],
+  research: ['学院有哪些 AI 相关导师？', '有哪些适合新手的科研项目？'],
+  growth: ['有哪些科研入门经验？', '学长学姐如何准备保研？'],
+  'student-work': ['活动策划需要哪些步骤？', '有哪些往届工作流程可以参考？'],
+};
 
 /** 空会话示例问题：按挂载上下文微调 */
 const examplePrompts = computed(() => {
+  if (agentActive.value && !isSuperAgent.value) return DOMAIN_PROMPTS[selectedAgent.value] ?? [];
   const m = currentMount.value;
   if (m.mode === 'document') {
     return ['总结当前文档的要点', '搜一下权限管理相关资料', '帮我写个会议纪要'];
@@ -1065,7 +1132,7 @@ function onNetworkOnline() {
 /* ==================== Wiki Agent 工具模式 ==================== */
 const agentActive = computed(() => agentEnabled.value && ui.agentMode);
 
-async function runAgent(q: string, options: { pageId?: string; spaceId?: string; mountedDocs?: { id: string; title?: string }[]; localDocs?: { name: string; text: string }[]; images?: string[]; history: { role: 'user' | 'assistant'; content: string }[]; model?: string; webSearchFirst?: boolean; allowWeb?: boolean }) {
+async function runAgent(q: string, options: { pageId?: string; spaceId?: string; mountedDocs?: { id: string; title?: string }[]; localDocs?: { name: string; text: string }[]; images?: string[]; history: { role: 'user' | 'assistant'; content: string }[]; model?: string; agentId?: AgentId; webSearchFirst?: boolean; allowWeb?: boolean }) {
   const owner = chat.userId;
   const sessionId = chat.activeSessionId;
   if (!owner || !sessionId) return;
@@ -1076,7 +1143,7 @@ async function runAgent(q: string, options: { pageId?: string; spaceId?: string;
     const ticket = await createAgentRun();
     if (preparing.signal.aborted || chat.userId !== owner || chat.activeSessionId !== sessionId) return;
     const request: AgentRunOptions = {
-      question: q, model: options.model ?? ui.aiModel, pageId: options.pageId, spaceId: options.spaceId,
+      question: q, model: options.model ?? ui.aiModel, agentId: options.agentId ?? selectedAgent.value, pageId: options.pageId, spaceId: options.spaceId,
       mountedDocs: options.mountedDocs, localDocs: options.localDocs, images: options.images,
       history: options.history, allowWeb: options.allowWeb ?? webIncluded.value,
       webSearchFirst: options.webSearchFirst, run_id: ticket.run_id, creation_token: ticket.creation_token,
@@ -1169,12 +1236,14 @@ async function retryStep(step: AgentStep) {
   const sessionId = chat.activeSessionId;
   const messageId = activeMsgIdForStep(step.id);
   if (!owner || !sessionId || !messageId) return;
+  const agentId = chat.sessions.find((session) => session.id === sessionId)?.messages.find((message) => message.id === messageId)?.agentRun?.request.agentId ?? selectedAgent.value;
   const patchStep = (patch: Partial<AgentStep>) => chat.updateSessionMessage(owner, sessionId, messageId, (message) => ({ ...message, agentSteps: message.agentSteps?.map((item) => item.id === step.id ? { ...item, ...patch } : item) }));
   stepRetryRunning.value = true;
   try {
     const result = await retryAgentTool(step.name, step.args, {
       pageId: effectivePageId.value,
       spaceId: effectiveSpaceId.value,
+      agentId,
     });
     patchStep({
       status: result.ok ? 'ok' : 'error',
@@ -1496,7 +1565,7 @@ const docTitle = computed(() => {
 });
 
 const canUseWriting = computed(
-  () => effectiveContext.value === 'document' && Boolean(docContent.value.trim())
+  () => isSuperAgent.value && effectiveContext.value === 'document' && Boolean(docContent.value.trim())
 );
 
 function toggleWriting() {
@@ -1562,6 +1631,7 @@ function clickedOutside(target: EventTarget | null, ...selectors: string[]): boo
 /** 关掉所有弹层（点外部 / Esc 共用） */
 function closeAllPopovers() {
   modelOpen.value = false;
+  agentOpen.value = false;
   sessionsOpen.value = false;
   mountOpen.value = false;
   writingOpen.value = false;
@@ -1569,7 +1639,7 @@ function closeAllPopovers() {
 }
 
 function anyPopoverOpen(): boolean {
-  return modelOpen.value || sessionsOpen.value || mountOpen.value || writingOpen.value || pickerOpen.value;
+  return modelOpen.value || agentOpen.value || sessionsOpen.value || mountOpen.value || writingOpen.value || pickerOpen.value;
 }
 
 function onDocumentPointerDown(e: PointerEvent) {
@@ -1577,7 +1647,8 @@ function onDocumentPointerDown(e: PointerEvent) {
 
   // 各自判外：点这个弹层自己的 wrapper 之外就关，不再要求点到面板外
   if (sessionsOpen.value && clickedOutside(e.target, '.ai-panel__sessions-wrap')) sessionsOpen.value = false;
-  if (modelOpen.value && clickedOutside(e.target, '.ai-panel__model-wrap')) modelOpen.value = false;
+  if (modelOpen.value && clickedOutside(e.target, '.ai-panel__model-wrap:not(.ai-panel__agent-wrap)')) modelOpen.value = false;
+  if (agentOpen.value && clickedOutside(e.target, '.ai-panel__agent-wrap')) agentOpen.value = false;
   if (mountOpen.value && clickedOutside(e.target, '.ai-panel__mount-wrap')) mountOpen.value = false;
   if (writingOpen.value && clickedOutside(e.target, '.ai-panel__writing-wrap')) writingOpen.value = false;
   // 挂载文档卡片：卡片本体或输入框里的 ＋（触发按钮）都算内部，避免点 ＋ 先关又开
@@ -1795,13 +1866,35 @@ defineExpose({ open: openFloatPanel });
 
           <!-- 右侧：模型 / Agent 是一组「设置」，窗口按钮（整页打开、关闭）自成一组 -->
           <div class="ai-panel__head-right">
+            <div v-if="agentActive" class="ai-panel__model-wrap ai-panel__agent-wrap">
+              <button
+                type="button"
+                class="ai-panel__model-btn ai-panel__agent-btn"
+                :aria-expanded="agentOpen"
+                :title="`当前为${currentAgent.label}，点击切换`"
+                @click="agentOpen = !agentOpen; modelOpen = false; writingOpen = false"
+              >
+                <span class="ai-panel__model-label">{{ currentAgent.label }}</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+              <div v-if="agentOpen" class="ai-panel__model-menu ai-panel__agent-menu">
+                <button
+                  v-for="agent in aiAgents"
+                  :key="agent.id"
+                  type="button"
+                  class="ai-panel__model-item"
+                  :class="{ 'ai-panel__model-item--active': selectedAgent === agent.id }"
+                  @click="selectAgent(agent.id)"
+                >{{ agent.label }}</button>
+              </div>
+            </div>
             <div v-if="modelOptions.length > 0" class="ai-panel__model-wrap">
               <button
                 type="button"
                 class="ai-panel__model-btn"
                 :aria-expanded="modelOpen"
                 :disabled="modelOptions.length <= 1"
-                @click="modelOptions.length > 1 && (modelOpen = !modelOpen, writingOpen = false)"
+                @click="modelOptions.length > 1 && (modelOpen = !modelOpen, writingOpen = false, agentOpen = false)"
               >
                 <span class="ai-panel__model-label" :title="currentModelLabel">{{ currentModelLabel }}</span>
                 <svg
@@ -2015,7 +2108,7 @@ defineExpose({ open: openFloatPanel });
 
           <!-- 右：检索范围（挂载 / 全网） -->
           <div class="ai-panel__scope">
-            <div class="ai-panel__mount-wrap">
+            <div v-if="!agentActive || isSuperAgent" class="ai-panel__mount-wrap">
             <button
               type="button"
               class="ai-panel__mount-btn"
@@ -2046,7 +2139,7 @@ defineExpose({ open: openFloatPanel });
             </div>
             </div>
             <label
-              v-if="agentActive"
+              v-if="agentActive && isSuperAgent"
               class="ai-panel__web-toggle"
               :class="{ 'ai-panel__web-toggle--on': webIncluded }"
               title="开启后 Agent 可使用全网搜索工具补充知识库没有的内容"
@@ -2157,7 +2250,20 @@ defineExpose({ open: openFloatPanel });
               </div>
 
               <!-- Agent 过程步骤卡片（旁白 / 工具调用）：思考块与正文之间 -->
-              <div v-if="msg.agentSteps?.length" class="ai-msg__steps">
+              <div v-if="hasDelegateSteps(msg)" class="ai-msg__steps-toolbar">
+                <button
+                  type="button"
+                  class="ai-msg__steps-toggle"
+                  :aria-expanded="!isAgentStepsCollapsed(msg)"
+                  @click="toggleAgentSteps(msg)"
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" :class="{ 'is-collapsed': isAgentStepsCollapsed(msg) }" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                  <span>子代理调用</span>
+                  <span class="ai-msg__steps-progress">{{ delegateStepStats(msg).returned }}/{{ delegateStepStats(msg).total }} 已返回</span>
+                  <span class="ai-msg__steps-action">{{ isAgentStepsCollapsed(msg) ? '展开全部子代理' : '折叠全部子代理' }}</span>
+                </button>
+              </div>
+              <div v-if="msg.agentSteps?.length && !isAgentStepsCollapsed(msg)" class="ai-msg__steps">
                 <ToolCallCard
                   v-for="step in msg.agentSteps"
                   :key="step.id"
@@ -2468,6 +2574,7 @@ defineExpose({ open: openFloatPanel });
 
           <div class="ai-panel__input-shell" @dragover.prevent @drop="onComposerDrop">
             <button
+              v-if="!agentActive || isSuperAgent"
               type="button"
               class="ai-panel__attach"
               :class="{ 'ai-panel__attach--on': pickerOpen }"
@@ -2643,6 +2750,42 @@ defineExpose({ open: openFloatPanel });
   outline-offset: 2px;
 }
 /* Agent 步骤卡片容器 */
+.ai-msg__steps-toolbar {
+  margin: 0.25rem 0 0.125rem;
+}
+.ai-msg__steps-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+  padding: 0.1875rem 0.375rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--iwiki-text-secondary, #64748b);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.ai-msg__steps-toggle:hover {
+  background: color-mix(in srgb, var(--iwiki-muted, #f1f2f4) 70%, transparent);
+  color: var(--iwiki-fg);
+}
+.ai-msg__steps-toggle svg {
+  flex: none;
+  transition: transform 0.15s ease;
+}
+.ai-msg__steps-toggle svg.is-collapsed {
+  transform: rotate(-90deg);
+}
+.ai-msg__steps-progress {
+  color: var(--iwiki-muted-fg, #94a3b8);
+  font-size: 0.6875rem;
+}
+.ai-msg__steps-action {
+  color: var(--iwiki-primary, #3370ff);
+  font-size: 0.6875rem;
+}
 .ai-msg__steps {
   margin: 0.25rem 0 0.5rem;
   display: flex;
@@ -2657,7 +2800,7 @@ defineExpose({ open: openFloatPanel });
   border: 1px dashed color-mix(in srgb, var(--iwiki-primary, #4f6ef7) 40%, transparent);
 }
 .ai-panel--float.ai-panel--chatting {
-  height: min(40rem, calc(100vh - 5rem));
+  height: min(var(--ai-float-h, 40rem), calc(100vh - 5rem));
 }
 .ai-panel--float .ai-panel__body {
   flex: 1;
@@ -2943,6 +3086,13 @@ defineExpose({ open: openFloatPanel });
   right: 0;
   left: auto;
   width: 14rem;
+}
+.ai-panel__agent-menu {
+  max-height: min(22rem, 60vh);
+  overflow-y: auto;
+}
+.ai-panel__agent-btn {
+  max-width: 12rem;
 }
 .ai-panel__mount-menu {
   right: 0;

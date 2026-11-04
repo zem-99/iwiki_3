@@ -111,6 +111,110 @@ watch(tab, value => {
 const categoryLabel = (activity: PartyActivity) =>
   activity.category === '其他' && activity.categoryLabel ? activity.categoryLabel : activity.category;
 
+// ---- 活动新增/编辑（原「活动图谱」页职责并入活动概览，2026-11 测试反馈） ----
+const canCreateActivity = computed(() => session.state.role === 'teacher' || session.state.role === 'secretary');
+const canManageActivity = (activity: PartyActivity) => {
+  if (session.state.role === 'teacher') return true;
+  const mine = session.state.membership;
+  return session.state.role === 'secretary' && !!mine && mine.classId === activity.classId;
+};
+
+const activityForm = reactive({
+  open: false,
+  editing: null as PartyActivity | null,
+  classId: '',
+  title: '',
+  brief: '',
+  category: '实践学习',
+  categoryLabel: '',
+  location: '',
+  occurredAt: new Date().toISOString().slice(0, 10),
+  createDoc: true,
+  busy: false,
+  error: '',
+});
+const activityDialog = ref<HTMLDialogElement>();
+watch(() => activityForm.open, open => {
+  const element = activityDialog.value;
+  if (!element) return;
+  if (open && !element.open) element.showModal();
+  else if (!open && element.open) element.close();
+}, { flush: 'post' });
+
+const myClassId = computed(() => session.state.membership?.classId ?? '');
+const classOptions = ref<Array<{ id: string; grade: string; name: string }>>([]);
+const classesForForm = computed(() => {
+  if (session.state.role === 'teacher') return classOptions.value;
+  return classOptions.value.filter(item => item.id === myClassId.value);
+});
+
+function openCreateActivity() {
+  activityForm.editing = null;
+  activityForm.classId = session.state.role === 'teacher' ? (classesForForm.value[0]?.id ?? '') : myClassId.value;
+  activityForm.title = '';
+  activityForm.brief = '';
+  activityForm.category = '实践学习';
+  activityForm.categoryLabel = '';
+  activityForm.location = '';
+  activityForm.occurredAt = new Date().toISOString().slice(0, 10);
+  activityForm.createDoc = true;
+  activityForm.error = '';
+  activityForm.open = true;
+  if (!classOptions.value.length) {
+    partyApi.classes()
+      .then(options => { classOptions.value = options; })
+      .catch(() => { /* 表单内选择班级时再报错 */ });
+  }
+}
+function openEditActivity(activity: PartyActivity) {
+  activityForm.editing = activity;
+  activityForm.classId = activity.classId;
+  activityForm.title = activity.title;
+  activityForm.brief = activity.brief;
+  activityForm.category = activity.category;
+  activityForm.categoryLabel = activity.categoryLabel;
+  activityForm.location = activity.location;
+  activityForm.occurredAt = activity.occurredAt.slice(0, 10);
+  activityForm.createDoc = false;
+  activityForm.error = '';
+  activityForm.open = true;
+}
+async function submitActivity() {
+  if (activityForm.busy) return;
+  activityForm.error = '';
+  if (!activityForm.classId) { activityForm.error = '请选择班级。'; return; }
+  if (!activityForm.title.trim()) { activityForm.error = '请填写活动名称。'; return; }
+  if (activityForm.category === '其他' && !activityForm.categoryLabel.trim()) { activityForm.error = '自定义类别需填写类别名称。'; return; }
+  activityForm.busy = true;
+  try {
+    const body = {
+      classId: activityForm.classId,
+      title: activityForm.title.trim(),
+      brief: activityForm.brief.trim(),
+      category: activityForm.category,
+      categoryLabel: activityForm.category === '其他' ? activityForm.categoryLabel.trim() : '',
+      location: activityForm.location.trim(),
+      occurredAt: activityForm.occurredAt,
+    };
+    if (activityForm.editing) {
+      await partyApi.updateActivity(activityForm.editing.id, {
+        ...body,
+        createDoc: activityForm.createDoc === true,
+        expectedVersion: activityForm.editing.version,
+      });
+    } else {
+      await partyApi.createActivity({ ...body, createDoc: activityForm.createDoc === true });
+    }
+    activityForm.open = false;
+    activityDialog.value?.close();
+    await loadActivities();
+  } catch (cause) {
+    activityForm.error = cause instanceof PartyApiError ? cause.message : '保存失败，请重试。';
+  } finally {
+    activityForm.busy = false;
+  }
+}
+
 function openMember(targetUserId: string) {
   void router.push({ name: 'party-member', params: { userId: targetUserId } });
 }
@@ -177,25 +281,36 @@ function openMember(targetUserId: string) {
     <template v-else>
       <p v-if="activitiesLoading" class="pa-empty" role="status">正在载入活动…</p>
       <p v-else-if="activitiesError" class="pa-error" role="alert">{{ activitiesError }} <button class="pa-button is-soft" @click="loadActivities">重试</button></p>
-      <section v-else-if="activities.length" class="activity-grid" aria-label="活动概览">
-        <RouterLink v-for="activity in activities" :key="activity.id" class="activity-card pa-card"
-          :to="activityDocPath(activity) ?? { name: 'party-atlas' }">
-          <div class="activity-top">
-            <span class="pa-tag">{{ categoryLabel(activity) }}</span>
-            <span class="activity-date">{{ activity.occurredAt.slice(0, 10) }}</span>
-          </div>
-          <h3>{{ activity.title }}</h3>
-          <p class="activity-brief">{{ activity.brief || '暂无简介' }}</p>
-          <footer class="activity-foot">
-            <span>{{ activity.grade }}{{ activity.className }}<template v-if="activity.location"> · {{ activity.location }}</template></span>
-            <span v-if="activityDocPath(activity)" class="activity-doc"><PartyIcon name="doc" :size="13"/>活动文档</span>
-          </footer>
-        </RouterLink>
+      <section v-else-if="activities.length" class="activities-section" aria-label="活动概览">
+        <header class="activities-head">
+          <p class="activities-total">共 {{ activities.length }} 个活动</p>
+          <button v-if="canCreateActivity" class="pa-button is-primary" @click="openCreateActivity"><PartyIcon name="plus" :size="15"/>新增活动</button>
+        </header>
+        <div class="activity-grid">
+          <article v-for="activity in activities" :key="activity.id" class="activity-item">
+            <component
+              :is="activityDocPath(activity) ? 'router-link' : 'div'"
+              class="activity-card pa-card"
+              :to="activityDocPath(activity) ?? undefined">
+              <div class="activity-top">
+                <span class="pa-tag">{{ categoryLabel(activity) }}</span>
+                <span class="activity-date">{{ activity.occurredAt.slice(0, 10) }}</span>
+              </div>
+              <h3>{{ activity.title }}</h3>
+              <p class="activity-brief">{{ activity.brief || '暂无简介' }}</p>
+              <footer class="activity-foot">
+                <span>{{ activity.grade }}{{ activity.className }}<template v-if="activity.location"> · {{ activity.location }}</template></span>
+                <span v-if="activityDocPath(activity)" class="activity-doc"><PartyIcon name="doc" :size="13"/>活动文档</span>
+              </footer>
+            </component>
+            <button v-if="canManageActivity(activity)" class="pa-button is-small activity-edit" @click="openEditActivity(activity)">编辑</button>
+          </article>
+        </div>
       </section>
       <div v-else class="pa-empty">
-        <h2>本班还没有活动</h2>
-        <p>团支书可以在活动图谱中新增活动并生成活动文档。</p>
-        <RouterLink v-if="session.state.role !== 'member'" class="pa-button is-primary" :to="{ name: 'party-atlas' }">去活动图谱</RouterLink>
+        <h2>还没有活动</h2>
+        <p>{{ canCreateActivity ? '点击「新增活动」创建第一个班级活动，并生成对应的活动文档。' : '等待团支书或老师发布班级活动。' }}</p>
+        <button v-if="canCreateActivity" class="pa-button is-primary" @click="openCreateActivity"><PartyIcon name="plus" :size="15"/>新增活动</button>
       </div>
     </template>
 
@@ -212,6 +327,41 @@ function openMember(targetUserId: string) {
       <div class="pa-dialog-foot">
         <button type="button" class="pa-button" @click="classForm.open = false; classDialog?.close()">取消</button>
         <button type="button" class="pa-button is-primary" :disabled="classForm.busy" @click="submitClass">{{ classForm.busy ? '正在保存…' : '保存' }}</button>
+      </div>
+    </dialog>
+
+    <dialog ref="activityDialog" @close="activityForm.open = false">
+      <div class="pa-dialog-head">
+        <h2>{{ activityForm.editing ? '编辑活动' : '新增活动' }}</h2>
+        <button class="pa-button is-small" aria-label="关闭" @click="activityForm.open = false; activityDialog?.close()"><PartyIcon name="close" :size="15"/></button>
+      </div>
+      <form class="pa-dialog-body" @submit.prevent="submitActivity">
+        <label class="pa-field">班级
+          <select v-model="activityForm.classId" class="pa-input" :disabled="!!activityForm.editing">
+            <option v-for="klass in classesForForm" :key="klass.id" :value="klass.id">{{ klass.grade }}{{ klass.name }}</option>
+          </select>
+        </label>
+        <label class="pa-field">活动名称<input v-model="activityForm.title" class="pa-input" maxlength="100"></label>
+        <label class="pa-field">类别
+          <select v-model="activityForm.category" class="pa-input">
+            <option value="实践学习">实践学习</option>
+            <option value="理论学习">理论学习</option>
+            <option value="其他">其他</option>
+          </select>
+        </label>
+        <label v-if="activityForm.category === '其他'" class="pa-field">类别名称<input v-model="activityForm.categoryLabel" class="pa-input" maxlength="30" placeholder="如 主题党日"></label>
+        <label class="pa-field">日期<input v-model="activityForm.occurredAt" type="date" class="pa-input" required></label>
+        <label class="pa-field">地点<input v-model="activityForm.location" class="pa-input" maxlength="100"></label>
+        <label class="pa-field">活动简介<textarea v-model="activityForm.brief" class="pa-input" maxlength="2000" placeholder="选填；创建文档时作为文档初始内容"></textarea></label>
+        <label class="activity-doc-check">
+          <input v-model="activityForm.createDoc" type="checkbox" :disabled="!!activityForm.editing?.docPageId">
+          <span>{{ activityForm.editing?.docPageId ? '已生成活动文档' : '同时在知识空间创建活动文档（班级成员可见，团支书与老师可编辑）' }}</span>
+        </label>
+        <p v-if="activityForm.error" class="pa-error" role="alert">{{ activityForm.error }}</p>
+      </form>
+      <div class="pa-dialog-foot">
+        <button type="button" class="pa-button" @click="activityForm.open = false; activityDialog?.close()">取消</button>
+        <button type="button" class="pa-button is-primary" :disabled="activityForm.busy" @click="submitActivity">{{ activityForm.busy ? '正在保存…' : '保存' }}</button>
       </div>
     </dialog>
   </div>
@@ -241,15 +391,22 @@ function openMember(targetUserId: string) {
 .member-chip span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .member-chip small{color:var(--pa-muted);flex-shrink:0;font-size:10px}
 .member-chip small[data-verdict='不符合']{color:#9e3a30}
+.activities-section{display:grid;gap:14px}
+.activities-head{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.activities-total{font-size:12px;color:var(--pa-muted)}
 .activity-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+.activity-item{position:relative}
+.activity-edit{position:absolute;top:12px;right:12px;z-index:1}
 .activity-card{display:grid;gap:9px;transition:border-color .18s,transform .18s}
-.activity-card:hover{border-color:#d3a49e;transform:translateY(-2px)}
+a.activity-card:hover{border-color:#d3a49e;transform:translateY(-2px)}
 .activity-top{display:flex;gap:8px;align-items:center;justify-content:space-between}
 .activity-date{font-size:12px;color:var(--pa-muted)}
 .activity-card h3{font-size:15px;font-weight:600;line-height:1.5}
 .activity-brief{font-size:12px;color:var(--pa-muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .activity-foot{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:11px;color:var(--pa-muted);border-top:1px dashed var(--pa-line);padding-top:9px}
 .activity-doc{display:inline-flex;gap:5px;align-items:center;color:var(--pa-red)}
+.activity-doc-check{display:flex;gap:9px;align-items:flex-start;font-size:12px;color:var(--pa-muted);line-height:1.6}
+.activity-doc-check input{margin-top:3px}
 @media(max-width:800px){.status-columns{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:420px){.status-columns{grid-template-columns:1fr}}
 </style>

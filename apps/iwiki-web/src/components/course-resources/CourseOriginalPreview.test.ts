@@ -35,6 +35,10 @@ test('native resource preview escapes text and routes private PDF blobs through 
     assert.equal(container.querySelector('pre')?.textContent,'<script>alert(1)</script><img src=x onerror=bad>');assert.equal(container.querySelectorAll('script,img').length,0);
     resource.value={...resource.value,id:'pdf',originalName:'file.pdf'};await flush();await flush();
     assert.equal(observed.requests.length,1);assert.equal(observed.requests[0].url,'blob:http://127.0.0.1:5179/private-object');assert.ok(observed.requests[0].worker);
+    assert.equal(observed.requests[0].wasmUrl,'http://127.0.0.1:5179/pdfjs/wasm/');
+    assert.equal(observed.requests[0].cMapUrl,'http://127.0.0.1:5179/pdfjs/cmaps/');
+    assert.equal(observed.requests[0].standardFontDataUrl,'http://127.0.0.1:5179/pdfjs/standard_fonts/');
+    assert.equal(observed.requests[0].cMapPacked,true);
     assert.deepEqual(observed.workerUrls,['http://127.0.0.1:5179/pdf.worker.min.js']);
     assert.ok(container.querySelector('canvas'));assert.doesNotMatch(container.textContent!,/文件地址无效/);
   }finally{app.unmount();container.remove();URL.createObjectURL=create;URL.revokeObjectURL=revoke;}

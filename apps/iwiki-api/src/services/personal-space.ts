@@ -53,6 +53,15 @@ export function repairPersonalSpaces(actor?: {userId:string}) {
       : null;
     const ownerId = row.owner_id ?? ownerFromId;
     if (!ownerId) continue;
+    /*
+     * 账号已被删除、但个人空间还留着（历史删号残留）时直接跳过。
+     * 否则每次进站都会尝试把 owner_id 写回一个不存在的用户，
+     * 触发 FOREIGN KEY 约束失败，导致所有人 /bootstrap 500。
+     */
+    const ownerExists = db
+      .prepare('SELECT 1 FROM users WHERE id = ?')
+      .get(ownerId) as { 1: number } | undefined;
+    if (!ownerExists) continue;
     const currentSpace=db.prepare('SELECT is_personal,owner_id,visibility FROM spaces WHERE id=?').get(row.id) as {is_personal:number;owner_id:string|null;visibility:string};
     const current = getAllowedUserIds('space', row.id);
     if (!actor && (currentSpace.is_personal!==1 || currentSpace.owner_id!==ownerId || currentSpace.visibility!=='private' || !current.includes(ownerId))) {

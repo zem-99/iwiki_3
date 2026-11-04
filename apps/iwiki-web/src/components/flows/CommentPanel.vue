@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { activityApi } from '@/services/activity-api';
 import type { ActivityComment, ActivityTargetType } from '@/types/activity';
+import { normalizeAvatarUrl } from '@/utils/avatar';
 
 const props = defineProps<{ targetType: ActivityTargetType; targetId: string }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -52,13 +53,13 @@ watch(() => props.targetId, load);
     <div v-if="loading" class="comments__empty">评论加载中…</div>
     <div v-else-if="!roots.length" class="comments__empty">还没有讨论，来分享第一条经验。</div>
     <div v-for="comment in roots" v-else :key="comment.id" class="comment">
-      <div class="comment__avatar">{{ comment.user.name.slice(0, 1) }}</div>
+      <SlAvatar :name="comment.user.name" :src="normalizeAvatarUrl(comment.user.avatarUrl)" size="sm" />
       <div class="comment__body">
         <div class="comment__meta"><strong>{{ comment.user.name }}</strong><time>{{ formatTime(comment.createdAt) }}</time></div>
         <p>{{ comment.content }}</p>
         <button type="button" class="comment__reply" @click="reply(comment)">回复</button>
         <div v-for="child in replies(comment.id)" :key="child.id" class="comment comment--child">
-          <div class="comment__avatar">{{ child.user.name.slice(0, 1) }}</div>
+          <SlAvatar :name="child.user.name" :src="normalizeAvatarUrl(child.user.avatarUrl)" size="sm" />
           <div class="comment__body"><div class="comment__meta"><strong>{{ child.user.name }}</strong><time>{{ formatTime(child.createdAt) }}</time></div><p>{{ child.content }}</p></div>
         </div>
       </div>
@@ -79,7 +80,6 @@ textarea { width: 100%; box-sizing: border-box; resize: vertical; border: 0; out
 .comments__error { color: #dc2626; font-size: 13px; }
 .comments__empty { padding: 32px 0; color: #9ca3af; text-align: center; font-size: 13px; }
 .comment { display: flex; gap: 10px; padding: 18px 0; border-bottom: 1px solid #f3f4f6; }
-.comment__avatar { width: 30px; height: 30px; flex: 0 0 30px; display: grid; place-items: center; border-radius: 50%; background: #dbeafe; color: #2563eb; font-size: 12px; }
 .comment__body { flex: 1; min-width: 0; }
 .comment__meta { display: flex; gap: 10px; align-items: center; }
 .comment__meta strong { color: #374151; font-size: 13px; }

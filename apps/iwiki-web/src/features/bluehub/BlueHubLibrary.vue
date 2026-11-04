@@ -17,6 +17,8 @@ const error = ref('');
 interface LibraryItem extends SourceChronology, Pick<WorkRecord, 'id' | 'title' | 'organizationId' | 'departmentId' | 'tags' | 'authorName' | 'activityTitle' | 'updatedAt'> {
   kind: 'record' | 'archive';
   fileLabel: string;
+  reflection?: string;
+  reflectionTitle?: string;
 }
 const records = ref<LibraryItem[]>([]);
 const search = ref(typeof route.query.search === 'string' ? route.query.search : '');
@@ -163,7 +165,7 @@ const authorInitial = (record: LibraryItem) => record.authorName.slice(-2);
           <input v-model="search" type="search" :aria-label="pool ? '搜索复盘成果' : '搜索资料标题或正文'" :placeholder="pool ? '搜索复盘成果的关键词' : '搜索标题、正文关键词'">
         </label>
         <span class="result-count">{{ records.length }} 份结果</span>
-        <div class="layout-toggle" aria-label="资料排列方式">
+        <div v-if="!pool" class="layout-toggle" aria-label="资料排列方式">
           <button :class="{ active: layout === 'grid' }" aria-label="封面排列" :aria-pressed="layout === 'grid'" @click="layout = 'grid'"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="1"/><rect x="12" y="2" width="6" height="6" rx="1"/><rect x="2" y="12" width="6" height="6" rx="1"/><rect x="12" y="12" width="6" height="6" rx="1"/></svg></button>
           <button :class="{ active: layout === 'list' }" aria-label="列表排列" :aria-pressed="layout === 'list'" @click="layout = 'list'"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 4h12M6 10h12M6 16h12M2 4h1M2 10h1M2 16h1"/></svg></button>
         </div>
@@ -183,6 +185,19 @@ const authorInitial = (record: LibraryItem) => record.authorName.slice(-2);
         <h3>书架的这一格，等待新的发现</h3>
         <p>{{ pool ? '当成员们在时间轴里写下复盘成果并公开，这里就会汇总起来。' : '成员公开的时间轴记录会自动汇入；组织策划案按原有权限展示给成员、指导教师与管理员。' }}</p>
         <button class="bh-button is-soft" @click="setQuery({ tag: undefined, dept: undefined, org: undefined, search: undefined }); search = ''">查看全部</button>
+      </div>
+      <!-- 复盘池一行一条：独立标题 + 正文预览 + 组织与作者，不使用书籍封面。 -->
+      <div v-else-if="pool" class="reflection-list">
+        <RouterLink v-for="record in records" :key="record.id" class="reflection-row" :to="recordPath(record)">
+          <div class="reflection-main">
+            <h3>{{ record.reflectionTitle || record.title }}</h3>
+            <p>{{ (record.reflection || record.activityTitle || '').slice(0, 160) }}</p>
+          </div>
+          <div class="reflection-meta">
+            <span>{{ session.organizationName(record.organizationId) }}</span>
+            <span>{{ record.authorName }} · {{ sourceTimeLabel(record) }}</span>
+          </div>
+        </RouterLink>
       </div>
       <div v-else class="academic-year-collection">
       <section v-for="group in academicGroups" :key="group.key" class="academic-year-group" :aria-label="group.label">
@@ -216,4 +231,11 @@ const authorInitial = (record: LibraryItem) => record.authorName.slice(-2);
 <style scoped>
 .academic-year-collection{display:grid;gap:30px}.academic-year-heading{display:flex;align-items:baseline;gap:12px;font-size:18px;margin:8px 0 16px}.academic-year-heading span{font-size:11px;color:var(--bh-muted);font-weight:400}.class-filters{display:flex;gap:16px;flex-wrap:wrap;margin:14px 0}.class-filters label{display:grid;gap:6px;font-size:12px;color:var(--bh-muted)}.class-filters select{min-width:150px}
 .archive-scope { font-size: 11px; color: var(--bh-muted); }
+.reflection-list{display:grid;gap:12px}
+.reflection-row{display:flex;justify-content:space-between;gap:18px;padding:16px 18px;border:1px solid var(--bh-line, #e3e0d8);border-radius:12px;background:var(--bh-surface, #fff);transition:border-color .15s ease}
+.reflection-row:hover{border-color:var(--bh-accent, #8a7a52)}
+.reflection-main{display:grid;gap:6px;min-width:0}
+.reflection-main h3{margin:0;font-size:16px}
+.reflection-main p{margin:0;color:var(--bh-muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.reflection-meta{display:grid;gap:4px;justify-items:end;font-size:12px;color:var(--bh-muted);white-space:nowrap}
 </style>

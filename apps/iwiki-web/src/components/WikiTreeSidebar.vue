@@ -24,6 +24,7 @@ import {
   HOME_SECTIONS,
   MILITARY_MODULE,
   PARTY_MODULE,
+  COMPETITION_MODULE,
   isModuleSpace,
   resolveHomeDestination,
 } from '@/constants/home-sections';
@@ -244,6 +245,13 @@ const moduleEntries = computed<ModuleEntry[]>(() => {
     route: PARTY_MODULE.route,
     spaceId: null,
   });
+  entries.push({
+    key: COMPETITION_MODULE.key,
+    title: COMPETITION_MODULE.title,
+    icon: COMPETITION_MODULE.icon,
+    route: COMPETITION_MODULE.route,
+    spaceId: null,
+  });
   return entries.filter((entry) => entry.route);
 });
 
@@ -259,7 +267,8 @@ function isActiveModule(entry: ModuleEntry): boolean {
     research: ['research'],
     'student-work': ['student-work'],
     military: ['military'],
-    party: ['party-home', 'party-organization', 'party-atlas', 'party-member', 'party-review', 'party-messages', 'party-apply'],
+    party: ['party-home', 'party-organization', 'party-member', 'party-review', 'party-messages', 'party-apply'],
+    competition: ['competition-games', 'competition-square', 'competition-me', 'competition-post', 'competition-signups'],
     courses: [],
   };
   return (routeNames[entry.key] ?? []).includes(String(route.name));

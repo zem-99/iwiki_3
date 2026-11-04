@@ -143,7 +143,7 @@ const showMobileTabBar = computed(
             'iwiki-main--tabbar': showMobileTabBar,
           }"
         >
-          <WikiInlineSearch v-if="ui.searchOpen" />
+          <WikiInlineSearch v-if="ui.searchOpen" :course-root-space-id="showBusinessShell ? courseRootSpaceId ?? undefined : undefined" />
           <div v-else class="iwiki-main__view" :class="{ 'topic-canvas': hasTopicCanvas }" :data-topic-canvas="hasTopicCanvas ? '' : undefined">
             <GrowthNavigation v-if="isGrowthHome" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />
             <OrganizationNavigation v-else-if="isOrganizationWork" :open="ui.sidebarMobileOpen" @close="ui.closeSidebarMobile()" />

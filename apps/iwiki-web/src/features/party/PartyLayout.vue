@@ -6,6 +6,7 @@ import { usePartySession } from './store';
 import PartyIcon from './PartyIcon.vue';
 import ModuleReturnBar from '@/components/ModuleReturnBar.vue';
 import type { PartyTestRolesState } from './types';
+import AiChatPanel from '@/components/AiChatPanel.vue';
 import '@/styles/course-topic.css';
 import '@/styles/topic-navigation.css';
 import './party.css';
@@ -21,7 +22,7 @@ interface NavLink { name: string; label: string; icon: string }
 const links = computed<NavLink[]>(() => {
   const all: NavLink[] = [{ name: 'party-organization', label: '党团组织', icon: 'people' }];
   if (session.isActiveMember.value) {
-    all.push({ name: 'party-atlas', label: '活动图谱', icon: 'atlas' });
+    // 活动图谱入口已移除（2026-11 测试反馈：党团组织页的活动概览已覆盖）；活动增删改也并入了该页。
     if (session.state.role !== 'teacher') {
       all.push({ name: 'party-me', label: '我的足迹', icon: 'trail' });
     }
@@ -146,7 +147,7 @@ onMounted(() => {
       <aside class="pa-sidebar" aria-label="党务板块">
         <div class="topic-navigation__heading">
           <span class="topic-navigation__icon"><PartyIcon name="flag" :size="18" /></span>
-          <div><strong>党务板块</strong><small>党团事务 · 活动图谱</small></div>
+          <div><strong>党务板块</strong><small>党团事务 · 班级活动</small></div>
         </div>
         <nav class="pa-rail" aria-label="党务导航">
           <RouterLink v-for="link in links" :key="link.name" :to="linkTo(link)" :class="{ 'is-active': activeFor(link) }" :aria-current="activeFor(link) ? 'page' : undefined">
@@ -163,5 +164,6 @@ onMounted(() => {
         </RouterView>
       </main>
     </div>
+    <AiChatPanel placement="float" />
   </div>
 </template>

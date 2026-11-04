@@ -37,8 +37,8 @@ export class HeritageMembership {
     if (!m) fail(404,'有效任职不存在');
     if (this.db.prepare("SELECT 1 FROM heritage_applications WHERE membershipId=? AND kind='leave' AND status='pending'").get(m.id)) fail(409,'已有待审批退出申请');
     const applicationId=id();
-    this.db.prepare("INSERT INTO heritage_applications(id,userId,organizationId,departmentId,role,applicantName,createdAt,kind,membershipId) VALUES (?,?,?,?,?,?,?,'leave',?)")
-      .run(applicationId,user,m.organizationId,m.departmentId,m.role,this.access.realName(user),now(),m.id);
+    this.db.prepare("INSERT INTO heritage_applications(id,userId,organizationId,departmentId,role,applicantName,createdAt,kind,membershipId,positionTitle) VALUES (?,?,?,?,?,?,?,'leave',?,?)")
+      .run(applicationId,user,m.organizationId,m.departmentId,m.role,this.access.realName(user),now(),m.id,m.positionTitle);
     return this.access.present(user,this.db.prepare('SELECT * FROM heritage_applications WHERE id=?').get(applicationId));
   }
   bootstrap(user: string) {
@@ -148,14 +148,8 @@ export class HeritageMembership {
     }
     const org = text(b.organizationId);
     this.access.organization(org);
-    if (enabled)
-      this.db
-        .prepare(
-          `INSERT OR IGNORE INTO heritage_memberships(id,userId,organizationId,departmentId,role,startedAt) VALUES (?,?,?,NULL,?,?)`,
-        )
-        .run(id(), userId, org, role, now());
-    else
-      this.db
+    if (enabled) fail(403,'负责人须本人提交申请，再由平台管理员审批');
+    this.db
         .prepare(
           "UPDATE heritage_memberships SET endedAt=? WHERE userId=? AND organizationId=? AND role='organization_leader' AND endedAt IS NULL",
         )
@@ -170,6 +164,7 @@ export class HeritageMembership {
       "applicantName",
       "realName",
       "admissionYear",
+      "positionTitle",
     ]);
     const cohort = admissionYear(b.admissionYear);
     const org = text(b.organizationId),
@@ -180,6 +175,14 @@ export class HeritageMembership {
       "organization_leader",
     ]);
     this.access.scopeCurrent(org, dep);
+    if (org==='student-union' && dep && (dep==='union-presidium' || this.access.department(dep).name==='主席团'))
+      fail(400,'主席团属于组织负责人，请选择组织负责人职务');
+    const positionTitle=text(b.positionTitle??'',100,true);
+    if (org==='classes') {
+      this.requireClass(dep);
+      if (role==='organization_leader' || (role==='department_leader' && !['班长','团支书','副班长','学习委员','组织委员','文娱委员','体育委员','生活委员'].includes(positionTitle)) || (role==='member' && positionTitle))
+        fail(400,'请选择有效的班级职务');
+    }
     if (
       (role === "department_leader" && !dep) ||
       (role === "organization_leader" && dep)
@@ -204,9 +207,9 @@ export class HeritageMembership {
     try {
       this.db
         .prepare(
-          "INSERT INTO heritage_applications(id,userId,organizationId,departmentId,role,createdAt,applicantName,admissionYear) VALUES (?,?,?,?,?,?,?,?)",
+          "INSERT INTO heritage_applications(id,userId,organizationId,departmentId,role,createdAt,applicantName,admissionYear,positionTitle) VALUES (?,?,?,?,?,?,?,?,?)",
         )
-        .run(applicationId, user, org, dep, role, now(), applicantName, cohort);
+        .run(applicationId, user, org, dep, role, now(), applicantName, cohort, positionTitle);
     } catch (e: any) {
       if (e.code?.startsWith("SQLITE_CONSTRAINT_UNIQUE"))
         fail(409, "已有待审批申请");
@@ -215,6 +218,8 @@ export class HeritageMembership {
     return this.access.present(user,this.db.prepare("SELECT * FROM heritage_applications WHERE id=?").get(applicationId));
   }
   canApprove(user: string, a: any) {
+    if (a.role === 'organization_leader' || a.role === 'department_leader')
+      return user !== a.userId && this.access.isAdmin(user);
     if (user === a.userId) {
       if(!this.db.prepare('SELECT 1 FROM heritage_test_accounts WHERE userId=?').get(user)) return false;
       const state=this.db.prepare('SELECT target FROM heritage_test_role_state WHERE userId=?').get(user) as any;
@@ -227,8 +232,14 @@ export class HeritageMembership {
       }
       return false;
     }
-    if (a.role === 'organization_leader') return this.access.isAdmin(user);
     return this.access.leads(user,a.organizationId,a.departmentId);
+  }
+  private requireClass(departmentId:string|null) {
+    const nodes=this.access.structures.read('classes').nodes;
+    const classroom=nodes.find(d=>d.id===departmentId);
+    const grade=nodes.find(d=>d.id===classroom?.parentId);
+    if (!classroom || !grade || grade.parentId || nodes.some(d=>d.parentId===classroom.id))
+      fail(400,'请选择班级所属年级下的有效班级');
   }
   private pendingApplications(user: string, org: string | null = null) {
     return (this.db.prepare("SELECT a.*,COALESCE(NULLIF(a.applicantName,''),u.name) AS name FROM heritage_applications a JOIN users u ON a.userId=u.id WHERE a.status='pending' AND (? IS NULL OR a.organizationId=?) ORDER BY a.createdAt,a.id").all(org,org) as any[])
@@ -263,6 +274,7 @@ export class HeritageMembership {
         if (a.admissionYear !== null && (!Number.isInteger(a.admissionYear) || a.admissionYear < 1900 || a.admissionYear > 2200))
           fail(409, "申请的入学年级无效，请刷新后重试");
         this.access.scopeCurrent(a.organizationId,a.departmentId);
+        if (a.organizationId==='classes') this.requireClass(a.departmentId);
         if (
           this.access
             .memberships(a.userId)
@@ -285,7 +297,7 @@ export class HeritageMembership {
             : 0;
         this.db
           .prepare(
-            "INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,role,startedAt,displayName,nameVerified,admissionYear) VALUES (?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,role,startedAt,displayName,nameVerified,admissionYear,positionTitle) VALUES (?,?,?,?,?,?,?,?,?,?)",
           )
           .run(
             id(),
@@ -297,6 +309,7 @@ export class HeritageMembership {
             a.applicantName,
             verified,
             a.admissionYear,
+            a.positionTitle,
           );
       }
       this.db
