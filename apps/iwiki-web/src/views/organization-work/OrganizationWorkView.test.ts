@@ -61,4 +61,38 @@ test("existing activity details can be edited from an unfiltered timeline URL",a
 test("failed PDF cover settles to a fallback without repeated render attempts",async()=>{const {Cover}=await load();(globalThis as any).__organizationPdfAttempts=0;const file={id:"cover",name:"计划.pdf",type:"application/pdf",size:5,previewable:true,sha256:"hash"};const page=await mount({inheritAttrs:false,render:()=>h(Cover,{file,client:{file:async()=>new Blob(["%PDF-"],{type:"application/pdf"})},enabled:true})},"/student-work",{});try{await new Promise(r=>setTimeout(r,70));await flush();assert.equal((globalThis as any).__organizationPdfAttempts,1,page.container.innerHTML);assert.match(page.container.textContent!,/封面暂不可用/)}finally{page.close()}});
 
 
-test("certification panel preserves ordinary denied grants until explicit administrator action",async()=>{const {Certificates}=await load();const writes:any[]=[];const adminClient={members:async()=>[{id:"u",name:"普通成员",enabled:false}],certify:async(id:string,enabled:boolean)=>{writes.push({id,enabled});return {id,name:"普通成员",enabled}}};const page=await mount(Certificates,"/student-work",adminClient);try{assert.match(page.container.textContent!,/未认证/);assert.equal(writes.length,0);(page.container.querySelector("button") as HTMLButtonElement).click();await flush();assert.deepEqual(writes,[{id:"u",enabled:true}]);assert.match(page.container.textContent!,/已认证/);(page.container.querySelector("button") as HTMLButtonElement).click();await flush();assert.deepEqual(writes[1],{id:"u",enabled:false});assert.match(page.container.textContent!,/未认证/)}finally{page.close()}});
+test("certification panel preserves ordinary denied grants until explicit administrator action",async()=>{const {Certificates}=await load();const writes:any[]=[];const adminClient={accessRequests:async()=>[],members:async()=>[{id:"u",name:"普通成员",enabled:writes.at(-1)?.enabled||false}],certify:async(id:string,enabled:boolean)=>{writes.push({id,enabled});return {id,name:"普通成员",enabled}}};const page=await mount(Certificates,"/student-work",adminClient);try{assert.match(page.container.textContent!,/未认证/);assert.equal(writes.length,0);(page.container.querySelector('[aria-label="认证 普通成员"]') as HTMLButtonElement).click();await flush();assert.deepEqual(writes,[{id:"u",enabled:true}]);assert.match(page.container.textContent!,/已认证/);(page.container.querySelector('[aria-label="撤销 普通成员"]') as HTMLButtonElement).click();await flush();assert.deepEqual(writes[1],{id:"u",enabled:false});assert.match(page.container.textContent!,/未认证/)}finally{page.close()}});
+
+
+test('denied visitors can apply once and see the pending status after remount', async()=>{
+ const {View}=await load();let application:any=null;const submissions:any[]=[];
+ const applicant={access:async()=>({allowed:false,canManage:false}),ownAccessRequest:async()=>application,requestAccess:async(message:string)=>{submissions.push(message);application={id:'r1',userId:'u',userName:'申请人',message,status:'pending',createdAt:'2026-10-15T06:00:00Z',decidedAt:null,decidedBy:null};return application}};
+ let page=await mount(View,'/student-work',applicant);
+ try{
+  const input=page.container.querySelector('[aria-label="申请说明"]') as HTMLTextAreaElement;assert.ok(input);
+  input.value='学生会实践部';input.dispatchEvent(new Event('input',{bubbles:true}));await flush();
+  const button=Array.from(page.container.querySelectorAll('button')).find(b=>b.textContent?.trim()==='申请访问');assert.ok(button);button.click();await flush();
+  assert.deepEqual(submissions,['学生会实践部']);assert.match(page.container.textContent!,/等待管理员审批/);
+  assert.equal(page.container.querySelector('[data-create]'),null);
+ }finally{page.close()}
+ page=await mount(View,'/student-work',applicant);
+ try{assert.match(page.container.textContent!,/等待管理员审批/);assert.equal(Array.from(page.container.querySelectorAll('button')).some(b=>b.textContent?.trim()==='申请访问'),false);}finally{page.close()}
+});
+
+test('applicants can refresh approval into the library and retry a failed submission',async()=>{
+ const {View}=await load();let granted=false,attempts=0;
+ const applicant={...client,access:async()=>({allowed:granted,canManage:false}),ownAccessRequest:async()=>null,requestAccess:async()=>{attempts++;throw new Error('连接失败，请重试')}};
+ const page=await mount(View,'/student-work',applicant);
+ try{
+  const click=async(text:string)=>{const b=Array.from(page.container.querySelectorAll('button')).find(b=>b.textContent?.trim()===text);assert.ok(b,text);b.click();await flush()};
+  await click('申请访问');assert.match(page.container.textContent!,/连接失败/);await click('申请访问');assert.equal(attempts,2);
+  granted=true;await click('检查审批结果');assert.match(page.container.textContent!,/暂无资料/);assert.doesNotMatch(page.container.textContent!,/申请访问/);
+ }finally{page.close()}
+});
+
+test('administrator application list shows identity and decisions and refreshes the member grant',async()=>{
+ const {Certificates}=await load();let application:any={id:'r1',userId:'u',userName:'申请人',message:'实践部活动策划',status:'pending',createdAt:'2026-10-15T06:00:00Z',decidedAt:null,decidedBy:null};let enabled=false;
+ const admin={members:async()=>[{id:'u',name:'申请人',enabled}],accessRequests:async()=>[application],decideAccessRequest:async(id:string,decision:string)=>{assert.equal(id,'r1');assert.equal(decision,'approve');enabled=true;application={...application,status:'approved',decidedBy:'a',decidedAt:'2026-10-15T06:10:00Z'};return application}};
+ const page=await mount(Certificates,'/student-work',admin);
+ try{assert.match(page.container.textContent!,/申请人/);assert.match(page.container.textContent!,/实践部活动策划/);const b=Array.from(page.container.querySelectorAll('button')).find(b=>b.textContent?.trim()==='通过申请');assert.ok(b);b.click();await flush();assert.match(page.container.textContent!,/已通过/);assert.match(page.container.textContent!,/已认证/);assert.equal(Array.from(page.container.querySelectorAll('button')).some(b=>b.textContent?.trim()==='通过申请'),false);}finally{page.close()}
+});

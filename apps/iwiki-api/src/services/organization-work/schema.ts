@@ -9,6 +9,9 @@ const methods = [['reimbursement', '资金报销流程'], ['volunteer-hours', '�
 export function initOrganizationSchema(db: Database.Database): void {
     db.exec(`
  CREATE TABLE IF NOT EXISTS organization_members(user_id TEXT PRIMARY KEY REFERENCES users(id),enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),updated_by TEXT REFERENCES users(id),updated_at TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS organization_access_requests(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),message TEXT NOT NULL DEFAULT '',status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected')),created_at TEXT NOT NULL,decided_at TEXT,decided_by TEXT REFERENCES users(id));
+ CREATE UNIQUE INDEX IF NOT EXISTS idx_organization_request_pending ON organization_access_requests(user_id) WHERE status='pending';
+ CREATE INDEX IF NOT EXISTS idx_organization_request_user ON organization_access_requests(user_id,created_at DESC);
  CREATE TABLE IF NOT EXISTS organization_method_types(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,position INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS organization_blobs(sha256 TEXT PRIMARY KEY,size INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS organization_files(id TEXT PRIMARY KEY,name TEXT NOT NULL,type TEXT NOT NULL,size INTEGER NOT NULL,sha256 TEXT NOT NULL REFERENCES organization_blobs(sha256),uploaded_by TEXT NOT NULL REFERENCES users(id),created_at TEXT NOT NULL,bound_item_id TEXT);

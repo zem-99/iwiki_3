@@ -382,3 +382,106 @@ test('malformed URI and explicit null required text fields return validation err
         await f.close();
     }
 });
+
+
+test('nonmembers can request access once, see only their own record and remain blocked until approval', async () => {
+    const f = await fixture();
+    try {
+        assert.equal((await f.call('/access-request', '')).status, 401);
+        assert.equal(await (await f.call('/access-request', 'denied')).json(), null);
+        const response = await f.call('/access-request', 'denied', 'POST', {message:'学生会实践部，需要查阅策划案'});
+        assert.equal(response.status, 201);
+        const first = await response.json();
+        assert.equal(first.userId, 'denied');
+        assert.equal(first.userName, '普通用户');
+        assert.equal(first.status, 'pending');
+        assert.ok(first.createdAt);
+        const duplicate = await f.call('/access-request', 'denied', 'POST', {message:'重复申请'});
+        assert.equal(duplicate.status, 200);
+        assert.equal((await duplicate.json()).id, first.id);
+        assert.equal((await (await f.call('/access-request', 'denied')).json()).id, first.id);
+        assert.equal(await (await f.call('/access-request', 'other')).json(), null);
+        assert.equal((await f.call('/items', 'denied')).status, 403);
+        assert.equal((await f.call('/access-requests', 'denied')).status, 403);
+        assert.equal((await f.call('/access-requests', 'member')).status, 403);
+        const list = await (await f.call('/access-requests', 'admin')).json();
+        assert.equal(list.length, 1);
+        assert.equal(list[0].message, '学生会实践部，需要查阅策划案');
+    } finally { await f.close(); }
+});
+
+test('only iWiki administrators can decide a request; approval grants membership atomically and cannot be replayed', async () => {
+    const f = await fixture();
+    try {
+        const application = await (await f.call('/access-request', 'denied', 'POST', {message:''})).json();
+        const path = '/access-requests/'+application.id+'/approve';
+        for (const user of ['denied','member','other']) assert.equal((await f.call(path,user,'POST',{})).status,403);
+        assert.equal((await f.call('/items','denied')).status,403);
+        const decision = await f.call(path,'admin','POST',{});
+        assert.equal(decision.status,200);
+        const approved = await decision.json();
+        assert.equal(approved.status,'approved');
+        assert.equal(approved.decidedBy,'admin');
+        assert.ok(approved.decidedAt);
+        assert.equal((await f.call('/items','denied')).status,200);
+        assert.equal((await f.call('/items','denied','POST',notice)).status,201);
+        assert.equal((await f.call('/access-request','denied','POST',{})).status,409);
+        await f.call('/members/denied','admin','PUT',{enabled:false});
+        assert.equal((await f.call(path,'admin','POST',{})).status,409);
+        assert.equal((await f.call('/items','denied')).status,403);
+        const again = await f.call('/access-request','denied','POST',{message:'重新申请'});
+        assert.equal(again.status,201);
+        assert.notEqual((await again.json()).id,application.id);
+    } finally { await f.close(); }
+});
+
+test('rejected requests remain in history and may be resubmitted without granting membership', async () => {
+    const f = await fixture();
+    try {
+        const application = await (await f.call('/access-request','denied','POST',{})).json();
+        const decision = await f.call('/access-requests/'+application.id+'/reject','admin','POST',{});
+        assert.equal(decision.status,200);
+        assert.equal((await decision.json()).status,'rejected');
+        assert.equal((await f.call('/items','denied')).status,403);
+        const own = await (await f.call('/access-request','denied')).json();
+        assert.equal(own.status,'rejected');
+        assert.equal('decidedBy' in own,false,'applicants must not receive administrator account identifiers');
+        assert.equal((await f.call('/access-request','denied','POST',{message:'补充身份'})).status,201);
+        const list = await (await f.call('/access-requests','admin')).json();
+        assert.equal(list.length,2);
+        assert.equal(list.filter((r:any)=>r.status==='pending').length,1);
+        assert.equal(list.filter((r:any)=>r.status==='rejected').length,1);
+    } finally { await f.close(); }
+});
+
+test('manual certification or revocation resolves pending applications and stale decisions cannot restore revoked access', async () => {
+    const f = await fixture();
+    try {
+        let application = await (await f.call('/access-request','denied','POST',{})).json();
+        await f.call('/members/denied','admin','PUT',{enabled:true});
+        assert.equal((await (await f.call('/access-request','denied')).json()).status,'approved');
+        assert.equal((await f.call('/access-requests/'+application.id+'/reject','admin','POST',{})).status,409);
+        await f.call('/members/denied','admin','PUT',{enabled:false});
+        application = await (await f.call('/access-request','denied','POST',{})).json();
+        await f.call('/members/denied','admin','PUT',{enabled:false});
+        const own = await (await f.call('/access-request','denied')).json();
+        assert.equal(own.status,'rejected');
+        assert.equal('decidedBy' in own,false,'applicants must not receive administrator account identifiers');
+        assert.equal((await f.call('/access-requests/'+application.id+'/approve','admin','POST',{})).status,409);
+        assert.equal((await f.call('/items','denied')).status,403);
+    } finally { await f.close(); }
+});
+
+test('request bodies cannot impersonate applicants, force approval or exceed the reason limit', async () => {
+    const f = await fixture();
+    try {
+        for (const body of [{userId:'admin'},{status:'approved'},{enabled:true},{message:'a'.repeat(501)},{message:42},[]]) {
+            assert.equal((await f.call('/access-request','denied','POST',body)).status,400);
+        }
+        assert.equal(await (await f.call('/access-request','denied')).json(),null);
+        const application = await (await f.call('/access-request','denied','POST',{})).json();
+        assert.equal((await f.call('/access-requests/'+application.id+'/approve','admin','POST',{userId:'other'})).status,400);
+        assert.equal((await f.call('/access-requests/unknown/approve','admin','POST',{})).status,404);
+        assert.equal((await f.call('/items','denied')).status,403);
+    } finally { await f.close(); }
+});
