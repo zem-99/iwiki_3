@@ -99,13 +99,12 @@ function appointed() {
   f.db.exec("INSERT INTO heritage_departments(id,organizationId,name) VALUES ('first','blue-hub','原部门'),('second','blue-hub','目标部门'); INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,role,startedAt,admissionYear) VALUES ('student','student','blue-hub','first','member','2024-09-01',2024)");
   return f;
 }
-test('moving and promotion copy the existing cohort while preserving the previous appointment snapshot',()=>{
+test('moving copies the existing cohort while a new leader role requires an administrator-reviewed application',()=>{
   const {db,s}=appointed();
   const moved=s.moveMember('chief','blue-hub','student',{kind:'membership',departmentId:'second',expectedDepartmentId:'first',expectedVersion:1});
   assert.equal((db.prepare('SELECT admissionYear FROM heritage_memberships WHERE id=?').get(moved.id) as any).admissionYear,2024);
-  const promoted=s.updateAppointment('chief','blue-hub',moved.id,{departmentId:'second',expectedDepartmentId:'second',role:'department_leader',positionTitle:'部长',expectedVersion:1}) as any;
-  assert.equal(promoted.admissionYear,2024);
-  assert.notEqual(promoted.id,moved.id);
+  denied(()=>s.updateAppointment('chief','blue-hub',moved.id,{departmentId:'second',expectedDepartmentId:'second',role:'department_leader',positionTitle:'部长',expectedVersion:1}),403);
+  assert.equal((db.prepare('SELECT endedAt FROM heritage_memberships WHERE id=?').get(moved.id) as any).endedAt,null);
   assert.equal((db.prepare("SELECT admissionYear FROM heritage_memberships WHERE id='student'").get() as any).admissionYear,2024);
   assert.equal((db.prepare('SELECT admissionYear FROM heritage_memberships WHERE id=?').get(moved.id) as any).admissionYear,2024);
   db.close();

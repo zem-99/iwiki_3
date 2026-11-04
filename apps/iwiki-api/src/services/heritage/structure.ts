@@ -125,6 +125,8 @@ export class HeritageStructure {
       const old=this.db.prepare('SELECT * FROM heritage_memberships WHERE id=? AND organizationId=? AND endedAt IS NULL').get(memberId,org) as any;
       if(!old) fail(409,'任职已变化，请刷新');
       const cohort=b.admissionYear===undefined?old.admissionYear??null:b.admissionYear===null?null:admissionYear(b.admissionYear);
+      if ((role==='organization_leader' && old.role!=='organization_leader') || (role==='department_leader' && old.role==='member'))
+        fail(403,'负责人须本人提交申请，再由平台管理员审批');
       this.access.requireLead(user,org,old.departmentId);
       this.access.requireLead(user,org,dep);
       if(role==='organization_leader' && !this.access.orgLeader(user,org)) fail(403,'只有组织总负责人可调整总负责人权限');

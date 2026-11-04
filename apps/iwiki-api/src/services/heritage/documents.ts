@@ -72,11 +72,21 @@ export class HeritageDocuments {
       if(batch.length<100) break;
     }
     const seen=new Set<string>();
-    const historical=archiveRows.filter(inScope).filter(doc=>{const key=doc.sha256||doc.id;if(seen.has(key))return false;seen.add(key);return true;})
+    const scopedDocs=archiveRows.filter(inScope);
+    const historical=scopedDocs.filter(doc=>{const key=doc.sha256||doc.id;if(seen.has(key))return false;seen.add(key);return true;})
       .map(doc=>({id:`archive:${doc.sha256||doc.id}`,sourceType:'archive' as const,activityId:null,archiveDocId:doc.id,title:doc.title,organizationId:doc.organizationId,departmentId:doc.departmentId,
         sourceDate:doc.sourceDate,sourceDateLabel:doc.sourceDateLabel,sourceAcademicYear:doc.sourceAcademicYear,sourceCalendarYear:doc.sourceCalendarYear,sourceTimePrecision:doc.sourceTimePrecision,sourceTimeSource:doc.sourceTimeSource}));
+    // 历史活动的来源文件先按显式 documentId 或同组织同名文稿归并到已展示文稿，归并不上才以档案足迹出现。
+    const docRows=new Map(scopedDocs.map(doc=>[doc.id as string,doc]));
+    const resolveSource=(source:{file:string;sha256:string;documentId?:string},entry:{organizationId:string|null})=>{
+      if(source.documentId && docRows.has(source.documentId)) return docRows.get(source.documentId)!;
+      const name=source.file.split(/[\\/]/).at(-1)?.toLowerCase();
+      if(!name) return null;
+      return [...docRows.values()].find(row=>(row.fileName||'').toLowerCase()===name && (!entry.organizationId || row.organizationId===entry.organizationId)) || null;
+    };
     const sourceGroups=new Map<string,{source:{file:string;sha256:string};entries:ReturnType<HeritageArchive['activitySourceEntries']>}>();
     for(const entry of archive.activitySourceEntries(user,org,null).filter(inScope)) for(const source of entry.sources){
+      if(resolveSource(source,entry)) continue;
       const key=source.sha256 || entry.entryId;
       if(seen.has(key)) continue;
       if(!sourceGroups.has(key)) sourceGroups.set(key,{source,entries:[]});
@@ -142,6 +152,7 @@ export class HeritageDocuments {
     return {
       ...sourceChronology({activityDate:activity.date,title:row.title}),
       ...this.access.present(user,row),
+      reflectionTitle: row.reflectionTitle || (row.reflection ? row.title : ''),
       tags: JSON.parse(row.tags),
       authorName: this.access.realName(row.userId),
       canManage: this.access.canEdit(user,row),
@@ -176,7 +187,10 @@ export class HeritageDocuments {
     ]);
     const filters = ["r.deletedAt IS NULL"];
     const values: any[] = [];
-    if (publicOnly) filters.push("r.visibility='public'");
+    if (publicOnly) {
+      filters.push("r.visibility='public'");
+      if (!reflectionOnly) filters.push('EXISTS(SELECT 1 FROM heritage_files f WHERE f.recordId=r.id)');
+    }
     else {
       filters.push(
         "(r.userId=? OR r.visibility='public' OR (r.visibility='organization' AND (? OR EXISTS(SELECT 1 FROM heritage_memberships m WHERE m.userId=? AND m.organizationId=r.organizationId AND m.endedAt IS NULL))))",
@@ -218,11 +232,14 @@ export class HeritageDocuments {
         values.push(text(query[key]));
       }
     if (query.search !== undefined) {
-      filters.push("(instr(r.title,?)>0 OR instr(r.content,?)>0)");
+      filters.push(reflectionOnly
+        ? "(instr(r.title,?)>0 OR instr(r.content,?)>0 OR instr(r.reflectionTitle,?)>0 OR instr(r.reflection,?)>0)"
+        : "(instr(r.title,?)>0 OR instr(r.content,?)>0)");
       // 契约：检索词最长 100 字，超出部分截断而非拒绝。
       const search =
         typeof query.search === "string" ? query.search.trim().slice(0, 100) : fail(400, "搜索词无效");
       values.push(search, search);
+      if (reflectionOnly) values.push(search, search);
     }
     if (query.tag !== undefined) {
       filters.push("EXISTS(SELECT 1 FROM json_each(r.tags) WHERE value=?)");
@@ -265,6 +282,7 @@ export class HeritageDocuments {
         ? [
             "title",
             "content",
+            "reflectionTitle",
             "reflection",
             "visibility",
             "tags",
@@ -275,6 +293,7 @@ export class HeritageDocuments {
             "activityId",
             "title",
             "content",
+            "reflectionTitle",
             "reflection",
             "visibility",
             "tags",
@@ -283,6 +302,7 @@ export class HeritageDocuments {
     const title = text(b.title),
       content = text(b.content, 100000, true),
       reflection = text(b.reflection, 20000, true);
+    const reflectionTitle = b.reflectionTitle === undefined ? undefined : text(b.reflectionTitle, 200, true);
     const visibility = choice(b.visibility, [
       "private",
       "organization",
@@ -303,10 +323,10 @@ export class HeritageDocuments {
         if(old.userId!==user && visibility!==old.visibility) fail(403,'负责人不能改变记录可见范围');
         const expected=version(b.expectedVersion);
         if(old.version!==expected) fail(409,'记录已更新，请刷新后重试');
-        this.db.prepare('INSERT INTO heritage_record_history(id,recordId,editorId,editorName,editedAt,version,title,content,reflection,tags,visibility) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
-          .run(id(),recordId,user,this.access.realName(user),now(),old.version,old.title,old.content,old.reflection,old.tags,old.visibility);
-        this.db.prepare('UPDATE heritage_records SET tags=?,title=?,content=?,reflection=?,visibility=?,updatedAt=?,version=version+1 WHERE id=? AND version=?')
-          .run(tags??old.tags,title,content,reflection,visibility,now(),recordId,expected);
+        this.db.prepare('INSERT INTO heritage_record_history(id,recordId,editorId,editorName,editedAt,version,title,content,reflectionTitle,reflection,tags,visibility) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(id(),recordId,user,this.access.realName(user),now(),old.version,old.title,old.content,old.reflectionTitle,old.reflection,old.tags,old.visibility);
+        this.db.prepare('UPDATE heritage_records SET tags=?,title=?,content=?,reflectionTitle=?,reflection=?,visibility=?,updatedAt=?,version=version+1 WHERE id=? AND version=?')
+          .run(tags??old.tags,title,content,reflectionTitle ?? old.reflectionTitle,reflection,visibility,now(),recordId,expected);
         return this.detail(user,recordId);
       })();
     }
@@ -328,7 +348,7 @@ export class HeritageDocuments {
       stamp = now();
     this.db
       .prepare(
-        "INSERT INTO heritage_records(id,userId,membershipId,activityId,organizationId,departmentId,title,content,reflection,visibility,createdAt,updatedAt,tags) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO heritage_records(id,userId,membershipId,activityId,organizationId,departmentId,title,content,reflectionTitle,reflection,visibility,createdAt,updatedAt,tags) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
       )
       .run(
         newId,
@@ -339,6 +359,7 @@ export class HeritageDocuments {
         membership.departmentId,
         title,
         content,
+        reflectionTitle ?? (reflection ? title : ''),
         reflection,
         visibility,
         stamp,
@@ -352,7 +373,7 @@ export class HeritageDocuments {
     // 每个历史快照按其保存时的可见性独立授权：公开化的现版本不会解锁曾经的组织内或私密内容。
     return (this.db.prepare('SELECT * FROM heritage_record_history WHERE recordId=? ORDER BY version DESC,id').all(recordId) as any[])
       .filter(row=>this.access.canRead(user,{...record,visibility:row.visibility}))
-      .map(row=>this.access.present(user,{...row,tags:JSON.parse(row.tags)}));
+      .map(row=>this.access.present(user,{...row,reflectionTitle:row.reflectionTitle || (row.reflection ? row.title : ''),tags:JSON.parse(row.tags)}));
   }
   remove(user: string, recordId: string, expected: number) {
     this.access.owner(user, recordId);

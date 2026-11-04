@@ -143,7 +143,7 @@ async function download(file: { id: string; name: string }) {
             <div class="paper-abstract"><span>工作背景</span><p>这份记录来自活动「{{ record.activityTitle }}」。</p></div>
             <div class="paper-body bh-markdown"><SlMarkdownView :content="record.content || '（作者尚未填写正文。）'" /></div>
             <section v-if="record.reflection" class="paper-reflection" aria-label="复盘成果">
-              <h3>复盘成果</h3>
+              <h3>{{ record.reflectionTitle || '复盘成果' }}</h3>
               <div class="bh-markdown"><SlMarkdownView :content="record.reflection" /></div>
             </section>
             <section v-if="record.files.length" class="paper-files" aria-label="附件">

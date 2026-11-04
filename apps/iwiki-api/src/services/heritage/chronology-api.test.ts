@@ -46,3 +46,24 @@ test('overview retains unregistered source files once by SHA and links to an aut
  assert.equal(documents.activityOverview('peer',{organizationId:'student-union'}).some((r:any)=>r.id===item.id),false,'full original footprints keep their existing access checks');
  assert.equal((db.prepare('SELECT count(*) n FROM heritage_archive_documents').get() as any).n,4);assert.equal((db.prepare('SELECT count(*) n FROM heritage_activities').get() as any).n,0);
  }finally{db.close();}});
+
+test('overview resolves legacy source file names and explicit document ids within the visible organization before deduplication', () => {
+ const {db,archive,documents}=fixture();
+ try {
+  const docs=archive.libraryDocuments('teacher',{organizationId:'student-union'});
+  const target=docs.find(doc=>doc.title==='2023年迎新')!;
+  const byId=docs.find(doc=>doc.title==='无年代文件')!;
+  const sources=[{file:'历史目录/2023年迎新.docx',sha256:'e'.repeat(64),locator:'第1节'},{file:'旧名称.docx',sha256:'f'.repeat(64),locator:'第2节',documentId:byId.id}];
+  db.prepare("INSERT INTO heritage_archived_entries(id,personId,title,date,dateLabel,evidenceKind,content,sources,importedBy,batchId,createdAt) VALUES ('legacy-source','p1','历史活动',NULL,'2023年','planned','原始工作',?,'admin','legacy','2026-10-01')").run(JSON.stringify(sources));
+  const rows=documents.activityOverview('teacher',{organizationId:'student-union'}) as any[];
+  assert.equal(rows.length,3,'a matched source must not add an orphan person-link item beside its document');
+  assert.equal(rows.filter(row=>row.archiveDocId===target.id).length,1);
+  assert.equal(rows.filter(row=>row.archiveDocId===byId.id).length,1);
+  assert.equal(rows.some(row=>row.archiveEntryId==='legacy-source'),false);
+  db.prepare("UPDATE heritage_archived_entries SET sources=? WHERE id='legacy-source'").run(JSON.stringify([{file:'外组织秘密.docx',sha256:'e'.repeat(64),locator:'第1节'}]));
+  const fallback=(documents.activityOverview('teacher',{organizationId:'student-union'}) as any[]).find(row=>row.archiveEntryId==='legacy-source');
+  assert.ok(fallback,'a same-name document in another organization cannot replace the authorized historical entry');
+  assert.equal(fallback.archiveDocId,null);
+  assert.equal(fallback.archivePersonId,'p1');
+ } finally {db.close();}
+});
