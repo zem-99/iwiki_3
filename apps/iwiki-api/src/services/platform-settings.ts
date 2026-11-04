@@ -273,11 +273,11 @@ export function clearDeepSeekApiKey() {
   clearProviderApiKey('deepseek');
 }
 
-/** ===== Wiki Agent 工具模式开关（管理后台可控，默认关闭） ===== */
+/** ===== Wiki Agent 工具模式开关（管理后台可控，默认开启） ===== */
 const AGENT_ENABLED_KEY = 'ai_agent_enabled';
 
 export function isAgentEnabled(): boolean {
-  return getDbSetting(AGENT_ENABLED_KEY) === 'true';
+  return getDbSetting(AGENT_ENABLED_KEY) !== 'false';
 }
 
 export function setAgentEnabled(enabled: boolean, updatedBy: string | null): void {

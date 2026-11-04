@@ -20,6 +20,14 @@ import { getModelContextWindow } from '../platform-settings.js';
 import { createImageCache, MAX_IMAGES_PER_RUN, MAX_USER_IMAGES, resolveImageToDataUrl } from './image-resolver.js';
 import type { ChatContentPart } from '../openai-chat.js';
 import type { WebSearchHit } from '../web-search.js';
+import { AGENT_DEFINITIONS, isAgentId, isDomainAgentId, type AgentId, type DomainAgentId } from './domains.js';
+import {
+  DELEGATE_AGENT_TOOL,
+  delegateToolDefinition,
+  domainToolDefinitions,
+  executeDomainTool,
+} from './domain-tools.js';
+import type { AgentToolResult } from './tools.js';
 
 /**
  * Wiki Agent 工具调用循环（ReAct / OpenAI function calling）。
@@ -58,6 +66,10 @@ const PING_INTERVAL_MS = 15_000;
 const SILENCE_NOTICE_MS = 30_000;
 /** 联网类工具名（allowWeb=false 时从工具表中剔除） */
 const WEB_TOOL_NAMES = new Set(['search_web', 'fetch_url']);
+const WRITE_TOOL_NAMES = new Set([
+  'write_note', 'create_markdown_doc', 'create_doc', 'upsert_markdown_doc',
+  'append_to_doc', 'edit_doc', 'edit_page_config', 'remember_user',
+]);
 
 /** 状态栏用的 run 级累计用量与耗时 */
 export type AgentUsageTotals = {
@@ -96,7 +108,7 @@ export type AgentContextUsage = {
 };
 
 export type AgentSseEvent =
-  | { type: 'meta'; model: string; agent: true; maxTurns: number }
+  | { type: 'meta'; model: string; agent: true; agentId: AgentId; maxTurns: number }
   | { type: 'usage'; turn: number; totals: AgentUsageTotals; context: AgentContextUsage }
   | { type: 'ping'; ts: number }
   | { type: 'cancelled' }
@@ -154,6 +166,10 @@ type RunOptions = {
   signal?: AbortSignal;
   /** 用户随消息上传的图片地址（http(s) 或平台 upload 路径；服务端解析成多模态内容） */
   images?: string[];
+  agentId?: AgentId;
+  delegationDepth?: number;
+  /** 跨领域回退时排除来源 Agent，防止 A → Super → A 循环。 */
+  excludeAgent?: DomainAgentId;
   write: (event: AgentSseEvent) => void;
   isAborted: () => boolean;
 };
@@ -231,6 +247,23 @@ function summarizeArgs(name: string, args: Record<string, unknown>): string {
       return s(args.query) || '全部记忆';
     case 'ask_clarify':
       return s(args.question).slice(0, 40);
+    case 'search_course_resources':
+    case 'search_competition_and_teams':
+    case 'search_activity_notifications':
+    case 'search_research_projects':
+    case 'search_student_work':
+    case 'search_domain_kb':
+      return `「${s(args.query).slice(0, 50)}」`;
+    case 'get_my_party_progress':
+      return '本人';
+    case 'get_party_records':
+      return s(args.query) ? `「${s(args.query).slice(0, 40)}」` : '最近记录';
+    case 'get_party_cohort_stats':
+      return [args.grade, args.classId].filter(Boolean).join(' · ') || '权限范围内';
+    case 'get_my_team_applications':
+      return s(args.query) ? `「${s(args.query).slice(0, 40)}」` : '我发布的组队帖';
+    case DELEGATE_AGENT_TOOL:
+      return s(args.task).slice(0, 60);
     default:
       return Object.keys(args).length ? JSON.stringify(args).slice(0, 60) : '';
   }
@@ -249,6 +282,8 @@ function summarizeResultData(name: string, data: unknown): string | undefined {
   };
 
   switch (name) {
+    case DELEGATE_AGENT_TOOL:
+      return text(d.answer, 2000);
     case 'read_doc':
     case 'read_current_doc':
       return text(d.content, 800);
@@ -327,8 +362,11 @@ function summarizeResultData(name: string, data: unknown): string | undefined {
 
 export async function runAgentStream(opts: RunOptions): Promise<void> {
   const { userId, ctx, model, write, isAborted, signal } = opts;
+  const agentId = opts.agentId ?? 'super';
+  const definition = AGENT_DEFINITIONS[agentId];
+  const delegationDepth = opts.delegationDepth ?? 0;
 
-  write({ type: 'meta', model, agent: true, maxTurns: MAX_TURNS });
+  write({ type: 'meta', model, agent: true, agentId, maxTurns: MAX_TURNS });
 
   const prior = opts.history
     .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content.trim())
@@ -337,21 +375,30 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
 
   // 联网权限服务端强制：未开启「含全网」时直接把联网工具从工具表中剔除（不再只靠 prompt 约束）
   const allowWeb = opts.allowWeb !== false;
-  const availableTools = AGENT_TOOLS.filter(t =>
+  const canDelegate = delegationDepth === 0 || (delegationDepth === 1 && agentId === 'super');
+  const baseTools = agentId === 'super'
+    ? AGENT_TOOLS.filter((tool) => delegationDepth === 0 || !WRITE_TOOL_NAMES.has(tool.function.name))
+    : [];
+  const availableTools = [
+    ...baseTools,
+    ...domainToolDefinitions(agentId),
+    ...(canDelegate ? [delegateToolDefinition(agentId !== 'super')] : []),
+  ].filter(t =>
     (allowWeb || !WEB_TOOL_NAMES.has(t.function.name)) &&
     (!opts.webSearchFirst || !['write_note', 'create_markdown_doc', 'create_doc', 'upsert_markdown_doc', 'append_to_doc'].includes(t.function.name))
   );
 
-  const systemPrompt = allowWeb
-    ? SYSTEM_PROMPT
-    : `${SYSTEM_PROMPT}\n10. 本次任务用户未开启「含全网」，联网工具不可用，仅依据知识库内容回答；知识库没有的内容如实说明。`;
+  const baseSystemPrompt = agentId === 'super' ? `${SYSTEM_PROMPT}\n\n${definition.prompt}` : definition.prompt;
+  const systemPrompt = allowWeb || agentId !== 'super'
+    ? baseSystemPrompt
+    : `${baseSystemPrompt}\n10. 本次任务用户未开启「含全网」，联网工具不可用，仅依据知识库内容回答；知识库没有的内容如实说明。`;
 
   /*
    * 挂载文档必须显式告知，否则模型不知道「当前文档」存在——
    * 用户挂了文档问「描述当前文档内容」，模型只会看到问题文本，
    * 之前直接走检索然后回答「没有命中」，就是缺了这段提示。
    */
-  const mountedDocHint = ctx.currentDocId
+  const mountedDocHint = agentId === 'super' && ctx.currentDocId
     ? `\n\n用户当前挂载了一篇文档（doc_id: ${ctx.currentDocId}）。凡涉及「当前文档 / 这篇文档 / 本文 / 刚才那篇」的问题，必须先调用 read_current_doc 读取全文（或先 get_doc_outline 看大纲再按需 read_doc），基于真实内容回答，禁止凭空描述，也不要只做关键词检索。`
     : '';
 
@@ -359,9 +406,9 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
    * 「自选文档」模式：会话里挂着的那几篇也要点名告诉模型，
    * 否则用户问「总结我挂的这几篇」时模型既不知道 doc_id 也没法检索，只会回一句读不到。
    */
-  const extraMounted = (ctx.mountedDocs ?? []).filter(
+  const extraMounted = agentId === 'super' ? (ctx.mountedDocs ?? []).filter(
     (d) => d?.id && d.id !== ctx.currentDocId
-  );
+  ) : [];
   const mountedListHint = extraMounted.length
     ? `\n\n用户本次还挂载了这些知识库文档：${extraMounted
         .map((d) => `《${d.title?.trim() || d.id}》(doc_id: ${d.id})`)
@@ -509,6 +556,66 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     write(event);
   };
 
+  async function executeDelegatedAgent(args: Record<string, unknown>): Promise<AgentToolResult> {
+    const target = args.agent;
+    const task = String(args.task ?? '').trim();
+    if (!isAgentId(target)) return { ok: false, summary: '目标 Agent 不存在', data: { error: 'unknown_agent' } };
+    if (!task || task.length > 4000) return { ok: false, summary: '子 Agent 任务需要 1–4000 字符', data: { error: 'invalid_task' } };
+    const allowed = agentId === 'super'
+      ? isDomainAgentId(target) && target !== opts.excludeAgent
+      : delegationDepth === 0 && target === 'super';
+    if (!allowed) return { ok: false, summary: '不允许的 Agent 调用或循环回退', data: { error: 'delegation_forbidden', agent: target } };
+
+    let draft = '';
+    let answer = '';
+    let clarifyQuestion = '';
+    let failure = '';
+    const childKb = new Map<string, KbHit>();
+    const childWeb = new Map<string, WebSearchHit>();
+    await runAgentStream({
+      userId,
+      ctx,
+      question: task,
+      model,
+      history: [],
+      allowWeb,
+      signal,
+      agentId: target,
+      delegationDepth: delegationDepth + 1,
+      excludeAgent: agentId === 'super' ? opts.excludeAgent : agentId,
+      write: (event) => {
+        if (event.type === 'delta') draft += event.content;
+        if (event.type === 'tool_call') draft = '';
+        if (event.type === 'done') {
+          answer = draft.trim();
+          for (const hit of event.kbCitations) childKb.set(hit.pageId, hit);
+          for (const hit of event.webCitations) childWeb.set(hit.url, hit);
+        }
+        if (event.type === 'clarify') clarifyQuestion = event.question;
+        if (event.type === 'error') failure = event.message;
+      },
+      isAborted,
+    });
+    if (failure) return { ok: false, summary: `${AGENT_DEFINITIONS[target].label}调用失败：${failure}`, data: { error: 'agent_failed', agent: target, message: failure } };
+    if (clarifyQuestion) return { ok: true, summary: `${AGENT_DEFINITIONS[target].label}需要补充信息`, data: { agent: target }, needClarify: true, clarifyQuestion };
+    if (!answer) return { ok: false, summary: `${AGENT_DEFINITIONS[target].label}未返回答案`, data: { error: 'empty_agent_answer', agent: target } };
+    const kbHits = [...childKb.values()];
+    const webHits = [...childWeb.values()];
+    return {
+      ok: true,
+      summary: `${AGENT_DEFINITIONS[target].label}已返回`,
+      data: { agent: target, answer, kbCitations: kbHits, webCitations: webHits },
+      kbHits,
+      webHits,
+    };
+  }
+
+  async function executeCurrentTool(name: string, args: Record<string, unknown>): Promise<AgentToolResult> {
+    if (name === DELEGATE_AGENT_TOOL) return executeDelegatedAgent(args);
+    if (agentId !== 'super') return executeDomainTool(userId, agentId, name, args);
+    return executeTool(userId, ctx, name, args, { allowWeb, signal, imageCache });
+  }
+
   /*
    * 用户随消息上传的图片：解析成 data URL 并替换掉最后一条 user 消息
    * （在这里做是因为它要用到 writeTouched 发提示；messages 此时还只有
@@ -619,44 +726,64 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
     for (let turn = 1; turn <= MAX_TURNS; turn++) {
       if (isAborted()) return;
 
-      /*
-       * 上下文窗口管理：估算 token 达到管理员设置的窗口 95% 时触发压缩——
-       * 中段对话整理成摘要并沉淀到用户个人知识库《AI 对话沉淀（自动 · 压缩上下文）》
-       * 文档（进 RAG 可召回），messages 中段替换为摘要，循环继续不中断。
-       */
-      const compacted = compactAgentContext({ userId, model, messages });
+      /* 只有顶层 Super Agent 可沉淀压缩摘要；所有子 Agent 都只读。 */
+      const canPersistDigest = agentId === 'super' && delegationDepth === 0;
+      const compacted = compactAgentContext({ userId, model, messages, persist: canPersistDigest });
       if (compacted.compacted) {
         writeTouched({
           type: 'interlude',
-          content: `上下文接近窗口上限（${compacted.windowTokens} tokens 的 95%），已压缩此前 ${compacted.removedMessages} 条消息，原文沉淀到你的个人知识库《AI 对话沉淀（自动 · 压缩上下文）》文档，可随时检索召回。`,
+          content: canPersistDigest
+            ? `上下文接近窗口上限（${compacted.windowTokens} tokens 的 95%），已压缩此前 ${compacted.removedMessages} 条消息，原文沉淀到你的个人知识库《AI 对话沉淀（自动 · 压缩上下文）》文档，可随时检索召回。`
+            : `上下文接近窗口上限（${compacted.windowTokens} tokens 的 95%），已在当前任务内压缩此前 ${compacted.removedMessages} 条消息。`,
         });
       }
 
       let toolCalls: ChatToolCall[] = [];
       let streamedAnswer = '';
+      let modelOutputStarted = false;
 
       const stopPing = startPing();
       let callResult: StreamCallResult;
+      const requireInitialTool = turn === 1 && availableTools.length > 0 && !/^(你好|您好|hi|hello|在吗)[\s!！。]*$/i.test(opts.question.trim());
+      const announcedDelegations = new Set<string>();
+      const handlers: StreamChunkHandlers = {
+        onThinking: (text) => {
+          modelOutputStarted = true;
+          if (!isAborted()) writeTouched({ type: 'thinking', content: text });
+        },
+        onContent: (text) => {
+          modelOutputStarted = true;
+          if (isAborted()) return;
+          streamedAnswer += text;
+          // 同轮里正文既可能是旁白（后面还有工具调用），也可能是终稿——
+          // 先按 delta 流出，若本轮最终有工具调用，前端会把已流出内容折叠为旁白。
+          writeTouched({ type: 'delta', content: text });
+        },
+        onToolCall: (call) => {
+          modelOutputStarted = true;
+          if (call.function.name !== DELEGATE_AGENT_TOOL || announcedDelegations.has(call.id)) return;
+          const { args, parseError } = parseArgs(call.function.arguments);
+          if (parseError || !isAgentId(args.agent) || !String(args.task ?? '').trim()) return;
+          announcedDelegations.add(call.id);
+          writeTouched({
+            type: 'tool_call', id: call.id, name: DELEGATE_AGENT_TOOL,
+            argsSummary: summarizeArgs(DELEGATE_AGENT_TOOL, args), args, turn,
+          });
+        },
+        onToolCalls: (calls) => {
+          modelOutputStarted = true;
+          toolCalls = calls;
+        },
+      };
       try {
-        callResult = await callModel(
-          messages,
-          {
-            onThinking: (text) => {
-              if (!isAborted()) writeTouched({ type: 'thinking', content: text });
-            },
-            onContent: (text) => {
-              if (isAborted()) return;
-              streamedAnswer += text;
-              // 同轮里正文既可能是旁白（后面还有工具调用），也可能是终稿——
-              // 先按 delta 流出，若本轮最终有工具调用，前端会把已流出内容折叠为旁白。
-              writeTouched({ type: 'delta', content: text });
-            },
-            onToolCalls: (calls) => {
-              toolCalls = calls;
-            },
-          },
-          { turn }
-        );
+        try {
+          callResult = await callModel(messages, handlers, { turn, tool_choice: requireInitialTool ? 'required' : 'auto' });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          const unsupportedRequired = requireInitialTool && /does not support this tool_choice|tool_choice[^\n]*(?:not supported|unsupported)|不支持.*tool_choice/i.test(message);
+          if (!unsupportedRequired || modelOutputStarted) throw error;
+          callResult = await callModel(messages, handlers, { turn, tool_choice: 'auto' });
+        }
       } finally {
         stopPing();
       }
@@ -685,28 +812,54 @@ export async function runAgentStream(opts: RunOptions): Promise<void> {
       };
       messages.push(assistantMsg);
 
+      const preparedDelegations = new Map<string, Promise<AgentToolResult>>();
+      if (toolCalls.length > 1 && toolCalls.every((call) => call.function?.name === DELEGATE_AGENT_TOOL)) {
+        for (const call of toolCalls) {
+          const { args, parseError } = parseArgs(call.function?.arguments || '{}');
+          if (!announcedDelegations.has(call.id)) {
+            writeTouched({
+              type: 'tool_call', id: call.id, name: DELEGATE_AGENT_TOOL,
+              argsSummary: summarizeArgs(DELEGATE_AGENT_TOOL, args), args, turn,
+            });
+          }
+          preparedDelegations.set(call.id, parseError
+            ? Promise.resolve({ ok: false, data: { error: 'invalid_arguments', reason: parseError }, summary: '参数 JSON 无法解析' })
+            : executeDelegatedAgent(args).catch((error): AgentToolResult => ({
+                ok: false,
+                summary: error instanceof Error ? error.message : String(error),
+                data: { error: 'agent_failed' },
+              })));
+        }
+      }
+
       for (const [callIndex, call] of toolCalls.entries()) {
         if (isAborted()) return;
         const name = call.function?.name || '';
         const { args, parseError } = parseArgs(call.function?.arguments || '{}');
 
-        writeTouched({
-          type: 'tool_call',
-          id: call.id,
-          name,
-          argsSummary: summarizeArgs(name, args),
-          args,
-          turn,
-        });
+        if (!preparedDelegations.has(call.id) && !announcedDelegations.has(call.id)) {
+          writeTouched({
+            type: 'tool_call',
+            id: call.id,
+            name,
+            argsSummary: summarizeArgs(name, args),
+            args,
+            turn,
+          });
+        }
 
         if (name === 'fetch_url') writeTouched({ type: 'progress', stage: 'fetching_link', toolCallId: call.id, linkIndex: ++linkIndex });
         const started = Date.now();
         // JSON 解析失败直接形成 invalid_arguments，禁止无必填字段工具收到空对象执行。
-        let result = parseError
-          ? { ok: false, data: { error: 'invalid_arguments', reason: parseError }, summary: '参数 JSON 无法解析' }
-          : opts.webSearchFirst && ['write_note', 'create_markdown_doc', 'create_doc', 'upsert_markdown_doc', 'append_to_doc'].includes(name)
-            ? { ok: false, data: { error: 'read_only_continuation' }, summary: '联网补充不会重复写入文档' }
-            : await withTimeout(executeTool(userId, ctx, name, args, { allowWeb, signal, imageCache }), TOOL_TIMEOUT_MS);
+        let result = preparedDelegations.has(call.id)
+          ? await preparedDelegations.get(call.id)!
+          : parseError
+            ? { ok: false, data: { error: 'invalid_arguments', reason: parseError }, summary: '参数 JSON 无法解析' }
+            : opts.webSearchFirst && ['write_note', 'create_markdown_doc', 'create_doc', 'upsert_markdown_doc', 'append_to_doc'].includes(name)
+              ? { ok: false, data: { error: 'read_only_continuation' }, summary: '联网补充不会重复写入文档' }
+              : name === DELEGATE_AGENT_TOOL
+                ? await executeCurrentTool(name, args)
+                : await withTimeout(executeCurrentTool(name, args), TOOL_TIMEOUT_MS);
         if (isAborted()) return;
         let ms = Date.now() - started;
 
