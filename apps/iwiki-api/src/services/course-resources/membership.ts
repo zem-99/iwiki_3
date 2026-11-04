@@ -14,7 +14,11 @@ export class CourseMembership {
   applications(user:string,library:string,all=false):CourseApplication[]{
     if(all)this.access.assertTeacher(user,library);
     // 待审队列（all=true）排除教师本人的申请：后端禁止自审（review 内 FORBIDDEN），展示只会造成"点了没反应"。
-    return this.db.prepare(applicationSelect+` WHERE library_id=? ${all?"AND status='pending' AND user_id<>?":'AND user_id=?'} ORDER BY created_at DESC,id LIMIT 200`).all(...(all?[library,user]:[library,user])) as CourseApplication[];
+    // 测试账号（与组织传承库共用名单）例外：一人分饰多角时本人申请也要入队，否则单账号测不了审核闭环
+    // ——表现为"切到老师后看不到申请"（2026-11 验收反馈）。
+    const excludeSelf=all&&!this.access.testAccount(user);
+    const scope=all?`AND status='pending'${excludeSelf?' AND user_id<>?':''}`:'AND user_id=?';
+    return this.db.prepare(applicationSelect+` WHERE library_id=? ${scope} ORDER BY created_at DESC,id LIMIT 200`).all(...(all&&excludeSelf?[library,user]:all?[library]:[library,user])) as CourseApplication[];
   }
   async apply(user:string,library:string,input:Record<string,unknown>):Promise<CourseApplication>{
     await this.host.assertLibrary({userId:user},library,'view');
@@ -37,7 +41,9 @@ export class CourseMembership {
       const a=this.db.prepare(applicationSelect+' WHERE id=?').get(id) as CourseApplication|undefined;
       if(!a)fail('NOT_FOUND','申请不存在');
       this.access.assertTeacher(user,a.libraryId);writer.assertLibrary(a.libraryId,'view');
-      if(a.userId===user)fail('FORBIDDEN','不能审核自己的身份申请');
+      // 自审禁止仅对非测试账号生效：身份切换不换 userId，堵死自审等于堵死单账号测试闭环
+      // （与党务板块 decideApplication 同一口径，2026-11 验收反馈）。
+      if(a.userId===user&&!this.access.testAccount(user))fail('FORBIDDEN','不能审核自己的身份申请');
       if(a.status!=='pending'||a.version!==input.expectedVersion)fail('CONFLICT','申请已处理，请刷新');
       const now=this.access.clock().toISOString();
       if(input.status==='approved'){

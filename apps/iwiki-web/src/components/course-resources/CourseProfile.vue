@@ -12,8 +12,9 @@ const reasons=reactive<Record<string,string>>({});
 const reviewError=ref('');
 const teacher=computed(()=>profile.value?.identity.role==='teacher');
 const assistant=computed(()=>profile.value?.identity.role==='assistant');
-// 后端待审队列已排除本人申请；这里再兜底过滤一次，并让审核错误就近展示而不是只在页顶横幅。
-const pending=computed(()=>profile.value?.pending.filter(a=>a.userId!==profile.value?.user.id)??[]);
+// 后端待审队列对非测试账号排除本人申请；这里兜底同样只滤非测试账号（测试账号一人分饰多角，2026-11 验收反馈），
+// 并让审核错误就近展示而不是只在页顶横幅。
+const pending=computed(()=>{const p=profile.value;if(!p)return[];return p.identity.testAccount?p.pending:p.pending.filter(a=>a.userId!==p.user.id);});
 const uploadCourses=computed(()=>profile.value?.courses.filter(c=>teacher.value||profile.value?.identity.grants.some(g=>g.courseId===c.id))??[]);
 const mine=computed(()=>profile.value?.courses.filter(c=>profile.value?.savedCourseIds.includes(c.id))??[]);
 const label=computed(()=>teacher.value?'老师':assistant.value?'助教':'普通成员');
@@ -63,7 +64,7 @@ function upload(){emit('upload',uploadCourses.value.map(c=>c.id));}
    </section>
    <form v-if="application" class="profile-panel profile-application" @submit.prevent="apply">
     <div class="profile-section-heading"><h2>申请{{application==='teacher'?'老师':'助教'}}</h2><button type="button" @click="application=null">取消</button></div>
-    <p v-if="profile.identity.testAccount" class="profile-muted">切换测试身份仍是同一账号，申请和评论记录会保留。自己的申请需要另一位老师账号审核；自己的评论不会通知自己。</p><p class="profile-muted">此处填写实名用于身份审核，账号昵称保持不变。</p>
+    <p v-if="profile.identity.testAccount" class="profile-muted">切换测试身份仍是同一账号，申请和评论记录会保留。测试账号切到老师后可直接审核自己的申请；自己的评论不会通知自己。</p><p class="profile-muted">此处填写实名用于身份审核，账号昵称保持不变。</p>
     <div class="profile-form-grid">
      <label>真实姓名<input v-model="draft.realName" name="realName" required maxlength="80" autocomplete="name" placeholder="请输入真实姓名"/></label>
      <template v-if="application==='assistant'">
