@@ -1,6 +1,7 @@
 import type { PartyAccess } from "./access.js";
 import {
   choice,
+  date,
   fail,
   id,
   now,
@@ -270,21 +271,43 @@ export class PartyMembers {
     return this.access.membership(targetUserId);
   }
 
-  /** 提交加入申请：行政班 + 成员类型（团支书/普通成员）+ 当前政治面貌。 */
+  /** 提交加入申请：行政班 + 成员类型（团支书/普通成员）+ 当前政治面貌 + 姓名/学号/出生日期。 */
   apply(user: string, value: unknown) {
-    const b = object(value, ["classId", "memberType", "politicalStatus", "note"]);
+    const b = object(value, [
+      "classId",
+      "memberType",
+      "politicalStatus",
+      "note",
+      "realName",
+      "studentNo",
+      "birthDate",
+    ]);
     const klass = this.access.class(text(b.classId));
     const memberType = choice(b.memberType, ["secretary", "member"]);
     const politicalStatus = choice(b.politicalStatus, POLITICAL_STATUSES);
     const note = nullable(b.note, 300) ?? "";
+    const realName = text(b.realName, 40);
+    const studentNo = text(b.studentNo, 20);
+    const birthDate = date(b.birthDate);
     if (this.access.membership(user)) fail(409, "你已在任，无需重复申请");
     const applicationId = id();
     try {
       this.db
         .prepare(
-          "INSERT INTO party_applications(id,userId,classId,memberType,politicalStatus,note,createdAt) VALUES (?,?,?,?,?,?,?)",
+          "INSERT INTO party_applications(id,userId,classId,memberType,politicalStatus,note,realName,studentNo,birthDate,createdAt) VALUES (?,?,?,?,?,?,?,?,?,?)",
         )
-        .run(applicationId, user, klass.id, memberType, politicalStatus, note, now());
+        .run(
+          applicationId,
+          user,
+          klass.id,
+          memberType,
+          politicalStatus,
+          note,
+          realName,
+          studentNo,
+          birthDate,
+          now(),
+        );
     } catch (e: any) {
       if (e.code?.startsWith("SQLITE_CONSTRAINT_UNIQUE"))
         fail(409, "已有待审批的申请，请耐心等待");
@@ -333,7 +356,10 @@ export class PartyMembers {
         .prepare("SELECT * FROM party_applications WHERE id=?")
         .get(applicationId) as any;
       if (!a) fail(404, "申请不存在");
-      if (user === a.userId) fail(403, "不能审批自己的申请");
+      // 自审禁止；测试账号（一人分饰多角）放行——身份切换不换 userId，否则老师身份永远
+      // 批不了同一账号递交的申请，审批流程无法测试（2026-11 测试反馈 #6/#7）。
+      if (user === a.userId && !this.access.isTestAccount(user))
+        fail(403, "不能审批自己的申请");
       if (a.status !== "pending" || a.version !== version(b.expectedVersion))
         fail(409, "申请已处理，请刷新");
       if (decision === "approved") {
@@ -343,9 +369,21 @@ export class PartyMembers {
           const ts = now();
           this.db
             .prepare(
-              "INSERT INTO party_members(id,userId,classId,memberType,politicalStatus,startedAt,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?)",
+              "INSERT INTO party_members(id,userId,classId,memberType,politicalStatus,studentNo,birthDate,startedAt,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?)",
             )
-            .run(id(), a.userId, a.classId, a.memberType, a.politicalStatus, ts, ts, ts);
+            .run(
+              id(),
+              a.userId,
+              a.classId,
+              a.memberType,
+              a.politicalStatus,
+              // 老申请行可能没有学号/出生日期（列为后补），落库时留空。
+              a.studentNo ?? "",
+              a.birthDate ?? "",
+              ts,
+              ts,
+              ts,
+            );
         } catch (e: any) {
           if (e.code?.startsWith("SQLITE_CONSTRAINT_UNIQUE")) {
             const msg = /party_members_secretary/.test(e.message)

@@ -61,7 +61,9 @@ export function text(value: unknown, max = 200, empty = false): string {
   return value.trim();
 }
 export function nullable(value: unknown, max = 200): string | null {
-  return value == null ? null : text(value, max);
+  // 选填字段：空串/纯空白视同未填，而不是误报“文字内容为空”（2026-11 测试反馈：备注与补充说明）。
+  if (value == null || (typeof value === "string" && !value.trim())) return null;
+  return text(value, max);
 }
 export function version(value: unknown): number {
   if (!Number.isSafeInteger(value) || Number(value) < 1)

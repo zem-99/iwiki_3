@@ -261,7 +261,7 @@ watch(activeTab, value => {
       <ol v-else class="review-list">
         <li v-for="item in pending" :key="item.id" class="review-item">
           <div class="review-main">
-            <span class="pa-tag">{{ RECORD_TYPE_LABEL[item.recordType] }}</span>
+            <span class="pa-tag" :data-type="item.recordType">{{ RECORD_TYPE_LABEL[item.recordType] }}</span>
             <button class="review-title" @click="openMember(item.userId)">{{ item.recordType === 'milestone' ? item.milestoneType : item.title }}<small>{{ item.submitterName }} · {{ item.grade }}{{ item.className }}</small></button>
             <span class="review-date">{{ formatDate(item.occurredAt) }}<template v-if="item.hours !== null"> · {{ item.hours }} {{ item.recordType === 'study' ? '学时' : '小时' }}</template></span>
           </div>
@@ -281,7 +281,7 @@ watch(activeTab, value => {
         <li v-for="item in applications" :key="item.id" class="review-item">
           <div class="review-main">
             <span class="pa-tag">{{ MEMBER_TYPE_LABEL[item.memberType] }}</span>
-            <button class="review-title" @click="openMember(item.userId)">{{ item.applicantName }}<small>{{ item.grade }}{{ item.className }} · {{ item.politicalStatus }} · 申请于 {{ formatDate(item.createdAt) }}</small></button>
+            <button class="review-title" @click="openMember(item.userId)">{{ item.realName || item.applicantName }}<small>{{ item.grade }}{{ item.className }} · {{ item.politicalStatus }}<template v-if="item.studentNo"> · 学号 {{ item.studentNo }}</template><template v-if="item.birthDate"> · 出生 {{ item.birthDate }}</template> · 申请于 {{ formatDate(item.createdAt) }}</small></button>
             <span v-if="item.note" class="review-note">{{ item.note }}</span>
           </div>
           <div class="review-actions">
@@ -391,5 +391,8 @@ watch(activeTab, value => {
 .admin-users li span{font-weight:600}
 .admin-users li small{flex:1;color:var(--pa-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .decide-target{font-size:13px;font-weight:600}
+/* 待审记录按类型区分标签颜色，与成员足迹一致：时间节点=党务红（默认）、学时=蓝、志愿=绿。 */
+.review-main .pa-tag[data-type='study']{background:#e7f0fa;color:#2b5fa8}
+.review-main .pa-tag[data-type='volunteer']{background:#e8f2ea;color:#2c6a33}
 @media(max-width:900px){.admin-grid{grid-template-columns:1fr}}
 </style>

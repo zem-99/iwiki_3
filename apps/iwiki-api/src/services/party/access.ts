@@ -42,6 +42,12 @@ export class PartyAccess {
   requireTeacher(userId: string) {
     if (!this.teacher(userId)) fail(403, "需要指导老师权限");
   }
+  /** 测试账号（一人分饰多角）判定：自审限制对其放行，见 decideApplication。 */
+  isTestAccount(userId: string) {
+    return !!this.db
+      .prepare("SELECT 1 FROM party_test_accounts WHERE userId=?")
+      .get(userId);
+  }
   requireAdmin(userId: string) {
     if (!this.isAdmin(userId)) fail(403, "需要平台管理员权限");
   }
