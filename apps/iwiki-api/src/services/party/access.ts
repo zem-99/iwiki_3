@@ -131,7 +131,10 @@ export class PartyAccess {
   /** 待审记录审批权：老师（除本人记录）；团支书限本班普通成员提交的记录。 */
   canDecide(user: string, record: any) {
     if (record.status !== "pending") return false;
-    if (user === record.userId) return false;
+    // 自审禁止仅对非测试账号生效：待审队列按本函数过滤，不豁免会把测试账号
+    // 自己提交的记录从队列里藏掉，单账号测不了审批闭环（2026-11 验收反馈，
+    // 与 decideApplication 同口径）。非测试账号的自审限制保持不变。
+    if (user === record.userId && !this.isTestAccount(user)) return false;
     if (this.teacher(user)) return true;
     if (!this.secretaryClassIds(user).includes(record.classId)) return false;
     const submitterRole = this.role(record.userId);
