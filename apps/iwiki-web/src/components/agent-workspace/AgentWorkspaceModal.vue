@@ -12,6 +12,7 @@ import AgentDetailPanel from './AgentDetailPanel.vue';
 import AgentResultCard from './AgentResultCard.vue';
 import AgentTaskTimeline from './AgentTaskTimeline.vue';
 import AgentThinkingCarousel from './AgentThinkingCarousel.vue';
+import AgentArchitectureIntro from './AgentArchitectureIntro.vue';
 import './agent-workspace.css';
 
 const emit = defineEmits<{ close: [] }>();
@@ -60,10 +61,12 @@ onBeforeUnmount(() => { document.body.style.overflow = previousOverflow; if (app
             <div ref="scroll" class="aw-chat-scroll">
               <div v-if="!messages.length" class="aw-welcome">
                 <div class="aw-welcome-mark"><span /><AgentIcon :name="mode === 'single' && currentAgent ? currentAgent.icon : 'spark'" :size="38" /><span class="aw-welcome-orbit" /></div>
-                <div class="aw-eyebrow">{{ mode === 'multi' ? 'MEET YOUR KNOWLEDGE TEAM' : 'YOUR DEDICATED SPECIALIST' }}</div>
-                <h1>{{ mode === 'multi' ? '不止回答，' : currentAgent ? '专注一个领域，' : '选择一位伙伴，' }}<br><em>{{ mode === 'multi' ? '让知识协作起来。' : '走得更深一点。' }}</em></h1>
-                <p>{{ welcome }}</p>
-                <div v-if="mode === 'multi'" class="aw-team-dots"><span v-for="a in AGENTS" :key="a.id" :style="{ color: a.color, background: a.color + '16' }"><AgentIcon :name="a.icon" :size="15" /></span><small>1 位超级助手 · 4 个专业领域 · 为你协同</small></div>
+                <AgentArchitectureIntro v-if="mode === 'multi'" />
+                <template v-else>
+                  <div class="aw-eyebrow">YOUR DEDICATED SPECIALIST</div>
+                  <h1>{{ currentAgent ? '专注一个领域，' : '选择一位伙伴，' }}<br><em>走得更深一点。</em></h1>
+                  <p class="aw-single-welcome-copy">{{ welcome }}</p>
+                </template>
                 <div v-if="mode === 'single' && !currentAgent" class="aw-choose-grid"><button v-for="a in AGENTS" :key="a.id" :style="{ '--agent-color': a.color }" @click="pick(a.id)"><AgentIcon :name="a.icon" /><span>{{ a.short }}</span><AgentIcon name="arrow" :size="14" /></button></div>
                 <div v-if="prompts.length" class="aw-scenarios"><div class="aw-scenarios-label">{{ mode === 'multi' ? '从这里开始一场探索' : '你可以这样问' }}<span>试试看 ↙</span></div><button v-for="(scenario, i) in prompts" :key="scenario.prompt" class="aw-scenario" :disabled="!canSend" @click="submit(scenario.prompt)"><span class="aw-scenario-index">0{{ i + 1 }}</span><span class="aw-scenario-content"><small>{{ scenario.tag }}</small><strong>{{ scenario.title }}</strong><span>{{ scenario.description }}</span></span><AgentIcon name="arrow" :size="17" /></button></div>
                 <span v-if="justReset" class="aw-reset-note" role="status">已清空，开始一次新的探索。</span>

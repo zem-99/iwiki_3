@@ -82,3 +82,7 @@ node scripts/verify-agent-demo-browser.mjs
 ## 导航名称（2026-11-04）
 
 左侧体系入口改为“iwiki Multi-agent体系”。四个领域导航使用完整、加粗加深的“课程资料agent / 科研与项目agent / 学生成长经验agent / 学生组织agent”标题，取消独立的小号 Agent 副标题；长标题在窄屏自动换行。此变更仅影响导航展示。
+
+## 多 Agent 架构冷启动（2026-11-04）
+
+欢迎主视觉更新为“iWiki Multi-agent，让多智能体协同推演”，由独立的 `AgentArchitectureIntro.vue` 展示主从编排架构与技术链路：Super Agent（意图解析/任务拆解）→ 4 Domain Agents（领域路由/按需调度）→ Parallel Retrieval（并行检索/跨域接力）→ Synthesis（结果融合/流式输出）。补充事件驱动编排、过程可视化和 INTERACTIVE DEMO 标识。技术流程按聊天栏宽度自动排成一行或两行。首页入口同步强调“1 个调度中枢 × 4 个领域 Agent”。单 Agent 欢迎、Mock 调度与后端保持原实现。
