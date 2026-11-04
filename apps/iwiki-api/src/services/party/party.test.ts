@@ -640,6 +640,38 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
     assert.equal(restored.isTeacher, true);
   });
 
+  await t.test("switched teacher sees and approves own milestone record (2026-11 acceptance feedback)", async () => {
+    // 验收问题：成员提交时间节点后切老师身份，待审队列把“自己的记录”过滤掉，
+    // 找不到通过入口。canDecide 的自审禁令对测试账号放行后，队列可见且可审批，
+    // 通过后阶段照常自动推进。非测试账号的自审限制由上方 403 断言锁定。
+    await json("/test/roles", "outsider", "POST", { target: `member:${classA}` });
+    const record = await json("/records", "outsider", "POST", {
+      recordType: "milestone",
+      occurredAt: "2026-11-04",
+      milestoneType: "确定为入党积极分子",
+      content: "验收自测",
+    });
+    assert.equal(record.status, "pending");
+    // 成员身份没有待审队列权限
+    assert.equal((await call("/records/pending", "outsider")).status, 403);
+    // 切到老师身份：自己的记录出现在队列里
+    await json("/test/roles", "outsider", "POST", { target: "teacher" });
+    const queue = await json("/records/pending", "outsider");
+    assert.ok(
+      queue.some((item: any) => item.id === record.id),
+      "switched teacher must see own record in the pending queue",
+    );
+    const decided = await json(`/records/${record.id}/decision`, "outsider", "POST", {
+      decision: "approved",
+    });
+    assert.equal(decided.status, "approved");
+    const membership = db
+      .prepare("SELECT politicalStatus FROM party_members WHERE userId='outsider' AND endedAt IS NULL")
+      .get() as any;
+    assert.equal(membership.politicalStatus, "入党积极分子");
+    await json("/test/roles", "outsider", "POST", { target: "clear" });
+  });
+
   server.close();
   rmSync(directory, { recursive: true, force: true });
 });
