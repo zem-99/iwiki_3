@@ -218,8 +218,16 @@ export class HeritageMembership {
     return this.access.present(user,this.db.prepare("SELECT * FROM heritage_applications WHERE id=?").get(applicationId));
   }
   canApprove(user: string, a: any) {
-    if (a.role === 'organization_leader' || a.role === 'department_leader')
-      return user !== a.userId && this.access.isAdmin(user);
+    if (a.role === 'organization_leader' || a.role === 'department_leader') {
+      const testAccount=!!this.db.prepare('SELECT 1 FROM heritage_test_accounts WHERE userId=?').get(user);
+      const state=testAccount?this.db.prepare('SELECT target FROM heritage_test_role_state WHERE userId=?').get(user) as {target:string}|undefined:undefined;
+      // An admin testing a member/leader identity must not retain the admin review bypass.
+      const admin=this.access.isAdmin(user) && (!state || state.target==='clear' || state.target==='teacher');
+      if (!this.access.teacher(user) && !admin) return false;
+      if (user !== a.userId) return true;
+      // A whitelisted single-account tester may submit as a member, then review as a teacher.
+      return testAccount && state?.target==='teacher' && this.access.teacher(user);
+    }
     if (user === a.userId) {
       if(!this.db.prepare('SELECT 1 FROM heritage_test_accounts WHERE userId=?').get(user)) return false;
       const state=this.db.prepare('SELECT target FROM heritage_test_role_state WHERE userId=?').get(user) as any;

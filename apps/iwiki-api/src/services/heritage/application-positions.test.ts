@@ -8,9 +8,10 @@ import { HeritageStructure } from './structure.js';
 
 function fixture() {
   const db=new Database(':memory:'); db.pragma('foreign_keys=ON');
-  db.exec("CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT); INSERT INTO users VALUES ('admin','管理员'),('chief','负责人'),('department','部门负责人'),('candidate','申请人')");
+  db.exec("CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT); INSERT INTO users VALUES ('admin','管理员'),('chief','负责人'),('department','部门负责人'),('candidate','申请人'),('teacher','指导老师')");
   initHeritageSchema(db);
   db.exec("INSERT INTO heritage_memberships(id,userId,organizationId,departmentId,role,startedAt) VALUES ('chief','chief','classes',NULL,'organization_leader','2026-09-01'),('department','department','classes','class-2025-0','department_leader','2026-09-01')");
+  db.exec("INSERT INTO heritage_teachers(userId,grantedBy) VALUES ('teacher','admin')");
   const access=new HeritageAccess(db,user=>user==='admin');
   return {db,access,m:new HeritageMembership(access)};
 }
@@ -59,8 +60,8 @@ test('class applicants cannot forge a grade relationship, use a grade as a class
   } finally {db.close();}
 });
 
-test('only platform administrators can approve organization and department leaders, never themselves',()=>{
-  for(const role of ['department_leader','organization_leader']) {
+test('teachers and administrators see and approve leadership applications without giving leaders that permission',()=>{
+  for(const reviewer of ['teacher','admin']) for(const role of ['department_leader','organization_leader']) {
     const {db,m}=fixture();
     try {
       const a=m.apply('candidate',{organizationId:'student-union',departmentId:role==='department_leader'?'union-3':null,role,applicantName:'张同学',admissionYear:2025}) as any;
@@ -69,8 +70,13 @@ test('only platform administrators can approve organization and department leade
       denied(()=>m.decide('chief',a.id,{decision:'approved',expectedVersion:1}),403);
       assert.equal(m.pendingApprovalCount('chief').count,0);
       assert.equal(m.pendingApprovalCount('admin').count,1);
-      m.decide('admin',a.id,{decision:'approved',expectedVersion:1});
+      assert.equal(m.pendingApprovalCount('teacher').count,1);
+      assert.equal(m.applications('teacher',{}).length,1);
+      assert.equal(m.bootstrap('teacher').pendingApprovalCount,1);
+      m.decide(reviewer,a.id,{decision:'approved',expectedVersion:1});
+      assert.equal(m.pendingApprovalCount('teacher').count,0);
       assert.equal(m.canApprove('admin',{...a,userId:'admin'}),false);
+      assert.equal(m.canApprove('teacher',{...a,userId:'teacher'}),false);
     } finally {db.close();}
   }
 });
@@ -100,5 +106,30 @@ test('direct admin grants and appointment edits cannot bypass leader application
     const structure=new HeritageStructure(access);
     for(const role of ['department_leader','organization_leader']) denied(()=>structure.updateAppointment('chief','classes','candidate',{departmentId:role==='organization_leader'?null:'class-2025-0',expectedDepartmentId:'class-2025-0',positionTitle:'班长',role,expectedVersion:1}),403);
     assert.equal(access.memberships('candidate')[0].role,'member');
+  } finally {db.close();}
+});
+
+
+test('one-account leadership approval only works while a whitelisted test account is a teacher',()=>{
+  const {db,m}=fixture();
+  try {
+    const a=m.apply('candidate',{organizationId:'turing',role:'organization_leader',applicantName:'张同学',admissionYear:2025}) as any;
+    db.exec("INSERT INTO heritage_teachers(userId,grantedBy) VALUES ('candidate','admin')");
+    assert.equal(m.canApprove('candidate',a),false);
+    db.exec("INSERT INTO heritage_test_accounts(userId,createdAt) VALUES ('candidate','2026-11-06'); INSERT INTO heritage_test_role_state(userId,target) VALUES ('candidate','clear')");
+    assert.equal(m.canApprove('candidate',a),false);
+    db.exec("UPDATE heritage_test_role_state SET target='teacher' WHERE userId='candidate'");
+    assert.equal(m.pendingApprovalCount('candidate').count,1);
+    m.decide('candidate',a.id,{decision:'approved',expectedVersion:1});
+    assert.equal(m.pendingApprovalCount('candidate').count,0);
+  } finally {db.close();}
+});
+
+test('an administrator testing a member identity cannot approve leadership applications',()=>{
+  const {db,m}=fixture();
+  try {
+    const a=m.apply('candidate',{organizationId:'turing',role:'organization_leader',applicantName:'张同学',admissionYear:2025}) as any;
+    db.exec("INSERT INTO heritage_test_accounts(userId,createdAt) VALUES ('admin','2026-11-06'); INSERT INTO heritage_test_role_state(userId,target) VALUES ('admin','member:turing')");
+    assert.equal(m.canApprove('admin',a),false);
   } finally {db.close();}
 });

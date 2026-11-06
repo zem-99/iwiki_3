@@ -25,7 +25,7 @@ const active = computed(() => memberships.value.filter(item => !item.endedAt));
 const historical = computed(() => memberships.value.filter(item => item.endedAt).sort((a,b) => (b.endedAt || '').localeCompare(a.endedAt || '')));
 const applications = computed(() => profile.value?.applications ?? session.state.applications);
 const displayName = computed(() => profile.value?.realName || session.state.realName || '请填写真实姓名');
-const hasManagement = computed(() => session.state.isPlatformAdmin || session.state.memberships.filter(item => !item.endedAt).some(item => item.role !== 'member'));
+const hasManagement = computed(() => session.state.isTeacher || session.state.isPlatformAdmin || session.state.memberships.filter(item => !item.endedAt).some(item => item.role !== 'member'));
 const admissionYears = computed(() => [...new Set([...Array.from({length:10},(_,i)=>new Date().getFullYear()-i),...(profile.value?.admissionYear?[profile.value.admissionYear]:[])])].sort((a,b)=>b-a));
 const statusLabels = {pending:'待审批',approved:'已通过',rejected:'未通过'};
 
