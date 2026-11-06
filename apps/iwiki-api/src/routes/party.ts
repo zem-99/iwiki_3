@@ -43,7 +43,8 @@ export function createPartyRouter(options: {
     (req, res, next) => {
       Promise.resolve()
         .then(() => {
-          actor(req);
+          const user = actor(req);
+          if (req.path !== "/session" && req.path !== "/identity") access.requireRealName(user);
           return fn(req, res);
         })
         .catch(next);
@@ -115,7 +116,8 @@ export function createPartyRouter(options: {
       const user = actor(req);
       const role = access.role(user);
       res.json({
-        user: access.user(user),
+        user: { id: user, name: access.realName(user) },
+        requiresRealName: !access.realName(user),
         role,
         isTeacher: access.teacher(user),
         isPlatformAdmin: access.isAdmin(user),
@@ -135,6 +137,8 @@ export function createPartyRouter(options: {
       });
     }),
   );
+
+  router.put("/identity", run((req, res) => res.json(access.saveRealName(actor(req), req.body))));
 
   // 测试账号身份切换（仅 party_test_accounts 名单内的账号可用；名单随 heritage_test_accounts 启动同步）。
   router.get(
@@ -222,6 +226,8 @@ export function createPartyRouter(options: {
     run((req, res) => res.json(activities.update(actor(req), req.params.id, req.body))),
   );
 
+  router.delete("/activities/:id", run((req, res) => res.json(activities.remove(actor(req), req.params.id, expected(req.query)))));
+
   router.get("/messages", run((req, res) => res.json(messages.list(actor(req), req.query))));
   router.post(
     "/messages/:id/read",
@@ -254,7 +260,7 @@ export function createPartyRouter(options: {
       res.json(
         access.db
           .prepare(
-            "SELECT id,name FROM users WHERE instr(name,?)>0 OR instr(id,?)>0 ORDER BY name,id LIMIT ? OFFSET ?",
+            "SELECT u.id,COALESCE(NULLIF(p.realName,''),'未填写实名') AS name FROM users u LEFT JOIN party_profiles p ON p.userId=u.id WHERE instr(COALESCE(p.realName,''),?)>0 OR instr(u.id,?)>0 ORDER BY p.realName,u.id LIMIT ? OFFSET ?",
           )
           .all(keyword, keyword, q.limit, q.offset),
       );

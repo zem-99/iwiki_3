@@ -28,11 +28,21 @@ const errorStatus = ref(0);
 const notice = ref('');
 const statusFilter = ref<'all' | 'pending' | 'approved' | 'rejected'>('all');
 
-const canEditMember = computed(() => {
-  if (session.state.role === 'teacher') return true;
-  const mine = session.state.membership;
-  return session.state.role === 'secretary' && !!mine && profile.value?.class.id === mine.classId;
-});
+const canEditMember = computed(() => session.state.role === 'teacher');
+const canRemoveMember = computed(() => session.state.role === 'teacher' ||
+  (session.state.role === 'secretary' && !!session.state.membership && profile.value?.class.id === session.state.membership.classId));
+const removingMember = ref(false);
+async function removeMember() {
+  const p = profile.value;
+  if (!p || removingMember.value || !window.confirm(`确认将${p.name}移出班级？`)) return;
+  removingMember.value = true;
+  try {
+    await partyApi.updateMember(p.userId, { ended: true, expectedVersion: p.version });
+    await session.loadSession();
+    await router.push({ name: 'party-organization' });
+  } catch (cause) { error.value = cause instanceof Error ? cause.message : '移除失败，请重试。'; }
+  finally { removingMember.value = false; }
+}
 const canExport = computed(() => !!timeline.value);
 
 const visibleItems = computed(() =>
@@ -252,6 +262,7 @@ const milestoneDone = (type: string) => stats.value?.milestones[type] ?? null;
         </dl>
         <div class="member-actions">
           <button v-if="canEditMember" class="pa-button" @click="openMemberForm">编辑资料</button>
+          <button v-if="canRemoveMember" class="pa-button is-danger" :disabled="removingMember" @click="removeMember">移出班级</button>
           <button v-if="canExport" class="pa-button" :disabled="exporting === 'register-table'" @click="downloadExport('register-table')"><PartyIcon name="download" :size="15"/>{{ exporting === 'register-table' ? '导出中…' : '学时登记表' }}</button>
           <button v-if="canExport" class="pa-button" :disabled="exporting === 'proof-materials'" @click="downloadExport('proof-materials')"><PartyIcon name="download" :size="15"/>{{ exporting === 'proof-materials' ? '导出中…' : '证明材料汇编' }}</button>
         </div>
@@ -314,10 +325,10 @@ const milestoneDone = (type: string) => stats.value?.milestones[type] ?? null;
               <small v-if="item.status === 'rejected' && item.reviewNote" class="timeline-note">驳回意见：{{ item.reviewNote }}</small>
             </div>
             <div v-if="item.canDecide || item.canManage" class="timeline-actions">
-              <button v-if="item.canDecide" class="pa-button is-small is-primary" @click="openDecide(item, 'approved')">通过</button>
-              <button v-if="item.canDecide" class="pa-button is-small is-danger" @click="openDecide(item, 'rejected')">驳回</button>
+              <button v-if="session.isReviewer.value && item.canDecide" class="pa-button is-small is-primary" @click="openDecide(item, 'approved')">通过</button>
+              <button v-if="session.isReviewer.value && item.canDecide" class="pa-button is-small is-danger" @click="openDecide(item, 'rejected')">驳回</button>
               <button v-if="item.canManage" class="pa-button is-small" @click="openEdit(item)">编辑</button>
-              <button v-if="item.canManage && (isSelf ? item.status === 'pending' : true)" class="pa-button is-small is-danger" @click="removeRecord(item)">删除</button>
+              <button v-if="item.canManage && (isTeacherRole || !isSelf || item.status === 'pending')" class="pa-button is-small is-danger" @click="removeRecord(item)">删除</button>
             </div>
           </li>
         </ol>

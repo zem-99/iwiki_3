@@ -245,15 +245,15 @@ test('member detail renders profile facts, milestones, progress and review actio
     assert.match(html, /培养考察/);
     assert.match(html, /理论学习：党史专题/);
     assert.match(html, /待审核/);
-    // 待审 + 可审批 → 通过/驳回按钮；待审 + 可管理 → 编辑/删除
-    assert.match(html, /通过/);
-    assert.match(html, /驳回/);
+    // 普通成员即便遇到旧的可审批标志，也不能显示审核操作。
+    assert.doesNotMatch(html, /@click="openDecide/);
+    assert.doesNotMatch(html, />通过<|>驳回</);
     assert.match(html, /新增记录/);
     assert.doesNotMatch(html, /编辑资料/);
   } finally { page.stop(); }
 });
 
-test('organization activities tab lists overview cards; only teacher/secretary can create', async () => {
+test('organization activities tab lists overview cards; only teachers can create', async () => {
   partyApi.organization = async () => ({
     role: 'member',
     canSeeAllMembers: false,

@@ -52,6 +52,9 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
       isAdmin: isPlatformAdmin,
     }),
   );
+  const realNames: Record<string,string> = { admin: "王老师", teacher1: "林老师", teacher2: "周老师", secretary: "李支书", member1: "陈一", member2: "王二", outsider: "测一人" };
+  for (const [userId, realName] of Object.entries(realNames))
+    db.prepare("INSERT INTO party_profiles VALUES (?,?,datetime('now'))").run(userId, realName);
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((r) => server.once("listening", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/party`;
@@ -271,14 +274,15 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
     const secretaryMessages = await json("/messages", "secretary");
     assert.ok(secretaryMessages.items.some((m: any) => m.type === "record.pending"));
     const queue = await json("/records/pending", "secretary");
-    assert.equal(queue.length, 3);
+    assert.equal(queue.length, 2);
     // 普通成员不能进队列、不能审批
     assert.equal((await call("/records/pending", "member1")).status, 403);
     assert.equal((await call(`/records/${milestone.id}/decision`, "member1", "POST", { decision: "approved" })).status, 403);
     assert.equal(
       (await call(`/records/${milestone.id}/decision`, "secretary", "POST", { decision: "approved" })).status,
-      200,
+      403,
     );
+    await json(`/records/${milestone.id}/decision`, "teacher1", "POST", { decision: "approved" });
     // 时间节点通过 → 政治面貌自动推进为积极分子
     const profile = await json("/members/member1", "secretary");
     assert.equal(profile.politicalStatus, "入党积极分子");
@@ -323,11 +327,11 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
     assert.equal(stats2.studyHours, 5);
   });
 
-  await t.test("secretary/teacher edit on member record keeps status, logs audit, notifies", async () => {
+  await t.test("teacher edit on member record keeps status, logs audit, notifies", async () => {
     const before = (await json("/records?userId=member1", "teacher1")).items.find(
       (r: any) => r.id === study.id,
     );
-    const updated = await json(`/records/${study.id}`, "secretary", "PUT", {
+    const updated = await json(`/records/${study.id}`, "teacher1", "PUT", {
       witness: "林老师（代改）",
       expectedVersion: before.version,
     });
@@ -335,7 +339,7 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
     assert.equal(updated.witness, "林老师（代改）");
     const audit = await json(`/audit?targetType=record&targetId=${study.id}`, "teacher1");
     assert.equal(audit.length, 1);
-    assert.equal(audit[0].actorName, "secretary");
+    assert.equal(audit[0].actorName, "林老师");
     assert.equal((await call(`/audit?targetType=record&targetId=${study.id}`, "member1")).status, 403);
     const member1Messages = await json("/messages", "member1");
     assert.ok(member1Messages.items.some((m: any) => m.type === "record.edited"));
@@ -451,7 +455,7 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
 
   await t.test("activities: scoping, doc page creation, version conflicts", async () => {
     assert.equal(
-      (await call("/activities", "secretary", "POST", { classId: classA, title: "x", category: "理论学习", occurredAt: "2026-03-01", createDoc: true })).status,
+      (await call("/activities", "teacher1", "POST", { classId: classA, title: "x", category: "理论学习", occurredAt: "2026-03-01", createDoc: true })).status,
       409,
     );
     await json("/admin/activity-space", "admin", "POST", { spaceId: "party-space" });
@@ -472,7 +476,7 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
       (await call("/activities", "secretary", "POST", { classId: classB, title: "x", category: "理论学习", occurredAt: "2026-03-01" })).status,
       403,
     );
-    const activity = await json("/activities", "secretary", "POST", {
+    const activity = await json("/activities", "teacher1", "POST", {
       classId: classA,
       title: "春季理论学习",
       brief: "集体学习",
@@ -497,7 +501,7 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
     assert.equal(member2Activities.length, 0);
     assert.equal((await call(`/activities/${activity.id}`, "member2")).status, 404);
     assert.equal(
-      (await call(`/activities/${activity.id}`, "secretary", "PUT", { title: "x", expectedVersion: 99 })).status,
+      (await call(`/activities/${activity.id}`, "teacher1", "PUT", { title: "x", expectedVersion: 99 })).status,
       409,
     );
     const updated = await json(`/activities/${activity.id}`, "teacher1", "PUT", {

@@ -13,6 +13,7 @@ const state = reactive<PartyStoreState>({
   loaded: false,
   loading: false,
   error: '',
+  requiresRealName: false,
   user: { id: '', name: '' },
   role: 'guest',
   isTeacher: false,
@@ -25,6 +26,7 @@ const state = reactive<PartyStoreState>({
 
 function applySession(payload: PartySession) {
   state.user = payload.user;
+  state.requiresRealName = payload.requiresRealName === true;
   state.role = payload.role;
   state.isTeacher = payload.isTeacher;
   state.isPlatformAdmin = payload.isPlatformAdmin;
@@ -53,6 +55,10 @@ async function loadSession(): Promise<void> {
 async function refreshCounters(): Promise<void> {
   try {
     const payload = await partyApi.session();
+    state.user = payload.user;
+    state.requiresRealName = payload.requiresRealName === true;
+    state.isTeacher = payload.isTeacher;
+    state.isPlatformAdmin = payload.isPlatformAdmin;
     state.unreadMessages = payload.unreadMessages;
     state.pendingApplication = payload.pendingApplication;
     state.membership = payload.membership;

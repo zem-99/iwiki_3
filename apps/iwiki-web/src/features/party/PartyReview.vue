@@ -17,7 +17,7 @@ const tab = ref<'records' | 'applications' | 'stages' | 'admin'>('records');
 const isTeacherRole = computed(() => session.state.role === 'teacher');
 const isAdminRole = computed(() => session.state.isPlatformAdmin);
 const activeTab = computed(() => {
-  if (tab.value === 'applications' && !isTeacherRole.value) return 'records';
+  if (tab.value === 'applications' && !session.isReviewer.value) return 'records';
   if (tab.value === 'stages' && !isTeacherRole.value) return 'records';
   if (tab.value === 'admin' && !isAdminRole.value) return 'records';
   return tab.value;
@@ -29,6 +29,7 @@ const pendingLoading = ref(false);
 const pendingError = ref('');
 const notice = ref('');
 async function loadPending() {
+  if (!session.isReviewer.value) return;
   pendingLoading.value = true;
   pendingError.value = '';
   try {
@@ -120,7 +121,7 @@ const applications = ref<PartyApplication[]>([]);
 const applicationsLoading = ref(false);
 const applicationsError = ref('');
 async function loadApplications() {
-  if (!isTeacherRole.value) return;
+  if (!session.isReviewer.value) return;
   applicationsLoading.value = true;
   applicationsError.value = '';
   try {
@@ -255,7 +256,8 @@ watch(activeTab, value => {
 </script>
 
 <template>
-  <div class="review-page">
+  <p v-if="!session.isReviewer.value" class="pa-empty">普通成员没有审核权限。</p>
+  <div v-else class="review-page">
     <header class="pa-section-head">
       <div>
         <p class="pa-eyebrow">Review</p>
@@ -266,7 +268,7 @@ watch(activeTab, value => {
 
     <nav class="pa-tabs" aria-label="审批中心标签">
       <button :class="{ 'is-active': activeTab === 'records' }" @click="tab = 'records'">待审记录</button>
-      <button v-if="isTeacherRole" :class="{ 'is-active': activeTab === 'applications' }" @click="tab = 'applications'">加入申请</button>
+      <button v-if="session.isReviewer.value" :class="{ 'is-active': activeTab === 'applications' }" @click="tab = 'applications'">加入申请</button>
       <button v-if="isTeacherRole" :class="{ 'is-active': activeTab === 'stages' }" @click="tab = 'stages'">培养要求</button>
       <button v-if="isAdminRole" :class="{ 'is-active': activeTab === 'admin' }" @click="tab = 'admin'">党务管理</button>
     </nav>

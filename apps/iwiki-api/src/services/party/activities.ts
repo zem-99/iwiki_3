@@ -113,8 +113,8 @@ export class PartyActivities {
       typeof query.year === "string" && /^\d{4}$/.test(query.year) ? query.year : null;
     const items = this.db
       .prepare(
-        `SELECT a.*,u.name AS creatorName,c.grade,c.name AS className FROM party_activities a
-         JOIN users u ON u.id=a.createdBy JOIN party_classes c ON c.id=a.classId
+        `SELECT a.*,COALESCE(NULLIF(p.realName,''),'未填写实名') AS creatorName,c.grade,c.name AS className FROM party_activities a
+         LEFT JOIN party_profiles p ON p.userId=a.createdBy JOIN party_classes c ON c.id=a.classId
          WHERE (? IS NULL OR a.classId=?) AND (? IS NULL OR substr(a.occurredAt,1,4)=?)
          ORDER BY a.occurredAt DESC, a.createdAt DESC`,
       )
@@ -135,11 +135,8 @@ export class PartyActivities {
       "createDoc",
     ]);
     const klass = this.access.class(text(b.classId));
-    const membership = this.access.membership(user);
     const isTeacher = this.access.teacher(user);
-    const isSecretaryOf =
-      membership?.memberType === "secretary" && membership.classId === klass.id;
-    if (!isTeacher && !isSecretaryOf) fail(403, "只有本班团支书或指导老师可以新增活动");
+    if (!isTeacher) fail(403, "只有指导老师或管理员可以新增活动");
     const title = text(b.title, 100);
     const brief = nullable(b.brief, 2000) ?? "";
     const category = choice(b.category, ACTIVITY_CATEGORIES);
@@ -244,4 +241,15 @@ export class PartyActivities {
     if (page) finalizeCreatedPage(page);
     return this.activity(user, activityId);
   }
+  remove(user: string, activityId: string, expected: number) {
+    return this.db.transaction(() => {
+      const activity = this.access.activity(activityId);
+      this.access.requireManageActivity(user, activity);
+      if (activity.version !== expected) fail(409, "活动信息已变化，请刷新后重试");
+      this.db.prepare("DELETE FROM party_activities WHERE id=?").run(activityId);
+      this.access.audit(user, "activity.remove", "activity", activityId, { title: activity.title, docPageId: activity.docPageId });
+      return { ok: true };
+    })();
+  }
+
 }
