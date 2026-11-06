@@ -34,6 +34,7 @@ interface NavLink { name: string; label: string; icon: string }
 /** 按角色出导航：老师无个人足迹；访客只有申请入口（PRD 权限分层）。 */
 const links = computed<NavLink[]>(() => {
   const all: NavLink[] = [{ name: 'party-organization', label: '党团组织', icon: 'people' }];
+  if (session.state.role === 'teacher') all.push({ name: 'party-summary', label: '培养汇总', icon: 'summary' });
   if (session.isActiveMember.value) {
     // 活动图谱入口已移除（2026-11 测试反馈：党团组织页的活动概览已覆盖）；活动增删改也并入了该页。
     if (session.state.role !== 'teacher') {

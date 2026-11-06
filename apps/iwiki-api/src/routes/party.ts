@@ -240,6 +240,10 @@ export function createPartyRouter(options: {
   router.get("/audit", run((req, res) => res.json(messages.auditLog(actor(req), req.query))));
 
   router.get(
+    "/cultivation-summary",
+    run((req, res) => res.json(stats.cultivationSummary(actor(req)))),
+  );
+  router.get(
     "/stats/:userId",
     run((req, res) => res.json(stats.memberStats(actor(req), req.params.userId))),
   );

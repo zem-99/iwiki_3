@@ -33,6 +33,7 @@ const bundle = await build({
       "export { default as Organization } from './PartyOrganization.vue';",
       "export { default as MemberDetail } from './PartyMemberDetail.vue';",
       "export { default as Review } from './PartyReview.vue';",
+      "export { default as Summary } from './PartySummary.vue';",
       "export { default as Messages } from './PartyMessages.vue';",
       "export { default as Apply } from './PartyApply.vue';",
       "export { partyApi } from './api';",
@@ -105,6 +106,7 @@ async function mountParty(path = '/party/organization', sessionPayload: Record<s
     { path: '/party/organization', name: 'party-organization', component: components.Organization },
     { path: '/party/members/:userId', name: 'party-member', component: components.MemberDetail },
     { path: '/party/review', name: 'party-review', component: components.Review },
+    { path: '/party/summary', name: 'party-summary', component: components.Summary },
     { path: '/party/messages', name: 'party-messages', component: components.Messages },
     { path: '/party/apply', name: 'party-apply', component: components.Apply },
     { path: '/space/:spaceId/page/:pageId', name: 'space-page', component: { render: () => null } },
@@ -134,6 +136,46 @@ const navHtml = (page: { html(): string }) => {
   const start = html.indexOf('<nav class="pa-rail"');
   return html.slice(start, html.indexOf('</nav>', start));
 };
+
+test('cultivation summary appears only for teachers and administrators and filters real summary rows', async () => {
+  partyApi.cultivationSummary = async () => ({
+    generatedAt: '2026-11-06T08:00:00.000Z',
+    items: [
+      { userId:'student-a',classId:'class-a',className:'一班',grade:'2026级',graduated:false,name:'张同学',studentNo:'20260101',memberType:'member',politicalStatus:'入党积极分子',verdict:null,studyHours:10,volunteerHours:10,eligibility:'eligible',progress:{configured:true,stage:'入党积极分子',study:{value:10,target:10},volunteer:{value:10,target:10},culture:{startedAt:'2025-01-01',months:22,targetMonths:12}} },
+      { userId:'student-b',classId:'class-b',className:'二班',grade:'2025级',graduated:false,name:'李同学',studentNo:'20250101',memberType:'secretary',politicalStatus:'入党积极分子',verdict:'不符合',studyHours:8,volunteerHours:10,eligibility:'incomplete',progress:{configured:true,stage:'入党积极分子',study:{value:8,target:10},volunteer:{value:10,target:10},culture:{startedAt:null,months:null,targetMonths:12}} },
+    ],
+  });
+  for(const actor of [teacherSession,adminSession]) {
+    const page=await mountParty('/party/summary',actor);
+    try {
+      assert.match(navHtml(page),/培养汇总/);
+      assert.match(page.html(),/培养情况汇总/);
+      assert.match(page.html(),/张同学/);assert.match(page.html(),/李同学/);
+      assert.match(page.html(),/缺少起始节点/);assert.match(page.html(),/老师评价：不符合/);
+      assert.equal(page.host.querySelectorAll('.summary-table tbody').length,2);
+      const search=page.host.querySelector('input[type=search]')! as any;
+      search.value='20260101';search.dispatchEvent(new dom.Event('input',{bubbles:true}));await nextTick();
+      assert.match(page.html(),/张同学/);assert.doesNotMatch(page.html(),/李同学/);
+      assert.equal(page.host.querySelectorAll('.summary-table tbody').length,1);
+      assert.equal(page.host.querySelector('.summary-counters strong')?.textContent,'1');
+      assert.equal(page.host.querySelector('a[href="/party/members/student-a"]')?.textContent,'查看详情 ↗');
+    } finally {page.stop();}
+  }
+});
+
+test('cultivation summary denies direct student and secretary routes without requesting summary data',async()=>{
+  let calls=0;
+  partyApi.cultivationSummary=async()=>{calls++;throw new Error('must not be requested');};
+  for(const actor of [memberSession,{...memberSession,role:'secretary'},guestSession]) {
+    const page=await mountParty('/party/summary',actor);
+    try {
+      assert.doesNotMatch(navHtml(page),/培养汇总/);
+      assert.match(page.html(),/仅老师和管理员可查看培养汇总/);
+      assert.equal(page.host.querySelector('.summary-table'),null);
+    } finally {page.stop();}
+  }
+  assert.equal(calls,0);
+});
 
 test('member navigation shows member entries with an unread badge and no review tab', async () => {
   const page = await mountParty('/party/organization', memberSession);

@@ -1,5 +1,6 @@
 import type { PartyAccess } from "./access.js";
 import { fail, hours, object, POLITICAL_STATUSES, text } from "./contracts.js";
+import { gradeGraduated } from "./members.js";
 
 const MONTH_MS = 30 * 24 * 3600 * 1000;
 
@@ -52,8 +53,8 @@ export class PartyStats {
     const sums = this.db
       .prepare(
         `SELECT
-          COALESCE(sum(CASE WHEN recordType='study' AND status='approved' THEN hours END),0) AS studyHours,
-          COALESCE(sum(CASE WHEN recordType='volunteer' AND status='approved' THEN hours END),0) AS volunteerHours,
+          ROUND(COALESCE(sum(CASE WHEN recordType='study' AND status='approved' THEN hours END),0),1) AS studyHours,
+          ROUND(COALESCE(sum(CASE WHEN recordType='volunteer' AND status='approved' THEN hours END),0),1) AS volunteerHours,
           (SELECT count(*) FROM party_records WHERE userId=? AND status='pending') AS pendingCount,
           (SELECT count(*) FROM party_records WHERE userId=? AND status='approved') AS approvedCount
          FROM party_records WHERE userId=?`,
@@ -68,31 +69,8 @@ export class PartyStats {
       )
       .all(targetUserId) as any[])
       milestones[row.milestoneType] = row.date;
-    let progress: {
-      configured: boolean;
-      stage: string | null;
-      study: { value: number; target: number } | null;
-      volunteer: { value: number; target: number } | null;
-      culture: { startedAt: string | null; months: number | null; targetMonths: number } | null;
-    } = { configured: false, stage: null, study: null, volunteer: null, culture: null };
-    if (membership) {
-      const stage = membership.politicalStatus;
-      const config = this.stageConfig(stage);
-      progress.stage = stage;
-      if (config) {
-        const cultureStart = milestones["确定为入党积极分子"] ?? null;
-        const monthsElapsed = cultureStart
-          ? Math.max(0, Math.floor((Date.now() - new Date(cultureStart).getTime()) / MONTH_MS))
-          : null;
-        progress = {
-          configured: true,
-          stage,
-          study: { value: sums.studyHours, target: config.studyHours },
-          volunteer: { value: sums.volunteerHours, target: config.volunteerHours },
-          culture: { startedAt: cultureStart, months: monthsElapsed, targetMonths: config.cultureMonths },
-        };
-      }
-    }
+    const stage = membership?.politicalStatus ?? null;
+    const progress = this.progress(stage, stage ? this.stageConfig(stage) : null, sums, milestones["确定为入党积极分子"] ?? null);
     return {
       studyHours: sums.studyHours,
       volunteerHours: sums.volunteerHours,
@@ -100,6 +78,49 @@ export class PartyStats {
       approvedCount: sums.approvedCount,
       milestones,
       progress,
+    };
+  }
+
+  /** 老师/管理员汇总：批量聚合，避免逐个成员请求；阈值与个人进度保持一致。 */
+  cultivationSummary(user: string) {
+    this.access.requireTeacher(user);
+    const configs = new Map((this.db.prepare('SELECT * FROM party_stage_config').all() as any[]).map(c => [c.stage, c]));
+    const rows = this.db.prepare(`
+      SELECT m.userId,m.classId,m.memberType,m.politicalStatus,m.studentNo,m.verdict,
+        COALESCE(NULLIF(p.realName,''),'未填写实名') AS name,c.grade,c.name AS className,
+        COALESCE(r.studyHours,0) AS studyHours,COALESCE(r.volunteerHours,0) AS volunteerHours,r.cultureStart
+      FROM party_members m JOIN party_classes c ON c.id=m.classId
+      LEFT JOIN party_profiles p ON p.userId=m.userId
+      LEFT JOIN (
+        SELECT userId,
+          ROUND(SUM(CASE WHEN recordType='study' THEN hours ELSE 0 END),1) AS studyHours,
+          ROUND(SUM(CASE WHEN recordType='volunteer' THEN hours ELSE 0 END),1) AS volunteerHours,
+          MIN(CASE WHEN recordType='milestone' AND milestoneType='确定为入党积极分子' THEN occurredAt END) AS cultureStart
+        FROM party_records WHERE status='approved' GROUP BY userId
+      ) r ON r.userId=m.userId
+      WHERE m.endedAt IS NULL
+      ORDER BY c.grade DESC,c.sortOrder,c.name,m.studentNo,m.userId
+    `).all() as any[];
+    return {
+      generatedAt: new Date().toISOString(),
+      items: rows.map(({ cultureStart, ...row }) => {
+        const progress = this.progress(row.politicalStatus, configs.get(row.politicalStatus), row, cultureStart ?? null);
+        const eligibility = !progress.configured ? 'unconfigured' :
+          progress.study!.value >= progress.study!.target && progress.volunteer!.value >= progress.volunteer!.target &&
+          (progress.culture!.targetMonths === 0 || (progress.culture!.months !== null && progress.culture!.months >= progress.culture!.targetMonths)) ? 'eligible' : 'incomplete';
+        return { ...row, graduated: gradeGraduated(row.grade), progress, eligibility };
+      }),
+    };
+  }
+
+  private progress(stage: string | null, config: any, sums: { studyHours: number; volunteerHours: number }, cultureStart: string | null) {
+    const months = cultureStart ? Math.max(0, Math.floor((Date.now() - new Date(cultureStart).getTime()) / MONTH_MS)) : null;
+    return {
+      configured: !!config,
+      stage,
+      study: config ? { value: sums.studyHours, target: config.studyHours as number } : null,
+      volunteer: config ? { value: sums.volunteerHours, target: config.volunteerHours as number } : null,
+      culture: config ? { startedAt: cultureStart, months, targetMonths: config.cultureMonths as number } : null,
     };
   }
 }

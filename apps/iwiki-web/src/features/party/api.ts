@@ -3,6 +3,7 @@ import { apiUrl } from '@/config/api-base';
 import { getToken, notifySessionExpired } from '@/services/auth-token';
 import type {
   MemberProfile,
+  CultivationSummary,
   MemberStats,
   MembershipRow,
   MessageList,
@@ -200,6 +201,7 @@ export const partyApi = {
   markAllRead: () => request<{ ok: boolean }>('/messages/read-all', { method: 'POST' }),
 
   // ---- 统计与培养配置 ----
+  cultivationSummary: () => request<CultivationSummary>('/cultivation-summary'),
   stats: (userId: string) => request<MemberStats>(`/stats/${id(userId)}`),
   stageConfigs: () => request<StageConfigRow[]>('/stage-config'),
   updateStageConfig: (body: { stage: string; studyHours: number; volunteerHours: number; cultureMonths: number }) =>

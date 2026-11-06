@@ -7,6 +7,7 @@ const icons:Record<string,string[]>={
   trail:['M4 19h4l3-14h4','M13 19h7','M9 9h8'],
   atlas:['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z','M12 3c2.5 2.3 4 5.4 4 9s-1.5 6.7-4 9c-2.5-2.3-4-5.4-4-9s1.5-6.7 4-9Z','M3.5 9h17M3.5 15h17'],
   check:['m5 12 4 4L19 6'],
+  summary:['M4 3h16v18H4Z','M8 7v10M12 11v6M16 9v8'],
   mail:['M4 6h16v12H4Z','M4 7l8 6 8-6'],
   plus:['M12 5v14M5 12h14'],
   download:['M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4'],

@@ -260,3 +260,25 @@ export interface StageConfigRow {
   updatedBy: string;
   updatedAt: string;
 }
+
+export interface CultivationSummaryItem {
+  userId: string;
+  classId: string;
+  className: string;
+  grade: string;
+  graduated: boolean;
+  name: string;
+  studentNo: string;
+  memberType: MemberType;
+  politicalStatus: PoliticalStatus;
+  verdict: '符合' | '不符合' | null;
+  studyHours: number;
+  volunteerHours: number;
+  progress: StageProgress;
+  eligibility: 'eligible' | 'incomplete' | 'unconfigured';
+}
+
+export interface CultivationSummary {
+  generatedAt: string;
+  items: CultivationSummaryItem[];
+}

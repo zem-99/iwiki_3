@@ -4,7 +4,7 @@
  * 培养阶段要求（老师）与党务管理（平台管理员：授予老师、配置活动文档空间）。
  */
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { PartyApiError, formatDate, formatDateTime, partyApi } from './api';
 import { usePartySession } from './store';
 import { MEMBER_TYPE_LABEL, POLITICAL_STATUSES, RECORD_STATUS_LABEL, RECORD_TYPE_LABEL } from './types';
@@ -14,6 +14,10 @@ import PartyIcon from './PartyIcon.vue';
 const session = usePartySession();
 const router = useRouter();
 const tab = ref<'records' | 'applications' | 'stages' | 'admin'>('records');
+const route = useRoute();
+watch(() => route.query.tab, value => {
+  if (value === 'records' || value === 'applications' || value === 'stages' || value === 'admin') tab.value = value;
+}, { immediate: true });
 const isTeacherRole = computed(() => session.state.role === 'teacher');
 const isAdminRole = computed(() => session.state.isPlatformAdmin);
 const activeTab = computed(() => {
