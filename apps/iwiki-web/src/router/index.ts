@@ -52,6 +52,7 @@ const router = createRouter({
         { path: 'organization', name: 'party-organization', component: () => import('@/features/party/PartyOrganization.vue') },
         { path: 'members/:userId', name: 'party-member', component: () => import('@/features/party/PartyMemberDetail.vue') },
         { path: 'review', name: 'party-review', component: () => import('@/features/party/PartyReview.vue') },
+        { path: 'summary', name: 'party-summary', component: () => import('@/features/party/PartySummary.vue') },
         { path: 'messages', name: 'party-messages', component: () => import('@/features/party/PartyMessages.vue') },
         { path: 'apply', name: 'party-apply', component: () => import('@/features/party/PartyApply.vue') },
         { path: ':pathMatch(.*)*', redirect: { name: 'party-home' } },
