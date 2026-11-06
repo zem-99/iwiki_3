@@ -80,7 +80,7 @@ export class PartyMessages {
     const targetId = text(query.targetId as string, 100);
     return this.db
       .prepare(
-        `SELECT a.*,u.name AS actorName FROM party_audit_log a JOIN users u ON u.id=a.actorId
+        `SELECT a.*,COALESCE(NULLIF(p.realName,''),'未填写实名') AS actorName FROM party_audit_log a LEFT JOIN party_profiles p ON p.userId=a.actorId
          WHERE a.targetType=? AND a.targetId=? ORDER BY a.createdAt DESC, a.id LIMIT ? OFFSET ?`,
       )
       .all(targetType, targetId, limit, offset);

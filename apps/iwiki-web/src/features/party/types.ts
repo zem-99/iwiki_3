@@ -71,6 +71,7 @@ export interface PartySession {
   isPlatformAdmin: boolean;
   /** 服务端在 party_test_accounts 名单内时为 true（名单随 heritage_test_accounts 启动同步）。 */
   testAccount?: boolean;
+  requiresRealName?: boolean;
   membership: MembershipRow | null;
   pendingApplication: PartyApplication | null;
   unreadMessages: number;

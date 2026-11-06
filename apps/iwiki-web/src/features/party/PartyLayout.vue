@@ -15,6 +15,19 @@ const session = usePartySession();
 const route = useRoute();
 const main = ref<HTMLElement>();
 const active = computed(() => String(route.name || ''));
+const identityName = ref('');
+const identityConfirmed = ref(false);
+const identityBusy = ref(false);
+const identityError = ref('');
+async function saveIdentity() {
+  if (identityBusy.value) return;
+  identityError.value = '';
+  if (!identityConfirmed.value) { identityError.value = '请确认填写的是本人真实姓名。'; return; }
+  identityBusy.value = true;
+  try { await partyApi.saveRealName(identityName.value.trim()); await session.loadSession(); }
+  catch (cause) { identityError.value = cause instanceof Error ? cause.message : '实名保存失败，请重试。'; }
+  finally { identityBusy.value = false; }
+}
 
 interface NavLink { name: string; label: string; icon: string }
 
@@ -144,7 +157,7 @@ onMounted(() => {
     </header>
     <ModuleReturnBar />
     <div class="pa-shell">
-      <aside class="pa-sidebar" aria-label="党务板块">
+      <aside v-if="!session.state.requiresRealName" class="pa-sidebar" aria-label="党务板块">
         <div class="topic-navigation__heading">
           <span class="topic-navigation__icon"><PartyIcon name="flag" :size="18" /></span>
           <div><strong>党务板块</strong><small>党团事务 · 班级活动</small></div>
@@ -159,6 +172,14 @@ onMounted(() => {
       <main id="pa-main" ref="main" tabindex="-1" class="pa-main">
         <div v-if="session.state.loading && !session.state.loaded" class="pa-empty" role="status"><h2>正在载入党务板块…</h2><p>正在确认你的组织身份与权限。</p></div>
         <p v-else-if="session.state.error && !session.state.loaded" class="pa-error" role="alert">{{ session.state.error }} <button class="pa-button is-soft" @click="session.loadSession()">重试</button></p>
+        <form v-else-if="session.state.loaded && session.state.requiresRealName" class="pa-card pa-realname" @submit.prevent="saveIdentity">
+          <h1 class="pa-heading">完善实名信息</h1>
+          <p class="pa-lead">党团模块使用本人真实姓名。完成实名后才能查看和办理党团事务。</p>
+          <label class="pa-field">真实姓名<input v-model="identityName" class="pa-input" name="realName" autocomplete="name" minlength="2" maxlength="40" required placeholder="请输入与学籍或工作身份一致的真实姓名"></label>
+          <label class="pa-realname-confirm"><input v-model="identityConfirmed" type="checkbox" required>我确认填写的是本人真实姓名</label>
+          <p v-if="identityError" class="pa-error" role="alert">{{ identityError }}</p>
+          <button class="pa-button is-primary" type="submit" :disabled="identityBusy">{{ identityBusy ? '保存中…' : '确认实名并进入' }}</button>
+        </form>
         <RouterView v-else-if="session.state.loaded" v-slot="{ Component }">
           <Transition name="pa-page" mode="out-in"><component :is="Component" :key="route.path" /></Transition>
         </RouterView>
@@ -167,3 +188,7 @@ onMounted(() => {
     <AiChatPanel placement="float" />
   </div>
 </template>
+
+<style scoped>
+.pa-realname{max-width:560px;margin:24px auto}.pa-realname .pa-field{margin:24px 0 16px}.pa-realname-confirm{display:flex;gap:8px;align-items:center;margin-bottom:24px;font-size:13px}
+</style>

@@ -16,7 +16,7 @@ const form = reactive({
   classId: '',
   memberType: 'member' as 'secretary' | 'member',
   politicalStatus: '共青团员',
-  realName: '',
+  realName: session.state.user.name,
   studentNo: '',
   birthDate: '',
   note: '',
@@ -80,8 +80,8 @@ async function submit() {
       birthDate: form.birthDate,
       note: form.note.trim(),
     });
-    form.success = '申请已提交，指导老师审批通过后即可加入。';
-    form.realName = '';
+    form.success = '申请已提交，审批通过后即可加入。';
+    form.realName = session.state.user.name;
     form.studentNo = '';
     form.birthDate = '';
     form.note = '';
@@ -140,7 +140,7 @@ const classLabel = (classId: string) => {
           </label>
           <label class="pa-field">
             姓名
-            <input v-model="form.realName" class="pa-input" maxlength="40" placeholder="与学籍一致的姓名"></input>
+            <input v-model="form.realName" class="pa-input" maxlength="40" readonly aria-label="本人真实姓名"></input>
           </label>
           <label class="pa-field">
             学号

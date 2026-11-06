@@ -47,7 +47,7 @@ export class PartyRecords {
         : record.recordType === "study"
           ? `学时活动「${record.title}」`
           : `志愿活动「${record.title}」`;
-    if (submitterRole === "secretary" || submitterRole === "teacher") {
+    if (submitterRole === "secretary" || submitterRole === "teacher" || record.recordType === "milestone") {
       this.messages.sendToTeachers(
         "record.pending",
         `团支书${submitterName}提交了${label}待审`,
@@ -182,8 +182,8 @@ export class PartyRecords {
     const person = this.access.targetUser(targetUserId);
     const items = this.db
       .prepare(
-        `SELECT r.*,u.name AS submitterName FROM party_records r
-         JOIN users u ON u.id=r.submittedBy
+        `SELECT r.*,COALESCE(NULLIF(p.realName,''),'未填写实名') AS submitterName FROM party_records r
+         LEFT JOIN party_profiles p ON p.userId=r.submittedBy
          WHERE r.userId=? ORDER BY r.occurredAt DESC, r.createdAt DESC`,
       )
       .all(targetUserId) as any[];
@@ -216,8 +216,8 @@ export class PartyRecords {
       fail(403, "只有团支书或指导老师可以查看待审记录");
     const rows = this.db
       .prepare(
-        `SELECT r.*,u.name AS submitterName,c.grade,c.name AS className FROM party_records r
-         JOIN users u ON u.id=r.userId JOIN party_classes c ON c.id=r.classId
+        `SELECT r.*,COALESCE(NULLIF(p.realName,''),'未填写实名') AS submitterName,c.grade,c.name AS className FROM party_records r
+         LEFT JOIN party_profiles p ON p.userId=r.userId JOIN party_classes c ON c.id=r.classId
          WHERE r.status='pending' ORDER BY r.createdAt,r.id`,
       )
       .all() as any[];
@@ -354,7 +354,7 @@ export class PartyRecords {
   remove(user: string, recordId: string, expectedVersion: number) {
     const record = this.access.record(recordId);
     const isOwner = record.userId === user;
-    if (isOwner) {
+    if (isOwner && !this.access.teacher(user)) {
       if (record.status !== "pending")
         fail(409, "已审核的记录不能自行删除，请联系团支书或指导老师");
     } else {

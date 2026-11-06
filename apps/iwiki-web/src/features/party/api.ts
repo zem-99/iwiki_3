@@ -112,6 +112,8 @@ export const partyApi = {
     expectedVersion: number;
   }) => request<MembershipRow>(`/members/${id(userId)}`, { method: 'PUT', body: JSON.stringify(body) }),
 
+  saveRealName: (realName: string) => request<{ realName: string }>('/identity', { method: 'PUT', body: JSON.stringify({ realName }) }),
+
   // ---- 申请 ----
   apply: (body: { classId: string; memberType: string; politicalStatus: string; realName: string; studentNo: string; birthDate: string; note?: string }) =>
     request<PartyApplication>('/applications', { method: 'POST', body: JSON.stringify(body) }),
@@ -183,6 +185,9 @@ export const partyApi = {
     request<PartyActivity>('/activities', { method: 'POST', body: JSON.stringify(body) }),
   updateActivity: (activityId: string, body: Partial<ActivityDraft> & { expectedVersion: number }) =>
     request<PartyActivity>(`/activities/${id(activityId)}`, { method: 'PUT', body: JSON.stringify(body) }),
+
+  deleteActivity: (activityId: string, expectedVersion: number) =>
+    request<{ ok: boolean }>(`/activities/${id(activityId)}${query({ expectedVersion })}`, { method: 'DELETE' }),
 
   // ---- 消息 ----
   messages: (filter: { unread?: boolean; limit?: number; offset?: number } = {}) =>

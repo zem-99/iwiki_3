@@ -112,12 +112,16 @@ const categoryLabel = (activity: PartyActivity) =>
   activity.category === '其他' && activity.categoryLabel ? activity.categoryLabel : activity.category;
 
 // ---- 活动新增/编辑（原「活动图谱」页职责并入活动概览，2026-11 测试反馈） ----
-const canCreateActivity = computed(() => session.state.role === 'teacher' || session.state.role === 'secretary');
-const canManageActivity = (activity: PartyActivity) => {
-  if (session.state.role === 'teacher') return true;
-  const mine = session.state.membership;
-  return session.state.role === 'secretary' && !!mine && mine.classId === activity.classId;
-};
+const canCreateActivity = computed(() => session.state.role === 'teacher');
+const canManageActivity = (_activity: PartyActivity) => session.state.role === 'teacher';
+const deletingActivity = ref('');
+async function deleteActivity(activity: PartyActivity) {
+  if (deletingActivity.value || !window.confirm(`确认删除活动「${activity.title}」？关联文档将保留。`)) return;
+  deletingActivity.value = activity.id;
+  try { await partyApi.deleteActivity(activity.id, activity.version); await loadActivities(); }
+  catch (cause) { activitiesError.value = cause instanceof Error ? cause.message : '删除失败，请重试。'; }
+  finally { deletingActivity.value = ''; }
+}
 
 const activityForm = reactive({
   open: false,
@@ -303,13 +307,13 @@ function openMember(targetUserId: string) {
                 <span v-if="activityDocPath(activity)" class="activity-doc"><PartyIcon name="doc" :size="13"/>活动文档</span>
               </footer>
             </component>
-            <button v-if="canManageActivity(activity)" class="pa-button is-small activity-edit" @click="openEditActivity(activity)">编辑</button>
+            <div v-if="canManageActivity(activity)" class="activity-edit"><button class="pa-button is-small" @click="openEditActivity(activity)">编辑</button> <button class="pa-button is-small is-danger" :disabled="Boolean(deletingActivity)" @click="deleteActivity(activity)">删除</button></div>
           </article>
         </div>
       </section>
       <div v-else class="pa-empty">
         <h2>还没有活动</h2>
-        <p>{{ canCreateActivity ? '点击「新增活动」创建第一个班级活动，并生成对应的活动文档。' : '等待团支书或老师发布班级活动。' }}</p>
+        <p>{{ canCreateActivity ? '点击「新增活动」创建第一个班级活动，并生成对应的活动文档。' : '等待老师或管理员发布班级活动。' }}</p>
         <button v-if="canCreateActivity" class="pa-button is-primary" @click="openCreateActivity"><PartyIcon name="plus" :size="15"/>新增活动</button>
       </div>
     </template>

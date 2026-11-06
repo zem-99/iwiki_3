@@ -38,11 +38,11 @@ export class PartyMembers {
     this.access.user(user);
     const classes = this.db
       .prepare(
-        `SELECT c.*,m.userId AS secretaryUserId,u.name AS secretaryName,
+        `SELECT c.*,m.userId AS secretaryUserId,COALESCE(NULLIF(p.realName,''),'未填写实名') AS secretaryName,
           (SELECT count(*) FROM party_members pm WHERE pm.classId=c.id AND pm.endedAt IS NULL) AS memberCount
          FROM party_classes c
          LEFT JOIN party_members m ON m.classId=c.id AND m.memberType='secretary' AND m.endedAt IS NULL
-         LEFT JOIN users u ON u.id=m.userId
+         LEFT JOIN party_profiles p ON p.userId=m.userId
          ORDER BY c.grade,c.sortOrder,c.name`,
       )
       .all() as any[];
@@ -122,9 +122,9 @@ export class PartyMembers {
         ? (
             this.db
               .prepare(
-                `SELECT m.id,m.userId,m.memberType,m.politicalStatus,m.verdict,COALESCE(NULLIF(m.studentNo,''),'') AS studentNo,u.name
-                 FROM party_members m JOIN users u ON u.id=m.userId
-                 WHERE m.classId=? AND m.endedAt IS NULL ORDER BY u.name,m.id`,
+                `SELECT m.id,m.userId,m.memberType,m.politicalStatus,m.verdict,COALESCE(NULLIF(m.studentNo,''),'') AS studentNo,COALESCE(NULLIF(p.realName,''),'未填写实名') AS name
+                 FROM party_members m LEFT JOIN party_profiles p ON p.userId=m.userId
+                 WHERE m.classId=? AND m.endedAt IS NULL ORDER BY p.realName,m.id`,
               )
               .all(c.id) as any[]
           ).map((m) => ({
@@ -164,7 +164,7 @@ export class PartyMembers {
     const klass = this.access.class(membership.classId);
     const secretary = this.db
       .prepare(
-        `SELECT m.userId,u.name FROM party_members m JOIN users u ON u.id=m.userId
+        `SELECT m.userId,COALESCE(NULLIF(p.realName,''),'未填写实名') AS name FROM party_members m LEFT JOIN party_profiles p ON p.userId=m.userId
          WHERE m.classId=? AND m.memberType='secretary' AND m.endedAt IS NULL`,
       )
       .get(membership.classId) as any;
@@ -185,18 +185,17 @@ export class PartyMembers {
   }
 
   /**
-   * 更新成员资料。老师可改全部字段并评“符合/不符合”；团支书仅可改政治面貌。
+   * 更新成员资料。老师、管理员可改全部字段；团支书仅可移除本班成员。
    * 非本人操作一律留痕并通知成员本人。
    */
   updateMember(user: string, targetUserId: string, value: unknown) {
     const membership = this.access.membership(targetUserId);
     if (!membership) fail(404, "该用户尚未加入行政班");
     const isTeacher = this.access.teacher(user);
-    const isSelfSecretary =
-      this.access.secretaryClassIds(user).includes(membership.classId);
+    const canRemove = this.access.canRemoveMember(user, targetUserId);
     // 成员资料（含政治面貌）由团支书/老师维护；普通成员的“自己的内容”指时间线记录，
     // 政治面貌应随时间节点审核自动推进，不开放自助修改。
-    if (!isTeacher && !isSelfSecretary) fail(403, "成员资料由团支书或指导老师维护");
+    if (!isTeacher && !canRemove) fail(403, "无权管理该成员");
     const b = object(value, [
       "politicalStatus",
       "studentNo",
@@ -205,6 +204,8 @@ export class PartyMembers {
       "ended",
       "expectedVersion",
     ]);
+    if (!isTeacher && Object.keys(b).some(key => key !== "ended" && key !== "expectedVersion"))
+      fail(403, "团支书仅可移除本班成员，成员资料由指导老师或管理员维护");
     const expected = version(b.expectedVersion);
     if (membership.version !== expected) fail(409, "成员资料已变化，请刷新后重试");
     const updates: string[] = [];
@@ -234,7 +235,7 @@ export class PartyMembers {
       }
     }
     if (b.ended !== undefined) {
-      if (!isTeacher) fail(403, "移除成员需要指导老师权限");
+      if (!canRemove) fail(403, "只能移除本班成员");
       if (b.ended === true) {
         updates.push("endedAt=?");
         args.push(now());
@@ -268,7 +269,7 @@ export class PartyMembers {
         before: { politicalStatus: membership.politicalStatus, verdict: membership.verdict },
       });
     }
-    return this.access.membership(targetUserId);
+    return this.access.memberRow(membership.id);
   }
 
   /** 提交加入申请：行政班 + 成员类型（团支书/普通成员）+ 当前政治面貌 + 姓名/学号/出生日期。 */
@@ -286,7 +287,10 @@ export class PartyMembers {
     const memberType = choice(b.memberType, ["secretary", "member"]);
     const politicalStatus = choice(b.politicalStatus, POLITICAL_STATUSES);
     const note = nullable(b.note, 300) ?? "";
-    const realName = text(b.realName, 40);
+    const realName = this.access.realName(user);
+    this.access.requireRealName(user);
+    if (b.realName !== undefined && text(b.realName, 40) !== realName)
+      fail(400, "申请姓名须与本人实名一致，请先更新实名资料");
     const studentNo = text(b.studentNo, 20);
     const birthDate = date(b.birthDate);
     if (this.access.membership(user)) fail(409, "你已在任，无需重复申请");
@@ -313,6 +317,10 @@ export class PartyMembers {
         fail(409, "已有待审批的申请，请耐心等待");
       throw e;
     }
+    if (memberType === "member") {
+      const secretary = this.db.prepare("SELECT userId FROM party_members WHERE classId=? AND memberType='secretary' AND endedAt IS NULL").get(klass.id) as any;
+      if (secretary) this.messages.send(secretary.userId, "application.pending", `${realName}申请加入${klass.grade}${klass.name}`, "请到审批中心处理本班入班申请。", { type: "application", id: applicationId });
+    }
     this.messages.sendToTeachers(
       "application.pending",
       `新的${memberType === "secretary" ? "团支书" : "成员"}申请：${klass.grade}${klass.name}`,
@@ -333,20 +341,21 @@ export class PartyMembers {
       .all(user);
   }
 
-  /** 老师的待审申请队列。 */
+  /** 待审申请：老师、管理员全部；团支书仅本班普通成员入班申请。 */
   applications(user: string) {
-    this.access.requireTeacher(user);
-    return this.db
+    if (!this.access.teacher(user) && !this.access.secretaryClassIds(user).length)
+      fail(403, "只有团支书、指导老师或管理员可审核申请");
+    const rows = this.db
       .prepare(
-        `SELECT a.*,u.name AS applicantName,c.grade,c.name AS className FROM party_applications a
+        `SELECT a.*,a.realName AS applicantName,c.grade,c.name AS className FROM party_applications a
          JOIN users u ON u.id=a.userId JOIN party_classes c ON c.id=a.classId
          WHERE a.status='pending' ORDER BY a.createdAt,a.id`,
       )
-      .all();
+      .all() as any[];
+    return rows.filter(a => this.access.canDecideApplication(user, a));
   }
 
   decideApplication(user: string, applicationId: string, value: unknown) {
-    this.access.requireTeacher(user);
     const b = object(value, ["decision", "decisionNote", "expectedVersion"]);
     const decision = choice(b.decision, ["approved", "rejected"]);
     const decisionNote = nullable(b.decisionNote, 300) ?? "";
@@ -356,6 +365,7 @@ export class PartyMembers {
         .prepare("SELECT * FROM party_applications WHERE id=?")
         .get(applicationId) as any;
       if (!a) fail(404, "申请不存在");
+      if (!this.access.canDecideApplication(user, a)) fail(403, "无权审核该申请；团支书申请仅指导老师或管理员可审核");
       // 自审禁止；测试账号（一人分饰多角）放行——身份切换不换 userId，否则老师身份永远
       // 批不了同一账号递交的申请，审批流程无法测试（2026-11 测试反馈 #6/#7）。
       if (user === a.userId && !this.access.isTestAccount(user))

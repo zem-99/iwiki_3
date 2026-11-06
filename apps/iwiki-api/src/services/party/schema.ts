@@ -7,6 +7,11 @@ import type Database from "better-sqlite3";
  */
 export function initPartySchema(db: Database.Database) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS party_profiles(
+      userId TEXT PRIMARY KEY REFERENCES users(id),
+      realName TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS party_classes(
       id TEXT PRIMARY KEY,
       grade TEXT NOT NULL,
@@ -176,6 +181,10 @@ export function initPartySchema(db: Database.Database) {
         `ALTER TABLE party_applications ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`,
       );
   }
+  db.exec(`INSERT OR IGNORE INTO party_profiles(userId,realName,updatedAt)
+    SELECT a.userId,trim(a.realName),a.createdAt FROM party_applications a
+    WHERE a.status='approved' AND length(trim(a.realName)) BETWEEN 2 AND 40
+      AND a.id=(SELECT b.id FROM party_applications b WHERE b.userId=a.userId AND b.status='approved' ORDER BY b.createdAt DESC,b.id DESC LIMIT 1)`);
   // 行政班自动补齐（2026-11 测试反馈）：无需老师逐个手建；每年 8 月（与 gradeGraduated 学年
   // 口径一致）往后自动新增一个年级 × 4 个班，首次启动补齐 2023 级至今。已建的班级不动。
   db.transaction(() => {
