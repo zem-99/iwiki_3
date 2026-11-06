@@ -60,15 +60,15 @@ test('class applicants cannot forge a grade relationship, use a grade as a class
   } finally {db.close();}
 });
 
-test('teachers and administrators see and approve leadership applications without giving leaders that permission',()=>{
+test('teachers and administrators approve leadership applications while organization leaders review only their own department leaders',()=>{
   for(const reviewer of ['teacher','admin']) for(const role of ['department_leader','organization_leader']) {
     const {db,m}=fixture();
     try {
       const a=m.apply('candidate',{organizationId:'student-union',departmentId:role==='department_leader'?'union-3':null,role,applicantName:'张同学',admissionYear:2025}) as any;
       db.exec("INSERT INTO heritage_memberships(id,userId,organizationId,role,startedAt) VALUES ('union-chief','chief','student-union','organization_leader','2026-09-01')");
-      assert.equal(m.canApprove('chief',a),false);
-      denied(()=>m.decide('chief',a.id,{decision:'approved',expectedVersion:1}),403);
-      assert.equal(m.pendingApprovalCount('chief').count,0);
+      assert.equal(m.canApprove('chief',a),role==='department_leader');
+      if(role==='organization_leader') denied(()=>m.decide('chief',a.id,{decision:'approved',expectedVersion:1}),403);
+      assert.equal(m.pendingApprovalCount('chief').count,role==='department_leader'?1:0);
       assert.equal(m.pendingApprovalCount('admin').count,1);
       assert.equal(m.pendingApprovalCount('teacher').count,1);
       assert.equal(m.applications('teacher',{}).length,1);
@@ -77,6 +77,46 @@ test('teachers and administrators see and approve leadership applications withou
       assert.equal(m.pendingApprovalCount('teacher').count,0);
       assert.equal(m.canApprove('admin',{...a,userId:'admin'}),false);
       assert.equal(m.canApprove('teacher',{...a,userId:'teacher'}),false);
+    } finally {db.close();}
+  }
+});
+
+test('organization leaders can list, approve and reject department leadership applications only in their own organization',()=>{
+  for(const decision of ['approved','rejected'] as const) {
+    const {db,m,access}=fixture();
+    try {
+      db.exec("INSERT INTO heritage_memberships(id,userId,organizationId,role,startedAt) VALUES ('union-chief','chief','student-union','organization_leader','2026-09-01')");
+      const a=m.apply('candidate',{...body,organizationId:'student-union',departmentId:'union-0',role:'department_leader'}) as any;
+      const other=m.apply('candidate',{...body,organizationId:'sports',departmentId:'sports-0',role:'department_leader'}) as any;
+      assert.equal(m.canApprove('chief',other),false);
+      denied(()=>m.decide('chief',other.id,{decision,expectedVersion:1}),403);
+      assert.equal(m.applications('chief',{}).length,1);
+      assert.equal(m.pendingApprovalCount('chief').count,1);
+      assert.equal(m.bootstrap('chief').pendingApprovalCount,1);
+      assert.equal(m.decide('chief',a.id,{decision,expectedVersion:1}).status,decision);
+      assert.equal(access.memberships('candidate').length,decision==='approved'?1:0);
+      assert.equal(m.pendingApprovalCount('chief').count,0);
+    } finally {db.close();}
+  }
+});
+
+test('organization leaders approve member joins and member or department-leader exits without allowing self review',()=>{
+  for(const role of ['member','department_leader']) {
+    const {db,m,access}=fixture();
+    try {
+      if(role==='member') {
+        const a=m.apply('candidate',body) as any;
+        m.decide('chief',a.id,{decision:'approved',expectedVersion:1});
+      } else {
+        const a=m.apply('candidate',{...body,role,positionTitle:'班长'}) as any;
+        m.decide('chief',a.id,{decision:'approved',expectedVersion:1});
+      }
+      const appointment=access.memberships('candidate')[0];
+      const leave=m.leave('candidate',appointment.id,{}) as any;
+      assert.equal(m.canApprove('candidate',leave),false);
+      assert.equal(m.pendingApprovalCount('chief').count,1);
+      m.decide('chief',leave.id,{decision:'approved',expectedVersion:1});
+      assert.equal(access.memberships('candidate').length,0);
     } finally {db.close();}
   }
 });

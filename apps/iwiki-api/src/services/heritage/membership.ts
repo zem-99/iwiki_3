@@ -223,7 +223,8 @@ export class HeritageMembership {
       const state=testAccount?this.db.prepare('SELECT target FROM heritage_test_role_state WHERE userId=?').get(user) as {target:string}|undefined:undefined;
       // An admin testing a member/leader identity must not retain the admin review bypass.
       const admin=this.access.isAdmin(user) && (!state || state.target==='clear' || state.target==='teacher');
-      if (!this.access.teacher(user) && !admin) return false;
+      const organizationLeader=a.role==='department_leader' && this.access.orgLeader(user,a.organizationId);
+      if (!this.access.teacher(user) && !admin && !organizationLeader) return false;
       if (user !== a.userId) return true;
       // A whitelisted single-account tester may submit as a member, then review as a teacher.
       return testAccount && state?.target==='teacher' && this.access.teacher(user);

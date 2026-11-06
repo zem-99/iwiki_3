@@ -36,6 +36,7 @@ const departments = computed(() => {
 const grades = computed(() => departments.value.filter(item=>!item.parentId));
 const needsClass = computed(() => isClasses.value);
 const applicationRole = computed<Role>(() => isClasses.value ? form.positionTitle ? 'department_leader' : 'member' : form.role==='subdepartment_leader'?'department_leader':form.role);
+const approvalHint = computed(() => applicationRole.value==='member' ? '成员申请由对应负责人审批。' : applicationRole.value==='department_leader' ? '部门负责人申请由本组织负责人、指导老师或平台管理员审批。' : '组织负责人申请由指导老师或平台管理员审批。');
 const departmentOptions = computed(() => departments.value.filter(item => {
   if(needsClass.value) return item.parentId===gradeId.value;
   if(form.role==='department_leader') return !item.parentId;
@@ -103,7 +104,7 @@ async function submit() {
       applicantName: name,
       admissionYear: Number(form.admissionYear),
     });
-    form.success = applicationRole.value==='member' ? '申请已提交，等待对应负责人审批。你可以继续申请其他部门或职务。' : '申请已提交，等待指导老师或平台管理员审批。你可以继续申请其他部门或职务。';
+    form.success = `申请已提交。${approvalHint.value}你可以继续申请其他部门或职务。`;
     form.departmentId = '';
     await refreshSession();
   } catch (cause) {
@@ -157,7 +158,7 @@ const statusLabel: Record<Application['status'], string> = {
               <option value="organization_leader">组织负责人</option>
             </select>
           </label>
-          <p class="join-org-desc">{{applicationRole==='member'?'成员申请由对应负责人审批。':'负责人申请由指导老师或平台管理员审批。'}}</p>
+          <p class="join-org-desc">{{approvalHint}}</p>
           <label v-if="needsClass" class="bh-field">班级所属年级
             <select v-model="gradeId" class="bh-input" aria-label="班级所属年级" :disabled="!form.organizationId"><option value="" disabled>选择班级所属年级</option><option v-for="grade in grades" :key="grade.id" :value="grade.id">{{grade.name}}</option></select>
           </label>
