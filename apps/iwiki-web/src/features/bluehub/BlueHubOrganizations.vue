@@ -83,7 +83,7 @@ onBeforeUnmount(() => { ++revision; });
         <h1 class="bh-heading">所有组织</h1>
         <p class="bh-lead">浏览组织架构与成员足迹，接着查看历年任职、活动与传承资料。</p>
       </div>
-      <div class="orgs-year"><label>查看学年<select aria-label="学年起始年份" class="bh-input" v-model="yearDraft" @change="setYear"><option value="">当前有效任职</option><option v-for="year in knownYears" :key="year" :value="String(year)">{{ academicYearLabel(year) }}</option></select></label><button v-if="academicYear !== undefined" class="bh-button is-soft" @click="yearDraft = ''; setYear()">回到当前</button></div>
+      <div class="orgs-year"><RouterLink v-if="session.state.isTeacher || session.state.isPlatformAdmin" class="bh-button is-primary" :to="{name:'bluehub-profile',query:{view:'review'}}">审批负责人申请</RouterLink><label>查看学年<select aria-label="学年起始年份" class="bh-input" v-model="yearDraft" @change="setYear"><option value="">当前有效任职</option><option v-for="year in knownYears" :key="year" :value="String(year)">{{ academicYearLabel(year) }}</option></select></label><button v-if="academicYear !== undefined" class="bh-button is-soft" @click="yearDraft = ''; setYear()">回到当前</button></div>
     </header>
 
     <div v-if="loading" class="bh-empty" role="status"><h2>正在载入组织总览…</h2></div>
@@ -112,7 +112,7 @@ onBeforeUnmount(() => { ++revision; });
         </div>
       </article>
     </div>
-    <p class="orgs-note">教师可以查看全部组织；结构维护与审批仍以各组织负责人身份在图谱页完成。</p>
+    <p class="orgs-note">教师可以查看全部组织，并在「审批负责人申请」中处理组织、部门负责人的任职申请；组织结构由对应负责人维护。</p>
   </div>
 </template>
 
