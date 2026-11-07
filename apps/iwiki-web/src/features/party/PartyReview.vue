@@ -5,10 +5,10 @@
  */
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { PartyApiError, formatDate, formatDateTime, partyApi } from './api';
+import { PartyApiError, formatDate, formatDateTime, partyApi, saveBlob } from './api';
 import { usePartySession } from './store';
 import { MEMBER_TYPE_LABEL, POLITICAL_STATUSES, RECORD_STATUS_LABEL, RECORD_TYPE_LABEL } from './types';
-import type { PartyApplication, PartyRecord, StageConfigRow } from './types';
+import type { PartyApplication, PartyRecord, PartyRecordFile, StageConfigRow } from './types';
 import PartyIcon from './PartyIcon.vue';
 
 const session = usePartySession();
@@ -119,6 +119,34 @@ async function submitDecide() {
 function openMember(userId: string) {
   void router.push({ name: 'party-member', params: { userId } });
 }
+
+// ---- 待审记录附件（2026-11 正式站反馈：附件没有地方查看） ----
+const pendingFiles = reactive<Record<string, PartyRecordFile[] | undefined>>({});
+const pendingFilesOpen = reactive<Record<string, boolean>>({});
+const pendingFilesBusy = ref('');
+async function togglePendingFiles(recordId: string) {
+  pendingFilesOpen[recordId] = !pendingFilesOpen[recordId];
+  if (!pendingFilesOpen[recordId] || pendingFiles[recordId]) return;
+  pendingFilesBusy.value = recordId;
+  try {
+    pendingFiles[recordId] = await partyApi.recordFiles(recordId);
+  } catch (cause) {
+    pendingError.value = cause instanceof Error ? cause.message : '附件载入失败，请重试。';
+  } finally {
+    pendingFilesBusy.value = '';
+  }
+}
+async function downloadPendingFile(file: PartyRecordFile) {
+  try {
+    const { blob, name } = await partyApi.downloadFile(file.id);
+    saveBlob(blob, name || file.name);
+  } catch (cause) {
+    pendingError.value = cause instanceof Error ? cause.message : '附件下载失败，请重试。';
+  }
+}
+const formatSize = (bytes: number) => bytes >= 1024 * 1024
+  ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`;
 
 // ---- 申请审批（老师） ----
 const applications = ref<PartyApplication[]>([]);
@@ -289,7 +317,19 @@ watch(activeTab, value => {
             <span class="pa-tag" :data-type="item.recordType">{{ RECORD_TYPE_LABEL[item.recordType] }}</span>
             <button class="review-title" @click="openMember(item.userId)">{{ item.recordType === 'milestone' ? item.milestoneType : item.title }}<small>{{ item.submitterName }} · {{ item.grade }}{{ item.className }}</small></button>
             <span class="review-date">{{ formatDate(item.occurredAt) }}<template v-if="item.hours !== null"> · {{ item.hours }} {{ item.recordType === 'study' ? '学时' : '小时' }}</template></span>
+            <button v-if="item.fileCount > 0" class="file-toggle" :disabled="pendingFilesBusy === item.id" @click="togglePendingFiles(item.id)">
+              附件 {{ item.fileCount }} 个{{ pendingFilesOpen[item.id] ? '（收起）' : '（查看）' }}
+            </button>
           </div>
+          <ul v-if="pendingFilesOpen[item.id]" class="review-files" aria-label="待审记录附件">
+            <li v-if="pendingFilesBusy === item.id" class="review-files-empty">正在载入附件…</li>
+            <li v-else-if="!pendingFiles[item.id]?.length" class="review-files-empty">暂无附件</li>
+            <li v-for="file in pendingFiles[item.id]" :key="file.id">
+              <button class="review-file" :title="`下载 ${file.name}`" @click="downloadPendingFile(file)">
+                <span>{{ file.name }}</span><small>{{ formatSize(file.sizeBytes) }}</small>
+              </button>
+            </li>
+          </ul>
           <div class="review-actions">
             <button class="pa-button is-small is-primary" @click="openRecordDecide(item, 'approved')">通过</button>
             <button class="pa-button is-small is-danger" @click="openRecordDecide(item, 'rejected')">驳回</button>
@@ -400,6 +440,14 @@ watch(activeTab, value => {
 .review-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .review-item{display:flex;gap:14px;align-items:center;justify-content:space-between;border:1px solid var(--pa-line);border-radius:11px;padding:14px 16px;background:#fff;flex-wrap:wrap}
 .review-main{display:flex;gap:10px;align-items:center;flex-wrap:wrap;min-width:0}
+.file-toggle{border:0;background:none;padding:0;font:inherit;font-size:11px;color:var(--pa-red);cursor:pointer}
+.file-toggle:hover{text-decoration:underline}
+.review-files{flex-basis:100%;list-style:none;margin:0;padding:0;display:grid;gap:4px;width:100%}
+.review-files-empty{font-size:11px;color:var(--pa-muted)}
+.review-file{display:flex;gap:6px;align-items:center;width:100%;border:1px solid var(--pa-line);background:#fff;border-radius:6px;padding:5px 8px;font-size:11px;text-align:left;cursor:pointer}
+.review-file:hover{border-color:var(--pa-red)}
+.review-file span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.review-file small{color:var(--pa-muted);flex-shrink:0}
 .review-title{border:0;background:none;text-align:left;font-size:14px;font-weight:600;display:grid;gap:2px;padding:0}
 .review-title:hover{color:var(--pa-red)}
 .review-title small{font-size:11px;color:var(--pa-muted);font-weight:400}

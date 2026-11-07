@@ -139,7 +139,7 @@ export class PartyFiles {
 
   listByRecord(user: string, recordId: string) {
     const record = this.access.record(recordId);
-    this.access.requireManageRecord(user, record);
+    this.access.requireViewRecordFiles(user, record);
     return this.db
       .prepare("SELECT * FROM party_record_files WHERE recordId=? ORDER BY createdAt,id")
       .all(recordId);
