@@ -101,6 +101,8 @@ export interface MemberCard {
   politicalStatus: PoliticalStatus;
   verdict: '符合' | '不符合' | null;
   studentNo: string;
+  /** 成员任职行版本：组织页直接移出时用于乐观锁。 */
+  version: number;
   isSelf: boolean;
 }
 

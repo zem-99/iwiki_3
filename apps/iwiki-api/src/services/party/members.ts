@@ -122,7 +122,7 @@ export class PartyMembers {
         ? (
             this.db
               .prepare(
-                `SELECT m.id,m.userId,m.memberType,m.politicalStatus,m.verdict,COALESCE(NULLIF(m.studentNo,''),'') AS studentNo,COALESCE(NULLIF(p.realName,''),'未填写实名') AS name
+                `SELECT m.id,m.userId,m.memberType,m.politicalStatus,m.verdict,m.version,COALESCE(NULLIF(m.studentNo,''),'') AS studentNo,COALESCE(NULLIF(p.realName,''),'未填写实名') AS name
                  FROM party_members m LEFT JOIN party_profiles p ON p.userId=m.userId
                  WHERE m.classId=? AND m.endedAt IS NULL ORDER BY p.realName,m.id`,
               )
@@ -134,6 +134,8 @@ export class PartyMembers {
             memberType: m.memberType,
             politicalStatus: m.politicalStatus,
             verdict: m.verdict,
+            studentNo: m.studentNo,
+            version: m.version,
             isSelf: m.userId === user,
           }))
         : [];
@@ -235,7 +237,13 @@ export class PartyMembers {
       }
     }
     if (b.ended !== undefined) {
-      if (!canRemove) fail(403, "只能移除本班成员");
+      // 移出班级：老师可移出任何人；团支书限本班普通成员（不能移出自己或另一位团支书）
+      // 2026-11 正式站紧急反馈：团支书此前完全没有移出成员的能力。
+      if (!isTeacher) {
+        if (!canRemove) fail(403, "移除成员需要指导老师或本班团支书权限");
+        if (membership.memberType === "secretary" || membership.userId === user)
+          fail(403, "团支书不能移出团支书或自己");
+      }
       if (b.ended === true) {
         updates.push("endedAt=?");
         args.push(now());

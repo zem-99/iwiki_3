@@ -222,6 +222,33 @@ async function submitActivity() {
 function openMember(targetUserId: string) {
   void router.push({ name: 'party-member', params: { userId: targetUserId } });
 }
+
+// ---- 成员管理（老师 / 本班团支书）：组织页直接编辑或移出成员 ----
+function canManageClassMembers(classId: string) {
+  if (session.state.role === 'teacher') return true;
+  return session.state.role === 'secretary' && myClassId.value === classId;
+}
+function canRemoveMember(classId: string, member: { memberType: string; userId: string }) {
+  if (session.state.role === 'teacher') return true;
+  return session.state.role === 'secretary'
+    && myClassId.value === classId
+    && member.memberType !== 'secretary'
+    && member.userId !== session.state.user.id;
+}
+const memberBusy = ref('');
+async function removeMember(classId: string, member: { userId: string; name: string; version: number }) {
+  if (!window.confirm(`确认将「${member.name}」移出本班？移出后其历史记录保留。`)) return;
+  memberBusy.value = member.userId;
+  error.value = '';
+  try {
+    await partyApi.updateMember(member.userId, { ended: true, expectedVersion: member.version });
+    await loadGraph();
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '移出成员失败，请重试。';
+  } finally {
+    memberBusy.value = '';
+  }
+}
 </script>
 
 <template>
@@ -264,13 +291,17 @@ function openMember(targetUserId: string) {
                 <div v-for="status in ['共青团员','入党积极分子','发展对象','预备党员']" :key="status" class="status-column" :style="{ '--c': STATUS_COLOR[status as keyof typeof STATUS_COLOR] }">
                   <h4>{{ status }}</h4>
                   <ul>
-                    <li v-for="member in klass.members.filter(item => item.politicalStatus === status)" :key="member.memberId">
+                    <li v-for="member in klass.members.filter(item => item.politicalStatus === status)" :key="member.memberId" class="member-row">
                       <button class="member-chip" :class="{ 'is-self': member.isSelf }" @click="openMember(member.userId)">
                         <i :style="{ background: STATUS_COLOR[member.politicalStatus] }"/>
                         <span>{{ member.name }}</span>
                         <small v-if="member.memberType === 'secretary'">{{ MEMBER_TYPE_LABEL.secretary }}</small>
                         <small v-else-if="member.verdict" :data-verdict="member.verdict">{{ member.verdict }}</small>
                       </button>
+                      <span v-if="canManageClassMembers(klass.id)" class="member-ops">
+                        <button class="member-op" :title="`编辑 ${member.name} 的资料`" @click="router.push({ name: 'party-member', params: { userId: member.userId }, query: { edit: '1' } })">编辑</button>
+                        <button v-if="canRemoveMember(klass.id, member)" class="member-op is-danger" :disabled="memberBusy === member.userId" :title="`将 ${member.name} 移出本班`" @click="removeMember(klass.id, member)">移出</button>
+                      </span>
                     </li>
                   </ul>
                 </div>
@@ -388,6 +419,12 @@ function openMember(targetUserId: string) {
 .status-column h4{font-size:11px;color:var(--c);font-weight:600;display:flex;gap:6px;align-items:center}
 .status-column h4::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--c)}
 .status-column ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.member-row{display:grid;gap:4px}
+.member-ops{display:flex;gap:6px;justify-content:flex-end}
+.member-op{border:1px solid var(--pa-line);background:#fff;border-radius:6px;padding:2px 8px;font-size:11px;color:var(--pa-muted);cursor:pointer}
+.member-op:hover{border-color:var(--pa-red);color:var(--pa-red)}
+.member-op.is-danger:hover{border-color:#9e3a30;color:#9e3a30}
+.member-op:disabled{opacity:.5;cursor:default}
 .member-chip{display:flex;gap:8px;align-items:center;width:100%;text-align:left;border:1px solid var(--pa-line);background:#fff;border-radius:7px;padding:7px 10px;font-size:12px;transition:border-color .15s,background .15s}
 .member-chip:hover{border-color:var(--c);background:var(--pa-soft)}
 .member-chip.is-self{border-color:var(--pa-red);font-weight:600}

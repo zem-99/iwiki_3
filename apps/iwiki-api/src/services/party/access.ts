@@ -175,6 +175,14 @@ export class PartyAccess {
   requireManageRecord(user: string, record: any) {
     if (!this.canManageRecord(user, record)) fail(403, "无权操作该记录");
   }
+  /** 附件列表可见范围：管理范围之外，本班团支书在审批记录时也需要查看证明材料。 */
+  canViewRecordFiles(user: string, record: any) {
+    if (this.canManageRecord(user, record)) return true;
+    return this.secretaryClassIds(user).includes(record.classId);
+  }
+  requireViewRecordFiles(user: string, record: any) {
+    if (!this.canViewRecordFiles(user, record)) fail(403, "无权查看该记录附件");
+  }
   activity(id: string) {
     const a = this.db
       .prepare("SELECT * FROM party_activities WHERE id=?")

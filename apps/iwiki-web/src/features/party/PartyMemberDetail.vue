@@ -9,7 +9,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { PartyApiError, formatDate, formatDateTime, nameColor, partyApi, saveBlob } from './api';
 import { usePartySession } from './store';
 import { MILESTONE_TYPES, MEMBER_TYPE_LABEL, POLITICAL_STATUSES, RECORD_STATUS_LABEL, RECORD_TYPE_LABEL, STATUS_COLOR } from './types';
-import type { MemberProfile, MemberStats, PartyRecord, RecordTimeline } from './types';
+import type { MemberProfile, MemberStats, PartyRecord, PartyRecordFile, RecordTimeline } from './types';
 import PartyIcon from './PartyIcon.vue';
 import PartyRecordDialog from './components/PartyRecordDialog.vue';
 
@@ -66,6 +66,10 @@ async function load() {
   } finally {
     loading.value = false;
   }
+  // 从党团组织页点“编辑”进入时直接打开资料弹窗（老师/团支书维护成员资料入口）。
+  if (route.query.edit === '1' && profile.value && canEditMember.value && !memberForm.open) {
+    openMemberForm();
+  }
 }
 watch([userId, () => session.state.loaded], () => {
   if (session.state.loaded) void load();
@@ -78,6 +82,34 @@ function goBack() {
   }
   void router.push({ name: 'party-organization' });
 }
+
+// ---- 附件查看（2026-11 正式站反馈：上传的附件没有地方查看） ----
+const filesByRecord = reactive<Record<string, PartyRecordFile[] | undefined>>({});
+const filesOpen = reactive<Record<string, boolean>>({});
+const filesBusy = ref('');
+async function toggleRecordFiles(recordId: string) {
+  filesOpen[recordId] = !filesOpen[recordId];
+  if (!filesOpen[recordId] || filesByRecord[recordId]) return;
+  filesBusy.value = recordId;
+  try {
+    filesByRecord[recordId] = await partyApi.recordFiles(recordId);
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '附件载入失败，请重试。';
+  } finally {
+    filesBusy.value = '';
+  }
+}
+async function downloadRecordFile(file: PartyRecordFile) {
+  try {
+    const { blob, name } = await partyApi.downloadFile(file.id);
+    saveBlob(blob, name || file.name);
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '附件下载失败，请重试。';
+  }
+}
+const formatSize = (bytes: number) => bytes >= 1024 * 1024
+  ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`;
 
 // ---- 记录编辑器 ----
 const editor = reactive({ open: false, record: null as PartyRecord | null });
@@ -321,9 +353,25 @@ const milestoneDone = (type: string) => stats.value?.milestones[type] ?? null;
             </dl>
             <p v-if="item.content" class="timeline-content">{{ item.content }}</p>
             <div class="timeline-meta">
-              <small>提交人 {{ item.submitterName }} · 更新于 {{ formatDateTime(item.updatedAt) }} · 附件 {{ item.fileCount }} 个</small>
+              <small>提交人 {{ item.submitterName }} · 更新于 {{ formatDateTime(item.updatedAt) }} ·
+                <button v-if="item.fileCount > 0" class="file-toggle" :disabled="filesBusy === item.id" @click="toggleRecordFiles(item.id)">
+                  附件 {{ item.fileCount }} 个{{ filesOpen[item.id] ? '（收起）' : '（查看）' }}
+                </button>
+                <template v-else>附件 0 个</template>
+              </small>
               <small v-if="item.status === 'rejected' && item.reviewNote" class="timeline-note">驳回意见：{{ item.reviewNote }}</small>
             </div>
+            <ul v-if="filesOpen[item.id]" class="record-files" aria-label="记录附件">
+              <li v-if="filesBusy === item.id" class="record-files-empty">正在载入附件…</li>
+              <li v-else-if="!filesByRecord[item.id]?.length" class="record-files-empty">暂无附件</li>
+              <li v-for="file in filesByRecord[item.id]" :key="file.id">
+                <button class="record-file" :title="`下载 ${file.name}`" @click="downloadRecordFile(file)">
+                  <PartyIcon name="download" :size="13"/>
+                  <span>{{ file.name }}</span>
+                  <small>{{ formatSize(file.sizeBytes) }}</small>
+                </button>
+              </li>
+            </ul>
             <div v-if="item.canDecide || item.canManage" class="timeline-actions">
               <button v-if="session.isReviewer.value && item.canDecide" class="pa-button is-small is-primary" @click="openDecide(item, 'approved')">通过</button>
               <button v-if="session.isReviewer.value && item.canDecide" class="pa-button is-small is-danger" @click="openDecide(item, 'rejected')">驳回</button>
@@ -440,6 +488,14 @@ const milestoneDone = (type: string) => stats.value?.milestones[type] ?? null;
 .timeline-meta{display:grid;gap:4px}
 .timeline-meta small{font-size:11px;color:var(--pa-muted)}
 .timeline-note{color:#9e3a30}
+.file-toggle{border:0;background:none;padding:0;font:inherit;font-size:11px;color:var(--pa-red);cursor:pointer}
+.file-toggle:hover{text-decoration:underline}
+.record-files{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
+.record-files-empty{font-size:11px;color:var(--pa-muted)}
+.record-file{display:flex;gap:6px;align-items:center;width:100%;border:1px solid var(--pa-line);background:#fff;border-radius:6px;padding:5px 8px;font-size:11px;text-align:left;cursor:pointer}
+.record-file:hover{border-color:var(--pa-red)}
+.record-file span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.record-file small{color:var(--pa-muted);flex-shrink:0}
 .timeline-actions{display:flex;gap:8px;flex-wrap:wrap;border-top:1px dashed var(--pa-line);padding-top:10px}
 .decide-target{font-size:13px;font-weight:600}
 @media(max-width:800px){.milestone-strip{grid-template-columns:repeat(2,1fr)}.bar{grid-template-columns:74px 1fr;grid-template-rows:auto auto}.bar-value{grid-column:2;text-align:left}}
