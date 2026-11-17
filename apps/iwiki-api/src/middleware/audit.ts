@@ -133,20 +133,47 @@ const DETAIL_VALUE_FIELDS = new Set([
   'teamId',
 ]);
 
-function summarizeBody(body: unknown) {
+const MAX_BODY_SUMMARY_KEYS = 64;
+
+function isBinaryBody(body: unknown): body is ArrayBufferView | ArrayBuffer | SharedArrayBuffer {
+  if (Buffer.isBuffer(body) || ArrayBuffer.isView(body)) return true;
+  if (body instanceof ArrayBuffer) return true;
+  return typeof SharedArrayBuffer !== 'undefined' && body instanceof SharedArrayBuffer;
+}
+
+export function summarizeBody(body: unknown) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return '';
+  // express.raw() routes populate req.body with a Buffer (Uint8Array); never enumerate byte indices.
+  if (isBinaryBody(body)) return `binary<${body.byteLength}B>`;
+
+  const proto = Object.getPrototypeOf(body);
+  if (proto !== Object.prototype && proto !== null) return '';
+
+  const record = body as Record<string, unknown>;
   const parts: string[] = [];
-  for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+  let keyCount = 0;
+
+  let totalLen = 0;
+
+  // Iterate lazily instead of Object.entries() so huge plain objects stop at MAX_BODY_SUMMARY_KEYS.
+  for (const key in record) {
+    if (!Object.prototype.hasOwnProperty.call(record, key)) continue;
+    if (++keyCount > MAX_BODY_SUMMARY_KEYS || totalLen >= 500) {
+      parts.push('…<截断>');
+      break;
+    }
+    const value = record[key];
+    let entry: string;
     if (SECRET_KEY_PATTERN.test(key)) {
-      parts.push(`${key}=<已隐藏>`);
-      continue;
+      entry = `${key}=<已隐藏>`;
+    } else if (DETAIL_VALUE_FIELDS.has(key)) {
+      const text = typeof value === 'string' ? value : (JSON.stringify(value) ?? '');
+      entry = `${key}=${text.slice(0, 80)}`;
+    } else {
+      entry = `${key}<${Array.isArray(value) ? 'array' : typeof value}>`;
     }
-    if (DETAIL_VALUE_FIELDS.has(key)) {
-      const text = typeof value === 'string' ? value : JSON.stringify(value);
-      parts.push(`${key}=${text.slice(0, 80)}`);
-      continue;
-    }
-    parts.push(`${key}<${Array.isArray(value) ? 'array' : typeof value}>`);
+    parts.push(entry);
+    totalLen += entry.length + 2;
   }
   return parts.join(', ').slice(0, 500);
 }
