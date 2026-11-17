@@ -89,7 +89,7 @@ export async function handleCodeCopyClick(target: EventTarget | null): Promise<b
   const btn = el?.closest?.('.sl-md-copy[data-copy-code]') as HTMLButtonElement | null;
   if (!btn) return false;
 
-  const block = btn.closest('.sl-md-codeblock');
+  const block = btn.closest('.sl-md-codeblock, .sl-md-diagram');
   const code = block?.querySelector('pre code');
   // 去掉 markdown-it 渲染时保留的结尾换行，避免粘贴出多余空行
   const text = (code?.textContent ?? '').replace(/\n$/, '');
