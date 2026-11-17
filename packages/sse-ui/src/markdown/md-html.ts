@@ -167,6 +167,33 @@ export function looksLikeMarkdownBlock(text: string): boolean {
   );
 }
 
+function renderMermaidBlockHtml(body: string): string {
+  const normalized = body.replace(/\n$/, '');
+  const isEmpty = !normalized.trim();
+  const encoded = encodeURIComponent(normalized);
+  const codeText = escapeHtml(normalized);
+  return (
+    `<figure class="sl-md-diagram sl-md-mermaid-block${isEmpty ? ' is-editing' : ''}" data-mermaid="${encoded}" contenteditable="false">` +
+    `<figcaption class="sl-md-diagram__cap" contenteditable="false">` +
+    `<span class="sl-md-diagram__label">流程图 · mermaid</span>` +
+    `<span class="sl-md-diagram__actions">` +
+    `<button type="button" class="sl-md-diagram__btn" data-mermaid-toggle="1">${isEmpty ? '预览图表' : '编辑源码'}</button>` +
+    `${codeCopyButtonHtml()}` +
+    `</span>` +
+    `</figcaption>` +
+    `<div class="sl-mermaid" data-mermaid-svg="1"></div>` +
+    `<pre class="sl-md-mermaid-src" data-lang="mermaid" contenteditable="${isEmpty ? 'true' : 'false'}"><code class="language-mermaid">${codeText || '\n'}</code></pre>` +
+    `</figure>`
+  );
+}
+
+function renderFenceHtml(lang: string, body: string): string {
+  if (lang.trim().toLowerCase() === 'mermaid') {
+    return renderMermaidBlockHtml(body);
+  }
+  return renderCodeBlockHtml(lang, body);
+}
+
 function renderCodeBlockHtml(lang: string, body: string): string {
   const safeLang = escapeAttr(lang || '');
   const label = escapeHtml(lang || 'code');
@@ -242,7 +269,7 @@ export function markdownToEditableHtml(src: string): string {
 
     if (inCode) {
       if (line.startsWith('```')) {
-        out.push(renderCodeBlockHtml(codeLang, codeBuf.join('\n')));
+        out.push(renderFenceHtml(codeLang, codeBuf.join('\n')));
         codeBuf = [];
         codeLang = '';
         inCode = false;
@@ -374,7 +401,7 @@ export function markdownToEditableHtml(src: string): string {
   flushQuote();
   flushPara();
   if (inCode) {
-    out.push(renderCodeBlockHtml(codeLang, codeBuf.join('\n')));
+    out.push(renderFenceHtml(codeLang, codeBuf.join('\n')));
   }
   return out.join('') || '<p><br></p>';
 }
@@ -553,6 +580,24 @@ function blockToMd(el: HTMLElement): string {
     const cap = (el.getAttribute('data-caption') || '').trim();
     const captionLine = cap ? `表：${cap}\n\n` : '';
     return `${lines.join('\n')}\n\n${captionLine}`;
+  }
+  if (
+    el.classList.contains('sl-md-mermaid-block') ||
+    (el.classList.contains('sl-md-diagram') && el.hasAttribute('data-mermaid'))
+  ) {
+    const pre = el.querySelector('pre');
+    let body = '';
+    if (pre) {
+      body = (pre.querySelector('code')?.textContent ?? pre.textContent ?? '').replace(/\n$/, '');
+    } else {
+      const raw = el.getAttribute('data-mermaid') ?? '';
+      try {
+        body = decodeURIComponent(raw);
+      } catch {
+        body = raw;
+      }
+    }
+    return `\`\`\`mermaid\n${body}\n\`\`\`\n\n`;
   }
   if (tag === 'div' || tag === 'section' || tag === 'article' || tag === 'figure') {
     if (el.classList.contains('sl-md-codeblock')) {

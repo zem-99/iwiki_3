@@ -50,7 +50,7 @@ const SKIP_TAG_NAMES = new Set([
 ]);
 
 /** 代码块整体跳过：工具条里的语言名/复制按钮文字也不是正文 */
-const SKIP_CLASS_NAMES = ['sl-md-codeblock', GLOSSARY_SPAN_CLASS];
+const SKIP_CLASS_NAMES = ['sl-md-codeblock', 'sl-md-diagram', GLOSSARY_SPAN_CLASS];
 
 /** 裸 URL 自身不高亮（Markdown 链接已在 <a> 内被整体跳过）；中文标点视为 URL 结束 */
 const URL_PATTERN = /https?:\/\/[^\s<>"'）)】。，；、！？“”‘’]+/gi;

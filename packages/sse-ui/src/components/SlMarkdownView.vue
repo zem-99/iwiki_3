@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onBeforeUnmount, onMounted } from 'vue';
-import { sanitizeMermaidSource } from '../utils/mermaid-sanitize';
+import { renderMermaidContainers } from '../utils/mermaid-render';
 import { renderMarkdownToHtml } from '../markdown/render-markdown';
 import { handleCodeCopyClick } from '../utils/code-copy';
 import { fitContentImages } from '../utils/content-image-fit';
@@ -27,83 +27,11 @@ function isInternalHref(href: string) {
 
 const html = computed(() => renderMarkdownToHtml(props.content || ''));
 
-let mermaidReady = false;
 let mermaidTimer: ReturnType<typeof setTimeout> | null = null;
-const renderedCache = new Map<string, { ok: boolean; svg: string; errSvg: string }>();
-
-async function ensureMermaid() {
-  const mermaid = (await import('mermaid')).default;
-  if (!mermaidReady) {
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: 'neutral',
-      securityLevel: 'loose',
-      suppressErrorRendering: false,
-      flowchart: { curve: 'basis', htmlLabels: true },
-      themeVariables: {
-        fontFamily: 'inherit',
-        primaryColor: '#eff6ff',
-        primaryTextColor: '#0f172a',
-        primaryBorderColor: '#93c5fd',
-        lineColor: '#64748b',
-      },
-    });
-    mermaidReady = true;
-  }
-  return mermaid;
-}
 
 async function renderMermaid() {
   if (!root.value) return;
-  const nodes = root.value.querySelectorAll('.sl-mermaid[data-mermaid]');
-  if (!nodes.length) return;
-
-  try {
-    const mermaid = await ensureMermaid();
-
-    let i = 0;
-    const cleanup = (id: string) => {
-      document.getElementById(id)?.remove();
-      document.getElementById(`d${id}`)?.remove();
-    };
-
-    const renderOne = async (text: string) => {
-      const cached = renderedCache.get(text);
-      if (cached) return cached;
-      const id = `sl-mermaid-${Date.now()}-${i++}`;
-      let result: { ok: boolean; svg: string; errSvg: string };
-      try {
-        const { svg } = await mermaid.render(id, text);
-        cleanup(id);
-        result = { ok: true, svg, errSvg: '' };
-      } catch {
-        const errHost = document.getElementById(id) || document.getElementById(`d${id}`);
-        const errSvg = errHost?.innerHTML || '';
-        cleanup(id);
-        result = { ok: false, svg: '', errSvg };
-      }
-      renderedCache.set(text, result);
-      return result;
-    };
-
-    for (const el of [...nodes]) {
-      if (!el.isConnected) continue;
-      const raw = decodeURIComponent(el.getAttribute('data-mermaid') ?? '');
-      const src = sanitizeMermaidSource(raw);
-
-      let result = await renderOne(src);
-      if (!result.ok && src !== raw) {
-        const rawResult = await renderOne(raw);
-        if (rawResult.ok) result = rawResult;
-        else if (!result.errSvg && rawResult.errSvg) result = rawResult;
-      }
-
-      if (result.ok) el.innerHTML = result.svg;
-      else if (result.errSvg) el.innerHTML = result.errSvg;
-    }
-  } catch {
-    /* mermaid 未安装时保留占位 */
-  }
+  await renderMermaidContainers(root.value, '.sl-mermaid[data-mermaid]');
 }
 
 function openImageViewer(img: HTMLImageElement) {
