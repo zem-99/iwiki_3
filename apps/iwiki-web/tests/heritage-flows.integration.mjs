@@ -1927,3 +1927,66 @@ test('足迹编辑将复盘标题和复盘正文分别提交，重新编辑时�
     assert.equal(saves[0].title,'工作标题');
   } finally {await page.stop();}
 });
+
+
+test('个人足迹记录附件支持分次累加选择、单项移除与空文件忽略', async () => {
+  fresh(); bootstrapHandler(MEMBER_BOOT);
+  on(url => url.includes('/heritage/members/u-self/timeline'), () => json([]));
+  on(url => url.includes('/heritage/organizations/org-bluehub'), () => json({
+    organization: ORGS[4],
+    departments: DEPTS.filter(d => d.organizationId === 'org-bluehub'),
+    members: [{ ...MEMBER_BOOT.memberships[0], name: '张三', canViewTimeline: true }],
+  }));
+  on(url => url.includes('/heritage/activities'), () => json([
+    { id: 'act-1', organizationId: 'org-bluehub', departmentId: 'dept-blue-tech', title: '秋季招新', date: '2026-10-01' },
+  ]));
+  const uploaded = [];
+  on((url, options) => url.endsWith('/heritage/records') && options.method === 'POST', (_url, options) => json({
+    id: 'rec-multi', ...JSON.parse(options.body), userId: 'u-self', createdAt: '2026-10-01', updatedAt: '2026-10-01',
+    version: 1, authorName: '张三', activityTitle: '秋季招新', canManage: true, files: [],
+  }, 201));
+  on((url, options) => url.endsWith('/heritage/records/rec-multi/files') && options.method === 'POST', (_url, options) => {
+    uploaded.push(decodeURIComponent(options.headers['X-Filename'] || ''));
+    return json({ id: `f-${uploaded.length}`, recordId: 'rec-multi', name: uploaded.at(-1), sizeBytes: 4, createdAt: '2026-10-01' }, 201);
+  });
+
+  const page = await mount('/bluehub/people/u-self?org=org-bluehub');
+  try {
+    await waitFor(() => page.button('＋ 记录一段工作'), '足迹编辑器入口');
+    page.button('＋ 记录一段工作').click();
+    await nextTick();
+    const dialog = page.host.querySelector('dialog[open]');
+    const input = dialog.querySelector('input[type="file"]');
+    const pick = files => {
+      Object.defineProperty(input, 'files', { configurable: true, value: files });
+      input.dispatchEvent(new dom.Event('change', { bubbles: true }));
+    };
+
+    const f1 = new dom.window.File(['alpha'], '方案一.pdf', { type: 'application/pdf', lastModified: 100 });
+    const fEmpty = new dom.window.File([], '空文件.txt', { type: 'text/plain', lastModified: 101 });
+    const f2 = new dom.window.File(['beta'], '现场图.png', { type: 'image/png', lastModified: 102 });
+    const f3 = new dom.window.File(['gamma'], '总结.docx', { type: 'application/octet-stream', lastModified: 103 });
+
+    pick([f1, fEmpty]);
+    await nextTick();
+    assert.equal(dialog.querySelectorAll('.pending-file-item').length, 1);
+    assert.match(dialog.querySelector('.file-notice').textContent, /已忽略 1 个空文件/);
+
+    pick([f2, f3]);
+    await nextTick();
+    assert.deepEqual([...dialog.querySelectorAll('.pending-file-name')].map(n => n.textContent), ['方案一.pdf', '现场图.png', '总结.docx']);
+
+    dialog.querySelector('[aria-label="移除待上传附件 现场图.png"]').click();
+    await nextTick();
+    assert.deepEqual([...dialog.querySelectorAll('.pending-file-name')].map(n => n.textContent), ['方案一.pdf', '总结.docx']);
+
+    setSelect(dialog.querySelectorAll('select')[1], 'act-1');
+    setInput(dialog.querySelector('input[placeholder*="复盘"]'), '招新复盘');
+    setInput(dialog.querySelector('textarea'), '完成多附件汇总');
+    page.button('保存记录').click();
+
+    await waitFor(() => uploaded.length === 2 && !page.host.querySelector('dialog[open]'), '多附件依次上传完成');
+    assert.deepEqual(uploaded, ['方案一.pdf', '总结.docx']);
+    assert.match(page.text(), /2 个附件已上传/);
+  } finally { await page.stop(); }
+});
