@@ -42,6 +42,25 @@ test('移除任职需明确确认，发送选定任职与原部门，保留历�
 
 test('部门负责人可管理后代，不能管理旁支，活动总览包含当前分支后代并链接详情',async()=>{const p=await mount('/atlas/org?department=a1','department_leader','a');try{p.button('进入编辑模式').click();await nextTick();assert.ok(p.host.querySelector('[aria-label="重命名 研发组"]'));p.button('活动总览').click();await wait(()=>p.text().includes('研发活动'));assert.ok(!p.text().includes('运营活动'));const link=[...p.host.querySelectorAll('a')].find(a=>a.textContent.includes('研发活动'));assert.equal(link.getAttribute('href'),'/activities/act-child');await p.router.push('/atlas/org?department=b');await settle();assert.equal(p.host.querySelector('[aria-label="重命名 运营部"]'),null);}finally{await p.stop();}});
 
+test('活动总览默认当前学年，往年年份自动累加并携带 academicYear 参数',async()=>{
+  const current=new Date().getMonth()<8?new Date().getFullYear()-1:new Date().getFullYear();
+  const previous=current-1;
+  const history=[{id:'archive:prev',sourceType:'archive',activityId:null,archiveDocId:'prev-doc',title:'往年活动',organizationId:'org',departmentId:null,date:null,dateLabel:`${previous}.9~${current}.9`,academicYear:previous,calendarYear:previous,timePrecision:'academic_year'}];
+  const p=await mount('/atlas/org','member','a',[],history);
+  try{
+    p.button('活动总览').click();
+    await wait(()=>p.host.querySelector('[aria-label="筛选活动学年"]'));
+    const select=p.host.querySelector('[aria-label="筛选活动学年"]');
+    assert.equal(select.value,String(current));
+    assert.ok([...select.options].some(option=>option.textContent===`${current}.9~${current+1}.9`));
+    assert.ok([...select.options].some(option=>option.textContent===`${previous}.9~${current}.9`),'有往年数据时自动累加学年');
+    assert.ok(calls.some(call=>call.url.includes('/activity-overview')&&call.url.includes(`academicYear=${current}`)));
+    select.value=String(previous);select.dispatchEvent(new dom.Event('change',{bubbles:true}));
+    await wait(()=>p.router.currentRoute.value.query.activityYear===String(previous));
+    assert.ok(calls.some(call=>call.url.includes('/activity-overview')&&call.url.includes(`academicYear=${previous}`)));
+  }finally{await p.stop();}
+});
+
 test('普通成员可以切换活动总览，历年名册通过学年参数读取',async()=>{const p=await mount('/atlas/org','member','a');try{assert.ok(p.button('活动总览'));assert.equal(p.button('进入编辑模式'),undefined);const year=p.host.querySelector('[aria-label="筛选学年"]');assert.ok(year);year.value='2025';year.dispatchEvent(new dom.Event('change',{bubbles:true}));await wait(()=>calls.some(c=>c.url.includes('academicYear=2025')));}finally{await p.stop();}});
 
 test('图谱采用可换行直属部门卡片，不包含固定高度横向画布',()=>{const source=readFileSync('apps/iwiki-web/src/features/bluehub/BlueHubAtlas.vue','utf8')+readFileSync('apps/iwiki-web/src/features/bluehub/AtlasTreeBranch.vue','utf8');assert.ok(!source.includes('width:max-content'));assert.ok(!source.includes('max-height:78vh'));assert.ok(!source.includes('可横向滚动'));});

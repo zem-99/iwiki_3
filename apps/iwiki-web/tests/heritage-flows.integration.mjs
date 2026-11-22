@@ -130,7 +130,8 @@ const bundle = await build({
       // node 平台打包：样式只参与构建产物，不影响行为测试
       builder.onLoad({ filter: /\.css$/ }, () => ({ contents: '', loader: 'js' }));
       builder.onLoad({ filter: /\.vue$/ }, args => {
-        if (args.path.endsWith('/AiChatPanel.vue')) return { contents: 'export default { render: () => null }', loader: 'js' };
+        // Windows 下 esbuild 可能给出反斜杠路径，统一后再判断，避免把依赖 Pinia 的真实面板打进测试。
+        if (args.path.replace(/\\/g, '/').endsWith('/AiChatPanel.vue')) return { contents: 'export default { render: () => null }', loader: 'js' };
         const { descriptor } = parse(readFileSync(args.path, 'utf8'), { filename: args.path });
         return { contents: compileScript(descriptor, { id: args.path, inlineTemplate: true }).content, loader: 'ts', resolveDir: dirname(args.path) };
       });
@@ -1671,6 +1672,30 @@ test('直接活动链接载入后使用该活动组织的身份上下文',async(
   await waitFor(()=>page.text().includes('直属活动'),'活动载入');
   assert.equal(session.state.currentOrganizationId,'org-su');
   assert.match(page.host.querySelector('.bh-identity').textContent,/组织负责人/);
+ }finally{await page.stop();}
+});
+
+test('活动详情按成员分栏，工作内容排在文档之前',async()=>{
+ fresh();bootstrapHandler(MEMBER_BOOT);
+ const contribution=(id,userId,membershipId,authorName,content,files=[])=>({id,userId,membershipId,activityId:'grouped-activity',organizationId:'org-bluehub',departmentId:'dept-blue-tech',title:`${authorName}的工作`,content,reflection:'',visibility:'public',createdAt:'2026-10-01T10:00:00Z',updatedAt:'2026-10-01T10:00:00Z',deletedAt:null,version:1,authorName,activityTitle:'迎新活动',canManage:false,files,tags:[]});
+ on(url=>url.includes('/heritage/activities/grouped-activity'),()=>json({
+  id:'grouped-activity',organizationId:'org-bluehub',departmentId:'dept-blue-tech',title:'迎新活动',content:'活动说明',date:'2026-10-01',version:1,createdBy:'u-self',canManage:true,
+  contributions:[
+   contribution('r-zhang-1','u-self','mem-1','张三','张三负责摊位搭建',[{id:'file-1',recordId:'r-zhang-1',name:'摊位图.png',sizeBytes:2048,createdAt:'2026-10-01'}]),
+   contribution('r-li','u-peer','mem-9','李四','李四负责值班排班'),
+   contribution('r-zhang-2','u-self','mem-1','张三','张三补充现场照片'),
+  ],
+ }));
+ const page=await mount('/bluehub/activities/grouped-activity');
+ try{
+  await waitFor(()=>page.host.querySelectorAll('.contributor-column').length===2,'成员分栏');
+  const zhang=page.host.querySelector('[data-contributor="u-self"]');const li=page.host.querySelector('[data-contributor="u-peer"]');
+  assert.ok(zhang&&li);
+  assert.match(zhang.textContent,/张三负责摊位搭建/);assert.match(zhang.textContent,/张三补充现场照片/);assert.match(zhang.textContent,/文档（1）/);
+  const works=zhang.querySelector('.contributor-works');const docs=zhang.querySelector('.contributor-documents');
+  assert.ok(works.compareDocumentPosition(docs)&dom.Node.DOCUMENT_POSITION_FOLLOWING,'工作内容应在文档之前');
+  assert.match(li.textContent,/李四负责值班排班/);assert.match(li.textContent,/暂未上传附件文档/);
+  assert.ok(!page.host.querySelector('.document-card'),'活动页不再使用书房文档卡片');
  }finally{await page.stop();}
 });
 
