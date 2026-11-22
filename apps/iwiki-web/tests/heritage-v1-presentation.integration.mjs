@@ -159,6 +159,7 @@ const placeholder = { render: () => null };
 const routes = [
   { path: '/bluehub/library', name: 'bluehub-library', component: component.Library },
   { path: '/bluehub/organizations', name: 'bluehub-organizations', component: component.Organizations },
+  { path: '/bluehub/profile', name: 'bluehub-profile', component: placeholder },
   { path: '/bluehub/people/:userId', name: 'bluehub-person', component: component.Person },
   { path: '/bluehub/archives/:personId', name: 'bluehub-archive-person', component: component.ArchivePerson },
   { path: '/bluehub/evaluations', name: 'bluehub-evaluations', component: component.Evaluations },
@@ -253,16 +254,29 @@ test('同组织多任职简历可明确切换，保留任职部门与加入日�
   try {
     await waitFor(()=>page.host.querySelector('.person-name'),'简历加载');
     const select=page.host.querySelector('select[aria-label="选择任职经历"]');assert.ok(select);
-    assert.equal(select.options.length,3);setSelect(select,'mem-2');await settle();
+    assert.equal(select.options.length,2);assert.ok(![...select.options].some(option=>option.value===''),'不再提供全部任职');
+    assert.equal(select.value,'mem-1');setSelect(select,'mem-2');await settle();
     assert.match(page.host.querySelector('.person-meta').textContent,/运营部/);
     assert.match(page.host.querySelector('.person-meta').textContent,/2025/);
     assert.ok(!page.host.querySelector('.person-meta').textContent.includes('组织级'));
   } finally {await page.stop();}
 });
 
+test('从个人主页进入我的足迹时默认选中链接里的任职',async()=>{
+  boot({...MEMBER_BOOT,memberships:[mem('mem-1','member','dept-blue-tech'),{...mem('mem-2','department_leader','dept-blue-op'),startedAt:'2025-09-02'}]});
+  personHandlers([], [member(),member('mem-2','dept-blue-op')]);
+  const page=await mount('/bluehub/people/u-self?org=org-bluehub&membership=mem-2');
+  try {
+    await waitFor(()=>page.host.querySelector('select[aria-label="选择任职经历"]'),'任职选择加载');
+    const select=page.host.querySelector('select[aria-label="选择任职经历"]');
+    assert.deepEqual([...select.options].map(option=>option.value),['mem-1','mem-2']);
+    assert.equal(select.value,'mem-2');
+  } finally {await page.stop();}
+});
+
 test('负责人可代改非私密记录但不能更改可见范围、上传或删除，可查审计快照',async()=>{
   boot(LEADER_BOOT);
-  personHandlers([record('他人记录','2026-10-01',{userId:'person-opaque',canManage:true,canDelete:false})],[member('mem-peer','dept-blue-tech','person-opaque')]);
+  personHandlers([record('他人记录','2026-10-01',{userId:'person-opaque',membershipId:'mem-peer',canManage:true,canDelete:false})],[member('mem-peer','dept-blue-tech','person-opaque')]);
   on(url=>url.includes('/records/他人记录/history') || url.includes('/records/%E4%BB%96%E4%BA%BA%E8%AE%B0%E5%BD%95/history'),()=>json([{id:'edit-1',recordId:'他人记录',editorName:'原负责人',editedAt:'2026-10-01',version:1,title:'修改前标题',content:'修改前内容',reflection:'',tags:[],visibility:'public'}]));
   const page=await mount('/bluehub/people/person-opaque?org=org-bluehub');
   try {
@@ -387,7 +401,7 @@ test('简单评级保存后保留选中的多任职上下文，即使该任职�
 
 test('代改保存发送原可见范围和乐观版本且不补传附件',async()=>{
   boot(LEADER_BOOT);let saved;
-  personHandlers([record('delegated','2026-10-01',{userId:'person-opaque',canManage:true,canDelete:false,visibility:'organization',version:4})],[member('mem-peer','dept-blue-tech','person-opaque')]);
+  personHandlers([record('delegated','2026-10-01',{userId:'person-opaque',membershipId:'mem-peer',canManage:true,canDelete:false,visibility:'organization',version:4})],[member('mem-peer','dept-blue-tech','person-opaque')]);
   on((url,o)=>url.endsWith('/records/delegated') && o.method==='PUT',(_url,o)=>{saved=JSON.parse(o.body);return json({});});
   const page=await mount('/bluehub/people/person-opaque?org=org-bluehub');
   try {
@@ -438,7 +452,7 @@ test('身份改变后评测页清除旧教师评价并重新按当前身份读�
 
 test('负责人任职范围变化后重新判权并清除先前时间轴',async()=>{
   boot(LEADER_BOOT);let allowed=true;
-  on(url=>url.includes('/timeline'),()=>allowed ? json([record('原先可查看','2026-10-01',{userId:'person-opaque',canManage:true})]) : json({error:'当前无权查看该成员时间轴'},403));
+  on(url=>url.includes('/timeline'),()=>allowed ? json([record('原先可查看','2026-10-01',{userId:'person-opaque',membershipId:'mem-peer',canManage:true})]) : json({error:'当前无权查看该成员时间轴'},403));
   personHandlers([], [member('mem-peer','dept-blue-tech','person-opaque')]);
   const page=await mount('/bluehub/people/person-opaque?org=org-bluehub');
   try {
@@ -490,7 +504,7 @@ test('切换人物后旧时间轴分页停止，不覆盖新人物或继续请�
     const offset=Number(new URL(url,'http://test').searchParams.get('offset') || 0);
     return offset === 100 ? new Promise(resolve=>{releaseOld=()=>resolve(json(oldBatch));}) : json(oldBatch);
   });
-  on(url=>url.includes('/members/person-new/timeline'),()=>json([record('新人物记录','2026-10-01',{userId:'person-new'})]));
+  on(url=>url.includes('/members/person-new/timeline'),()=>json([record('新人物记录','2026-10-01',{userId:'person-new',membershipId:'mem-new'})]));
   personHandlers([], [member('mem-1','dept-blue-tech','person-old'),member('mem-new','dept-blue-tech','person-new')]);
   const page=await mount('/bluehub/people/person-old?org=org-bluehub');
   try {

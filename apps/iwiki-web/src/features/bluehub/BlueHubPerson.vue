@@ -168,7 +168,6 @@ async function load() {
     if (!isCurrent()) return;
     timeline.value = records;
     ownProfile.value = mine;
-    if (membershipId || !detail?.members.some(item => item.id === selectedMembershipId.value && item.userId === person)) selectedMembershipId.value = membershipId;
     yearDraft.value = academicYear.value === undefined ? '' : String(academicYear.value);
     recordHistories.value = {};
     historyOpen.value = [];
@@ -184,6 +183,15 @@ async function load() {
         deepLinkError.value = '目标任职与当前成员或组织不匹配，未自动选择其他任职。';
       } else targetMembership.value = member;
       if (deepLinkError.value) { appliedEvaluationLink = ''; evaluation.membershipId = ''; evaluation.open = false; }
+    }
+    // 任职筛选不再提供“全部任职”：默认锁定从个人主页/图谱进入的那份任职，
+    // 其次落到当前组织内未结束的任职，避免多段经历混在同一条时间轴里。
+    const availableMemberships = evaluatedMemberships.value;
+    const requestedMembership = membershipId && availableMemberships.some(item => item.id === membershipId) ? membershipId : '';
+    if (requestedMembership) selectedMembershipId.value = requestedMembership;
+    else if (!availableMemberships.some(item => item.id === selectedMembershipId.value)) {
+      const activeFallback = isSelf.value ? membershipsInOrg.value.find(item => !item.endedAt)?.id : undefined;
+      selectedMembershipId.value = activeFallback || availableMemberships[0]?.id || '';
     }
     if (wantsEvaluation && session.state.isTeacher && linkKey !== appliedEvaluationLink) {
       if (!membershipId) deepLinkError.value = '评价链接缺少目标任职，未自动选择其他任职。';
@@ -606,7 +614,6 @@ watch([orgId, userId, academicYear, () => route.query.membership, () => route.qu
         </div>
         <div v-if="evaluatedMemberships.length > 1" class="appointment-picker">
           <label>任职经历<select aria-label="选择任职经历" class="bh-input" v-model="selectedMembershipId">
-            <option value="">全部任职（{{ evaluatedMemberships.length }}）</option>
             <option v-for="item in evaluatedMemberships" :key="item.id" :value="item.id">{{ departmentPath(orgDetail?.departments ?? [], item.departmentId) || session.organizationName(orgId) }} · {{ appointmentRole(item) }} · {{ formatDate(item.startedAt) }}{{ item.endedAt ? ` 至 ${formatDate(item.endedAt)}` : ' 至今' }}</option>
           </select></label>
         </div>

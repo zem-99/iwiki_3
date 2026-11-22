@@ -100,7 +100,8 @@ async function submit() {
       organizationId: form.organizationId,
       departmentId: applicationRole.value === 'organization_leader' || !form.departmentId ? null : form.departmentId,
       role: applicationRole.value,
-      positionTitle: form.positionTitle.trim(),
+      // 班级职务仍由“申请职务”下拉承载；其他组织不再收集岗位名称。
+      positionTitle: isClasses.value ? form.positionTitle.trim() : undefined,
       applicantName: name,
       admissionYear: Number(form.admissionYear),
     });
@@ -129,7 +130,7 @@ const statusLabel: Record<Application['status'], string> = {
       <div>
         <p class="bh-eyebrow">Join An Organization</p>
         <h1 class="bh-heading">申请加入组织</h1>
-        <p class="bh-lead">选择组织和岗位，填写真实姓名和入学年级后提交申请。你可以同时加入多个组织或部门。</p>
+        <p class="bh-lead">选择组织和职务，填写真实姓名和入学年级后提交申请。你可以同时加入多个组织或部门。</p>
       </div>
     </header>
 
@@ -176,9 +177,6 @@ const statusLabel: Record<Application['status'], string> = {
           <label class="bh-field">入学年级（必填）
             <select v-model="form.admissionYear" class="bh-input" aria-label="入学年级" required><option value="" disabled>选择入学年级</option><option v-for="year in admissionYears" :key="year" :value="year">{{year}}级</option></select>
             <small>填写入学年份，与任职学年和班级选择分别记录。</small>
-          </label>
-          <label v-if="!isClasses" class="bh-field">岗位名称（可选）
-            <input v-model="form.positionTitle" class="bh-input" maxlength="100" placeholder="例如：主席、副主席、部长">
           </label>
           <p v-if="form.error" class="bh-error" role="alert">{{ form.error }}</p>
           <p v-if="form.success" class="bh-toast" role="status">{{ form.success }}</p>

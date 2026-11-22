@@ -64,3 +64,19 @@ test('student union departments are selectable as departments without offering p
     assert.deepEqual([...field(page.host,'部门').options].map((option:any)=>option.textContent),['选择部门','文体部']);
   } finally {page.stop();}
 });
+
+test('non-class applications no longer ask for a free-text position title',async()=>{
+  const page=await mount();const sent:any[]=[];
+  heritageApi.submitApplication=async(body:any)=>{sent.push(body);return {};};
+  try {
+    await select(field(page.host,'选择组织'),'student-union');
+    await select(field(page.host,'申请职务'),'department_leader');
+    assert.ok(![...page.host.querySelectorAll('label')].some((item:any)=>item.textContent.trim().startsWith('岗位名称')),'非班级组织不再显示岗位名称');
+    await select(field(page.host,'部门'),'union-3');
+    page.host.querySelector('form')!.dispatchEvent(new dom.Event('submit',{bubbles:true,cancelable:true}));
+    await new Promise(resolve=>setTimeout(resolve,0));await nextTick();
+    assert.equal(sent.at(-1).role,'department_leader');
+    assert.equal(sent.at(-1).departmentId,'union-3');
+    assert.equal(sent.at(-1).positionTitle,undefined);
+  } finally {page.stop();}
+});
