@@ -246,6 +246,7 @@ const editor = reactive({
   tags: [] as string[],
   tagDraft: '',
   files: [] as File[],
+  fileNotice: '',
   busy: false,
   error: '',
 });
@@ -304,6 +305,7 @@ function openCreate() {
   editor.tags = [];
   editor.tagDraft = '';
   editor.files = [];
+  editor.fileNotice = '';
   editor.error = '';
 }
 function openEdit(record: WorkRecord) {
@@ -320,6 +322,7 @@ function openEdit(record: WorkRecord) {
   editor.tags = [...record.tags];
   editor.tagDraft = '';
   editor.files = [];
+  editor.fileNotice = '';
   editor.error = '';
 }
 function closeEditor() {
@@ -340,14 +343,66 @@ function onTagKeydown(event: KeyboardEvent) {
 function removeTag(tag: string) {
   editor.tags = editor.tags.filter(item => item !== tag);
 }
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+const MAX_RECORD_ATTACHMENTS = 50;
+const MAX_RECORD_TOTAL_BYTES = 200 * 1024 * 1024;
+const fileIdentity = (file: Pick<File, 'name' | 'size' | 'lastModified'>) =>
+  `${file.name}\0${file.size}\0${file.lastModified}`;
+
 function onFileChange(event: Event) {
-  // 服务端拒绝空文件（契约：非空二进制），这里直接过滤并提示。
-  const picked = Array.from((event.target as HTMLInputElement).files ?? []);
-  const usable = picked.filter(file => file.size > 0);
-  if (usable.length < picked.length) {
-    window.alert('已忽略空文件：附件内容不能为空。');
+  const input = event.target as HTMLInputElement;
+  const picked = Array.from(input.files ?? []);
+  // 清空原生文件框的值，支持分次选择累加以及移除后再次选择同名文件。
+  input.value = '';
+  if (!picked.length) return;
+
+  const existing = editingRecord.value?.files ?? [];
+  let usedBytes = existing.reduce((sum, file) => sum + file.sizeBytes, 0)
+    + editor.files.reduce((sum, file) => sum + file.size, 0);
+  const seen = new Set(editor.files.map(fileIdentity));
+  const added: File[] = [];
+  let emptyCount = 0;
+  let oversizedCount = 0;
+  let duplicateCount = 0;
+  let quotaExceeded = false;
+
+  for (const file of picked) {
+    if (file.size <= 0) {
+      emptyCount += 1;
+      continue;
+    }
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      oversizedCount += 1;
+      continue;
+    }
+    const key = fileIdentity(file);
+    if (seen.has(key)) {
+      duplicateCount += 1;
+      continue;
+    }
+    if (existing.length + editor.files.length + added.length >= MAX_RECORD_ATTACHMENTS
+      || usedBytes + file.size > MAX_RECORD_TOTAL_BYTES) {
+      quotaExceeded = true;
+      continue;
+    }
+    seen.add(key);
+    added.push(file);
+    usedBytes += file.size;
   }
-  editor.files = usable;
+
+  if (added.length) {
+    editor.files = [...editor.files, ...added];
+  }
+  const notes: string[] = [];
+  if (emptyCount) notes.push(`已忽略 ${emptyCount} 个空文件（内容不能为空）`);
+  if (oversizedCount) notes.push(`已忽略 ${oversizedCount} 个超过 20 MB 的文件`);
+  if (duplicateCount) notes.push(`已跳过 ${duplicateCount} 个重复文件`);
+  if (quotaExceeded) notes.push('已达单条记录附件上限（最多 50 个或总计 200 MB）');
+  editor.fileNotice = notes.join('；');
+}
+function removePendingFile(index: number) {
+  editor.files = editor.files.filter((_, current) => current !== index);
+  editor.fileNotice = '';
 }
 
 async function submitEditor() {
@@ -802,10 +857,21 @@ watch([orgId, userId, academicYear, () => route.query.membership, () => route.qu
             <input v-model="editor.tagDraft" class="bh-input tag-input" maxlength="30" placeholder="输入后按回车添加" @keydown="onTagKeydown" @blur="addTag">
           </div>
         </div>
-        <label v-if="!editingRecord || ownsRecord(editingRecord)" class="bh-field">
-          附件（单个不超过 20 MB，共 50 个 / 200 MB）<span v-if="editor.recordId">，已有 {{ editingRecord?.files.length ?? 0 }} 个，可继续补充</span>
-          <input type="file" multiple class="bh-input" @change="onFileChange">
-        </label>
+        <div v-if="!editingRecord || ownsRecord(editingRecord)" class="bh-field">
+          <label class="file-picker-label">
+            <span>附件（可一次性多选或分次添加，单个不超过 20 MB，共 50 个 / 200 MB）<template v-if="editor.recordId">，已有 {{ editingRecord?.files.length ?? 0 }} 个，可继续补充</template></span>
+            <input type="file" multiple class="bh-input" :disabled="editor.busy" @change="onFileChange">
+          </label>
+          <p v-if="editor.fileNotice" class="editor-hint file-notice" role="status">{{ editor.fileNotice }}</p>
+          <ul v-if="editor.files.length" class="pending-files" aria-label="待上传附件">
+            <li v-for="(file, index) in editor.files" :key="`${file.name}-${file.size}-${file.lastModified}-${index}`" class="pending-file-item">
+              <span class="pending-file-name">{{ file.name }}</span>
+              <small>{{ formatBytes(file.size) }}</small>
+              <button type="button" class="pending-file-remove" :aria-label="`移除待上传附件 ${file.name}`" :disabled="editor.busy" @click="removePendingFile(index)">移除</button>
+            </li>
+          </ul>
+          <p v-if="editor.files.length" class="editor-hint">已选 {{ editor.files.length }} 个待上传附件（共 {{ formatBytes(editor.files.reduce((sum, file) => sum + file.size, 0)) }}），可继续选择文件追加。</p>
+        </div>
         <p v-if="editor.error" class="bh-error" role="alert">{{ editor.error }}</p>
         <div class="dialog-actions">
           <button type="button" class="bh-button" :disabled="editor.busy" @click="closeEditor">取消</button>
@@ -899,6 +965,14 @@ watch([orgId, userId, academicYear, () => route.query.membership, () => route.qu
 .tag-chip{display:inline-flex;align-items:center;gap:5px;background:#fff;border:1px solid var(--bh-line);border-radius:14px;padding:4px 10px;font-size:12px;font-weight:600}
 .tag-chip button{border:0;background:none;color:inherit;cursor:pointer;font-size:13px;padding:0}
 .tag-input{width:170px;min-height:36px}
+.file-picker-label{display:grid;gap:8px}
+.file-notice{color:#9e3a30;margin:2px 0 0}
+.pending-files{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:8px}
+.pending-file-item{display:flex;align-items:center;gap:10px;border:1px solid var(--bh-line);border-radius:8px;background:#f8fbff;padding:8px 12px;font-size:12px}
+.pending-file-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--bh-ink)}
+.pending-file-item small{color:var(--bh-muted);flex-shrink:0}
+.pending-file-remove{border:1px solid #e8c4bc;background:#fff;color:#9e3a30;border-radius:6px;padding:3px 9px;font-size:11px;cursor:pointer;flex-shrink:0}
+.pending-file-remove:hover{background:#fff0ed}
 .dialog-actions{display:flex;justify-content:end;gap:10px}
 button:focus-visible,a:focus-visible{outline:3px solid #2864df77;outline-offset:3px}
 @media(max-width:900px){.person-workspace.has-evaluation{grid-template-columns:1fr}.teacher-panel{position:static}.person-numbers{grid-template-columns:repeat(2,1fr);row-gap:16px}.person-numbers div:first-child{border-left:0;padding-left:0}.person-identity{gap:18px}.person-portrait{width:80px;height:96px}.person-portrait span{font-size:26px}.person-name{font-size:27px}.person-actions{margin-left:0}}
