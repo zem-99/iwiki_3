@@ -25,6 +25,7 @@ const submitNote = ref('');
 const form = reactive({
   classId: '',
   term: '',
+  branchName: '',
   meetingAt: '',
   meetingPlace: '',
   memberTotal: 0,
@@ -47,6 +48,7 @@ function fill(data: ReportContext) {
   context.value = data;
   form.classId = data.classId;
   form.term = data.term;
+  form.branchName = data.branchName;
   const existing = data.submission;
   submission.value = existing;
   form.meetingAt = existing?.meetingAt ?? '';
@@ -54,6 +56,7 @@ function fill(data: ReportContext) {
   form.memberTotal = existing?.memberTotal || data.memberTotal;
   form.attendCount = existing?.attendCount ?? 0;
   form.newsText = existing?.newsText ?? '';
+  if (existing?.branchName) form.branchName = existing.branchName;
   picks.clear();
   for (const member of data.members) {
     const chosen = existing?.members?.find((m) => m.userId === member.userId);
@@ -68,11 +71,11 @@ function fill(data: ReportContext) {
   snapshot = formSignature();
 }
 
-async function load(classId?: string) {
+async function load(classId?: string, term?: string) {
   loading.value = true;
   error.value = '';
   try {
-    fill(await partyApi.reportContext(classId ? { classId } : {}));
+    fill(await partyApi.reportContext({ classId: classId || undefined, term: term || undefined }));
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '报送信息加载失败';
   } finally {
@@ -88,6 +91,7 @@ let snapshot = '';
 
 function formSignature() {
   return JSON.stringify({
+    branchName: form.branchName,
     meetingAt: form.meetingAt,
     meetingPlace: form.meetingPlace,
     memberTotal: form.memberTotal,
@@ -112,6 +116,7 @@ async function save() {
     const { submission: saved } = await partyApi.saveReportDraft({
       classId: form.classId,
       term: form.term,
+      branchName: form.branchName || undefined,
       meetingAt: form.meetingAt || undefined,
       meetingPlace: form.meetingPlace || undefined,
       memberTotal: form.memberTotal,
@@ -134,7 +139,7 @@ async function save() {
   }
 }
 
-watch(() => [form.meetingAt, form.meetingPlace, form.memberTotal, form.attendCount, form.newsText], scheduleSave);
+watch(() => [form.branchName, form.meetingAt, form.meetingPlace, form.memberTotal, form.attendCount, form.newsText], scheduleSave);
 watch(() => [...picks.entries()].map(([k, v]) => `${k}:${v.selected ? 1 : 0}:${v.votes}`).join('|'), scheduleSave);
 
 function toggleMember(member: ReportMember) {
@@ -148,6 +153,16 @@ function toggleMember(member: ReportMember) {
   entry.selected = !entry.selected;
   if (entry.selected && !entry.votes) entry.votes = 0;
 }
+
+/** 与后端 isPassedByVotes 同口径：票数必须超过出席人数的一半 */
+function passedOf(member: ReportMember): boolean | null {
+  if (!form.attendCount) return null;
+  const votes = picks.get(member.userId)?.votes ?? 0;
+  return votes * 2 > form.attendCount;
+}
+const passedMembers = computed(() => selectedMembers.value.filter((m) => passedOf(m) === true));
+/** Step1 → Step2 的轻校验：三项必填齐了才放行（提交时还会做 2/3 的强校验） */
+const stepOneReady = computed(() => Boolean(form.meetingAt && form.meetingPlace.trim() && form.attendCount > 0));
 
 function setVotes(member: ReportMember, value: string) {
   const entry = picks.get(member.userId);
@@ -166,7 +181,14 @@ async function submit() {
     error.value = `出席人数不足团员总数的 2/3（应到 ${form.memberTotal} 人，至少 ${quorumNeed.value} 人）`;
     return;
   }
-  if (!context.value?.signature.hasSignature && !window.confirm('你还没有上传电子签名，生成的表格签字栏会留空。仍要提交吗？')) return;
+  if (!context.value?.signature.hasSignature) {
+    error.value = '请先在「电子签名」上传你的签名——会议登记表需要自动盖章后才能提交';
+    return;
+  }
+  if (!passedMembers.value.length) {
+    error.value = '没有任何推优对象票数过半，无法生成个人推优表，请核对票数';
+    return;
+  }
   submitting.value = true;
   error.value = '';
   try {
@@ -268,15 +290,18 @@ const COLLEGE = '软件工程学院';
 function termOfForm() {
   return form.term || context.value?.term || '';
 }
-function meetingName(classLabel: string) {
+function branchLabel() {
+  return form.branchName || `${context.value?.classLabel ?? ''}${COLLEGE}团支部`;
+}
+function meetingName(_classLabel?: string) {
   return submission.value?.names?.meeting
-    ?? `${classLabel}${COLLEGE}团支部推优入党会议登记表${termOfForm() ? `_${termOfForm()}` : ''}.docx`;
+    ?? `${branchLabel()}推优入党会议登记表${termOfForm() ? `_${termOfForm()}` : ''}.docx`;
 }
 function personalName(userId: string, studentName: string) {
-  const fromServer = submission.value?.names?.personal?.find((item) => item.userId === userId)?.name;
+  const fromServer = submission.value?.personalDocs?.find((item) => item.userId === userId)?.fileName;
   if (fromServer) return fromServer;
-  const classLabel = context.value?.classLabel ?? '';
-  return `${classLabel}${COLLEGE}团组织${studentName}入党积极分子推优登记表${termOfForm() ? `_${termOfForm()}` : ''}.docx`;
+  const base = branchLabel().replace(/团支部$/, '团组织');
+  return `${base}${studentName}入党积极分子推优登记表${termOfForm() ? `_${termOfForm()}` : ''}.docx`;
 }
 function zipName() {
   const classLabel = context.value?.classLabel ?? '';
@@ -331,10 +356,16 @@ onBeforeUnmount(() => {
     <div v-if="loading" class="pa-empty"><h2>正在加载报送信息…</h2></div>
     <template v-else-if="context">
       <div class="pa-report__meta">
-        <span>{{ context.classLabel }}</span>
+        <label v-if="context.classes.length > 1" class="pa-report__term">
+          班级
+          <select class="pa-input" :value="context.classId" :disabled="locked" @change="load(($event.target as HTMLSelectElement).value, form.term)">
+            <option v-for="klass in context.classes" :key="klass.id" :value="klass.id">{{ klass.label }}</option>
+          </select>
+        </label>
+        <span v-else>{{ context.classLabel }}</span>
         <label class="pa-report__term">
           学期
-          <select v-model="form.term" class="pa-input" :disabled="locked" @change="load(form.classId)">
+          <select v-model="form.term" class="pa-input" :disabled="locked" @change="load(form.classId, form.term)">
             <option v-for="term in context.termOptions" :key="term" :value="term">{{ term }}</option>
           </select>
         </label>
@@ -351,7 +382,11 @@ onBeforeUnmount(() => {
       <div v-show="step === 1" class="pa-card pa-report__pane">
         <h3>推优会议信息</h3>
         <div class="pa-report__grid">
-          <label class="pa-field">团支部<input class="pa-input" :value="context.classLabel" disabled /></label>
+          <label class="pa-field">
+            团支部名称
+            <input v-model="form.branchName" class="pa-input" maxlength="80" :disabled="locked" />
+            <small>自动生成，可手动修改（用于表格标题与文件命名）</small>
+          </label>
           <label class="pa-field">
             团员总数
             <input v-model.number="form.memberTotal" class="pa-input" type="number" min="0" :disabled="locked" />
@@ -368,7 +403,10 @@ onBeforeUnmount(() => {
           </label>
         </div>
         <footer class="pa-report__foot">
-          <button class="pa-button is-primary" type="button" @click="step = 2">下一步：选择推优团员</button>
+          <button class="pa-button is-primary" type="button" :disabled="!stepOneReady" @click="step = 2">
+            下一步：选择推优团员
+          </button>
+          <span v-if="!stepOneReady" class="pa-report__count">请先填写推优时间、地点、出席人数</span>
         </footer>
       </div>
 
@@ -392,6 +430,8 @@ onBeforeUnmount(() => {
             <span v-if="picks.get(member.userId)?.selected" class="pa-members__mode">
               <b v-if="member.applyMode === 'confirm'" class="is-confirm">已申请 · 将一键确认</b>
               <b v-else class="is-proxy">未申请 · 勾选后代发</b>
+              <b v-if="passedOf(member) === true" class="is-pass">票数过半</b>
+              <b v-else-if="passedOf(member) === false" class="is-fail">未过半 · 不生成个人表</b>
             </span>
             <label v-if="picks.get(member.userId)?.selected" class="pa-members__votes">
               票数
@@ -474,14 +514,17 @@ onBeforeUnmount(() => {
         <h3>个人推优登记表</h3>
         <p class="pa-report__hint">为每位被勾选的同学各生成一份，自动填入基本信息、固定意见与签名。</p>
         <ul class="pa-report__list">
-          <li v-for="member in selectedMembers" :key="member.userId">
+          <li v-for="member in passedMembers" :key="member.userId">
             <span class="pa-report__file">{{ personalName(member.userId, member.name) }}</span>
-            <span class="pa-report__muted">票数 {{ picks.get(member.userId)?.votes ?? 0 }}</span>
+            <span class="pa-report__muted">票数 {{ picks.get(member.userId)?.votes ?? 0 }} · 过半</span>
             <button class="pa-button is-small" type="button" disabled>预览</button>
             <button class="pa-button is-small" type="button" disabled>下载</button>
           </li>
-          <li v-if="!selectedMembers.length" class="pa-report__muted">还没有勾选推优对象。</li>
+          <li v-if="!passedMembers.length" class="pa-report__muted">还没有票数过半的推优对象，个人表不会生成。</li>
         </ul>
+        <p v-if="selectedMembers.length > passedMembers.length" class="pa-report__hint">
+          有 {{ selectedMembers.length - passedMembers.length }} 人票数未过半，按 PRD 不生成个人推优表，也不推进入党积极分子状态。
+        </p>
         <p class="pa-report__hint">{{ engineReady ? '' : '个人表生成待文档引擎接入，敬请期待。' }}</p>
         <footer class="pa-report__foot">
           <button class="pa-button" type="button" @click="step = 3">上一步</button>
@@ -510,7 +553,11 @@ onBeforeUnmount(() => {
           <p v-else class="pa-report__hint">等待党务老师在「材料汇总」归档。</p>
         </template>
         <template v-else>
-          <p class="pa-report__hint">提交后材料进入老师端汇总；提交时会把勾选为「已申请」的同学确认为入党积极分子。</p>
+          <p class="pa-report__hint">提交后材料进入老师端汇总；提交时会把勾选为「已申请」且票数过半的同学确认为入党积极分子。</p>
+          <p v-if="context && !context.signature.hasSignature" class="pa-error" role="alert">
+            还没有上传电子签名，会议登记表无法盖章。
+            <RouterLink :to="{ name: 'party-signature' }">去上传签名</RouterLink>
+          </p>
           <ul class="pa-report__list">
             <li>
               <span class="pa-report__file">{{ context ? meetingName(context.classLabel) : '会议登记表' }}</span>
@@ -522,7 +569,7 @@ onBeforeUnmount(() => {
                 签字照 {{ kindFiles('signature-sheet').length }} 张 · 会议照片 {{ kindFiles('meeting-photo').length }} 张
               </span>
             </li>
-            <li v-for="member in selectedMembers" :key="member.userId">
+            <li v-for="member in passedMembers" :key="member.userId">
               <span class="pa-report__file">{{ personalName(member.userId, member.name) }}</span>
               <span class="pa-report__muted">待文档引擎接入</span>
             </li>
@@ -533,7 +580,7 @@ onBeforeUnmount(() => {
           </label>
           <footer class="pa-report__foot">
             <button class="pa-button" type="button" @click="step = 4">上一步</button>
-            <button class="pa-button is-primary" type="button" :disabled="submitting || !quorumOk || !selectedMembers.length" @click="submit">
+            <button class="pa-button is-primary" type="button" :disabled="submitting || !quorumOk || !passedMembers.length" @click="submit">
               {{ submitting ? '提交中…' : '提交给党务老师' }}
             </button>
           </footer>
@@ -594,6 +641,8 @@ onBeforeUnmount(() => {
 .pa-members__mode b{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;font-weight:600}
 .pa-members__mode .is-confirm{background:#eef7ed;color:#2c6a33}
 .pa-members__mode .is-proxy{background:#fdf1e6;color:#9a5a1e}
+.pa-members__mode .is-pass{background:#eef7ed;color:#2c6a33}
+.pa-members__mode .is-fail{background:#f4f1f0;color:#8a6a63}
 .pa-members__votes{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--pa-muted)}
 .pa-members__votes .pa-input{width:64px;min-height:32px;padding:4px 8px;text-align:center}
 .pa-report__list{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:8px}

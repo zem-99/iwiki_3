@@ -39,7 +39,7 @@ export function createPartyRouter(options: {
   const reportEngine = new UnavailableEngine();
   const reportFiles = new PartyReportFiles(access, options.privateRoot);
   reportFiles.setEngineReady(reportEngine.ready);
-  const report = new PartyReport(access, messages, signatures, reportFiles, reportEngine);
+  const report = new PartyReport(access, messages, signatures, reportFiles, records, reportEngine);
 
   const router = express.Router();
   const actor = (req: express.Request) => {
@@ -208,8 +208,11 @@ export function createPartyRouter(options: {
     "/report/submissions/:id/return",
     run((req, res) => res.json(report.returnForFix(actor(req), req.params.id, req.body))),
   );
-  /** 文档引擎（C 线）接入状态：未接入时前端把生成/预览/下载显示为「敬请期待」。 */
-  router.get("/report/engine", run((_req, res) => res.json({ ready: report.engineReady })));
+  /** 文档引擎（C 线）接入状态与能力位：未接入时前端把生成/预览/下载显示为「敬请期待」。 */
+  router.get(
+    "/report/engine",
+    run((_req, res) => res.json({ ready: report.engineReady, capabilities: report.engineCapabilities })),
+  );
 
   router.get(
     "/session",

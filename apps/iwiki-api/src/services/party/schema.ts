@@ -244,6 +244,14 @@ export function initPartySchema(db: Database.Database) {
       (column) => column.name as string,
     ),
   );
+  /* 团支部名称可手动修改（PRD 2.1 Step1「自动生成团支部名称…均支持手动修改」） */
+  const submitColumns = new Set(
+    (db.prepare("PRAGMA table_info(party_submissions)").all() as any[]).map(
+      (column) => column.name as string,
+    ),
+  );
+  if (!submitColumns.has("branchName"))
+    db.exec("ALTER TABLE party_submissions ADD COLUMN branchName TEXT NOT NULL DEFAULT ''");
   if (!recordColumns.has("sourceSubmissionId"))
     db.exec("ALTER TABLE party_records ADD COLUMN sourceSubmissionId TEXT");
   db.exec(

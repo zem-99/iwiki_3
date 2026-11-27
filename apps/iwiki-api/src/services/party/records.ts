@@ -350,6 +350,136 @@ export class PartyRecords {
     return updated;
   }
 
+  /**
+   * 推优材料报送的批量阶段确认（B 线唯一可用入口）。
+   *
+   * PRD 0.3 契约写明「禁止 B 直接修改 A 的数据表」，所以材料报送不自己写 SQL，
+   * 一律调这里。语义等价于「团支书给自己名下这条『确定为入党积极分子』点通过」：
+   * 落一条 approved 里程碑（带 sourceSubmissionId 溯源）→ 推进政治面貌 →
+   * 关掉他待审的线上申请 → 通知本人。
+   */
+  applyStageForMembers(
+    actor: string,
+    targets: { userId: string }[],
+    occurredAt: string,
+    submissionId: string,
+    stage: string = "入党积极分子",
+  ): number {
+    const milestoneType = `确定为${stage}`;
+    const insert = this.db.prepare(
+      `INSERT INTO party_records(id,userId,classId,recordType,occurredAt,milestoneType,title,location,content,
+         status,submittedBy,reviewerId,reviewedAt,reviewNote,version,createdAt,updatedAt,sourceSubmissionId)
+       VALUES (?,?,?,'milestone',?,?,'支部推优材料报送','','', 'approved',?,?,?,'材料报送提交时自动确认',1,?,?,?)`,
+    );
+    let written = 0;
+    const result = this.db.transaction(() => {
+      for (const target of targets) {
+        const membership = this.access.membership(target.userId);
+        if (!membership) continue;
+        const exists = this.db
+          .prepare(
+            `SELECT 1 FROM party_records WHERE userId=? AND recordType='milestone'
+               AND milestoneType=? AND status='approved' LIMIT 1`,
+          )
+          .get(target.userId, milestoneType);
+        if (exists) continue;
+        insert.run(
+          id(),
+          target.userId,
+          membership.classId,
+          occurredAt,
+          milestoneType,
+          actor,
+          actor,
+          occurredAt,
+          now(),
+          now(),
+          submissionId,
+        );
+        const nextStage = MILESTONE_STAGE[milestoneType as keyof typeof MILESTONE_STAGE];
+        if (nextStage && membership.politicalStatus !== nextStage) {
+          this.db
+            .prepare("UPDATE party_members SET politicalStatus=?,version=version+1,updatedAt=? WHERE id=?")
+            .run(nextStage, now(), membership.id);
+          this.access.audit(actor, "member.stage", "member", membership.id, {
+            from: membership.politicalStatus,
+            to: nextStage,
+            via: "party_report",
+            submissionId,
+          });
+        }
+        this.db
+          .prepare(
+            `UPDATE party_applications SET status='approved',decidedBy=?,decidedAt=?,decisionNote=?,version=version+1
+             WHERE userId=? AND classId=? AND status='pending'`,
+          )
+          .run(actor, now(), "支部推优材料报送时确认", target.userId, membership.classId);
+        this.messages.send(
+          target.userId,
+          "report.confirmed",
+          `你的${stage}申请已确认`,
+          `经支部推优大会表决并报送，${occurredAt} 确定为${stage}。`,
+          { type: "member", id: target.userId },
+        );
+        written += 1;
+      }
+      return written;
+    })();
+    return result;
+  }
+
+  /**
+   * 撤回某次报送写出的阶段（老师退回补正时调用）：删里程碑、必要时回退政治面貌、申请回到待审。
+   * 只有「本批次写出的」记录会被动到，别人另经审核的同阶段记录不受影响。
+   */
+  rollbackStageForSubmission(actor: string, submissionId: string): number {
+    const rows = this.db
+      .prepare(
+        "SELECT id,userId,milestoneType FROM party_records WHERE sourceSubmissionId=? AND recordType='milestone'",
+      )
+      .all(submissionId) as { id: string; userId: string; milestoneType: string }[];
+    if (!rows.length) return 0;
+    return this.db.transaction(() => {
+      const ts = now();
+      for (const row of rows) {
+        this.db.prepare("DELETE FROM party_records WHERE id=?").run(row.id);
+        const remain = this.db
+          .prepare(
+            `SELECT 1 FROM party_records WHERE userId=? AND recordType='milestone'
+               AND milestoneType=? AND status='approved' LIMIT 1`,
+          )
+          .get(row.userId, row.milestoneType);
+        if (!remain) {
+          const stage = MILESTONE_STAGE[row.milestoneType as keyof typeof MILESTONE_STAGE];
+          if (stage)
+            this.db
+              .prepare(
+                "UPDATE party_members SET politicalStatus='共青团员',version=version+1,updatedAt=? WHERE userId=? AND endedAt IS NULL AND politicalStatus=?",
+              )
+              .run(ts, row.userId, stage);
+        }
+        this.db
+          .prepare(
+            `UPDATE party_applications SET status='pending',decidedBy=NULL,decidedAt=NULL,decisionNote='',version=version+1
+             WHERE userId=? AND status='approved' AND decisionNote='支部推优材料报送时确认'`,
+          )
+          .run(row.userId);
+        this.messages.send(
+          row.userId,
+          "report.returned",
+          "推优材料被退回，阶段确认已撤回",
+          "党务老师退回了本批次材料，相关确认将重新审核。",
+          { type: "member", id: row.userId },
+        );
+        this.access.audit(actor, "member.stage.rollback", "member", row.userId, {
+          submissionId,
+          milestoneType: row.milestoneType,
+        });
+      }
+      return rows.length;
+    })();
+  }
+
   /** 删除：本人限待审记录；团支书/老师范围内可删并留痕通知。 */
   remove(user: string, recordId: string, expectedVersion: number) {
     const record = this.access.record(recordId);

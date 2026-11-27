@@ -311,6 +311,8 @@ export interface ReportMember {
   selected: boolean;
   votes: number;
   stage: string;
+  /** 1=票数过半、0=未过半、null=未判定（出席人数未填） */
+  passed: number | null;
 }
 
 export interface ReportFileRow {
@@ -335,6 +337,7 @@ export interface ReportHistoryItem {
   archivedAt: string | null;
   returnReason: string;
   memberCount: number;
+  passedCount: number;
   fileCount: number;
 }
 
@@ -342,6 +345,8 @@ export interface ReportSubmission {
   id: string;
   classId: string;
   classLabel: string;
+  /** 团支部名称（自动生成，可手动修改） */
+  branchName: string;
   term: string;
   meetingAt: string;
   meetingPlace: string;
@@ -357,12 +362,23 @@ export interface ReportSubmission {
   members: ReportMember[];
   files: ReportFileRow[];
   /** 统一命名（PRD 2.1 ps2）：文档引擎接入后按这些名字产出文件 */
-  names: {
-    meeting: string;
-    zip: string;
-    personal: { userId: string; name: string }[];
-  };
+  names: { meeting: string; zip: string };
+  /** 个人推优表清单：只含票数过半者（未通过不生成），固定意见文案一并给出 */
+  personalDocs: {
+    userId: string;
+    studentName: string;
+    votes: number;
+    fileName: string;
+    branchOpinion: string;
+    groupOpinion: string;
+  }[];
   engineReady: boolean;
+  engineCapabilities?: {
+    signatureWhiteBg: boolean;
+    photoLayout: boolean;
+    renderDocs: boolean;
+    packZip: boolean;
+  };
 }
 
 export interface ReportContext {
@@ -371,6 +387,7 @@ export interface ReportContext {
   classes: { id: string; label: string }[];
   classId: string;
   classLabel: string;
+  branchName: string;
   memberTotal: number;
   signature: SignatureState;
   submission: ReportSubmission | null;

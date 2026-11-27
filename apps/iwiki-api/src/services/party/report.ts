@@ -1,8 +1,9 @@
 import type { PartyAccess } from "./access.js";
 import { fail, id, now, nullable, object, text, version } from "./contracts.js";
 import type { PartyMessages } from "./messages.js";
+import type { PartyRecords } from "./records.js";
 import type { PartyReportFiles } from "./report-files.js";
-import { materialsZipName, meetingDocxName, personalDocxName } from "./report-names.js";
+import { defaultBranchName, materialsZipName, meetingDocxName, personalDocxName } from "./report-names.js";
 import type { PartySignatures } from "./signature.js";
 
 /**
@@ -26,18 +27,56 @@ const QUORUM_NUMERATOR = 2;
 
 export type ReportStatus = "draft" | "submitted" | "returned" | "archived";
 
-/** C 线引擎的接入点。现在一律「敬请期待」，不做任何假文档。 */
+/** 个人推优表里的两段固定意见（PRD 2.1 Step4 原文，随引擎一起产出） */
+export const REPORT_OPINIONS = {
+  branch: (name: string) =>
+    `经团支部团员大会讨论与投票，认为${name}同学符合推优基本条件和要求，同意推荐其成为入党积极分子`,
+  group: (name: string) => `经审核团支部推优情况，同意推荐${name}为入党积极分子`,
+};
+
+/** 投票是否通过的口径：票数必须超过出席人数的一半（后端唯一判定处） */
+export function isPassedByVotes(votes: number, attendCount: number): boolean | null {
+  if (attendCount <= 0) return null;
+  return votes * 2 > attendCount;
+}
+
+/**
+ * C 线文档引擎的接入点（PRD 0.3 的 4 个契约方法）。
+ * 现在一律 501「敬请期待」，不做任何假文档；C 交付后换成实现即可，前端不用改。
+ */
 export interface PartyReportEngine {
   readonly ready: boolean;
-  /** 生成会议登记表 / 个人推优表 / 按班打包：一律返回 null 表示未接入 */
-  render(): Promise<never>;
+  readonly capabilities: {
+    signatureWhiteBg: boolean;
+    photoLayout: boolean;
+    renderDocs: boolean;
+    packZip: boolean;
+  };
+  /** ① 手写签名 / 出席团员签字照自动纯白底化 */
+  processSignatureWhiteBg(files: unknown): Promise<never>;
+  /** ② 会议照片等比例缩放排版 */
+  layoutMeetingPhotos(files: unknown): Promise<never>;
+  /** ③ 会议登记表（严格 2 页）/ 个人推优表 Word 生成与在线预览 */
+  renderDocx(payload: unknown): Promise<never>;
+  /** ④ 按班打包 ZIP（统一命名） */
+  packClassMaterialsZip(classId: string, fileIds: string[]): Promise<never>;
 }
 
 export class UnavailableEngine implements PartyReportEngine {
   readonly ready = false;
-  async render(): Promise<never> {
-    fail(501, "在线生成与打包正在接入中，敬请期待");
+  readonly capabilities = {
+    signatureWhiteBg: false,
+    photoLayout: false,
+    renderDocs: false,
+    packZip: false,
+  };
+  private async unavailable(): Promise<never> {
+    fail(501, "文档渲染 / 白底化 / 打包正在接入中，敬请期待");
   }
+  processSignatureWhiteBg = () => this.unavailable();
+  layoutMeetingPhotos = () => this.unavailable();
+  renderDocx = () => this.unavailable();
+  packClassMaterialsZip = () => this.unavailable();
 }
 
 /** 当前学年学期（9 月开学，2 月下学期），形如 2026-2027-1。 */
@@ -58,6 +97,7 @@ export class PartyReport {
     private messages: PartyMessages,
     private signatures: PartySignatures,
     private files: PartyReportFiles,
+    private records: PartyRecords,
     private engine: PartyReportEngine,
   ) {}
 
@@ -68,6 +108,11 @@ export class PartyReport {
   /** 文档引擎（C 线）是否已接入：前端据此把生成/预览/下载显示为「敬请期待」。 */
   get engineReady() {
     return this.engine.ready;
+  }
+
+  /** 四件能力分别是否可用（白底化 / 排版 / 渲染 / 打包），前端按位控制按钮。 */
+  get engineCapabilities() {
+    return this.engine.capabilities;
   }
 
   /** 团支书在本班的报送权；老师不在此列（老师只读、归档、提醒）。 */
@@ -126,6 +171,8 @@ export class PartyReport {
       id: row.id,
       classId: row.classId,
       classLabel: klass ? classLabel(klass) : row.classId,
+      /** 团支部名称（PRD：自动生成但可手动改） */
+      branchName: row.branchName || defaultBranchName(klass ? classLabel(klass) : row.classId),
       term: row.term,
       meetingAt: row.meetingAt,
       meetingPlace: row.meetingPlace,
@@ -142,13 +189,27 @@ export class PartyReport {
       files: this.files.list(row.id),
       /** 统一命名（PRD 2.1 ps2）：文档引擎接入后直接按这些名字产出文件 */
       names: {
-        meeting: meetingDocxName(klass ? classLabel(klass) : row.classId, row.term),
+        meeting: meetingDocxName(
+          row.branchName || defaultBranchName(klass ? classLabel(klass) : row.classId),
+          row.term,
+        ),
         zip: materialsZipName(klass ? classLabel(klass) : row.classId, row.term),
-        personal: this.membersOf(row.id).map((m) => ({
-          userId: m.userId,
-          name: personalDocxName(klass ? classLabel(klass) : row.classId, m.name, row.term),
-        })),
       },
+      /** 个人推优表清单：只含投票通过者（PRD：未通过不生成个人表），意见文案一并给出 */
+      personalDocs: this.membersOf(row.id)
+        .filter((m) => m.passed !== 0)
+        .map((m) => ({
+          userId: m.userId,
+          studentName: m.name,
+          votes: m.votes,
+          fileName: personalDocxName(
+            row.branchName || defaultBranchName(klass ? classLabel(klass) : row.classId),
+            m.name,
+            row.term,
+          ),
+          branchOpinion: REPORT_OPINIONS.branch(m.name),
+          groupOpinion: REPORT_OPINIONS.group(m.name),
+        })),
       engineReady: this.engine.ready,
     };
   }
@@ -193,6 +254,7 @@ export class PartyReport {
       }),
       classId,
       classLabel: classLabel(klass as any),
+      branchName: submission?.branchName || defaultBranchName(classLabel(klass as any)),
       memberTotal: roster.length,
       signature: this.signatures.state(user),
       // 团支书本人签名用于表格签字栏；老师签名在归档时才合成
@@ -210,6 +272,7 @@ export class PartyReport {
         selected: chosen.has(m.userId),
         votes: chosen.get(m.userId)?.votes ?? 0,
         stage: REPORT_STAGE,
+        passed: chosen.get(m.userId)?.passed ?? null,
       })),
     };
   }
@@ -227,6 +290,7 @@ export class PartyReport {
     const b = object(value, [
       "classId",
       "term",
+      "branchName",
       "meetingAt",
       "meetingPlace",
       "memberTotal",
@@ -240,6 +304,8 @@ export class PartyReport {
     const meetingAt = nullable(b.meetingAt, 20) ?? "";
     if (meetingAt && !/^\d{4}-\d{2}-\d{2}$/.test(meetingAt)) fail(400, "推优日期格式无效");
     const meetingPlace = nullable(b.meetingPlace, 120) ?? "";
+    const klassRow = this.access.class(classId) as any;
+    const branchName = nullable(b.branchName, 80) ?? defaultBranchName(classLabel(klassRow));
     const newsText = nullable(b.newsText, 4000) ?? "";
     const count = (v: unknown, label: string) => {
       if (v == null || v === "") return 0;
@@ -273,21 +339,21 @@ export class PartyReport {
         };
         this.db
           .prepare(
-            `INSERT INTO party_submissions(id,classId,term,meetingAt,meetingPlace,memberTotal,attendCount,newsText,status,version,createdAt,updatedAt)
-             VALUES (?,?,?,?,?,?,?,?,'draft',1,?,?)`,
+            `INSERT INTO party_submissions(id,classId,term,branchName,meetingAt,meetingPlace,memberTotal,attendCount,newsText,status,version,createdAt,updatedAt)
+             VALUES (?,?,?,?,?,?,?,?,?,'draft',1,?,?)`,
           )
-          .run(row.id, classId, term, meetingAt, meetingPlace, memberTotal, attendCount, newsText, ts, ts);
+          .run(row.id, classId, term, branchName, meetingAt, meetingPlace, memberTotal, attendCount, newsText, ts, ts);
       } else {
         this.db
           .prepare(
-            `UPDATE party_submissions SET meetingAt=?,meetingPlace=?,memberTotal=?,attendCount=?,newsText=?,
+            `UPDATE party_submissions SET branchName=?,meetingAt=?,meetingPlace=?,memberTotal=?,attendCount=?,newsText=?,
                status='draft',returnReason='',version=version+1,updatedAt=? WHERE id=?`,
           )
-          .run(meetingAt, meetingPlace, memberTotal, attendCount, newsText, ts, row.id);
+          .run(branchName, meetingAt, meetingPlace, memberTotal, attendCount, newsText, ts, row.id);
       }
       this.db.prepare("DELETE FROM party_submission_members WHERE submissionId=?").run(row.id);
       const insert = this.db.prepare(
-        "INSERT OR REPLACE INTO party_submission_members(submissionId,userId,votes,applyMode,stage,passed) VALUES (?,?,?,?,?,NULL)",
+        "INSERT OR REPLACE INTO party_submission_members(submissionId,userId,votes,applyMode,stage,passed) VALUES (?,?,?,?,?,?)",
       );
       const roster = new Set(
         (
@@ -303,7 +369,8 @@ export class PartyReport {
         const votes = count(m.votes, "票数");
         if (votes > attendCount && attendCount > 0) fail(400, "票数不能超过出席人数");
         const applyMode = m.applyMode === "proxy" ? "proxy" : "confirm";
-        insert.run(row.id, userId, votes, applyMode, REPORT_STAGE);
+        const passed = isPassedByVotes(votes, attendCount);
+        insert.run(row.id, userId, votes, applyMode, REPORT_STAGE, passed === null ? null : passed ? 1 : 0);
       }
       return { submission: this.dto(this.db.prepare("SELECT * FROM party_submissions WHERE id=?").get(row.id)) };
     })();
@@ -318,6 +385,12 @@ export class PartyReport {
       fail(409, "该批次已提交，请勿重复提交");
     const members = this.membersOf(row.id);
     if (!members.length) fail(400, "请先勾选至少一名推优对象");
+    const passedMembers = members.filter((m) => m.passed !== 0);
+    if (!passedMembers.length)
+      fail(400, "没有任何推优对象票数过半，无法生成个人推优表；请核对票数后重新提交");
+    // 会议登记表必须有团支书签字，缺签名直接阻断（PRD 2.1：签名由系统自动插入）
+    if (!this.signatures.state(user).hasSignature)
+      fail(400, "请先在「电子签名」上传你的签名，生成的会议登记表需要自动盖章");
     if (!row.meetingAt) fail(400, "请先填写推优时间");
     if (!row.attendCount) fail(400, "请先填写出席团员大会人数");
     if (row.memberTotal > 0) {
@@ -337,13 +410,21 @@ export class PartyReport {
         )
         .run(receiptNo, user, ts, ts, row.id);
       // 甲方案：提交即写 A 线状态（老师退回时按批次回滚，见返回给老师的 returnSubmission 占位）
-      const written = this.applyStageToMembers(row.id, user, row.meetingAt);
+      // PRD 0.3：B 不直接改 A 的表，统一调 records 的批量阶段确认；未通过者不推进
+      const written = this.records.applyStageForMembers(
+        user,
+        passedMembers.map((m) => ({ userId: m.userId })),
+        row.meetingAt,
+        row.id,
+        REPORT_STAGE,
+      );
       return { receiptNo, written };
     })();
 
     this.access.audit(user, "report.submit", "party_submission", row.id, {
       receiptNo,
       count: members.length,
+      passedCount: passedMembers.length,
       note,
       applyStage: result.written,
     });
@@ -379,103 +460,8 @@ export class PartyReport {
     return `${prefix}-${String(row.n + 1).padStart(3, "0")}`;
   }
 
-  /**
-   * A 线契约 `batchConfirmOrApplyStage(memberIds, stage, date)` 的本地实现。
-   *
-   * 语义：把本批次勾选为「已申请·一键确认」的同学，在时间轴上落一条已通过的
-   * 「确定为入党积极分子」里程碑，并推进其政治面貌；同时把他们待审批的线上申请置为通过。
-   * 「未申请·代发」的同学同样落里程碑（代发即替其建档），差别只在是否有关联申请单。
-   * A 线提供真实实现后，替换本方法即可，表结构与调用点不动。
-   */
-  private applyStageToMembers(submissionId: string, actor: string, occurredAt: string) {
-    const rows = this.membersOf(submissionId);
-    const ts = now();
-    const insertRecord = this.db.prepare(
-      `INSERT INTO party_records(id,userId,classId,recordType,occurredAt,milestoneType,title,location,content,
-         status,submittedBy,reviewerId,reviewedAt,reviewNote,version,createdAt,updatedAt,sourceSubmissionId)
-       VALUES (?,?,?,'milestone',?,'确定为入党积极分子','支部推优材料报送','','', 'approved',?,?,?,'材料报送提交时自动确认',1,?,?,?)`,
-    );
-    const decideApp = this.db.prepare(
-      `UPDATE party_applications SET status='approved',decidedBy=?,decidedAt=?,decisionNote=?,version=version+1
-       WHERE userId=? AND classId=? AND status='pending'`,
-    );
-    let written = 0;
-    for (const member of rows) {
-      const exists = this.db
-        .prepare(
-          `SELECT 1 FROM party_records WHERE userId=? AND recordType='milestone'
-             AND milestoneType='确定为入党积极分子' AND status='approved' LIMIT 1`,
-        )
-        .get(member.userId);
-      if (exists) continue;
-      const klass = this.db
-        .prepare("SELECT classId FROM party_members WHERE userId=? AND endedAt IS NULL")
-        .get(member.userId) as { classId: string } | undefined;
-      if (!klass) continue;
-      insertRecord.run(id(), member.userId, klass.classId, occurredAt, actor, actor, ts, ts, ts, submissionId);
-      this.db
-        .prepare(
-          `UPDATE party_members SET politicalStatus='入党积极分子',version=version+1,updatedAt=? WHERE userId=? AND endedAt IS NULL`,
-        )
-        .run(ts, member.userId);
-      decideApp.run(actor, ts, "支部推优材料报送时确认", member.userId, klass.classId);
-      this.messages.send(
-        member.userId,
-        "report.confirmed",
-        "你的入党积极分子申请已确认",
-        `经支部推优大会表决并报送，${occurredAt} 确定为入党积极分子。`,
-        { type: "member", id: member.userId },
-      );
-      written += 1;
-    }
-    return written;
-  }
-
-  /**
-   * 退回补正时回滚「甲」方案写入的 A 线状态。
-   *
-   * 只回滚本批次自己写出的里程碑（`sourceSubmissionId` 溯源），并且：
-   * - 该成员没有别的「确定为入党积极分子」里程碑时才回退政治面貌（防止误降已另经审核的人）；
-   * - 因本批次而被置为 approved 的申请回到 pending，`decisionNote` 一并清掉。
-   */
-  private rollbackStageWrites(submissionId: string) {
-    const records = this.db
-      .prepare(
-        "SELECT id,userId FROM party_records WHERE sourceSubmissionId=? AND recordType='milestone'",
-      )
-      .all(submissionId) as { id: string; userId: string }[];
-    if (!records.length) return 0;
-    const ts = now();
-    for (const record of records) {
-      this.db.prepare("DELETE FROM party_records WHERE id=?").run(record.id);
-      const remain = this.db
-        .prepare(
-          `SELECT 1 FROM party_records WHERE userId=? AND recordType='milestone'
-             AND milestoneType='确定为入党积极分子' AND status='approved' LIMIT 1`,
-        )
-        .get(record.userId);
-      if (!remain)
-        this.db
-          .prepare(
-            "UPDATE party_members SET politicalStatus='共青团员',version=version+1,updatedAt=? WHERE userId=? AND endedAt IS NULL AND politicalStatus='入党积极分子'",
-          )
-          .run(ts, record.userId);
-      this.db
-        .prepare(
-          `UPDATE party_applications SET status='pending',decidedBy=NULL,decidedAt=NULL,decisionNote='',version=version+1
-           WHERE userId=? AND status='approved' AND decisionNote='支部推优材料报送时确认'`,
-        )
-        .run(record.userId);
-      this.messages.send(
-        record.userId,
-        "report.returned",
-        "推优材料被退回，入党积极分子确认已撤回",
-        "党务老师退回了本批次材料，你的相关确认将重新审核。",
-        { type: "member", id: record.userId },
-      );
-    }
-    return records.length;
-  }
+  /* A 线的阶段写入与回滚都在 `records.ts`（applyStageForMembers / rollbackStageForSubmission），
+   * 本文件不再直接写 party_records / party_members / party_applications 三张表。 */
 
   /** 团支书：本班历次报送（含已归档），供「报送记录」查询。 */
   history(user: string, query: unknown) {
@@ -497,6 +483,7 @@ export class PartyReport {
         archivedAt: row.archivedAt ?? null,
         returnReason: row.returnReason ?? "",
         memberCount: this.membersOf(row.id).length,
+        passedCount: this.membersOf(row.id).filter((m) => m.passed !== 0).length,
         fileCount: this.filesOf(row.id).length,
       })),
     };
@@ -612,7 +599,7 @@ export class PartyReport {
         "UPDATE party_submissions SET status='returned',returnReason=?,version=version+1,updatedAt=? WHERE id=?",
       )
       .run(reason, ts, row.id);
-    const rolledBack = this.rollbackStageWrites(row.id);
+    const rolledBack = this.records.rollbackStageForSubmission(user, row.id);
     this.access.audit(user, "report.return", "party_submission", row.id, { reason, rolledBack });
     if (row.submittedBy)
       this.messages.send(

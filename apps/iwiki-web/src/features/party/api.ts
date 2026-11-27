@@ -130,6 +130,7 @@ export const partyApi = {
   saveReportDraft: (body: {
     classId: string;
     term: string;
+    branchName?: string;
     meetingAt?: string;
     meetingPlace?: string;
     memberTotal?: number;

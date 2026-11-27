@@ -34,15 +34,21 @@ function withTerm(base: string, term: string, ext: string) {
   return `${base}${suffix}.${ext}`;
 }
 
+/** 默认团支部名称：班级 + 学院 + 团支部（用户可在 Step1 手动改） */
+export function defaultBranchName(classLabel: string) {
+  return `${safePart(classLabel)}${PARTY_COLLEGE}团支部`;
+}
+
 /** 《…团支部推优入党会议登记表》 */
-export function meetingDocxName(classLabel: string, term: string) {
-  return withTerm(`${safePart(classLabel)}${PARTY_COLLEGE}团支部推优入党会议登记表`, term, "docx");
+export function meetingDocxName(branchName: string, term: string) {
+  return withTerm(`${safePart(branchName)}推优入党会议登记表`, term, "docx");
 }
 
 /** 《…团组织XX入党积极分子推优登记表》（个人表必须带姓名） */
-export function personalDocxName(classLabel: string, studentName: string, term: string) {
+export function personalDocxName(branchName: string, studentName: string, term: string) {
+  const base = safePart(branchName).replace(/团支部$/, "团组织");
   return withTerm(
-    `${safePart(classLabel)}${PARTY_COLLEGE}团组织${safePart(studentName, "未命名")}入党积极分子推优登记表`,
+    `${base}${safePart(studentName, "未命名")}入党积极分子推优登记表`,
     term,
     "docx",
   );
