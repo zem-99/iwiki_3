@@ -45,6 +45,16 @@ async function bootstrapWithRetry(
   throw lastErr;
 }
 
+/**
+ * 静默 SSO 探测的最长等待时间。
+ *
+ * 线上实测 `/auth/sso/try` 在 UniSSO 不可达时要等 **10 秒**（sso-client 的请求超时）
+ * 才返回 503，而这段等待原先卡在进站必经路径上：每次冷启动先白屏 10 秒才开始拉
+ * 空间数据。这里只等 1.5 秒——超过就先放行渲染，探测结果晚到再按需处理
+ * （会话失效照样踢回登录页，只是晚几秒生效）。
+ */
+const SSO_PROBE_GRACE_MS = 1500;
+
 export function useAppBootstrap() {
   const route = useRoute();
   const router = useRouter();
@@ -60,28 +70,62 @@ export function useAppBootstrap() {
      * 哪怕本地 token 还有效——别的平台登出后这里刷新就要回登录页。
      * 503 / 网络失败（UniSSO 不可达）保留本地会话，不踢人。
      * probe 每次页面加载只跑一次，后续路由切换直接跳过。
+     *
+     * 注意：这里**不能**死等探测结果。UniSSO 挂掉时它要 10 秒才返回 503，
+     * 而进站必须先渲染出界面。因此只等 SSO_PROBE_GRACE_MS，超时就先放行，
+     * 把「晚到的结论」交给下面的 then 处理。
      */
-    const ssoProbe = await auth.probeSharedSso();
-    if (ssoProbe.status === 'expired') {
-      auth.clearLocalSession();
-      await router.replace({
-        name: 'login',
-        query: { redirect: route.fullPath, reason: 'session' },
-      });
+    const probe = auth.probeSharedSso();
+    /** 探测结论是否已被消费过（避免超时后的迟到结论与下方兜底重复处理） */
+    let handled = false;
+    const handleOutcome = async (outcome: Awaited<ReturnType<typeof auth.probeSharedSso>>) => {
+      if (outcome.status === 'expired') {
+        auth.clearLocalSession();
+        await router.replace({
+          name: 'login',
+          query: { redirect: route.fullPath, reason: 'session' },
+        });
+        return true;
+      }
+      if (outcome.status === 'ok') {
+        if (outcome.login.requiresOrgSelection) {
+          await router.replace({ name: 'select-org' });
+          return true;
+        }
+        if (outcome.login.requiresOrganizationJoin) {
+          await router.replace({ name: 'join-org' });
+          return true;
+        }
+      }
       return false;
-    }
-    if (ssoProbe.status === 'ok') {
-      if (ssoProbe.login.requiresOrgSelection) {
-        await router.replace({ name: 'select-org' });
-        return false;
-      }
-      if (ssoProbe.login.requiresOrganizationJoin) {
-        await router.replace({ name: 'join-org' });
-        return false;
-      }
+    };
+
+    const outcome = await Promise.race([
+      probe,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), SSO_PROBE_GRACE_MS)),
+    ]);
+    if (outcome) {
+      handled = true;
+      if (await handleOutcome(outcome)) return false;
+    } else {
+      // 探测超时：先让界面渲染；结论晚到后照样执行（只在需要踢人或选组织时才动路由）
+      void probe
+        .then(async (late) => {
+          handled = true;
+          await handleOutcome(late);
+        })
+        .catch(() => {
+          handled = true;
+          /* 探测本身失败（503/网络）：保留本地会话，不踢人 */
+        });
     }
 
     if (!getToken()) {
+      // 没有本地凭证：免登录进站完全依赖这次 SSO 探测，必须等到底
+      if (!handled) {
+        const settled = await probe.catch(() => null);
+        if (settled && (await handleOutcome(settled))) return false;
+      }
       await router.replace({ name: 'login', query: { redirect: route.fullPath } });
       return false;
     }
