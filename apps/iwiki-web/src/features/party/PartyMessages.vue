@@ -43,12 +43,33 @@ async function openMessage(message: PartyMessage) {
       session.state.unreadMessages = Math.max(0, session.state.unreadMessages - 1);
     } catch { /* 已读标记失败不影响跳转 */ }
   }
-  // 消息落点：member → 成员足迹；record → 该成员足迹；application → 审批中心（老师）。
+  // 消息落点：member → 成员足迹；record → 该成员足迹；application → 审批中心（老师）；
+  // submission → 推优材料（老师看汇总，团支书看材料报送）。
   if (message.linkType === 'member' && message.linkId) {
     void router.push({ name: 'party-member', params: { userId: message.linkId } });
   } else if (message.linkType === 'application') {
     if (session.state.role === 'teacher') void router.push({ name: 'party-review' });
+  } else if (message.linkType === 'submission') {
+    void router.push({ name: session.state.role === 'teacher' ? 'party-collect' : 'party-report' });
   }
+}
+
+/* ---- 推优材料报送消息（PRD 2.2）：按班级卡片展示，可直接进入材料页 ---- */
+function isReportMessage(message: PartyMessage) {
+  return typeof message.type === 'string' && message.type.startsWith('report.');
+}
+function reportTag(message: PartyMessage) {
+  const map: Record<string, string> = {
+    'report.submitted': '已提交',
+    'report.archived': '已归档',
+    'report.returned': '退回补正',
+    'report.remind': '催办',
+    'report.confirmed': '已确认',
+  };
+  return map[message.type] ?? '报送';
+}
+function reportActionLabel() {
+  return session.state.role === 'teacher' ? '查看材料' : '打开材料报送';
 }
 
 async function markAllRead() {
@@ -86,13 +107,17 @@ const hasMore = computed(() => messages.value.length < total.value);
       <p>审批流转与资料修订都会通知到这里。</p>
     </div>
     <ol v-else class="message-list">
-      <li v-for="message in messages" :key="message.id">
+      <li v-for="message in messages" :key="message.id" :class="{ 'is-report': isReportMessage(message) }">
         <button class="message-row" :class="{ 'is-unread': !message.readAt }" @click="openMessage(message)">
           <span class="message-dot" aria-hidden="true"/>
           <span class="message-main">
-            <strong>{{ message.title }}</strong>
+            <strong>
+              <em v-if="isReportMessage(message)" class="message-tag">{{ reportTag(message) }}</em>
+              {{ message.title }}
+            </strong>
             <small v-if="message.body">{{ message.body }}</small>
           </span>
+          <span v-if="message.linkType === 'submission'" class="message-action">{{ reportActionLabel() }}</span>
           <time>{{ formatDateTime(message.createdAt) }}</time>
         </button>
       </li>
@@ -115,5 +140,10 @@ const hasMore = computed(() => messages.value.length < total.value);
 .is-unread .message-main strong{font-weight:700}
 .message-main small{font-size:11px;color:var(--pa-muted);overflow-wrap:anywhere}
 .message-row time{font-size:11px;color:var(--pa-muted);flex-shrink:0}
+.message-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:4px;background:#fdf1e6;color:#9a5a1e;font-size:10px;font-style:normal;font-weight:600;vertical-align:1px}
+.message-action{flex:none;padding:4px 10px;border:1px solid var(--pa-line);border-radius:6px;font-size:11px;color:var(--pa-red);background:#fff}
+.message-row:hover .message-action{border-color:#d3a49e}
+.message-list li.is-report .message-row{background:#fff;border-color:#e8dbd6}
+.message-list li.is-report .message-row.is-unread{background:var(--pa-soft)}
 .messages-more{margin-top:14px;font-size:11px;color:var(--pa-muted);text-align:center}
 </style>

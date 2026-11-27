@@ -20,6 +20,8 @@ import type {
   StageConfigRow,
   ReportContext,
   ReportSubmission,
+  ReportFileRow,
+  ReportHistoryItem,
   CollectOverview,
   SignatureState,
 } from './types';
@@ -154,6 +156,40 @@ export const partyApi = {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
+  reportHistory: (filter: { classId?: string } = {}) =>
+    request<{ classId: string; items: ReportHistoryItem[] }>(`/report/history${query(filter)}`),
+
+  /** 上传签字照 / 会议照片（原图；白底化与排版待文档引擎）。 */
+  async uploadReportFile(
+    submissionId: string,
+    kind: 'signature-sheet' | 'meeting-photo',
+    file: File,
+  ): Promise<ReportFileRow> {
+    const response = await fetch(apiUrl(`/party/report/submissions/${id(submissionId)}/files`), {
+      method: 'POST',
+      headers: authHeaders({
+        'Content-Type': 'application/octet-stream',
+        'X-Filename': encodeURIComponent(file.name || 'file.jpg'),
+        'X-Kind': kind,
+      }),
+      body: file,
+    });
+    if (response.status === 401) notifySessionExpired();
+    const data = (await response.json().catch(() => ({}))) as ReportFileRow & { error?: string };
+    if (!response.ok || !data.id) {
+      throw new PartyApiError(data.error ?? `「${file.name}」上传失败 (${response.status})`, response.status);
+    }
+    return data;
+  },
+  deleteReportFile: (fileId: string) =>
+    request<{ ok: boolean }>(`/report/files/${id(fileId)}`, { method: 'DELETE' }),
+  /** 取报送附件（带鉴权），调用方负责释放 ObjectURL。 */
+  async reportFileBlob(fileId: string): Promise<Blob> {
+    const response = await fetch(apiUrl(`/party/report/files/${id(fileId)}`), { headers: authHeaders() });
+    if (response.status === 401) notifySessionExpired();
+    if (!response.ok) throw new PartyApiError('附件读取失败', response.status);
+    return response.blob();
+  },
 
   // ---- 组织与成员 ----
   classes: () => request<PartyClass[]>('/classes'),

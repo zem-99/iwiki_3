@@ -5,18 +5,52 @@
  * 分班展示报送状态、预览/批量下载入口（文档引擎接入前统一「敬请期待」）、
  * 未提交班级发提醒、已提交批次归档（归档后才合成老师的签名）。
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { partyApi } from './api';
-import type { CollectClassRow, CollectOverview } from './types';
+import type { CollectClassRow, CollectOverview, ReportFileRow, ReportSubmission } from './types';
 
 const data = ref<CollectOverview | null>(null);
 const loading = ref(true);
 const error = ref('');
 const notice = ref('');
 const busy = ref('');
+/** 展开中的班级 → 该批次明细（老师要能看签字照与会议照片） */
+const opened = ref('');
+const detail = ref<ReportSubmission | null>(null);
+const thumbs = reactive(new Map<string, string>());
 
 const classes = computed(() => data.value?.classes ?? []);
 const submitted = computed(() => classes.value.filter((row) => row.status === 'submitted' || row.status === 'archived'));
+
+async function toggleDetail(row: CollectClassRow) {
+  if (opened.value === row.classId) {
+    opened.value = '';
+    detail.value = null;
+    return;
+  }
+  if (!row.submissionId) return;
+  busy.value = row.classId;
+  error.value = '';
+  try {
+    detail.value = (await partyApi.reportSubmission(row.submissionId)).submission;
+    opened.value = row.classId;
+    for (const file of detail.value.files ?? []) {
+      if (thumbs.has(file.id)) continue;
+      if (file.kind !== 'signature-sheet' && file.kind !== 'meeting-photo') continue;
+      try {
+        thumbs.set(file.id, URL.createObjectURL(await partyApi.reportFileBlob(file.id)));
+      } catch { /* 略过单张失败 */ }
+    }
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '材料明细加载失败';
+  } finally {
+    busy.value = '';
+  }
+}
+
+function filesOf(kind: ReportFileRow['kind']) {
+  return (detail.value?.files ?? []).filter((file) => file.kind === kind);
+}
 
 function statusText(status: CollectClassRow['status']) {
   return { draft: '草稿', submitted: '已提交', returned: '已退回', archived: '已归档', missing: '未提交' }[status];
@@ -85,6 +119,10 @@ async function returnForFix(row: CollectClassRow) {
 }
 
 onMounted(() => void load());
+onBeforeUnmount(() => {
+  for (const url of thumbs.values()) URL.revokeObjectURL(url);
+  thumbs.clear();
+});
 </script>
 
 <template>
@@ -136,7 +174,15 @@ onMounted(() => void load());
           </dl>
           <p v-if="row.status === 'returned' && row.returnReason" class="pa-collect__reason">退回原因：{{ row.returnReason }}</p>
           <div class="pa-collect__actions">
-            <button class="pa-button is-small" type="button" disabled>预览</button>
+            <button
+              v-if="row.submissionId"
+              class="pa-button is-small"
+              type="button"
+              :disabled="busy === row.classId"
+              @click="toggleDetail(row)"
+            >
+              {{ opened === row.classId ? '收起材料' : '查看材料' }}
+            </button>
             <button class="pa-button is-small" type="button" disabled>下载班级压缩包</button>
             <button
               v-if="row.status === 'missing' || row.status === 'draft'"
@@ -165,6 +211,36 @@ onMounted(() => void load());
             >
               归档
             </button>
+          </div>
+          <div v-if="opened === row.classId && detail" class="pa-collect__detail">
+            <p v-if="detail.meetingAt" class="pa-collect__detail-line">
+              推优时间 {{ detail.meetingAt }} · 地点 {{ detail.meetingPlace || '—' }} ·
+              出席 {{ detail.attendCount }}/{{ detail.memberTotal }} 人
+            </p>
+            <div v-if="filesOf('signature-sheet').length" class="pa-collect__block">
+              <strong>出席团员签字（{{ filesOf('signature-sheet').length }}）</strong>
+              <ul class="pa-collect__thumbs">
+                <li v-for="file in filesOf('signature-sheet')" :key="file.id">
+                  <img v-if="thumbs.get(file.id)" :src="thumbs.get(file.id)" :alt="file.name" />
+                  <span v-else class="pa-collect__ph">图片</span>
+                  <small v-if="file.processing">待白底化</small>
+                </li>
+              </ul>
+            </div>
+            <div v-if="filesOf('meeting-photo').length" class="pa-collect__block">
+              <strong>会议照片（{{ filesOf('meeting-photo').length }}）</strong>
+              <ul class="pa-collect__thumbs">
+                <li v-for="file in filesOf('meeting-photo')" :key="file.id">
+                  <img v-if="thumbs.get(file.id)" :src="thumbs.get(file.id)" :alt="file.name" />
+                  <span v-else class="pa-collect__ph">图片</span>
+                </li>
+              </ul>
+            </div>
+            <p v-if="!detail.files?.length" class="pa-collect__hint">该批次暂无上传附件。</p>
+            <p v-if="detail.newsText" class="pa-collect__news">{{ detail.newsText }}</p>
+            <p class="pa-collect__hint">
+              Word 表格与班级压缩包由文档引擎生成，接入前敬请期待；归档后才会合成指导老师签名。
+            </p>
           </div>
         </li>
       </ul>
@@ -195,4 +271,13 @@ onMounted(() => void load());
 .pa-collect__meta dd{margin:2px 0 0;font-size:13px}
 .pa-collect__reason{margin:0 0 10px;font-size:12px;color:#9e3a30}
 .pa-collect__actions{display:flex;gap:8px;flex-wrap:wrap}
+.pa-collect__detail{margin-top:12px;padding-top:12px;border-top:1px dashed var(--pa-line);display:grid;gap:12px}
+.pa-collect__detail-line{margin:0;font-size:12px;color:var(--pa-muted)}
+.pa-collect__block strong{display:block;font-size:12px;margin-bottom:8px}
+.pa-collect__thumbs{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.pa-collect__thumbs li{position:relative;border:1px solid var(--pa-line);border-radius:8px;overflow:hidden;background:#fdfbfa}
+.pa-collect__thumbs img{display:block;width:100%;height:80px;object-fit:cover}
+.pa-collect__thumbs small{display:block;padding:3px 6px;font-size:10px;color:#9a5a1e;background:#fdf1e6}
+.pa-collect__ph{display:grid;place-items:center;height:80px;font-size:11px;color:var(--pa-muted)}
+.pa-collect__news{margin:0;padding:12px;border-radius:8px;background:#fcfaf9;font-size:12px;line-height:1.9;color:var(--pa-ink);white-space:pre-wrap}
 </style>

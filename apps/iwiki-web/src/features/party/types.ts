@@ -318,8 +318,24 @@ export interface ReportFileRow {
   kind: 'signature-sheet' | 'meeting-photo' | 'meeting-docx' | 'personal-docx' | 'zip';
   ownerUserId: string | null;
   name: string;
+  mime?: string;
   sizeBytes: number;
   createdAt: string;
+  /** 文档引擎未接入时：原图已存，白底化/排版尚未处理 */
+  processing?: boolean;
+}
+
+/** 团支书「报送记录」里的一行（含已归档批次）。 */
+export interface ReportHistoryItem {
+  id: string;
+  term: string;
+  status: ReportStatus;
+  receiptNo: string | null;
+  submittedAt: string | null;
+  archivedAt: string | null;
+  returnReason: string;
+  memberCount: number;
+  fileCount: number;
 }
 
 export interface ReportSubmission {

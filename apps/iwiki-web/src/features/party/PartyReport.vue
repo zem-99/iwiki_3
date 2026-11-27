@@ -8,7 +8,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { partyApi } from './api';
-import type { ReportContext, ReportMember, ReportSubmission } from './types';
+import type { ReportContext, ReportFileRow, ReportHistoryItem, ReportMember, ReportSubmission } from './types';
 
 const context = ref<ReportContext | null>(null);
 const loading = ref(true);
@@ -19,6 +19,8 @@ const submitting = ref(false);
 const submission = ref<ReportSubmission | null>(null);
 const step = ref(1);
 const receipt = ref<{ receiptNo: string; appliedStage: number } | null>(null);
+/** 提交说明（随材料一起带给老师，PRD 2.1 Step5） */
+const submitNote = ref('');
 
 const form = reactive({
   classId: '',
@@ -62,6 +64,8 @@ function fill(data: ReportContext) {
     });
   }
   if (existing?.status === 'submitted' || existing?.status === 'archived') step.value = 5;
+  // 记录指纹：值没变就不触发自动保存
+  snapshot = formSignature();
 }
 
 async function load(classId?: string) {
@@ -79,6 +83,22 @@ async function load(classId?: string) {
 /** 草稿自动保存：改动 700ms 后落库，避免误退出丢数据（PRD 2.1 ps3）。 */
 let timer: ReturnType<typeof setTimeout> | null = null;
 let armed = false;
+/** 载入时的表单指纹：值没变就不写库，避免「只是打开页面」也生成/覆盖草稿（退回原因会被冲掉） */
+let snapshot = '';
+
+function formSignature() {
+  return JSON.stringify({
+    meetingAt: form.meetingAt,
+    meetingPlace: form.meetingPlace,
+    memberTotal: form.memberTotal,
+    attendCount: form.attendCount,
+    newsText: form.newsText,
+    picks: [...picks.entries()]
+      .map(([user, entry]) => [user, entry.selected ? 1 : 0, entry.votes])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+  });
+}
+
 function scheduleSave() {
   if (!armed || locked.value || !form.classId) return;
   if (timer) clearTimeout(timer);
@@ -86,6 +106,7 @@ function scheduleSave() {
 }
 async function save() {
   if (!form.classId) return;
+  if (formSignature() === snapshot) return;
   saving.value = true;
   try {
     const { submission: saved } = await partyApi.saveReportDraft({
@@ -104,6 +125,7 @@ async function save() {
       expectedVersion: submission.value?.version,
     });
     submission.value = saved;
+    snapshot = formSignature();
     notice.value = `草稿已自动保存 · ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`;
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '草稿保存失败';
@@ -135,7 +157,7 @@ function setVotes(member: ReportMember, value: string) {
 }
 
 async function submit() {
-  if (!submission.value || submitting.value) return;
+  if (submitting.value) return;
   if (!selectedMembers.value.length) {
     error.value = '请至少勾选一名推优对象';
     return;
@@ -149,8 +171,12 @@ async function submit() {
   error.value = '';
   try {
     if (timer) clearTimeout(timer);
-    await save();
-    const result = await partyApi.submitReport(submission.value.id);
+    if (!submission.value) await save();
+    if (!submission.value) {
+      error.value = '请先填写会议信息与推优对象后再提交';
+      return;
+    }
+    const result = await partyApi.submitReport(submission.value.id, submitNote.value.trim());
     submission.value = result.submission;
     receipt.value = { receiptNo: result.receiptNo, appliedStage: result.appliedStage };
     step.value = 5;
@@ -165,12 +191,101 @@ function statusTag(status: string) {
   return { draft: '草稿', submitted: '已提交', returned: '已退回', archived: '已归档' }[status] ?? status;
 }
 
+/* ---------------- 附件：出席团员签字照 / 会议照片 ---------------- */
+const files = computed<ReportFileRow[]>(() => submission.value?.files ?? []);
+const thumbs = reactive(new Map<string, string>());
+const uploading = ref<'' | 'signature-sheet' | 'meeting-photo'>('');
+
+async function loadThumbs() {
+  for (const file of files.value) {
+    if (thumbs.has(file.id)) continue;
+    if (file.kind !== 'signature-sheet' && file.kind !== 'meeting-photo') continue;
+    try {
+      const blob = await partyApi.reportFileBlob(file.id);
+      thumbs.set(file.id, URL.createObjectURL(blob));
+    } catch {
+      /* 缩略图失败不影响主流程 */
+    }
+  }
+}
+
+async function uploadFiles(kind: 'signature-sheet' | 'meeting-photo', event: Event) {
+  const input = event.target as HTMLInputElement;
+  const picked = [...(input.files ?? [])];
+  input.value = '';
+  if (!picked.length) return;
+  error.value = '';
+  uploading.value = kind;
+  try {
+    // 先确保有草稿批次可挂附件
+    if (!submission.value) {
+      if (timer) clearTimeout(timer);
+      await save();
+    }
+    if (!submission.value) throw new Error('请先保存草稿');
+    for (const file of picked) {
+      if (!/^image\/(png|jpe?g)$/.test(file.type)) {
+        error.value = `「${file.name}」不是 PNG/JPG 图片，已跳过`;
+        continue;
+      }
+      if (file.size > 20 * 1024 * 1024) {
+        error.value = `「${file.name}」超过 20MB，已跳过`;
+        continue;
+      }
+      const saved = await partyApi.uploadReportFile(submission.value.id, kind, file);
+      submission.value.files = [...(submission.value.files ?? []), saved];
+      thumbs.set(saved.id, URL.createObjectURL(file));
+    }
+    notice.value = '附件已上传（原图已保存，白底化 / 排版待文档引擎接入）';
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '附件上传失败';
+  } finally {
+    uploading.value = '';
+  }
+}
+
+async function removeFile(file: ReportFileRow) {
+  if (!window.confirm(`删除附件「${file.name}」？`)) return;
+  try {
+    await partyApi.deleteReportFile(file.id);
+    if (submission.value) submission.value.files = (submission.value.files ?? []).filter((f) => f.id !== file.id);
+    const url = thumbs.get(file.id);
+    if (url) URL.revokeObjectURL(url);
+    thumbs.delete(file.id);
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '删除失败';
+  }
+}
+
+function kindFiles(kind: 'signature-sheet' | 'meeting-photo') {
+  return files.value.filter((file) => file.kind === kind);
+}
+
+/* ---------------- 报送记录（含已归档批次） ---------------- */
+const history = ref<ReportHistoryItem[]>([]);
+const historyOpen = ref(false);
+async function loadHistory() {
+  if (!context.value) return;
+  try {
+    history.value = (await partyApi.reportHistory({ classId: context.value.classId })).items;
+  } catch {
+    history.value = [];
+  }
+}
+function toggleHistory() {
+  historyOpen.value = !historyOpen.value;
+  if (historyOpen.value) void loadHistory();
+}
+
 onMounted(async () => {
   await load();
   armed = true;
+  await loadThumbs();
 });
 onBeforeUnmount(() => {
   if (timer) clearTimeout(timer);
+  for (const url of thumbs.values()) URL.revokeObjectURL(url);
+  thumbs.clear();
 });
 </script>
 
@@ -186,6 +301,9 @@ onBeforeUnmount(() => {
 
     <p v-if="error" class="pa-error" role="alert">{{ error }}</p>
     <p v-if="notice" class="pa-toast" role="status">{{ notice }}</p>
+    <p v-if="submission?.status === 'returned' && submission.returnReason" class="pa-error" role="alert">
+      材料被党务老师退回：{{ submission.returnReason }}。修改后可重新提交。
+    </p>
 
     <div v-if="loading" class="pa-empty"><h2>正在加载报送信息…</h2></div>
     <template v-else-if="context">
@@ -279,9 +397,47 @@ onBeforeUnmount(() => {
           新闻稿 / 会议纪要
           <textarea v-model="form.newsText" class="pa-input" rows="6" placeholder="填写本次推优大会的简要情况（约 200 字）" :disabled="locked"></textarea>
         </label>
+
+        <div class="pa-uploads">
+          <section v-for="zone in ([
+            { kind: 'signature-sheet' as const, title: '出席团员签字', hint: '手写签名拍照，可一张长图或多张；系统将自动去底变纯白' },
+            { kind: 'meeting-photo' as const, title: '会议现场照片', hint: '多张横竖混排，系统按表格栏位等比例缩放、不裁切' },
+          ])" :key="zone.kind" class="pa-upload">
+            <header>
+              <div>
+                <strong>{{ zone.title }}</strong>
+                <small>{{ zone.hint }}</small>
+              </div>
+              <label class="pa-button is-small is-soft" :class="{ 'is-disabled': locked }">
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  multiple
+                  hidden
+                  :disabled="locked || uploading === zone.kind"
+                  @change="uploadFiles(zone.kind, $event)"
+                />
+                {{ uploading === zone.kind ? '上传中…' : '上传图片' }}
+              </label>
+            </header>
+            <ul v-if="kindFiles(zone.kind).length" class="pa-upload__grid">
+              <li v-for="file in kindFiles(zone.kind)" :key="file.id">
+                <img v-if="thumbs.get(file.id)" :src="thumbs.get(file.id)" :alt="file.name" />
+                <span v-else class="pa-upload__ph">图片</span>
+                <div class="pa-upload__bar">
+                  <span class="pa-upload__name" :title="file.name">{{ file.name }}</span>
+                  <span v-if="file.processing" class="pa-upload__tag">待白底化 / 排版</span>
+                </div>
+                <button v-if="!locked" class="pa-upload__del" type="button" :aria-label="`删除 ${file.name}`" @click="removeFile(file)">×</button>
+              </li>
+            </ul>
+            <p v-else class="pa-upload__empty">还没有上传（生成表格时该栏会留空）</p>
+          </section>
+        </div>
+
         <div class="pa-soon" role="status">
           <strong>在线生成与预览</strong>
-          <p>{{ engineReady ? '文档引擎已接入。' : '文档渲染与白底化正在接入中，敬请期待。' }}</p>
+          <p>{{ engineReady ? '文档引擎已接入。' : '文档渲染、白底化与排版正在接入中，敬请期待。' }}</p>
           <button class="pa-button is-soft" type="button" disabled>生成会议登记表</button>
         </div>
         <footer class="pa-report__foot">
@@ -321,7 +477,9 @@ onBeforeUnmount(() => {
           <dl class="pa-report__receipt">
             <div><dt>班级</dt><dd>{{ context.classLabel }}</dd></div>
             <div><dt>推优对象</dt><dd>{{ (submission?.members ?? selectedMembers).length }} 人</dd></div>
+            <div><dt>附件</dt><dd>{{ (submission?.files ?? []).length }} 份</dd></div>
             <div><dt>提交时间</dt><dd>{{ (submission?.submittedAt ?? '').slice(0, 16).replace('T', ' ') || '—' }}</dd></div>
+            <div><dt>回执编号</dt><dd>{{ submission?.receiptNo ?? '—' }}</dd></div>
             <div><dt>状态</dt><dd>{{ statusTag(submission?.status ?? 'submitted') }}</dd></div>
           </dl>
           <p v-if="submission?.status === 'archived'" class="pa-report__hint">党务老师已归档本批次材料。</p>
@@ -330,11 +488,24 @@ onBeforeUnmount(() => {
         <template v-else>
           <p class="pa-report__hint">提交后材料进入老师端汇总；提交时会把勾选为「已申请」的同学确认为入党积极分子。</p>
           <ul class="pa-report__list">
-            <li><span>会议登记表</span><span class="pa-report__muted">待文档引擎接入</span></li>
+            <li>
+              <span>会议登记表</span>
+              <span class="pa-report__muted">待文档引擎接入</span>
+            </li>
+            <li>
+              <span>附件</span>
+              <span class="pa-report__muted">
+                签字照 {{ kindFiles('signature-sheet').length }} 张 · 会议照片 {{ kindFiles('meeting-photo').length }} 张
+              </span>
+            </li>
             <li v-for="member in selectedMembers" :key="member.userId">
               <span>{{ member.name }} 的个人推优表</span><span class="pa-report__muted">待文档引擎接入</span>
             </li>
           </ul>
+          <label class="pa-field">
+            提交说明
+            <textarea v-model="submitNote" class="pa-input" rows="3" maxlength="500" placeholder="给党务老师的说明（选填，最多 500 字）"></textarea>
+          </label>
           <footer class="pa-report__foot">
             <button class="pa-button" type="button" @click="step = 4">上一步</button>
             <button class="pa-button is-primary" type="button" :disabled="submitting || !quorumOk || !selectedMembers.length" @click="submit">
@@ -343,6 +514,24 @@ onBeforeUnmount(() => {
           </footer>
         </template>
       </div>
+
+      <!-- 报送记录：本班历次批次（含已归档），PRD 2.1 ps3 的「进度可查」 -->
+      <section class="pa-report__history">
+        <button class="pa-report__history-toggle" type="button" :aria-expanded="historyOpen" @click="toggleHistory">
+          <span>报送记录</span>
+          <span class="pa-report__muted">{{ historyOpen ? '收起' : '展开' }}</span>
+        </button>
+        <ul v-if="historyOpen" class="pa-report__list">
+          <li v-for="item in history" :key="item.id">
+            <span>{{ item.term }}</span>
+            <span class="pa-report__muted">{{ statusTag(item.status) }}</span>
+            <span class="pa-report__muted">{{ item.memberCount }} 人 · {{ item.fileCount }} 份附件</span>
+            <span v-if="item.receiptNo" class="pa-tag">{{ item.receiptNo }}</span>
+            <span class="pa-report__muted">{{ (item.submittedAt ?? '').slice(0, 10) }}</span>
+          </li>
+          <li v-if="!history?.length" class="pa-report__muted">还没有历史批次。</li>
+        </ul>
+      </section>
     </template>
     <div v-else class="pa-empty">
       <h2>无法进入材料报送</h2>
@@ -393,5 +582,24 @@ onBeforeUnmount(() => {
 .pa-soon{margin:16px 0;padding:18px;border:1px dashed var(--pa-line);border-radius:10px;background:#fffdfc;text-align:center}
 .pa-soon strong{display:block;font-size:13px;margin-bottom:6px}
 .pa-soon p{margin:0 0 12px;font-size:12px;color:var(--pa-muted)}
+.pa-uploads{display:grid;gap:14px;margin:16px 0}
+.pa-upload{border:1px solid var(--pa-line);border-radius:10px;background:#fff;padding:14px}
+.pa-upload header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px}
+.pa-upload header strong{display:block;font-size:13px}
+.pa-upload header small{display:block;margin-top:4px;font-size:11px;color:var(--pa-muted);line-height:1.7}
+.pa-upload .pa-button{cursor:pointer;flex:none}
+.pa-upload .pa-button.is-disabled{opacity:.55;pointer-events:none}
+.pa-upload__grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
+.pa-upload__grid li{position:relative;border:1px solid var(--pa-line);border-radius:8px;overflow:hidden;background:#fdfbfa}
+.pa-upload__grid img{display:block;width:100%;height:96px;object-fit:cover}
+.pa-upload__ph{display:grid;place-items:center;height:96px;font-size:12px;color:var(--pa-muted)}
+.pa-upload__bar{display:flex;align-items:center;gap:6px;padding:6px 8px;font-size:11px;background:#fff}
+.pa-upload__name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--pa-muted)}
+.pa-upload__tag{flex:none;padding:1px 6px;border-radius:4px;background:#fdf1e6;color:#9a5a1e;font-size:10px}
+.pa-upload__del{position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;border:0;background:#00000080;color:#fff;font-size:14px;line-height:1;cursor:pointer}
+.pa-upload__empty{margin:0;font-size:12px;color:var(--pa-muted)}
+.pa-report__history{margin-top:18px;border-top:1px dashed var(--pa-line);padding-top:12px}
+.pa-report__history-toggle{display:flex;align-items:center;gap:10px;width:100%;padding:4px 0;border:0;background:none;font:inherit;font-size:13px;color:var(--pa-ink);cursor:pointer}
+.pa-report__history-toggle .pa-report__muted{margin-left:auto}
 @media (max-width:720px){.pa-members li{grid-template-columns:1fr 1fr;row-gap:8px}}
 </style>

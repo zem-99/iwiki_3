@@ -1,6 +1,7 @@
 import type { PartyAccess } from "./access.js";
 import { fail, id, now, nullable, object, text, version } from "./contracts.js";
 import type { PartyMessages } from "./messages.js";
+import type { PartyReportFiles } from "./report-files.js";
 import type { PartySignatures } from "./signature.js";
 
 /**
@@ -55,6 +56,7 @@ export class PartyReport {
     private access: PartyAccess,
     private messages: PartyMessages,
     private signatures: PartySignatures,
+    private files: PartyReportFiles,
     private engine: PartyReportEngine,
   ) {}
 
@@ -136,7 +138,7 @@ export class PartyReport {
       returnReason: row.returnReason ?? "",
       version: row.version,
       members: this.membersOf(row.id),
-      files: this.filesOf(row.id),
+      files: this.files.list(row.id),
       engineReady: this.engine.ready,
     };
   }
@@ -339,7 +341,7 @@ export class PartyReport {
       "report.submitted",
       `${this.className(row.classId)}提交了推优材料`,
       `共 ${members.length} 名推优对象，回执编号 ${receiptNo}。`,
-      { type: "party-submission", id: row.id },
+      { type: "submission", id: row.id },
     );
     return {
       submission: this.dto(this.db.prepare("SELECT * FROM party_submissions WHERE id=?").get(row.id)),
@@ -410,7 +412,7 @@ export class PartyReport {
         "report.confirmed",
         "你的入党积极分子申请已确认",
         `经支部推优大会表决并报送，${occurredAt} 确定为入党积极分子。`,
-        { type: "party-member", id: member.userId },
+        { type: "member", id: member.userId },
       );
       written += 1;
     }
@@ -457,10 +459,35 @@ export class PartyReport {
         "report.returned",
         "推优材料被退回，入党积极分子确认已撤回",
         "党务老师退回了本批次材料，你的相关确认将重新审核。",
-        { type: "party-member", id: record.userId },
+        { type: "member", id: record.userId },
       );
     }
     return records.length;
+  }
+
+  /** 团支书：本班历次报送（含已归档），供「报送记录」查询。 */
+  history(user: string, query: unknown) {
+    const q = object(query, ["classId"]);
+    const classId = this.secretaryClassId(user, q.classId);
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM party_submissions WHERE classId=? ORDER BY term DESC,updatedAt DESC",
+      )
+      .all(classId) as any[];
+    return {
+      classId,
+      items: rows.map((row) => ({
+        id: row.id,
+        term: row.term,
+        status: row.status as ReportStatus,
+        receiptNo: row.receiptNo ?? null,
+        submittedAt: row.submittedAt ?? null,
+        archivedAt: row.archivedAt ?? null,
+        returnReason: row.returnReason ?? "",
+        memberCount: this.membersOf(row.id).length,
+        fileCount: this.filesOf(row.id).length,
+      })),
+    };
   }
 
   /** 老师端：分班汇总（含未提交班级），供「消息」卡片与「材料汇总」共用。 */
@@ -532,7 +559,7 @@ export class PartyReport {
       "report.remind",
       `${this.className(row.classId)}推优材料待提交`,
       "请尽快完成推优会议材料填报并提交给党务老师。",
-      { type: "party-submission", id: row.id },
+      { type: "submission", id: row.id },
     );
     this.access.audit(user, "report.remind", "party_submission", row.id, {});
     return { ok: true };
@@ -555,7 +582,7 @@ export class PartyReport {
       "report.archived",
       `${this.className(row.classId)}推优材料已归档`,
       "党务老师已归档本批次材料。",
-      { type: "party-submission", id: row.id },
+      { type: "submission", id: row.id },
     );
     return { submission: this.dto(this.db.prepare("SELECT * FROM party_submissions WHERE id=?").get(row.id)) };
   }
@@ -581,7 +608,7 @@ export class PartyReport {
         "report.returned",
         `${this.className(row.classId)}推优材料被退回`,
         reason,
-        { type: "party-submission", id: row.id },
+        { type: "submission", id: row.id },
       );
     return { submission: this.dto(this.db.prepare("SELECT * FROM party_submissions WHERE id=?").get(row.id)) };
   }

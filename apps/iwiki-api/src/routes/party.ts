@@ -11,6 +11,7 @@ import { PartyMembers } from "../services/party/members.js";
 import { PartyMessages } from "../services/party/messages.js";
 import { PartyRecords } from "../services/party/records.js";
 import { PartyReport, UnavailableEngine } from "../services/party/report.js";
+import { MAX_REPORT_FILE_BYTES, PartyReportFiles } from "../services/party/report-files.js";
 import { initPartySchema } from "../services/party/schema.js";
 import { MAX_SIGNATURE_BYTES, PartySignatures } from "../services/party/signature.js";
 import { PartyStats } from "../services/party/stats.js";
@@ -35,7 +36,10 @@ export function createPartyRouter(options: {
   const testRoles = new PartyTestRoles(access);
   // 推优材料报送（B 线）：签名留底 + 报送批次；文档引擎接入前一律「敬请期待」
   const signatures = new PartySignatures(access, options.privateRoot);
-  const report = new PartyReport(access, messages, signatures, new UnavailableEngine());
+  const reportEngine = new UnavailableEngine();
+  const reportFiles = new PartyReportFiles(access, options.privateRoot);
+  reportFiles.setEngineReady(reportEngine.ready);
+  const report = new PartyReport(access, messages, signatures, reportFiles, reportEngine);
 
   const router = express.Router();
   const actor = (req: express.Request) => {
@@ -136,6 +140,24 @@ export function createPartyRouter(options: {
   );
   router.delete("/signature/me", run((req, res) => res.json(signatures.remove(actor(req)))));
 
+  // 报送附件（出席团员签字照 / 会议照片）：原图直传，白底化与排版待 C 线引擎
+  router.post(
+    "/report/submissions/:id/files",
+    express.raw({ type: () => true, limit: MAX_REPORT_FILE_BYTES }),
+    run((req, res) => {
+      let name: string;
+      try {
+        name = decodeURIComponent(req.header("X-Filename") ?? "");
+      } catch {
+        fail(400, "文件名编码无效");
+      }
+      const kind = String(req.header("X-Kind") ?? "");
+      res
+        .status(201)
+        .json(reportFiles.upload(actor(req), req.params.id, kind, name, req.body));
+    }),
+  );
+
   router.use(express.json({ limit: "256kb" }));
 
   // ---------------- 推优材料报送（B 线，PRD 第二章） ----------------
@@ -148,6 +170,27 @@ export function createPartyRouter(options: {
   router.get(
     "/report/submissions",
     run((req, res) => res.json(report.listForTeacher(actor(req), req.query))),
+  );
+  router.get(
+    "/report/history",
+    run((req, res) => res.json(report.history(actor(req), req.query))),
+  );
+  router.get(
+    "/report/files/:fileId",
+    run((req, res) => {
+      const file = reportFiles.read(actor(req), req.params.fileId);
+      res.set({
+        "Content-Type": file.mime,
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Cache-Control": "private, no-store",
+      });
+      res.send(file.bytes);
+    }),
+  );
+  router.delete(
+    "/report/files/:fileId",
+    run((req, res) => res.json(reportFiles.remove(actor(req), req.params.fileId))),
   );
   router.get(
     "/report/submissions/:id",
