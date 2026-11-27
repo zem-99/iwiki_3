@@ -1,4 +1,4 @@
-import type { App } from 'vue';
+import { defineAsyncComponent, type App } from 'vue';
 
 import SlAppShell from './components/SlAppShell.vue';
 import SlSidebar from './components/SlSidebar.vue';
@@ -19,17 +19,39 @@ import { longPress } from './directives/long-press';
 import SlAvatar from './components/SlAvatar.vue';
 import SlCopyField from './components/SlCopyField.vue';
 import SlTree from './components/SlTree.vue';
-import SlMarkdownView from './components/SlMarkdownView.vue';
-import SlMarkdownEditor from './components/SlMarkdownEditor.vue';
-import SlMarkdownSplitEditor from './components/SlMarkdownSplitEditor.vue';
-import SlBlockEditor from './components/SlBlockEditor.vue';
 import SlVideoInsertDialog from './components/SlVideoInsertDialog.vue';
-import SlDocViewer from './components/SlDocViewer.vue';
 import SlImageViewer from './components/SlImageViewer.vue';
 import SlSpinner from './components/SlSpinner.vue';
 import SlPagination from './components/SlPagination.vue';
 
 import './styles/tokens.css';
+
+/**
+ * 重型组件（编辑器 / 阅读器）单独懒加载。
+ *
+ * 这一层是整站的公共入口：`main.ts` 里 `app.use(SseUi)` 会把这里列出的组件**全部**
+ * 静态打进入口 chunk。而 SlBlockEditor / SlDocViewer / SlMarkdown* 各自拖着
+ * tiptap + prosemirror + lowlight + markdown-it + pdfjs + mermaid，导致入口包
+ * 1.85 MB（gzip 598 KB）——连登录页都要先把编辑器栈解析完才能出第一帧。
+ *
+ * 改成 defineAsyncComponent 后：注册照旧（模板里 `<SlDocViewer>` 等全局名字不变），
+ * 但代码只在该组件第一次渲染时才拉自己的 chunk。首屏不再为编辑器买单。
+ */
+const lazyComponents = {
+  SlMarkdownView: () => import('./components/SlMarkdownView.vue'),
+  SlMarkdownEditor: () => import('./components/SlMarkdownEditor.vue'),
+  SlMarkdownSplitEditor: () => import('./components/SlMarkdownSplitEditor.vue'),
+  SlBlockEditor: () => import('./components/SlBlockEditor.vue'),
+  SlDocViewer: () => import('./components/SlDocViewer.vue'),
+};
+
+// 命名导出保持原样（调用方 `import { SlBlockEditor } from '@sse/ui'` 不受影响）；
+// 用 re-export 语法而不是先 import 再 export，避免入口模块被动加载这些组件。
+export { default as SlMarkdownView } from './components/SlMarkdownView.vue';
+export { default as SlMarkdownEditor } from './components/SlMarkdownEditor.vue';
+export { default as SlMarkdownSplitEditor } from './components/SlMarkdownSplitEditor.vue';
+export { default as SlBlockEditor } from './components/SlBlockEditor.vue';
+export { default as SlDocViewer } from './components/SlDocViewer.vue';
 
 export {
   SlAppShell,
@@ -50,24 +72,29 @@ export {
   SlAvatar,
   SlCopyField,
   SlTree,
-  SlMarkdownView,
-  SlMarkdownEditor,
-  SlMarkdownSplitEditor,
-  SlBlockEditor,
   SlVideoInsertDialog,
-  SlDocViewer,
   SlImageViewer,
   SlSpinner,
   SlPagination,
 };
 
 export { normalizeMarkdownContent } from './markdown/normalize';
-export { renderMarkdownToHtml } from './markdown/render-markdown';
+/*
+ * 以下三条**故意不再从 barrel 导出**：它们是编辑器/阅读器内部用的 Markdown 管线，
+ * 但 `renderMarkdownToHtml` → `md-html` → `inline-align-mark` 会运行时 import
+ * `@tiptap/core`，`CaptionImage/CaptionTable/CaptionWidgets` 本身就是 tiptap 节点。
+ * barrel 被 `main.ts` 直接 import，这些导出会把整套 tiptap + prosemirror
+ * 静态拖进入口 chunk（连登录页都要下载解析），而 app 侧一个都没用到。
+ * 需要它们的组件（SlMarkdownView / SlBlockEditor / SlDocViewer）已改为懒加载，
+ * 直接在组件内部 import 即可。
+ *
+ *   import { renderMarkdownToHtml } from './markdown/render-markdown';
+ *   import { CaptionImage, captionOf } from './markdown/caption-image';
+ *   import { CaptionTable } from './markdown/caption-table';
+ *   import { CaptionWidgets } from './markdown/caption-widgets';
+ */
 export { parseVideoReference, videoEmbedIframeHtml } from './markdown/video-embed';
 export { fitContentImages } from './utils/content-image-fit';
-export { CaptionImage, captionOf } from './markdown/caption-image';
-export { CaptionTable } from './markdown/caption-table';
-export { CaptionWidgets } from './markdown/caption-widgets';
 export {
   applyGlossaryHighlight,
   clearGlossaryHighlight,
@@ -101,12 +128,7 @@ const components = {
   SlAvatar,
   SlCopyField,
   SlTree,
-  SlMarkdownView,
-  SlMarkdownEditor,
-  SlMarkdownSplitEditor,
-  SlBlockEditor,
   SlVideoInsertDialog,
-  SlDocViewer,
   SlImageViewer,
   SlSpinner,
   SlPagination,
@@ -117,6 +139,10 @@ export default {
     app.directive('long-press', longPress);
     for (const [name, component] of Object.entries(components)) {
       app.component(name, component);
+    }
+    // 重型组件按需加载：注册名不变，chunk 在首次渲染时才请求
+    for (const [name, loader] of Object.entries(lazyComponents)) {
+      app.component(name, defineAsyncComponent(loader));
     }
   },
 };
