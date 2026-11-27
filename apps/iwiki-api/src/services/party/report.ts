@@ -358,7 +358,9 @@ export class PartyReport {
   }
 
   private nextReceiptNo(term: string) {
-    const prefix = `TY-${term.replace(/-/g, "")}`;
+    // 2026-2027-1 → TY-20262027-1（学年连写 + 学期，避免 202620271 这种读不出来的串）
+    const readable = term.replace(/^(\d{4})-(\d{4})-(\d)$/, "$1$2-$3");
+    const prefix = `TY-${readable}`;
     const row = this.db
       .prepare(
         "SELECT count(*) AS n FROM party_submissions WHERE receiptNo LIKE ?",
