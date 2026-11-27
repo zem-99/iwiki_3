@@ -2802,7 +2802,37 @@ function formatReadTime(readAt: string): string {
   transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease),
     visibility 0s linear var(--iwiki-duration, 0.16s);
 }
-/* 抽屉把手：竖向「大纲 / 评论 N」，点击把栏拉回来（仿文档目录栏的展开把手） */
+/* 抽屉把手：竖向「评论 N」，点击把栏拉回来（仿文档目录栏的展开把手）。
+   d783742 把大纲独立列并进左侧目录栏时，顺手删掉了这组共用基础样式，
+   但评论列的把手 mark-up 仍在用同一个 class，于是退化成浏览器原生按钮
+   （灰底 / 细边框 / 文字逐字竖排）。这里按被删的版本原样恢复。 */
+.doc-page__drawer-handle {
+  /* 绝对定位：隐藏时（visibility:hidden）不占布局，否则展开态列顶会留出把手高度 */
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.85rem 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--iwiki-fg-secondary);
+  font: inherit;
+  cursor: pointer;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--iwiki-duration, 0.16s) var(--iwiki-ease, ease), visibility 0s;
+}
+.doc-page__drawer-handle:hover { color: var(--iwiki-primary); }
+.doc-page__drawer-handle-label {
+  writing-mode: vertical-rl;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+}
 .doc-page__drawer-handle--hidden {
   opacity: 0;
   visibility: hidden;
