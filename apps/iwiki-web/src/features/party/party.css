@@ -30,3 +30,6 @@
 @media(max-width:800px){.pa-header{flex-wrap:wrap;padding:12px 20px;gap:10px}.pa-session{margin-left:auto}.pa-identity{max-width:100px}.pa-identity strong{overflow-wrap:anywhere}.pa-shell{flex-direction:column}.pa-sidebar{position:static;width:100%;height:auto;flex-basis:auto;padding:18px 20px 12px;border-right:0;border-bottom:1px solid var(--pa-line)}.pa-rail{flex-direction:row;gap:8px;overflow-x:auto}.pa-rail a{flex-shrink:0;padding:9px 13px;font-size:12px}.pa-main{width:100%;padding:24px 20px 48px}.pa-section-head{align-items:flex-start}.pa-section-head h2{font-size:21px}.pa-heading{font-size:28px}.pa-card{padding:18px}}
 @media(max-width:400px){.pa-header{padding-inline:14px}.pa-module-title{font-size:14px}.pa-session{gap:6px;flex-wrap:wrap;justify-content:flex-end;min-width:0;max-width:100%}.pa-avatar--small{width:26px;height:26px}.pa-rail a{gap:5px}.pa-rail svg{width:15px}.pa-sidebar{padding-inline:14px}.pa-main{padding-inline:14px}}
 @media(prefers-reduced-motion:reduce){.pa-app *,.pa-app *::before,.pa-app *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+/* 材料报送 / 材料汇总 / 消息 / 电子签名：内容区走浅灰画布，白卡才有层次（对齐 PRD 原型）。
+   仅作用于这 4 个页面的根节点，A 线页面不受影响。 */
+.pa-main:has(> :is(.rp,.pc,.msg,.sg)){background:#f7f7f8}

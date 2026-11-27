@@ -41,7 +41,7 @@ const members = computed<ReportMember[]>(() => context.value?.members ?? []);
 const selectedMembers = computed(() => members.value.filter((m) => picks.get(m.userId)?.selected));
 const quorumNeed = computed(() => Math.ceil((form.memberTotal * 2) / 3));
 const quorumOk = computed(() => form.memberTotal > 0 && form.attendCount >= quorumNeed.value && form.attendCount <= form.memberTotal);
-const locked = computed(() => submission.value?.status === 'archived' || (submission.value?.status === 'submitted' && !receipt.value));
+const locked = computed(() => submission.value?.status === 'archived' || submission.value?.status === 'submitted');
 const engineReady = computed(() => Boolean(submission.value?.engineReady ?? context.value?.submission?.engineReady));
 
 function fill(data: ReportContext) {
@@ -161,8 +161,36 @@ function passedOf(member: ReportMember): boolean | null {
   return votes * 2 > form.attendCount;
 }
 const passedMembers = computed(() => selectedMembers.value.filter((m) => passedOf(m) === true));
+/** 是否已勾选：未勾选的人票数仍留在表单里，但不算「过半」 */
+function isPicked(member: ReportMember) {
+  return Boolean(picks.get(member.userId)?.selected);
+}
 /** Step1 → Step2 的轻校验：三项必填齐了才放行（提交时还会做 2/3 的强校验） */
 const stepOneReady = computed(() => Boolean(form.meetingAt && form.meetingPlace.trim() && form.attendCount > 0));
+
+/* ---------------- 五步闯关：过一关才解锁下一关（PRD 2.1 逐关填报） ----------------
+ * 1 会议信息：三项必填 + 出席达 2/3（会议有效），否则后面全是无效材料；
+ * 2 选人填票：至少勾 1 人，且每人票数都填了（默认 0 视为没填）；
+ * 3 会议登记表：新闻稿是表格第 2 页的内容，空着等于表格不完整；
+ * 4 个人推优表：至少一人票数过半，否则第 5 步提交必被拒。
+ * 已提交 / 已归档批次是只读回看，不再设关卡（回执在最后一步）。
+ */
+const stepOneDone = computed(() => stepOneReady.value && quorumOk.value);
+const stepTwoDone = computed(() => selectedMembers.value.length > 0
+  && selectedMembers.value.every(m => (picks.get(m.userId)?.votes ?? 0) > 0));
+const stepThreeDone = computed(() => form.newsText.trim().length > 0);
+const stepFourDone = computed(() => passedMembers.value.length > 0);
+const unlockedStep = computed(() => {
+  if (locked.value) return steps.length;
+  if (!stepOneDone.value) return 1;
+  if (!stepTwoDone.value) return 2;
+  if (!stepThreeDone.value) return 3;
+  if (!stepFourDone.value) return 4;
+  return 5;
+});
+const canEnter = (n: number) => n <= unlockedStep.value;
+/** 条件被改坏（例如回头取消勾选）时自动退回当前允许的最远一步，不留「越关」状态 */
+watch(unlockedStep, (n) => { if (step.value > n) step.value = n; });
 
 function setVotes(member: ReportMember, value: string) {
   const entry = picks.get(member.userId);
@@ -174,19 +202,19 @@ function setVotes(member: ReportMember, value: string) {
 async function submit() {
   if (submitting.value) return;
   if (!selectedMembers.value.length) {
-    error.value = '请至少勾选一名推优对象';
+    error.value = '请至少勾选 1 人';
     return;
   }
   if (!quorumOk.value) {
-    error.value = `出席人数不足团员总数的 2/3（应到 ${form.memberTotal} 人，至少 ${quorumNeed.value} 人）`;
+    error.value = `出席人数不足三分之二（至少 ${quorumNeed.value} 人）`;
     return;
   }
   if (!context.value?.signature.hasSignature) {
-    error.value = '请先在「电子签名」上传你的签名——会议登记表需要自动盖章后才能提交';
+    error.value = '请先上传电子签名';
     return;
   }
   if (!passedMembers.value.length) {
-    error.value = '没有任何推优对象票数过半，无法生成个人推优表，请核对票数';
+    error.value = '没有票数过半的推优对象，请核对票数';
     return;
   }
   submitting.value = true;
@@ -195,7 +223,7 @@ async function submit() {
     if (timer) clearTimeout(timer);
     if (!submission.value) await save();
     if (!submission.value) {
-      error.value = '请先填写会议信息与推优对象后再提交';
+      error.value = '请先填写会议信息';
       return;
     }
     const result = await partyApi.submitReport(submission.value.id, submitNote.value.trim());
@@ -258,7 +286,7 @@ async function uploadFiles(kind: 'signature-sheet' | 'meeting-photo', event: Eve
       submission.value.files = [...(submission.value.files ?? []), saved];
       thumbs.set(saved.id, URL.createObjectURL(file));
     }
-    notice.value = '附件已上传（原图已保存，白底化 / 排版待文档引擎接入）';
+    notice.value = '已上传';
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '附件上传失败';
   } finally {
@@ -338,140 +366,218 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="pa-report">
-    <header class="pa-section-head">
+  <section class="rp">
+    <header class="rp-head">
       <div>
-        <h2>材料报送</h2>
-        <p>推优大会结束后填报，提交后党务老师在材料汇总里归档。</p>
+        <p class="rp-eyebrow">Material Submission</p>
+        <h1 class="rp-title">材料报送</h1>
+        <p class="rp-sub">推优大会结束后填报，提交至党务老师归档。</p>
       </div>
-      <span v-if="submission" class="pa-tag">{{ statusTag(submission.status) }}<template v-if="submission.receiptNo"> · {{ submission.receiptNo }}</template></span>
+      <div class="rp-meta">
+        <label v-if="context && context.classes.length > 1" class="rp-select">
+          <select class="pa-input" :value="context.classId" :disabled="locked" @change="load(($event.target as HTMLSelectElement).value, form.term)">
+            <option v-for="klass in context.classes" :key="klass.id" :value="klass.id">{{ klass.label }}</option>
+          </select>
+        </label>
+        <span v-else-if="context">{{ context.classLabel }}</span>
+        <label v-if="context" class="rp-select">
+          <select v-model="form.term" class="pa-input" :disabled="locked" @change="load(form.classId, form.term)">
+            <option v-for="term in context.termOptions" :key="term" :value="term">{{ term }}</option>
+          </select>
+        </label>
+        <span v-if="saving" class="rp-saving">保存中…</span>
+      </div>
     </header>
 
     <p v-if="error" class="pa-error" role="alert">{{ error }}</p>
     <p v-if="notice" class="pa-toast" role="status">{{ notice }}</p>
     <p v-if="submission?.status === 'returned' && submission.returnReason" class="pa-error" role="alert">
-      材料被党务老师退回：{{ submission.returnReason }}。修改后可重新提交。
+      材料被退回：{{ submission.returnReason }}
     </p>
 
-    <div v-if="loading" class="pa-empty"><h2>正在加载报送信息…</h2></div>
+    <div v-if="loading" class="pa-empty"><h2>正在加载…</h2></div>
     <template v-else-if="context">
-      <div class="pa-report__meta">
-        <label v-if="context.classes.length > 1" class="pa-report__term">
-          班级
-          <select class="pa-input" :value="context.classId" :disabled="locked" @change="load(($event.target as HTMLSelectElement).value, form.term)">
-            <option v-for="klass in context.classes" :key="klass.id" :value="klass.id">{{ klass.label }}</option>
-          </select>
-        </label>
-        <span v-else>{{ context.classLabel }}</span>
-        <label class="pa-report__term">
-          学期
-          <select v-model="form.term" class="pa-input" :disabled="locked" @change="load(form.classId, form.term)">
-            <option v-for="term in context.termOptions" :key="term" :value="term">{{ term }}</option>
-          </select>
-        </label>
-        <span v-if="saving" class="pa-report__saving">保存中…</span>
-      </div>
-
-      <ol class="pa-steps">
-        <li v-for="(label, index) in steps" :key="label" :class="{ 'is-active': step === index + 1, 'is-done': step > index + 1 }">
-          <button type="button" @click="step = index + 1"><i>{{ index + 1 }}</i><span>{{ label }}</span></button>
+      <ol class="rp-steps">
+        <li
+          v-for="(label, index) in steps"
+          :key="label"
+          :class="{ 'is-active': step === index + 1, 'is-done': step > index + 1, 'is-locked': !canEnter(index + 1) }"
+        >
+          <button
+            type="button"
+            :disabled="!canEnter(index + 1)"
+            :title="canEnter(index + 1) ? undefined : `先完成第 ${index} 步`"
+            @click="step = index + 1"
+          >
+            <span class="rp-step-no">{{ step > index + 1 ? '✓' : index + 1 }}</span>
+            <span class="rp-step-label">{{ label }}</span>
+          </button>
         </li>
       </ol>
 
-      <!-- Step 1 -->
-      <div v-show="step === 1" class="pa-card pa-report__pane">
-        <h3>推优会议信息</h3>
-        <div class="pa-report__grid">
-          <label class="pa-field">
-            团支部名称
+      <!-- Step 1 会议信息 -->
+      <div v-show="step === 1" class="rp-card">
+        <div class="rp-card-head"><h3>推优会议信息</h3></div>
+        <div class="rp-form">
+          <div class="rp-row">
+            <span class="rp-label">团支部名称</span>
             <input v-model="form.branchName" class="pa-input" maxlength="80" :disabled="locked" />
-            <small>自动生成，可手动修改（用于表格标题与文件命名）</small>
-          </label>
-          <label class="pa-field">
-            团员总数
+            <span class="rp-chip">自动生成 · 可修改</span>
+          </div>
+          <div class="rp-row">
+            <span class="rp-label">团支部团员总数</span>
             <input v-model.number="form.memberTotal" class="pa-input" type="number" min="0" :disabled="locked" />
-            <small>自动读取，可手动修改</small>
-          </label>
-          <label class="pa-field">推优时间<input v-model="form.meetingAt" class="pa-input" type="date" :disabled="locked" /></label>
-          <label class="pa-field">推优地点<input v-model="form.meetingPlace" class="pa-input" placeholder="如：教学楼 A301" :disabled="locked" /></label>
-          <label class="pa-field">
-            出席团员大会人数
-            <input v-model.number="form.attendCount" class="pa-input" type="number" min="0" :disabled="locked" />
-            <small :class="{ 'is-bad': form.attendCount > 0 && !quorumOk }">
-              应到 {{ form.memberTotal }} 人，至少出席 {{ quorumNeed }} 人（总数的 2/3）才有效
-            </small>
-          </label>
+            <span class="rp-chip">自动读取 · 可修改</span>
+          </div>
+          <div class="rp-row">
+            <span class="rp-label">推优时间</span>
+            <input v-model="form.meetingAt" class="pa-input" type="date" :disabled="locked" />
+            <span />
+          </div>
+          <div class="rp-row">
+            <span class="rp-label">推优地点</span>
+            <input v-model="form.meetingPlace" class="pa-input" placeholder="如：软件学院楼 302 会议室" :disabled="locked" />
+            <span />
+          </div>
+          <div class="rp-row">
+            <span class="rp-label">出席团员大会人数</span>
+            <div class="rp-attend">
+              <input v-model.number="form.attendCount" class="pa-input" type="number" min="0" :disabled="locked" />
+              <small v-if="!form.attendCount" class="rp-note">应到 {{ form.memberTotal }} 人，至少 {{ quorumNeed }} 人</small>
+              <small v-else-if="quorumOk" class="rp-note is-ok">已超过团员总数的三分之二，会议有效</small>
+              <small v-else class="rp-note is-bad">不足三分之二（至少 {{ quorumNeed }} 人），会议无效</small>
+            </div>
+          </div>
         </div>
-        <footer class="pa-report__foot">
-          <button class="pa-button is-primary" type="button" :disabled="!stepOneReady" @click="step = 2">
-            下一步：选择推优团员
+        <div class="rp-actions">
+          <span v-if="!stepOneDone" class="rp-hint">
+            {{ stepOneReady ? '出席人数不足三分之二，无法继续' : '请填写推优时间、地点与出席人数' }}
+          </span>
+          <button class="pa-button is-primary" type="button" :disabled="!stepOneDone" @click="step = 2">
+            下一步 · 选择推优团员
           </button>
-          <span v-if="!stepOneReady" class="pa-report__count">请先填写推优时间、地点、出席人数</span>
-        </footer>
+        </div>
       </div>
 
-      <!-- Step 2 -->
-      <div v-show="step === 2" class="pa-card pa-report__pane">
-        <h3>选择推优团员并填票数</h3>
-        <p class="pa-report__hint">绿标同学已线上申请，勾选后提交时自动确认；橙标同学未申请，勾选即为代发。</p>
-        <ul class="pa-members">
-          <li v-for="member in members" :key="member.userId" :class="{ 'is-selected': picks.get(member.userId)?.selected, 'is-disabled': !member.eligible && !picks.get(member.userId)?.selected }">
-            <label class="pa-members__pick">
-              <input
-                type="checkbox"
-                :checked="picks.get(member.userId)?.selected"
-                :disabled="locked || (!member.eligible && !picks.get(member.userId)?.selected)"
-                @change="toggleMember(member)"
-              />
-              <span class="pa-members__name">{{ member.name }}<small v-if="member.isSecretary">团支书</small></span>
-            </label>
-            <span class="pa-members__no">{{ member.studentNo || '—' }}</span>
-            <span class="pa-members__status">{{ member.politicalStatus }}</span>
-            <span v-if="picks.get(member.userId)?.selected" class="pa-members__mode">
-              <b v-if="member.applyMode === 'confirm'" class="is-confirm">已申请 · 将一键确认</b>
-              <b v-else class="is-proxy">未申请 · 勾选后代发</b>
-              <b v-if="passedOf(member) === true" class="is-pass">票数过半</b>
-              <b v-else-if="passedOf(member) === false" class="is-fail">未过半 · 不生成个人表</b>
-            </span>
-            <label v-if="picks.get(member.userId)?.selected" class="pa-members__votes">
-              票数
-              <input
-                class="pa-input"
-                inputmode="numeric"
-                :value="picks.get(member.userId)?.votes ?? 0"
-                :disabled="locked"
-                @input="setVotes(member, ($event.target as HTMLInputElement).value)"
-              />
-            </label>
-          </li>
-        </ul>
-        <footer class="pa-report__foot">
+      <!-- Step 2 选人填票 -->
+      <div v-show="step === 2" class="rp-card">
+        <div class="rp-card-head">
+          <h3>选择推优团员并填写票数</h3>
+          <div class="rp-chips">
+            <span class="rp-chip is-red">已勾选 {{ selectedMembers.length }} 人</span>
+            <span class="rp-chip">团员总数 {{ form.memberTotal }}</span>
+          </div>
+        </div>
+        <p class="rp-tip">已线上申请的勾选后自动确认，未申请的勾选后代发。</p>
+
+        <div class="rp-table-wrap">
+          <table class="rp-table">
+            <thead>
+              <tr>
+                <th class="rp-col-pick"><span class="pa-sr-only">勾选</span></th>
+                <th>姓名</th>
+                <th>学号</th>
+                <th>政治面貌</th>
+                <th>线上申请状态</th>
+                <th>同意推优票数</th>
+                <th>结果</th>
+                <th>个人推优表</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="member in members"
+                :key="member.userId"
+                :class="{ 'is-picked': picks.get(member.userId)?.selected, 'is-off': !member.eligible && !picks.get(member.userId)?.selected }"
+              >
+                <td class="rp-col-pick">
+                  <input
+                    type="checkbox"
+                    :checked="picks.get(member.userId)?.selected"
+                    :disabled="locked || (!member.eligible && !picks.get(member.userId)?.selected)"
+                    @change="toggleMember(member)"
+                  />
+                </td>
+                <td class="rp-strong">
+                  {{ member.name }}<span v-if="member.isSecretary" class="rp-mini">团支书</span>
+                </td>
+                <td class="rp-muted">{{ member.studentNo || '—' }}</td>
+                <td class="rp-muted">{{ member.politicalStatus }}</td>
+                <td>
+                  <span class="rp-chip" :class="member.applyMode === 'confirm' ? 'is-green' : 'is-orange'">
+                    {{ member.applyMode === 'confirm' ? '已申请 · 一键确认' : '未申请 · 代发' }}
+                  </span>
+                </td>
+                <td>
+                  <input
+                    v-if="picks.get(member.userId)?.selected"
+                    class="rp-votes"
+                    inputmode="numeric"
+                    :value="picks.get(member.userId)?.votes ?? 0"
+                    :disabled="locked"
+                    @input="setVotes(member, ($event.target as HTMLInputElement).value)"
+                  />
+                  <span v-else class="rp-muted">—</span>
+                </td>
+                <td>
+                  <template v-if="isPicked(member)">
+                    <span v-if="passedOf(member) === true" class="rp-note is-ok">过半</span>
+                    <span v-else-if="passedOf(member) === false" class="rp-note is-bad">未过半</span>
+                    <span v-else class="rp-muted">—</span>
+                  </template>
+                  <span v-else class="rp-muted">—</span>
+                </td>
+                <td class="rp-muted">{{ isPicked(member) && passedOf(member) === true ? '待生成' : '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="rp-summary">
+          <span>已勾选 <b>{{ selectedMembers.length }}</b> 人 · 票数过半 <b>{{ passedMembers.length }}</b> 人</span>
+          <span class="rp-muted">出席 {{ form.attendCount }} / {{ form.memberTotal }} 人</span>
+        </div>
+
+        <div class="rp-actions">
+          <span v-if="!stepTwoDone" class="rp-hint">请至少勾选 1 人并填入票数</span>
           <button class="pa-button" type="button" @click="step = 1">上一步</button>
-          <button class="pa-button is-primary" type="button" @click="step = 3">下一步：会议登记表</button>
-          <span class="pa-report__count">已选 {{ selectedMembers.length }} 人</span>
-        </footer>
+          <button class="pa-button is-primary" type="button" :disabled="!stepTwoDone" @click="step = 3">
+            下一步 · 生成会议登记表
+          </button>
+        </div>
       </div>
 
-      <!-- Step 3 -->
-      <div v-show="step === 3" class="pa-card pa-report__pane">
-        <h3>推优入党会议登记表</h3>
-        <p class="pa-report__hint">表格两页，可改新闻稿文字、上传出席团员签字与会议照片（不改变表格结构）。</p>
-        <label class="pa-field">
-          新闻稿 / 会议纪要
-          <textarea v-model="form.newsText" class="pa-input" rows="6" placeholder="填写本次推优大会的简要情况（约 200 字）" :disabled="locked"></textarea>
-        </label>
+      <!-- Step 3 会议登记表 -->
+      <div v-show="step === 3" class="rp-card">
+        <div class="rp-card-head">
+          <h3>推优入党会议登记表</h3>
+          <span class="rp-chip">{{ engineReady ? '可生成' : '待生成' }}</span>
+        </div>
+        <p class="rp-tip">{{ meetingName() }}</p>
 
-        <div class="pa-uploads">
-          <section v-for="zone in ([
-            { kind: 'signature-sheet' as const, title: '出席团员签字', hint: '手写签名拍照，可一张长图或多张；系统将自动去底变纯白' },
-            { kind: 'meeting-photo' as const, title: '会议现场照片', hint: '多张横竖混排，系统按表格栏位等比例缩放、不裁切' },
-          ])" :key="zone.kind" class="pa-upload">
+        <div class="rp-form">
+          <div class="rp-row rp-row--top">
+            <span class="rp-label">新闻稿 / 会议纪要</span>
+            <textarea v-model="form.newsText" class="pa-input rp-textarea" rows="5" placeholder="约 200 字，用于表格第 2 页" :disabled="locked"></textarea>
+            <span />
+          </div>
+        </div>
+
+        <div class="rp-uploads">
+          <section
+            v-for="zone in ([
+              { kind: 'signature-sheet' as const, title: '出席团员签字', hint: '手写签名拍照，可多张' },
+              { kind: 'meeting-photo' as const, title: '会议现场照片', hint: '横竖混排均可' },
+            ])"
+            :key="zone.kind"
+            class="rp-upload"
+          >
             <header>
               <div>
                 <strong>{{ zone.title }}</strong>
                 <small>{{ zone.hint }}</small>
               </div>
-              <label class="pa-button is-small is-soft" :class="{ 'is-disabled': locked }">
+              <label class="pa-button is-small" :class="{ 'is-disabled': locked }">
                 <input
                   type="file"
                   accept="image/png,image/jpeg"
@@ -483,125 +589,162 @@ onBeforeUnmount(() => {
                 {{ uploading === zone.kind ? '上传中…' : '上传图片' }}
               </label>
             </header>
-            <ul v-if="kindFiles(zone.kind).length" class="pa-upload__grid">
+            <ul v-if="kindFiles(zone.kind).length" class="rp-thumbs">
               <li v-for="file in kindFiles(zone.kind)" :key="file.id">
                 <img v-if="thumbs.get(file.id)" :src="thumbs.get(file.id)" :alt="file.name" />
-                <span v-else class="pa-upload__ph">图片</span>
-                <div class="pa-upload__bar">
-                  <span class="pa-upload__name" :title="file.name">{{ file.name }}</span>
-                  <span v-if="file.processing" class="pa-upload__tag">待白底化 / 排版</span>
-                </div>
-                <button v-if="!locked" class="pa-upload__del" type="button" :aria-label="`删除 ${file.name}`" @click="removeFile(file)">×</button>
+                <span v-else class="rp-thumb-ph">图片</span>
+                <button v-if="!locked" type="button" class="rp-thumb-del" :aria-label="`删除 ${file.name}`" @click="removeFile(file)">×</button>
               </li>
             </ul>
-            <p v-else class="pa-upload__empty">还没有上传（生成表格时该栏会留空）</p>
+            <p v-else class="rp-upload-empty">未上传</p>
           </section>
         </div>
 
-        <div class="pa-soon" role="status">
-          <strong>在线生成与预览</strong>
-          <p>{{ engineReady ? '文档引擎已接入。' : '文档渲染、白底化与排版正在接入中，敬请期待。' }}</p>
-          <button class="pa-button is-soft" type="button" disabled>生成会议登记表</button>
-        </div>
-        <footer class="pa-report__foot">
+        <div class="rp-actions">
           <button class="pa-button" type="button" @click="step = 2">上一步</button>
-          <button class="pa-button is-primary" type="button" @click="step = 4">下一步：个人推优表</button>
-        </footer>
+          <button class="pa-button is-primary" type="button" :disabled="!stepThreeDone" @click="step = 4">
+            下一步 · 生成个人推优表
+          </button>
+        </div>
       </div>
 
-      <!-- Step 4 -->
-      <div v-show="step === 4" class="pa-card pa-report__pane">
-        <h3>个人推优登记表</h3>
-        <p class="pa-report__hint">为每位被勾选的同学各生成一份，自动填入基本信息、固定意见与签名。</p>
-        <ul class="pa-report__list">
-          <li v-for="member in passedMembers" :key="member.userId">
-            <span class="pa-report__file">{{ personalName(member.userId, member.name) }}</span>
-            <span class="pa-report__muted">票数 {{ picks.get(member.userId)?.votes ?? 0 }} · 过半</span>
-            <button class="pa-button is-small" type="button" disabled>预览</button>
-            <button class="pa-button is-small" type="button" disabled>下载</button>
-          </li>
-          <li v-if="!passedMembers.length" class="pa-report__muted">还没有票数过半的推优对象，个人表不会生成。</li>
-        </ul>
-        <p v-if="selectedMembers.length > passedMembers.length" class="pa-report__hint">
-          有 {{ selectedMembers.length - passedMembers.length }} 人票数未过半，按 PRD 不生成个人推优表，也不推进入党积极分子状态。
-        </p>
-        <p class="pa-report__hint">{{ engineReady ? '' : '个人表生成待文档引擎接入，敬请期待。' }}</p>
-        <footer class="pa-report__foot">
+      <!-- Step 4 个人推优表 -->
+      <div v-show="step === 4" class="rp-card">
+        <div class="rp-card-head">
+          <h3>入党积极分子推优登记表</h3>
+          <span class="rp-chip">共 {{ passedMembers.length }} 份</span>
+        </div>
+        <p class="rp-tip">仅票数过半的推优对象生成个人表。</p>
+
+        <div class="rp-table-wrap">
+          <table class="rp-table">
+            <thead>
+              <tr><th>文件名称</th><th>票数</th><th>状态</th><th class="rp-col-act">操作</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="member in passedMembers" :key="member.userId">
+                <td class="rp-file">{{ personalName(member.userId, member.name) }}</td>
+                <td class="rp-muted">{{ picks.get(member.userId)?.votes ?? 0 }} · 过半</td>
+                <td><span class="rp-chip">{{ engineReady ? '已生成' : '待生成' }}</span></td>
+                <td class="rp-col-act">
+                  <button class="rp-link" type="button" disabled>预览</button>
+                  <button class="rp-link" type="button" disabled>下载</button>
+                </td>
+              </tr>
+              <tr v-if="!passedMembers.length">
+                <td colspan="4" class="rp-muted">还没有票数过半的推优对象</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="rp-actions">
+          <span v-if="!stepFourDone" class="rp-hint">至少一人票数过半才能提交</span>
           <button class="pa-button" type="button" @click="step = 3">上一步</button>
-          <button class="pa-button is-primary" type="button" @click="step = 5">下一步：打包提交</button>
-        </footer>
+          <button class="pa-button is-primary" type="button" :disabled="!stepFourDone" @click="step = 5">
+            下一步 · 打包提交
+          </button>
+        </div>
       </div>
 
-      <!-- Step 5 -->
-      <div v-show="step === 5" class="pa-card pa-report__pane">
-        <h3>打包提交</h3>
-        <template v-if="receipt || submission?.status === 'submitted' || submission?.status === 'archived'">
-          <p class="pa-toast" role="status">
-            已提交<template v-if="submission?.receiptNo">，回执编号 <strong>{{ submission.receiptNo }}</strong></template>。
-            <template v-if="receipt">本次提交确认了 {{ receipt.appliedStage }} 名同学的入党积极分子节点。</template>
+      <!-- Step 5 打包提交 -->
+      <template v-if="step === 5">
+        <div v-if="receipt || submission?.status === 'submitted' || submission?.status === 'archived'" class="rp-success">
+          <span class="rp-success-icon" aria-hidden="true">✓</span>
+          <h2>提交成功</h2>
+          <p class="rp-sub">
+            推优材料已送达党务老师，等待审核归档。<template v-if="receipt">本次确认 {{ receipt.appliedStage }} 名同学的入党积极分子节点。</template>
           </p>
-          <dl class="pa-report__receipt">
-            <div><dt>班级</dt><dd>{{ context.classLabel }}</dd></div>
-            <div><dt>推优对象</dt><dd>{{ (submission?.members ?? selectedMembers).length }} 人</dd></div>
+          <dl class="rp-info">
             <div><dt>材料包</dt><dd>{{ zipName() }}</dd></div>
-            <div><dt>附件</dt><dd>{{ (submission?.files ?? []).length }} 份</dd></div>
+            <div><dt>文件数</dt><dd>{{ 1 + (submission?.members?.filter((m) => m.passed !== 0).length ?? passedMembers.length) }} 个（汇总表 1 份 + 个人表 {{ submission?.members?.filter((m) => m.passed !== 0).length ?? passedMembers.length }} 份）</dd></div>
             <div><dt>提交时间</dt><dd>{{ (submission?.submittedAt ?? '').slice(0, 16).replace('T', ' ') || '—' }}</dd></div>
             <div><dt>回执编号</dt><dd>{{ submission?.receiptNo ?? '—' }}</dd></div>
             <div><dt>状态</dt><dd>{{ statusTag(submission?.status ?? 'submitted') }}</dd></div>
+            <div v-if="submission?.submitNote"><dt>提交说明</dt><dd>{{ submission.submitNote }}</dd></div>
           </dl>
-          <p v-if="submission?.status === 'archived'" class="pa-report__hint">党务老师已归档本批次材料。</p>
-          <p v-else class="pa-report__hint">等待党务老师在「材料汇总」归档。</p>
-        </template>
-        <template v-else>
-          <p class="pa-report__hint">提交后材料进入老师端汇总；提交时会把勾选为「已申请」且票数过半的同学确认为入党积极分子。</p>
-          <p v-if="context && !context.signature.hasSignature" class="pa-error" role="alert">
-            还没有上传电子签名，会议登记表无法盖章。
-            <RouterLink :to="{ name: 'party-signature' }">去上传签名</RouterLink>
-          </p>
-          <ul class="pa-report__list">
-            <li>
-              <span class="pa-report__file">{{ context ? meetingName(context.classLabel) : '会议登记表' }}</span>
-              <span class="pa-report__muted">待文档引擎接入</span>
-            </li>
-            <li>
-              <span>附件</span>
-              <span class="pa-report__muted">
-                签字照 {{ kindFiles('signature-sheet').length }} 张 · 会议照片 {{ kindFiles('meeting-photo').length }} 张
-              </span>
-            </li>
-            <li v-for="member in passedMembers" :key="member.userId">
-              <span class="pa-report__file">{{ personalName(member.userId, member.name) }}</span>
-              <span class="pa-report__muted">待文档引擎接入</span>
-            </li>
-          </ul>
-          <label class="pa-field">
-            提交说明
-            <textarea v-model="submitNote" class="pa-input" rows="3" maxlength="500" placeholder="给党务老师的说明（选填，最多 500 字）"></textarea>
-          </label>
-          <footer class="pa-report__foot">
-            <button class="pa-button" type="button" @click="step = 4">上一步</button>
-            <button class="pa-button is-primary" type="button" :disabled="submitting || !quorumOk || !passedMembers.length" @click="submit">
-              {{ submitting ? '提交中…' : '提交给党务老师' }}
-            </button>
-          </footer>
-        </template>
-      </div>
+          <p class="rp-foot-note">回执编号可在下方「报送记录」查询。</p>
+        </div>
 
-      <!-- 报送记录：本班历次批次（含已归档），PRD 2.1 ps3 的「进度可查」 -->
-      <section class="pa-report__history">
-        <button class="pa-report__history-toggle" type="button" :aria-expanded="historyOpen" @click="toggleHistory">
+        <template v-else>
+          <div class="rp-card">
+            <div class="rp-card-head">
+              <h3>材料包</h3>
+              <div class="rp-chips">
+                <span class="rp-chip">{{ 1 + passedMembers.length }} 个文件</span>
+              </div>
+            </div>
+            <div class="rp-table-wrap">
+              <table class="rp-table">
+                <thead>
+                  <tr><th>文件名称</th><th>类型</th><th>状态</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="rp-file">{{ meetingName() }}</td>
+                    <td class="rp-muted">汇总表（2 页）</td>
+                    <td><span class="rp-chip">待生成</span></td>
+                  </tr>
+                  <tr v-for="member in passedMembers" :key="member.userId">
+                    <td class="rp-file">{{ personalName(member.userId, member.name) }}</td>
+                    <td class="rp-muted">个人表</td>
+                    <td><span class="rp-chip">待生成</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="rp-foot-note">系统自动打包 · 接收人：党务老师</p>
+            <div class="rp-actions">
+              <button class="pa-button" type="button" @click="step = 4">上一步</button>
+              <button
+                class="pa-button is-primary"
+                type="button"
+                :disabled="submitting || !quorumOk || !passedMembers.length"
+                @click="submit"
+              >
+                {{ submitting ? '提交中…' : '提交党务老师' }}
+              </button>
+            </div>
+          </div>
+
+          <div class="rp-card">
+            <div class="rp-card-head"><h3>提交信息</h3></div>
+            <dl class="rp-info rp-info--plain">
+              <div><dt>所属团支部</dt><dd>{{ form.branchName }}</dd></div>
+              <div><dt>接收人</dt><dd>党务老师</dd></div>
+            </dl>
+            <label class="rp-field">
+              <span class="pa-sr-only">提交说明</span>
+              <textarea
+                v-model="submitNote"
+                class="pa-input rp-textarea"
+                rows="3"
+                maxlength="500"
+                placeholder="提交说明（选填，如：本次推优 3 人，材料已核对）"
+              ></textarea>
+            </label>
+            <p v-if="context && !context.signature.hasSignature" class="rp-note is-bad rp-block-note">
+              未上传电子签名，会议登记表无法盖章。<RouterLink :to="{ name: 'party-signature' }" class="rp-link">去上传</RouterLink>
+            </p>
+            <p class="rp-foot-note">提交后不可修改；老师可在线预览、下载归档，退回补正会通知你重新提交。</p>
+          </div>
+        </template>
+      </template>
+
+      <section class="rp-history">
+        <button class="rp-history-toggle" type="button" :aria-expanded="historyOpen" @click="toggleHistory">
           <span>报送记录</span>
-          <span class="pa-report__muted">{{ historyOpen ? '收起' : '展开' }}</span>
+          <span class="rp-muted">{{ historyOpen ? '收起' : '展开' }}</span>
         </button>
-        <ul v-if="historyOpen" class="pa-report__list">
+        <ul v-if="historyOpen" class="rp-history-list">
           <li v-for="item in history" :key="item.id">
-            <span>{{ item.term }}</span>
-            <span class="pa-report__muted">{{ statusTag(item.status) }}</span>
-            <span class="pa-report__muted">{{ item.memberCount }} 人 · {{ item.fileCount }} 份附件</span>
-            <span v-if="item.receiptNo" class="pa-tag">{{ item.receiptNo }}</span>
-            <span class="pa-report__muted">{{ (item.submittedAt ?? '').slice(0, 10) }}</span>
+            <span class="rp-strong">{{ item.term }}</span>
+            <span class="rp-chip" :class="item.status === 'archived' ? 'is-green' : item.status === 'returned' ? 'is-orange' : ''">{{ statusTag(item.status) }}</span>
+            <span class="rp-muted">{{ item.memberCount }} 人 · {{ item.fileCount }} 份附件</span>
+            <span class="rp-muted">{{ item.receiptNo ?? '—' }}</span>
+            <span class="rp-muted">{{ (item.submittedAt ?? '').slice(0, 10) }}</span>
           </li>
-          <li v-if="!history?.length" class="pa-report__muted">还没有历史批次。</li>
+          <li v-if="!history?.length" class="rp-muted">暂无记录</li>
         </ul>
       </section>
     </template>
@@ -613,68 +756,110 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.pa-report__meta{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18px;font-size:13px;color:var(--pa-muted)}
-.pa-report__term{display:flex;align-items:center;gap:8px}
-.pa-report__term .pa-input{width:auto;min-height:36px;padding:6px 10px}
-.pa-report__saving{color:var(--pa-red)}
-.pa-steps{display:flex;gap:6px;flex-wrap:wrap;list-style:none;margin:0 0 18px;padding:0}
-.pa-steps li{flex:1 1 120px}
-.pa-steps button{display:flex;align-items:center;gap:8px;width:100%;padding:10px 12px;border:1px solid var(--pa-line);border-radius:9px;background:#fff;color:var(--pa-muted);font:inherit;font-size:12px;cursor:pointer;text-align:left}
-.pa-steps i{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#efe4e1;color:#8a5a50;font-style:normal;font-size:11px;flex:none}
-.pa-steps li.is-active button{border-color:var(--pa-red);color:var(--pa-ink);box-shadow:0 4px 12px #b02f3714}
-.pa-steps li.is-active i{background:var(--pa-red);color:#fff}
-.pa-steps li.is-done i{background:#f3d9d4;color:var(--pa-red-deep)}
-.pa-report__pane h3{margin:0 0 16px;font-size:16px;font-weight:600}
-.pa-report__grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px 18px}
-.pa-report__grid small{color:var(--pa-muted);font-size:11px}
-.pa-report__grid small.is-bad{color:#b02f37}
-.pa-report__hint{margin:0 0 12px;font-size:12px;line-height:1.9;color:var(--pa-muted)}
-.pa-report__foot{display:flex;align-items:center;gap:10px;margin-top:20px;flex-wrap:wrap}
-.pa-report__count{margin-left:auto;font-size:12px;color:var(--pa-muted)}
-.pa-members{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow:auto}
-.pa-members li{display:grid;grid-template-columns:minmax(120px,1.2fr) 100px 96px minmax(150px,1fr) 110px;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--pa-line);border-radius:9px;background:#fff;font-size:13px}
-.pa-members li.is-selected{border-color:var(--pa-red);background:#fffaf9}
-.pa-members li.is-disabled{opacity:.55}
-.pa-members__pick{display:flex;align-items:center;gap:8px}
-.pa-members__name small{margin-left:6px;font-size:10px;color:var(--pa-red)}
-.pa-members__no,.pa-members__status{font-size:12px;color:var(--pa-muted)}
-.pa-members__mode b{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;font-weight:600}
-.pa-members__mode .is-confirm{background:#eef7ed;color:#2c6a33}
-.pa-members__mode .is-proxy{background:#fdf1e6;color:#9a5a1e}
-.pa-members__mode .is-pass{background:#eef7ed;color:#2c6a33}
-.pa-members__mode .is-fail{background:#f4f1f0;color:#8a6a63}
-.pa-members__votes{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--pa-muted)}
-.pa-members__votes .pa-input{width:64px;min-height:32px;padding:4px 8px;text-align:center}
-.pa-report__list{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:8px}
-.pa-report__list li{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--pa-line);border-radius:9px;font-size:13px;background:#fff}
-.pa-report__muted{color:var(--pa-muted);font-size:12px}
-.pa-report__file{min-width:0;overflow-wrap:anywhere;font-size:13px}
-.pa-report__list li .pa-button{margin-left:auto}
-.pa-report__list li .pa-button + .pa-button{margin-left:0}
-.pa-report__receipt{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:0 0 12px}
-.pa-report__receipt dt{font-size:11px;color:var(--pa-muted)}
-.pa-report__receipt dd{margin:4px 0 0;font-size:13px}
-.pa-soon{margin:16px 0;padding:18px;border:1px dashed var(--pa-line);border-radius:10px;background:#fffdfc;text-align:center}
-.pa-soon strong{display:block;font-size:13px;margin-bottom:6px}
-.pa-soon p{margin:0 0 12px;font-size:12px;color:var(--pa-muted)}
-.pa-uploads{display:grid;gap:14px;margin:16px 0}
-.pa-upload{border:1px solid var(--pa-line);border-radius:10px;background:#fff;padding:14px}
-.pa-upload header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px}
-.pa-upload header strong{display:block;font-size:13px}
-.pa-upload header small{display:block;margin-top:4px;font-size:11px;color:var(--pa-muted);line-height:1.7}
-.pa-upload .pa-button{cursor:pointer;flex:none}
-.pa-upload .pa-button.is-disabled{opacity:.55;pointer-events:none}
-.pa-upload__grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
-.pa-upload__grid li{position:relative;border:1px solid var(--pa-line);border-radius:8px;overflow:hidden;background:#fdfbfa}
-.pa-upload__grid img{display:block;width:100%;height:96px;object-fit:cover}
-.pa-upload__ph{display:grid;place-items:center;height:96px;font-size:12px;color:var(--pa-muted)}
-.pa-upload__bar{display:flex;align-items:center;gap:6px;padding:6px 8px;font-size:11px;background:#fff}
-.pa-upload__name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--pa-muted)}
-.pa-upload__tag{flex:none;padding:1px 6px;border-radius:4px;background:#fdf1e6;color:#9a5a1e;font-size:10px}
-.pa-upload__del{position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;border:0;background:#00000080;color:#fff;font-size:14px;line-height:1;cursor:pointer}
-.pa-upload__empty{margin:0;font-size:12px;color:var(--pa-muted)}
-.pa-report__history{margin-top:18px;border-top:1px dashed var(--pa-line);padding-top:12px}
-.pa-report__history-toggle{display:flex;align-items:center;gap:10px;width:100%;padding:4px 0;border:0;background:none;font:inherit;font-size:13px;color:var(--pa-ink);cursor:pointer}
-.pa-report__history-toggle .pa-report__muted{margin-left:auto}
-@media (max-width:720px){.pa-members li{grid-template-columns:1fr 1fr;row-gap:8px}}
+.rp{max-width:1060px}
+.rp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:20px;flex-wrap:wrap}
+.rp-eyebrow{margin:0 0 8px;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:#9aa0a6;font-weight:600}
+.rp-title{margin:0;font-size:28px;font-weight:700;letter-spacing:-.01em}
+.rp-sub{margin:6px 0 0;font-size:13px;color:#6b7280;line-height:1.7}
+.rp-meta{display:flex;align-items:center;gap:10px;font-size:12px;color:#6b7280;padding-top:6px}
+.rp-select .pa-input{min-height:34px;padding:6px 10px;width:auto;min-width:120px;font-size:12px;border-color:#e3e3e3}
+.rp-saving{color:var(--pa-red);font-size:11px}
+
+.rp-steps{display:flex;align-items:center;list-style:none;margin:0 0 18px;padding:0;gap:0;overflow-x:auto}
+.rp-steps li{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0}
+.rp-steps li:not(:last-child)::after{content:"";flex:1 1 40px;min-width:28px;height:0;border-top:1px dashed #d9d9d9;margin:0 14px}
+.rp-steps button{display:flex;align-items:center;gap:8px;border:0;background:none;padding:4px 0;color:#9aa0a6;font-size:12px;white-space:nowrap}
+.rp-steps button:disabled{cursor:not-allowed}
+.rp-step-no{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#f1f1f1;color:#9aa0a6;font-size:11px;font-weight:600;flex:none}
+.rp-steps li.is-active button{color:var(--pa-red);font-weight:600}
+.rp-steps li.is-active .rp-step-no{background:var(--pa-red);color:#fff}
+.rp-steps li.is-done button{color:#3f7a4a}
+.rp-steps li.is-done .rp-step-no{background:#eaf5ea;color:#2c8a3e}
+.rp-steps li.is-locked button{opacity:.7}
+
+.rp-card{background:#fff;border:1px solid #ececec;border-radius:12px;padding:22px 24px;margin-bottom:14px;box-shadow:0 1px 2px #00000005}
+.rp-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.rp-card-head h3{margin:0;font-size:15px;font-weight:600}
+.rp-chips{display:flex;gap:8px;flex-wrap:wrap}
+.rp-tip{margin:8px 0 0;font-size:12px;color:#8b8f95;line-height:1.7;overflow-wrap:anywhere}
+.rp-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:5px;background:#f4f4f5;color:#6b7280;font-size:11px;white-space:nowrap;line-height:1.6}
+.rp-chip.is-red{background:#fdecea;color:#b02f37}
+.rp-chip.is-green{background:#eaf5ea;color:#2c8a3e}
+.rp-chip.is-orange{background:#fdf3e6;color:#9a5a1e}
+
+.rp-form{display:grid;gap:14px;margin-top:18px}
+.rp-row{display:grid;grid-template-columns:136px minmax(0,1fr) 128px;gap:14px;align-items:center}
+.rp-row--top{align-items:start}
+.rp-row--top .rp-label{padding-top:10px}
+.rp-label{font-size:13px;color:#5f6368}
+.rp-attend{grid-column:2 / -1;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.rp-attend .pa-input{max-width:260px}
+.rp-field{display:block;margin-top:16px}
+.rp-textarea{resize:vertical;line-height:1.8;min-height:auto}
+
+.rp-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:20px;flex-wrap:wrap}
+.rp-hint{margin-right:auto;font-size:12px;color:#a06a63}
+.rp-note{font-size:12px}
+.rp-note.is-ok{color:#2c8a3e}
+.rp-note.is-bad{color:#c0392b}
+.rp-block-note{margin:12px 0 0}
+.rp-foot-note{margin:12px 0 0;font-size:11px;color:#a1a5aa;line-height:1.7}
+.rp-muted{color:#8b8f95}
+.rp-strong{font-weight:600}
+
+.rp-table-wrap{overflow-x:auto;margin-top:14px}
+.rp-table{width:100%;border-collapse:collapse;font-size:13px;min-width:640px}
+.rp-table th{font-size:12px;font-weight:500;color:#8b8f95;text-align:left;padding:0 10px 10px;border-bottom:1px solid #eee;white-space:nowrap}
+.rp-table td{padding:11px 10px;border-bottom:1px solid #f4f4f4;vertical-align:middle}
+.rp-table tr:last-child td{border-bottom:0}
+.rp-table tr.is-picked td{background:#fffbfa}
+.rp-table tr.is-off td{opacity:.55}
+.rp-col-pick{width:34px;padding-left:0!important}
+.rp-col-act{width:110px;text-align:right;white-space:nowrap}
+.rp-file{font-size:12px;overflow-wrap:anywhere;max-width:420px}
+.rp-mini{margin-left:6px;font-size:10px;color:var(--pa-red)}
+.rp-votes{width:74px;border:1px solid #e0d6d2;border-radius:6px;padding:6px 8px;min-height:32px;text-align:center;background:#fff;font:inherit}
+.rp-link{border:0;background:none;color:var(--pa-red);font-size:12px;padding:0 6px;cursor:pointer}
+.rp-link:disabled{color:#c9c9c9;cursor:not-allowed}
+
+.rp-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding:10px 14px;border-radius:8px;background:#f7faf5;border:1px solid #e6f0e2;font-size:12px;color:#4a6b4f;flex-wrap:wrap}
+.rp-summary b{font-weight:600}
+
+.rp-uploads{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}
+.rp-upload{border:1px dashed #e0e0e0;border-radius:10px;padding:14px;background:#fcfcfc}
+.rp-upload header{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:10px}
+.rp-upload header strong{display:block;font-size:13px;font-weight:600}
+.rp-upload header small{display:block;margin-top:3px;font-size:11px;color:#8b8f95}
+.rp-upload .pa-button{cursor:pointer;flex:none}
+.rp-upload .pa-button.is-disabled{opacity:.5;pointer-events:none}
+.rp-thumbs{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
+.rp-thumbs li{position:relative;border:1px solid #eee;border-radius:6px;overflow:hidden;background:#fff}
+.rp-thumbs img{display:block;width:100%;height:64px;object-fit:cover}
+.rp-thumb-ph{display:grid;place-items:center;height:64px;font-size:11px;color:#a1a5aa}
+.rp-thumb-del{position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;border:0;background:#00000066;color:#fff;font-size:12px;line-height:1;cursor:pointer}
+.rp-upload-empty{margin:0;font-size:11px;color:#a1a5aa}
+
+.rp-success{background:#fff;border:1px solid #ececec;border-radius:12px;padding:36px 24px 30px;text-align:center;margin-bottom:14px;box-shadow:0 1px 2px #00000005}
+.rp-success-icon{display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:50%;background:#eaf5ea;color:#2c8a3e;font-size:22px;margin-bottom:12px}
+.rp-success h2{margin:0;font-size:20px;font-weight:700}
+.rp-info{max-width:540px;margin:20px auto 0;padding:14px 18px;border-radius:8px;background:#fafafa;display:grid;gap:8px;text-align:left;font-size:12px}
+.rp-info div{display:flex;gap:14px;align-items:flex-start}
+.rp-info dt{flex:0 0 76px;color:#8b8f95;margin:0}
+.rp-info dd{margin:0;color:#3c4043;overflow-wrap:anywhere}
+.rp-info--plain{max-width:none;background:none;padding:0;margin-top:14px}
+.rp-success .rp-foot-note{margin-top:16px}
+
+.rp-history{margin-top:18px}
+.rp-history-toggle{display:flex;align-items:center;gap:10px;width:100%;padding:6px 0;border:0;background:none;font-size:12px;color:#6b7280;cursor:pointer}
+.rp-history-toggle .rp-muted{margin-left:auto;font-size:11px}
+.rp-history-list{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.rp-history-list li{display:flex;align-items:center;gap:12px;padding:9px 12px;border:1px solid #eee;border-radius:8px;background:#fff;font-size:12px;flex-wrap:wrap}
+
+@media (max-width:720px){
+  .rp-row{grid-template-columns:1fr;gap:8px}
+  .rp-attend{grid-column:1 / -1}
+  .rp-uploads{grid-template-columns:1fr}
+  .rp-actions{justify-content:stretch}
+  .rp-actions .pa-button{flex:1}
+}
 </style>

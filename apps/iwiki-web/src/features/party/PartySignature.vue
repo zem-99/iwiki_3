@@ -65,7 +65,7 @@ async function onPick(event: Event) {
 }
 
 async function remove() {
-  if (!window.confirm('确定删除留底签名？删除后生成的表格将没有你的签名。')) return;
+  if (!window.confirm('确定删除留底签名？删除后生成的表格将没有你的签名。\n\n已被「已提交 / 已归档」批次引用的签名不能删除；如需更换签名，请直接重新上传（会覆盖旧签名）。')) return;
   busy.value = true;
   error.value = '';
   try {
@@ -84,32 +84,31 @@ onBeforeUnmount(() => setPreview(null));
 </script>
 
 <template>
-  <section class="pa-sign">
-    <header class="pa-section-head">
-      <div>
-        <h2>电子签名</h2>
-        <p>推优材料里的签字由系统自动填入这里保存的签名。</p>
-      </div>
-      <span v-if="state?.updatedAt" class="pa-tag">更新于 {{ state.updatedAt.slice(0, 16).replace('T', ' ') }}</span>
+  <section class="sg">
+    <header class="sg-head">
+      <p class="sg-eyebrow">Signature</p>
+      <h1 class="sg-title">电子签名</h1>
+      <p class="sg-sub">仅本人可见，用于自动填入推优材料。</p>
     </header>
 
-    <div class="pa-card">
-      <p class="pa-sign__notice">
-        签名仅你本人可见：后台不做任何形式的查看/导出，生成表格时也只在服务端内存中使用。
-        请上传纯白底、横平竖直的手写签名照片。
-      </p>
-      <p v-if="error" class="pa-error" role="alert">{{ error }}</p>
-      <p v-if="notice" class="pa-toast" role="status">{{ notice }}</p>
+    <p v-if="error" class="pa-error" role="alert">{{ error }}</p>
+    <p v-if="notice" class="pa-toast" role="status">{{ notice }}</p>
 
-      <p v-if="loading" class="pa-sign__state" role="status">正在读取签名…</p>
+    <div class="sg-card">
+      <div class="sg-card-head">
+        <h2>我的签名</h2>
+        <span v-if="state?.updatedAt" class="sg-chip">更新于 {{ state.updatedAt.slice(0, 16).replace('T', ' ') }}</span>
+      </div>
+
+      <p v-if="loading" class="sg-state" role="status">正在读取…</p>
       <template v-else>
-        <figure v-if="state?.hasSignature && previewUrl" class="pa-sign__preview">
+        <figure v-if="state?.hasSignature && previewUrl" class="sg-preview">
           <img :src="previewUrl" alt="我的签名" />
-          <figcaption>已保存的签名（{{ Math.round((state?.sizeBytes ?? 0) / 1024) }} KB）</figcaption>
+          <figcaption v-if="state" class="sg-caption">{{ Math.round((state.sizeBytes ?? 0) / 1024) }} KB</figcaption>
         </figure>
-        <p v-else class="pa-sign__state">还没有上传签名。</p>
+        <div v-else class="sg-empty">还没有上传签名</div>
 
-        <div class="pa-sign__actions">
+        <div class="sg-actions">
           <label class="pa-button is-primary">
             <input
               ref="fileInput"
@@ -121,21 +120,35 @@ onBeforeUnmount(() => setPreview(null));
             />
             {{ busy ? '处理中…' : state?.hasSignature ? '重新上传' : '上传签名' }}
           </label>
-          <button v-if="state?.hasSignature" type="button" class="pa-button is-danger" :disabled="busy" @click="remove">
+          <button v-if="state?.hasSignature" type="button" class="pa-button sg-danger" :disabled="busy" @click="remove">
             删除签名
           </button>
         </div>
+
+        <p class="sg-note">纯白底、横平竖直的手写签名照片，PNG / JPG，不超过 4 MB。</p>
       </template>
     </div>
   </section>
 </template>
 
 <style scoped>
-.pa-sign__notice{margin:0 0 18px;font-size:13px;line-height:1.9;color:var(--pa-muted)}
-.pa-sign__state{margin:0 0 18px;font-size:13px;color:var(--pa-muted)}
-.pa-sign__preview{margin:0 0 18px;padding:16px;border:1px dashed var(--pa-line);border-radius:10px;background:#fff;text-align:center}
-.pa-sign__preview img{max-width:100%;max-height:180px;object-fit:contain}
-.pa-sign__preview figcaption{margin-top:10px;font-size:12px;color:var(--pa-muted)}
-.pa-sign__actions{display:flex;gap:10px;flex-wrap:wrap}
-.pa-sign__actions label{cursor:pointer}
+.sg{max-width:620px}
+.sg-head{margin-bottom:18px}
+.sg-eyebrow{margin:0 0 8px;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:#9aa0a6;font-weight:600}
+.sg-title{margin:0;font-size:28px;font-weight:700;letter-spacing:-.01em}
+.sg-sub{margin:6px 0 0;font-size:13px;color:#6b7280;line-height:1.7}
+.sg-card{background:#fff;border:1px solid #ececec;border-radius:12px;padding:22px 24px;box-shadow:0 1px 2px #00000005}
+.sg-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.sg-card-head h2{margin:0;font-size:15px;font-weight:600}
+.sg-chip{padding:2px 8px;border-radius:5px;background:#f4f4f5;color:#8b8f95;font-size:11px}
+.sg-state{margin:18px 0;font-size:12px;color:#8b8f95}
+.sg-preview{margin:18px 0;padding:20px;border:1px dashed #e0e0e0;border-radius:10px;background:#fcfcfc;text-align:center}
+.sg-preview img{max-width:100%;max-height:160px;object-fit:contain}
+.sg-empty{margin:18px 0;padding:36px;border:1px dashed #e0e0e0;border-radius:10px;background:#fcfcfc;text-align:center;font-size:12px;color:#a1a5aa}
+.sg-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sg-actions label{cursor:pointer}
+.sg-caption{margin-top:10px;font-size:11px;color:#a1a5aa}
+.sg-danger{color:#9e3a30;border-color:#eed7d2;background:#fff}
+.sg-danger:hover{background:#fff7f5;border-color:#e3bdb4}
+.sg-note{margin:14px 0 0;font-size:11px;color:#a1a5aa;line-height:1.7}
 </style>
