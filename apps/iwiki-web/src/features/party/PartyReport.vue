@@ -261,6 +261,29 @@ function kindFiles(kind: 'signature-sheet' | 'meeting-photo') {
   return files.value.filter((file) => file.kind === kind);
 }
 
+/* ---------------- 统一命名（PRD 2.1 ps2） ----------------
+ * 服务端在 DTO 里给出 names；批次还没落库时按同一规则在本地推导，保证界面名字一致。
+ */
+const COLLEGE = '软件工程学院';
+function termOfForm() {
+  return form.term || context.value?.term || '';
+}
+function meetingName(classLabel: string) {
+  return submission.value?.names?.meeting
+    ?? `${classLabel}${COLLEGE}团支部推优入党会议登记表${termOfForm() ? `_${termOfForm()}` : ''}.docx`;
+}
+function personalName(userId: string, studentName: string) {
+  const fromServer = submission.value?.names?.personal?.find((item) => item.userId === userId)?.name;
+  if (fromServer) return fromServer;
+  const classLabel = context.value?.classLabel ?? '';
+  return `${classLabel}${COLLEGE}团组织${studentName}入党积极分子推优登记表${termOfForm() ? `_${termOfForm()}` : ''}.docx`;
+}
+function zipName() {
+  const classLabel = context.value?.classLabel ?? '';
+  return submission.value?.names?.zip
+    ?? `${classLabel}推优材料${termOfForm() ? `_${termOfForm()}` : ''}.zip`;
+}
+
 /* ---------------- 报送记录（含已归档批次） ---------------- */
 const history = ref<ReportHistoryItem[]>([]);
 const historyOpen = ref(false);
@@ -452,7 +475,7 @@ onBeforeUnmount(() => {
         <p class="pa-report__hint">为每位被勾选的同学各生成一份，自动填入基本信息、固定意见与签名。</p>
         <ul class="pa-report__list">
           <li v-for="member in selectedMembers" :key="member.userId">
-            <span>{{ member.name }}</span>
+            <span class="pa-report__file">{{ personalName(member.userId, member.name) }}</span>
             <span class="pa-report__muted">票数 {{ picks.get(member.userId)?.votes ?? 0 }}</span>
             <button class="pa-button is-small" type="button" disabled>预览</button>
             <button class="pa-button is-small" type="button" disabled>下载</button>
@@ -477,6 +500,7 @@ onBeforeUnmount(() => {
           <dl class="pa-report__receipt">
             <div><dt>班级</dt><dd>{{ context.classLabel }}</dd></div>
             <div><dt>推优对象</dt><dd>{{ (submission?.members ?? selectedMembers).length }} 人</dd></div>
+            <div><dt>材料包</dt><dd>{{ zipName() }}</dd></div>
             <div><dt>附件</dt><dd>{{ (submission?.files ?? []).length }} 份</dd></div>
             <div><dt>提交时间</dt><dd>{{ (submission?.submittedAt ?? '').slice(0, 16).replace('T', ' ') || '—' }}</dd></div>
             <div><dt>回执编号</dt><dd>{{ submission?.receiptNo ?? '—' }}</dd></div>
@@ -489,7 +513,7 @@ onBeforeUnmount(() => {
           <p class="pa-report__hint">提交后材料进入老师端汇总；提交时会把勾选为「已申请」的同学确认为入党积极分子。</p>
           <ul class="pa-report__list">
             <li>
-              <span>会议登记表</span>
+              <span class="pa-report__file">{{ context ? meetingName(context.classLabel) : '会议登记表' }}</span>
               <span class="pa-report__muted">待文档引擎接入</span>
             </li>
             <li>
@@ -499,7 +523,8 @@ onBeforeUnmount(() => {
               </span>
             </li>
             <li v-for="member in selectedMembers" :key="member.userId">
-              <span>{{ member.name }} 的个人推优表</span><span class="pa-report__muted">待文档引擎接入</span>
+              <span class="pa-report__file">{{ personalName(member.userId, member.name) }}</span>
+              <span class="pa-report__muted">待文档引擎接入</span>
             </li>
           </ul>
           <label class="pa-field">
@@ -574,6 +599,7 @@ onBeforeUnmount(() => {
 .pa-report__list{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:8px}
 .pa-report__list li{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--pa-line);border-radius:9px;font-size:13px;background:#fff}
 .pa-report__muted{color:var(--pa-muted);font-size:12px}
+.pa-report__file{min-width:0;overflow-wrap:anywhere;font-size:13px}
 .pa-report__list li .pa-button{margin-left:auto}
 .pa-report__list li .pa-button + .pa-button{margin-left:0}
 .pa-report__receipt{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:0 0 12px}

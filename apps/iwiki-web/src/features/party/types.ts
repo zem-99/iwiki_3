@@ -356,6 +356,12 @@ export interface ReportSubmission {
   version: number;
   members: ReportMember[];
   files: ReportFileRow[];
+  /** 统一命名（PRD 2.1 ps2）：文档引擎接入后按这些名字产出文件 */
+  names: {
+    meeting: string;
+    zip: string;
+    personal: { userId: string; name: string }[];
+  };
   engineReady: boolean;
 }
 

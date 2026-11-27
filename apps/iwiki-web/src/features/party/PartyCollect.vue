@@ -48,6 +48,11 @@ async function toggleDetail(row: CollectClassRow) {
   }
 }
 
+/** 与后端 report-names.ts 同规则的压缩包名（服务端接入后以 DTO 为准） */
+function zipNameOf(row: CollectClassRow) {
+  return detail.value?.names?.zip ?? `${row.classLabel}推优材料${detail.value?.term ? `_${detail.value.term}` : ''}.zip`;
+}
+
 function filesOf(kind: ReportFileRow['kind']) {
   return (detail.value?.files ?? []).filter((file) => file.kind === kind);
 }
@@ -238,6 +243,7 @@ onBeforeUnmount(() => {
             </div>
             <p v-if="!detail.files?.length" class="pa-collect__hint">该批次暂无上传附件。</p>
             <p v-if="detail.newsText" class="pa-collect__news">{{ detail.newsText }}</p>
+            <p class="pa-collect__detail-line">班级压缩包：{{ zipNameOf(row) }}</p>
             <p class="pa-collect__hint">
               Word 表格与班级压缩包由文档引擎生成，接入前敬请期待；归档后才会合成指导老师签名。
             </p>

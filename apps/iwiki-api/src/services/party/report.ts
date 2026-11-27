@@ -2,6 +2,7 @@ import type { PartyAccess } from "./access.js";
 import { fail, id, now, nullable, object, text, version } from "./contracts.js";
 import type { PartyMessages } from "./messages.js";
 import type { PartyReportFiles } from "./report-files.js";
+import { materialsZipName, meetingDocxName, personalDocxName } from "./report-names.js";
 import type { PartySignatures } from "./signature.js";
 
 /**
@@ -139,6 +140,15 @@ export class PartyReport {
       version: row.version,
       members: this.membersOf(row.id),
       files: this.files.list(row.id),
+      /** 统一命名（PRD 2.1 ps2）：文档引擎接入后直接按这些名字产出文件 */
+      names: {
+        meeting: meetingDocxName(klass ? classLabel(klass) : row.classId, row.term),
+        zip: materialsZipName(klass ? classLabel(klass) : row.classId, row.term),
+        personal: this.membersOf(row.id).map((m) => ({
+          userId: m.userId,
+          name: personalDocxName(klass ? classLabel(klass) : row.classId, m.name, row.term),
+        })),
+      },
       engineReady: this.engine.ready,
     };
   }
