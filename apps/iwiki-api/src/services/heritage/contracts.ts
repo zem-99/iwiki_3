@@ -76,3 +76,10 @@ export function page(query: Record<string, unknown>, allowed: string[] = []) {
     offset: parse(query.offset, 0, 0, 100000),
   };
 }
+
+/** Student admission cohort, deliberately independent of the appointment academic year. */
+export function admissionYear(value: unknown): number {
+  if (!Number.isInteger(value) || Number(value) < 1900 || Number(value) > 2200)
+    fail(400, '请填写有效的四位入学年级');
+  return value as number;
+}

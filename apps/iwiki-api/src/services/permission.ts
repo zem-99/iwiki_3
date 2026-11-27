@@ -1,3 +1,4 @@
+import { CourseAccess } from './course-resources/access.js';
 import { db } from '../db/init.js';
 import { DEFAULT_TEAM_ID } from './default-team.js';
 import { getAssignmentViewerPageIds, getAssignmentViewerRole } from './assignments.js';
@@ -102,7 +103,7 @@ function getExtraTeamAccess(space: Space, userId: string): SpaceAccessRole | und
 
 export function getUserById(id: string): User | undefined {
   const row = db.prepare(
-    'SELECT id, name, role, email, avatar_url, oauth_id, onboarding_completed, onboarding_step FROM users WHERE id = ?'
+    'SELECT id, name, role, email, avatar_url, oauth_id, sso_sub, sse_sub, org_id, onboarding_completed, onboarding_step FROM users WHERE id = ?'
   ).get(id) as
     | {
         id: string;
@@ -111,6 +112,9 @@ export function getUserById(id: string): User | undefined {
         email?: string;
         avatar_url?: string;
         oauth_id?: string;
+        sso_sub?: string;
+        sse_sub?: string;
+        org_id?: string;
         onboarding_completed?: number;
         onboarding_step?: number;
       }
@@ -123,6 +127,9 @@ export function getUserById(id: string): User | undefined {
     email: row.email,
     avatarUrl: row.avatar_url?.trim() || undefined,
     oauthId: row.oauth_id,
+    ssoSub: row.sso_sub || undefined,
+    sseSub: row.sse_sub || undefined,
+    organizationId: row.org_id || undefined,
     onboardingCompleted: Boolean(row.onboarding_completed),
     onboardingStep: Math.max(0, Math.min(6, Math.trunc(row.onboarding_step ?? 0))),
   };
@@ -708,9 +715,17 @@ export function canViewPage(
   );
 }
 
+function courseNativeReadable(page:Page,space:Space,userId:string):boolean{
+  return canViewPageCore(page,space,userId,new Set(getGrantedPageIds(userId)),getPageTeamAccess(page.id,userId)??getAssignmentViewerRole(page.id,userId),canViewSpace(space,userId),isPlatformAdmin(userId));
+}
+
 export function canEditPage(page: Page, space: Space, userId: string, _userRole?: string): boolean {
   if (page.deletedAt) return false;
   if (!canViewSpace(space, userId)) return false;
+  const registered=db.prepare("SELECT 1 FROM sqlite_master WHERE name='course_resources'").get()?db.prepare('SELECT id FROM course_resources WHERE page_id=?').get(page.id) as {id:string}|undefined:undefined;
+  if(registered){if(!courseNativeReadable(page,space,userId))return false;try{new CourseAccess(db,isPlatformAdmin).assertResource(userId,registered.id);return true;}catch{return false;}}
+  const courseIndex=db.prepare("SELECT 1 FROM sqlite_master WHERE name='course_courses'").get()?db.prepare('SELECT library_id FROM course_courses WHERE index_page_id=?').get(page.id) as {library_id:string}|undefined:undefined;
+  if(courseIndex){try{new CourseAccess(db,isPlatformAdmin).assertTeacher(userId,courseIndex.library_id);return courseNativeReadable(page,space,userId);}catch{return false;}}
   if (isPlatformAdmin(userId)) return true;
   const researchEligibility = getBoundProfessorDocumentEditorEligibility(page.id, userId);
   if (researchEligibility !== undefined) {
@@ -733,6 +748,10 @@ export function canEditPage(page: Page, space: Space, userId: string, _userRole?
 export function canDeletePage(page: Page, space: Space, userId: string): boolean {
   if (page.deletedAt) return false;
   if (space.isPersonal && space.ownerId !== userId) return false;
+  const registered=db.prepare("SELECT 1 FROM sqlite_master WHERE name='course_resources'").get()?db.prepare('SELECT id FROM course_resources WHERE page_id=?').get(page.id) as {id:string}|undefined:undefined;
+  if(registered){if(!courseNativeReadable(page,space,userId))return false;try{new CourseAccess(db,isPlatformAdmin).assertResource(userId,registered.id);return true;}catch{return false;}}
+  const courseIndex=db.prepare("SELECT 1 FROM sqlite_master WHERE name='course_courses'").get()?db.prepare('SELECT library_id FROM course_courses WHERE index_page_id=?').get(page.id) as {library_id:string}|undefined:undefined;
+  if(courseIndex){try{new CourseAccess(db,isPlatformAdmin).assertTeacher(userId,courseIndex.library_id);return courseNativeReadable(page,space,userId);}catch{return false;}}
   if (isPlatformAdmin(userId)) return true;
   if (!canViewSpace(space, userId)) return false;
   return page.editorId === userId;

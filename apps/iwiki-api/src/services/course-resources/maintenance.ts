@@ -1,3 +1,4 @@
+import { CourseAccess } from './access.js';
 import type Database from 'better-sqlite3';
 import { nanoid } from 'nanoid';
 import { GRADES } from './contracts.js';
@@ -35,6 +36,7 @@ export function createCourseMaintenanceService({ db, host, platform, sync, platf
     clock?: () => Date;
 }) {
     const query = createCourseQueryService({ db, host });
+    const access=new CourseAccess(db,isPlatformAdmin,clock);
     function admin(actor: Actor): void {
         if (!isPlatformAdmin(actor.userId))
             fail('FORBIDDEN', '无权管理课程资料');
@@ -70,8 +72,7 @@ export function createCourseMaintenanceService({ db, host, platform, sync, platf
             if (!page || page.deleted_at || page.space_id !== config?.gradeSpaceIds[c.grade] || !space || !canViewPageInContext(mapPage(page), mapSpace(space), buildAccessContext({ id: actor.userId })))
                 fail('NOT_FOUND', '资料不存在');
         }
-        if (r.contributorId !== actor.userId)
-            writer.assertLibrary(c.libraryId, 'maintain');
+        access.assertResource(actor.userId,r.id);
     }
     function dirty(id: string, actor: Actor) {
         db.prepare("UPDATE course_index_sync SET desired_version=desired_version+1,status='pending',attempts=0,next_attempt_at=NULL,actor_id=? WHERE course_id=?").run(actor.userId, id);
@@ -88,7 +89,7 @@ export function createCourseMaintenanceService({ db, host, platform, sync, platf
         version(expected);
         if (before.version !== expected)
             fail('CONFLICT', '资料已修改，请刷新后重试');
-        assertPatch(patch, ['teacherId', 'year', 'semester', 'kind', 'title', 'sequence', 'note', 'upload']);
+        assertPatch(patch, ['teacherId', 'year', 'semester', 'kind', 'title', 'sequence', 'note', 'upload', 'week', 'lessonDate']);
         const { upload: _, ...metadata } = patch;
         const clean = validateResource({ ...before, ...metadata });
         const c = course(before.courseId);
@@ -114,6 +115,7 @@ export function createCourseMaintenanceService({ db, host, platform, sync, platf
         if (before.status === 'active')
             writer.updateResourceTitle(id, next.title);
         db.prepare(`UPDATE course_resources SET teacher_id=?,year=?,semester=?,kind=?,title=?,sequence=?,note=?,original_name=?,mime=?,size_bytes=?,download_name=?,filename=?,duplicate_key=?,version=version+1 WHERE id=? AND version=?`).run(next.teacherId, next.year, next.semester, next.kind, next.title, next.sequence, next.note, next.originalName, next.mime, next.sizeBytes, next.downloadName, next.filename, next.duplicateKey, id, expected);
+        db.prepare('UPDATE course_resources SET week=?,lesson_date=? WHERE id=?').run(clean.week??null,clean.lessonDate??null,id);
         history(actor, resourceDto(db, before), resourceDto(db, next));
         if (clean.teacherId && !c.teacherIds.includes(clean.teacherId))
             writeCourse(db, actor, c.id, c.version, { teacherIds: [...c.teacherIds, clean.teacherId] });
@@ -153,7 +155,7 @@ export function createCourseMaintenanceService({ db, host, platform, sync, platf
             version(expected);
             if (c.version !== expected)
                 fail('CONFLICT', '课程已修改，请刷新后重试');
-            assertPatch(patch, ['name', 'grade', 'introduction', 'coverUrl', 'teacherIds']);
+            assertPatch(patch, ['name', 'grade', 'introduction', 'coverUrl', 'teacherIds', 'category']);
             if (patch.grade && patch.grade !== c.grade) {
                 if (!w.relocateCourseDocuments)
                     fail('PLATFORM_DEPENDENCY', '年级迁移平台尚未就绪');
@@ -175,9 +177,8 @@ export function createCourseMaintenanceService({ db, host, platform, sync, platf
     }
     async function removeResource(actor: Actor, id: string, expected: number, reason: string): Promise<void> {
         await host.runRegistrationTransaction(actor, w => {
-            admin(actor);
             const r = row(id), c = course(r.courseId);
-            w.assertLibrary(c.libraryId, 'maintain');
+            access.assertResource(actor.userId,id);
             authResource(w, actor, r);
             version(expected);
             if (r.version !== expected)
@@ -202,7 +203,7 @@ export function createCourseMaintenanceService({ db, host, platform, sync, platf
             const current = row(id);
             w.assertPage(course(current.courseId).indexPageId, 'view');
             w.assertPage(current.pageId, 'view');
-            w.assertLibrary(course(current.courseId).libraryId, 'contribute');
+            w.assertLibrary(course(current.courseId).libraryId, 'view');
             const reportId = nanoid();
             db.prepare("INSERT INTO course_reports(id,resource_id,actor_id,reason,created_at) VALUES (?,?,?,?,?)").run(reportId, id, actor.userId, text(reason, 2000), clock().toISOString());
             return { reportId, status: 'open' as const };
@@ -214,15 +215,14 @@ export function createCourseMaintenanceService({ db, host, platform, sync, platf
         if (r.status === 'active')
             await host.assertPage(actor, r.pageId, 'view');
         else
-            admin(actor);
-        return db.prepare(`SELECT id,resource_id AS resourceId,actor_id AS actorId,reason,status,created_at AS createdAt,processed_by AS processedBy,processed_at AS processedAt FROM course_reports WHERE resource_id=? ${isPlatformAdmin(actor.userId) ? '' : 'AND actor_id=?'} ORDER BY created_at,id`).all(...(isPlatformAdmin(actor.userId) ? [id] : [id, actor.userId])) as ResourceReport[];
+            access.assertTeacher(actor.userId,course(r.courseId).libraryId);
+        const teacher=access.state(actor.userId,course(r.courseId).libraryId).role==='teacher';
+        return db.prepare(`SELECT id,resource_id AS resourceId,actor_id AS actorId,reason,status,created_at AS createdAt,processed_by AS processedBy,processed_at AS processedAt FROM course_reports WHERE resource_id=? ${teacher ? '' : 'AND actor_id=?'} ORDER BY created_at,id`).all(...(teacher ? [id] : [id, actor.userId])) as ResourceReport[];
     }
     async function processReport(actor: Actor, id: string, status: 'resolved' | 'dismissed'): Promise<ResourceReport> {
-        admin(actor);
         if (!['resolved', 'dismissed'].includes(status))
             fail('VALIDATION', '处理状态无效');
         return host.runRegistrationTransaction(actor, w => {
-            admin(actor);
             const report = db.prepare('SELECT resource_id FROM course_reports WHERE id=?').get(id) as {
                 resource_id: string;
             } | undefined;
@@ -257,8 +257,8 @@ export function createCourseMaintenanceService({ db, host, platform, sync, platf
             fail('NOT_FOUND', '历史不存在');
         const old = JSON.parse(h.after_json) as Course & Resource;
         if (type === 'course')
-            return updateCourse(actor, id, expected, { name: old.name, grade: old.grade, introduction: old.introduction, coverUrl: old.coverUrl, teacherIds: old.teacherIds });
-        const result = await host.runRegistrationTransaction(actor, w => saveResource(w, actor, id, expected, { teacherId: old.teacherId, year: old.year, semester: old.semester, kind: old.kind, title: old.title, sequence: old.sequence, note: old.note }, true));
+            return updateCourse(actor, id, expected, { name: old.name, grade: old.grade, introduction: old.introduction, coverUrl: old.coverUrl, teacherIds: old.teacherIds,...(old.category?{category:old.category}:{}) });
+        const result = await host.runRegistrationTransaction(actor, w => saveResource(w, actor, id, expected, { teacherId: old.teacherId, year: old.year, semester: old.semester, kind: old.kind, title: old.title, sequence: old.sequence, note: old.note,...('week'in old?{week:old.week}:{}),...('lessonDate'in old?{lessonDate:old.lessonDate}:{}) }, true));
         sync.scheduleCourseSync(result.courseId, actor);
         return result;
     }
@@ -266,10 +266,12 @@ export function createCourseMaintenanceService({ db, host, platform, sync, platf
         name: string;
         pageId?: string | null;
     }): Promise<Teacher> {
+        access.assertTeacher(actor.userId,libraryId);
         await host.assertLibrary(actor, libraryId, 'contribute');
         if (input.pageId)
             await host.assertPage(actor, input.pageId, 'view');
         return host.runRegistrationTransaction(actor, w => {
+            access.assertTeacher(actor.userId,libraryId);
             w.assertLibrary(libraryId, 'contribute');
             if (input.pageId)
                 w.assertPage(input.pageId, 'view');
@@ -280,8 +282,10 @@ export function createCourseMaintenanceService({ db, host, platform, sync, platf
     }
     async function updateLibrary(actor: Actor, id: string, expected: number, input: LibraryInput): Promise<LibraryDto> {
         admin(actor);
+        const assertEffectiveAdmin=()=>{const existing=readConfig(db,id);if(existing?.enabled)access.assertTeacher(actor.userId,id);else if(access.testAccount(actor.userId)&&db.prepare("SELECT 1 FROM course_test_roles WHERE user_id=? AND library_id=? AND target!='teacher'").get(actor.userId,id))fail('FORBIDDEN','当前测试身份不能管理资料库');};
+        assertEffectiveAdmin();
         return host.runRegistrationTransaction(actor, () => {
-            admin(actor);
+            admin(actor);assertEffectiveAdmin();
             const before = readConfig(db, id);
             if (!Number.isSafeInteger(expected) || expected < 0)
                 fail('VALIDATION', '版本无效');

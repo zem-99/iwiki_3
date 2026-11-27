@@ -13,6 +13,7 @@ import { customAlphabet, nanoid } from 'nanoid';
 import { db } from '../db/init.js';
 import { isPlatformAdmin } from './platform-admin.js';
 import { DEFAULT_TEAM_ID } from './default-team.js';
+import { DEFAULT_ORG_ID } from '../constants/organization.js';
 import { NotificationIntegration } from './notification/notification-integration.js';
 import type {
   RequestStatus,
@@ -270,7 +271,7 @@ export function decideJoinRequest(
   return mapJoinRequest(db.prepare('SELECT * FROM team_join_requests WHERE id = ?').get(requestId) as JoinRequestRow);
 }
 
-export function listJoinableTeams(userId: string, q = ''): unknown[] {
+export function listJoinableTeams(userId: string, q = '', orgId?: string): unknown[] {
   const keyword = q.trim().toLowerCase();
   const rows = db
     .prepare(
@@ -279,10 +280,13 @@ export function listJoinableTeams(userId: string, q = ''): unknown[] {
        FROM teams t
        WHERE t.id <> ?
          AND t.join_mode <> 'closed'
+         AND COALESCE(NULLIF(t.org_id, ''), ?) = ?
          AND NOT EXISTS (SELECT 1 FROM team_members tm WHERE tm.team_id = t.id AND tm.user_id = ?)
        ORDER BY COALESCE(t.updated_at, t.created_at, '') DESC, t.name COLLATE NOCASE`
     )
-    .all(DEFAULT_TEAM_ID, userId) as (TeamRow & { memberCount: number })[];
+    .all(DEFAULT_TEAM_ID, DEFAULT_ORG_ID, orgId ?? DEFAULT_ORG_ID, userId) as (TeamRow & {
+    memberCount: number;
+  })[];
 
   return rows
     .filter((t) => !keyword || t.name.toLowerCase().includes(keyword) || (t.description ?? '').toLowerCase().includes(keyword))

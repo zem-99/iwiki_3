@@ -1,3 +1,4 @@
+import {enrollFixtureUsers} from './native-test-support.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -35,7 +36,7 @@ const { default: wiki }=await import('../../routes/wiki-collab.js');
 const actor={userId:'owner'};
 db.prepare("INSERT INTO users(id,name) VALUES ('owner','Owner')").run();
 db.prepare("INSERT INTO users(id,name) VALUES ('other','Other')").run();
-pinTestSessionsForAllUsers();
+pinTestSessionsForAllUsers();enrollFixtureUsers(db);
 db.prepare("INSERT INTO teams(id,name) VALUES ('team','Team')").run();
 db.prepare("INSERT INTO spaces(id,team_id,name,visibility,updated_at,owner_id) VALUES ('space','team','Space','public','2026-10-03','owner')").run();
 db.prepare(`INSERT INTO course_libraries(id,root_space_id,grade_space_ids,enabled,maintainer_ids) VALUES ('library','space','{"大一":"space"}',1,'["owner"]')`).run();

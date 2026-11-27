@@ -5,6 +5,8 @@ import { nanoid } from 'nanoid';
 import { db } from '../db/init.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
+import { isSpaceInOrganization } from '../services/organization.js';
+import { DEFAULT_ORG_ID } from '../constants/organization.js';
 import {
   canCreateInSpace,
   canEditPage,
@@ -107,6 +109,15 @@ function loadSpace(spaceId: string) {
   return row ? mapSpace(row) : undefined;
 }
 
+/** 组织隔离：不能通过深链操作别的组织的空间 */
+function requireSpaceOrg(req: Request, res: Response, next: () => void) {
+  if (!isSpaceInOrganization(req.params.spaceId, req.organizationId)) {
+    res.status(404).json({ error: '空间不存在' });
+    return;
+  }
+  next();
+}
+
 /* ------------------------------------------------------------------ */
 /* 我的收集（全局入口）：跨空间列出与我相关的收集                          */
 /* ------------------------------------------------------------------ */
@@ -125,9 +136,10 @@ router.get('/my', authMiddleware, (req, res) => {
        FROM assignment_collections c
        JOIN spaces s ON s.id = c.space_id
        LEFT JOIN assignment_submissions m ON m.collection_id = c.id AND m.student_id = ?
+       WHERE (s.is_personal = 1 OR COALESCE(NULLIF(s.org_id, ''), ?) = ?)
        ORDER BY c.created_at DESC`
     )
-    .all(userId) as Array<
+    .all(userId, DEFAULT_ORG_ID, req.organizationId ?? DEFAULT_ORG_ID) as Array<
     CollectionRow & {
       space_name: string;
       my_page_id: string | null;
@@ -169,7 +181,7 @@ router.get('/my', authMiddleware, (req, res) => {
 /* 空间级收集角色：指定老师 / 批改同学                                    */
 /* ------------------------------------------------------------------ */
 
-router.get('/spaces/:spaceId/roles', authMiddleware, (req, res) => {
+router.get('/spaces/:spaceId/roles', authMiddleware, requireSpaceOrg, (req, res) => {
   const userId = req.user!.id;
   const rows = db
     .prepare(
@@ -190,7 +202,7 @@ router.get('/spaces/:spaceId/roles', authMiddleware, (req, res) => {
 });
 
 /** 全量覆盖空间的角色设置：老师与批改同学按名字解析（同名取第一个，找不到报错） */
-router.put('/spaces/:spaceId/roles', authMiddleware, (req, res) => {
+router.put('/spaces/:spaceId/roles', authMiddleware, requireSpaceOrg, (req, res) => {
   const spaceRow = getSpaceRow(req.params.spaceId);
   if (!spaceRow) {
     res.status(404).json({ error: '空间不存在' });
@@ -308,7 +320,7 @@ router.get('/managed-targets', authMiddleware, (req, res) => {
 });
 
 /** 空间的文档收集列表（空间成员均可见列表；收集内容仍按各自权限过滤） */
-router.get('/spaces/:spaceId/collections', authMiddleware, (req, res) => {
+router.get('/spaces/:spaceId/collections', authMiddleware, requireSpaceOrg, (req, res) => {
   const rows = db
     .prepare('SELECT * FROM assignment_collections WHERE space_id = ? ORDER BY created_at DESC')
     .all(req.params.spaceId) as CollectionRow[];
@@ -363,7 +375,7 @@ router.get('/spaces/:spaceId/collections', authMiddleware, (req, res) => {
   });
 });
 
-router.post('/spaces/:spaceId/collections', authMiddleware, (req, res) => {
+router.post('/spaces/:spaceId/collections', authMiddleware, requireSpaceOrg, (req, res) => {
   const spaceRow = getSpaceRow(req.params.spaceId);
   if (!spaceRow) {
     res.status(404).json({ error: '空间不存在' });

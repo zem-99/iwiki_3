@@ -17,6 +17,7 @@ const error = ref('');
 const downloadError = ref('');
 const downloading = ref('');
 let objectUrl = '';
+let loadRevision = 0;
 
 const preview = ref<Blob>();
 const previewUrl = ref('');
@@ -40,7 +41,9 @@ function releasePreview() {
 }
 
 async function load() {
+  const revision = ++loadRevision;
   const recordId = String(route.params.recordId || '');
+  const isCurrent = () => revision === loadRevision && String(route.params.recordId || '') === recordId;
   if (!recordId) return;
   loading.value = true;
   error.value = '';
@@ -50,8 +53,11 @@ async function load() {
   related.value = [];
   try {
     const loaded = await heritageApi.getRecord(recordId);
+    if (!isCurrent()) return;
     record.value = loaded;
+    session.setCurrentOrganization(loaded.organizationId);
     const pool = await heritageApi.library({ organizationId: loaded.organizationId, limit: 12 }).catch(() => [] as WorkRecord[]);
+    if (!isCurrent()) return;
     related.value = pool
       .filter(item => item.id !== loaded.id && (item.activityId === loaded.activityId || item.organizationId === loaded.organizationId))
       .slice(0, 5);
@@ -60,7 +66,9 @@ async function load() {
       const lowered = first.name.toLowerCase();
       if (lowered.endsWith('.png') || lowered.endsWith('.jpg') || lowered.endsWith('.jpeg') || lowered.endsWith('.webp') || lowered.endsWith('.gif')) {
         const { blob } = await heritageApi.downloadFile(first.id);
+        if (!isCurrent()) return;
         const mime = await sniffImageMime(blob);
+        if (!isCurrent()) return;
         if (record.value?.id === loaded.id && mime) {
           preview.value = new Blob([blob], { type: mime });
           objectUrl = URL.createObjectURL(preview.value);
@@ -71,14 +79,14 @@ async function load() {
       }
     }
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '这份资料暂时无法打开。';
+    if (isCurrent()) error.value = cause instanceof Error ? cause.message : '这份资料暂时无法打开。';
   } finally {
-    loading.value = false;
+    if (isCurrent()) loading.value = false;
   }
 }
 
 watch(() => route.params.recordId, load, { immediate: true });
-onBeforeUnmount(releasePreview);
+onBeforeUnmount(() => { loadRevision += 1; releasePreview(); });
 
 async function download(file: { id: string; name: string }) {
   if (downloading.value) return;
@@ -135,7 +143,7 @@ async function download(file: { id: string; name: string }) {
             <div class="paper-abstract"><span>工作背景</span><p>这份记录来自活动「{{ record.activityTitle }}」。</p></div>
             <div class="paper-body bh-markdown"><SlMarkdownView :content="record.content || '（作者尚未填写正文。）'" /></div>
             <section v-if="record.reflection" class="paper-reflection" aria-label="复盘成果">
-              <h3>复盘成果</h3>
+              <h3>{{ record.reflectionTitle || '复盘成果' }}</h3>
               <div class="bh-markdown"><SlMarkdownView :content="record.reflection" /></div>
             </section>
             <section v-if="record.files.length" class="paper-files" aria-label="附件">

@@ -11,6 +11,7 @@ import {
   plainTextToEditableHtml,
 } from '../markdown/md-html';
 import { handleCodeCopyClick } from '../utils/code-copy';
+import { renderMermaidContainers } from '../utils/mermaid-render';
 import SlVideoInsertDialog from './SlVideoInsertDialog.vue';
 import { INLINE_ALIGNS } from '../markdown/inline-align-mark';
 import {
@@ -345,6 +346,22 @@ function emitFromDom(immediate = false) {
   emitTimer = setTimeout(run, 120);
 }
 
+let mermaidTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleMermaidRender(immediate = false) {
+  if (mermaidTimer) clearTimeout(mermaidTimer);
+  const run = () => {
+    mermaidTimer = null;
+    if (editorEl.value) {
+      void renderMermaidContainers(editorEl.value, '.sl-md-mermaid-block:not(.is-editing) .sl-mermaid');
+    }
+  };
+  if (immediate) {
+    void nextTick(run);
+    return;
+  }
+  mermaidTimer = setTimeout(run, 60);
+}
+
 function setDomFromMarkdown(md: string) {
   const el = editorEl.value;
   if (!el) return;
@@ -356,6 +373,7 @@ function setDomFromMarkdown(md: string) {
   } finally {
     syncingDom = false;
     bumpDomRev();
+    scheduleMermaidRender(true);
   }
 }
 
@@ -911,7 +929,8 @@ function isInsertAnchor(el: HTMLElement): boolean {
   return (
     isBlockElement(el) ||
     el.classList.contains('sl-md-table-wrap') ||
-    el.classList.contains('sl-md-codeblock')
+    el.classList.contains('sl-md-codeblock') ||
+    el.classList.contains('sl-md-diagram')
   );
 }
 
@@ -1504,6 +1523,7 @@ async function onPaste(e: ClipboardEvent) {
         ? markdownToEditableHtml(normalized)
         : plainTextToEditableHtml(normalized);
       insertHtmlAtCaret(html);
+      scheduleMermaidRender();
       emitFromDom(true);
     }
     return;
@@ -1520,6 +1540,32 @@ function onEditorClick(e: MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
     void handleCodeCopyClick(t);
+    return;
+  }
+  const toggleBtn = t.closest('[data-mermaid-toggle]') as HTMLButtonElement | null;
+  if (toggleBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    const block = toggleBtn.closest('.sl-md-mermaid-block') as HTMLElement | null;
+    const pre = block?.querySelector('pre.sl-md-mermaid-src') as HTMLElement | null;
+    if (!block || !pre) return;
+    const toEdit = !block.classList.contains('is-editing');
+    block.classList.toggle('is-editing', toEdit);
+    pre.setAttribute('contenteditable', toEdit ? 'true' : 'false');
+    toggleBtn.textContent = toEdit ? '预览图表' : '编辑源码';
+    if (toEdit) {
+      const code = pre.querySelector('code') as HTMLElement | null;
+      if (code) {
+        if (!code.textContent) code.textContent = '\n';
+        placeCaretInside(code, true);
+      }
+    } else {
+      const body = (pre.querySelector('code')?.textContent ?? pre.textContent ?? '').replace(/\n$/, '');
+      block.setAttribute('data-mermaid', encodeURIComponent(body));
+      block.querySelector('.sl-mermaid')?.removeAttribute('data-rendered-mermaid');
+      scheduleMermaidRender(true);
+      emitFromDom(true);
+    }
     return;
   }
   const a = t.closest('a');
@@ -1821,7 +1867,7 @@ function onKeydown(e: KeyboardEvent) {
         const before = getTextBeforeCaretInBlock(pre);
         if (text.endsWith('\n\n') && before === text) {
           e.preventDefault();
-          const wrap = pre.closest('.sl-md-codeblock') || pre;
+          const wrap = pre.closest('.sl-md-codeblock, .sl-md-mermaid-block') || pre;
           insertEmptyParagraphAfter(wrap);
           emitFromDom();
           return;
@@ -1836,6 +1882,7 @@ function onKeydown(e: KeyboardEvent) {
     if (last) {
       e.preventDefault();
       insertEmptyParagraphAfter(last);
+      scheduleMermaidRender();
       emitFromDom();
     }
   }
@@ -1888,6 +1935,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (emitTimer) clearTimeout(emitTimer);
+  if (mermaidTimer) clearTimeout(mermaidTimer);
   const el = editorEl.value;
   if (!el || applyingLocal) return;
   // 关键保护：组件可能在正文到达前就已挂载（例如 editorMode 解析完成前先渲染了富文本编辑器）。
@@ -2774,6 +2822,94 @@ const mobileToolsOpen = ref(false);
 }
 .sl-live__editor :deep(.sl-md-video-card__body small) {
   color: #64748b;
+}
+
+/* Mermaid 流程图卡片（预览/源码切换） */
+.sl-live__editor :deep(.sl-md-diagram) {
+  margin: 0.85rem 0 1.15rem;
+  padding: 0;
+  border: 1px solid #e8eef5;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: #fcfdff;
+  user-select: none;
+}
+.sl-live__editor :deep(.sl-md-diagram__cap) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.35rem 0.65rem 0.35rem 0.85rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #64748b;
+  background: #f8fafc;
+  border-bottom: 1px solid #eef2f7;
+}
+.sl-live__editor :deep(.sl-md-diagram__actions) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.sl-live__editor :deep(.sl-md-diagram__btn) {
+  padding: 0.2rem 0.55rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.4rem;
+  background: #ffffff;
+  font-family: inherit;
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  color: #334155;
+  cursor: pointer;
+}
+.sl-live__editor :deep(.sl-md-diagram__btn:hover) {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+.sl-live__editor :deep(.sl-md-diagram .sl-md-copy) {
+  color: #475569;
+  border-color: #cbd5e1;
+  background: #ffffff;
+  opacity: 0.9;
+}
+.sl-live__editor :deep(.sl-md-diagram .sl-md-copy:hover) {
+  color: #0f172a;
+  background: #f1f5f9;
+}
+.sl-live__editor :deep(.sl-mermaid) {
+  margin: 0;
+  padding: 1.1rem 1rem;
+  overflow-x: auto;
+  text-align: center;
+}
+.sl-live__editor :deep(.sl-mermaid svg) {
+  max-width: 100%;
+  height: auto;
+}
+.sl-live__editor :deep(.sl-md-mermaid-block:not(.is-editing) .sl-md-mermaid-src) {
+  display: none;
+}
+.sl-live__editor :deep(.sl-md-mermaid-block.is-editing .sl-mermaid) {
+  display: none;
+}
+.sl-live__editor :deep(.sl-md-mermaid-src) {
+  margin: 0;
+  padding: 0.95rem 1rem;
+  background: #0b1220;
+  color: #e2e8f0;
+  font-size: 0.8125rem;
+  line-height: 1.65;
+  overflow-x: auto;
+  white-space: pre;
+  user-select: text;
+}
+.sl-live__editor :deep(.sl-md-mermaid-src code) {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
 }
 
 /* 高级代码块：行号 + 宽松行距 */

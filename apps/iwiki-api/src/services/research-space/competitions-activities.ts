@@ -31,7 +31,7 @@ import {
 type CompetitionRow = {
   id: string; name: string; category: string; summary: string; typical_schedule: string;
   bonus_info: string; details: string; official_url: string | null; is_featured: number;
-  status: 'active' | 'inactive'; version: number;
+  status: 'active' | 'inactive'; version: number; created_by: string;
 };
 
 type ActivityRow = {
@@ -41,10 +41,13 @@ type ActivityRow = {
   external_key: string | null; cancelled_from_status: Exclude<ActivityDto['status'], 'cancelled'> | null;
 };
 
-const mapCompetition = (row: CompetitionRow): CompetitionDto => ({
+// 竞赛卡片上的编辑/撤销入口只对管理员和发布者（创建者）可见（PRD 权限④）。
+const mapCompetition = (row: CompetitionRow, database: Database.Database, actorUserId: string): CompetitionDto => ({
   id: row.id, name: row.name, category: row.category, summary: row.summary,
   typicalSchedule: row.typical_schedule, bonusInfo: row.bonus_info, details: row.details,
   officialUrl: row.official_url, isFeatured: Boolean(row.is_featured), status: row.status, version: row.version,
+  createdByUserId: row.created_by,
+  canEdit: isResearchAdministrator(actorUserId, database) || row.created_by === actorUserId,
 });
 
 function mapActivity(row: ActivityRow, database: Database.Database, actorUserId: string): ActivityDto {
@@ -99,18 +102,20 @@ export function listCompetitions(
   const rows = database.prepare(`SELECT * FROM research_competitions ${where}
     ORDER BY is_featured DESC, sort_order, name, id LIMIT ? OFFSET ?`)
     .all(...params, query.pagination.limit, query.pagination.offset) as CompetitionRow[];
-  return buildPageResult(rows.map(mapCompetition), total, query.pagination);
+  return buildPageResult(rows.map((row) => mapCompetition(row, database, actorUserId)), total, query.pagination);
 }
 
 export function getCompetition(id: string, actorUserId: string, database: Database.Database = researchDb): CompetitionDto {
   const row = database.prepare('SELECT * FROM research_competitions WHERE id = ?').get(id) as CompetitionRow | undefined;
   if (!row) throw new ResearchSpaceError('NOT_FOUND', '竞赛不存在');
-  if (row.status !== 'active') requireResearchAdministrator(actorUserId, database);
-  return mapCompetition(row);
+  if (row.status !== 'active' && !isResearchAdministrator(actorUserId, database) && row.created_by !== actorUserId)
+    requireResearchAdministrator(actorUserId, database);
+  return mapCompetition(row, database, actorUserId);
 }
 
+/** 指定负责人（content_publisher）即可发布竞赛；管理员仍保留全量权限（PRD 权限③）。 */
 export function createCompetition(input: Record<string, unknown>, actorUserId: string, database: Database.Database = researchDb): CompetitionDto {
-  requireResearchAdministrator(actorUserId, database);
+  requireResearchPublisher(actorUserId, database);
   const id = newId('competition'); const now = nowIso();
   database.prepare(`INSERT INTO research_competitions
     (id,name,category,summary,typical_schedule,bonus_info,details,official_url,is_featured,status,sort_order,
@@ -127,9 +132,10 @@ export function createCompetition(input: Record<string, unknown>, actorUserId: s
 }
 
 export function updateCompetition(id: string, input: Record<string, unknown>, actorUserId: string, database: Database.Database = researchDb): CompetitionDto {
-  requireResearchAdministrator(actorUserId, database);
   const current = database.prepare('SELECT * FROM research_competitions WHERE id = ?').get(id) as CompetitionRow | undefined;
   if (!current) throw new ResearchSpaceError('NOT_FOUND', '竞赛不存在');
+  // 创建者（发布者）可编辑/撤销自己的竞赛；其余仅管理员（PRD 权限④）。
+  if (current.created_by !== actorUserId) requireResearchAdministrator(actorUserId, database);
   assertVersion(current.version, expectedVersion(input.expectedVersion));
   const next = {
     name: input.name === undefined ? current.name : text(input.name, 'name', { required: true, max: 200 }),
@@ -148,6 +154,15 @@ export function updateCompetition(id: string, input: Record<string, unknown>, ac
     nowIso(), actorUserId, id,
   );
   return getCompetition(id, actorUserId, database);
+}
+
+/** 删除竞赛：仅管理员（PRD 权限③）。引用它的招募/组队帖经外键置空，不级联丢失。 */
+export function deleteCompetition(id: string, actorUserId: string, database: Database.Database = researchDb): { ok: true } {
+  requireResearchAdministrator(actorUserId, database);
+  const current = database.prepare('SELECT * FROM research_competitions WHERE id = ?').get(id) as CompetitionRow | undefined;
+  if (!current) throw new ResearchSpaceError('NOT_FOUND', '竞赛不存在');
+  database.prepare('DELETE FROM research_competitions WHERE id = ?').run(id);
+  return { ok: true };
 }
 
 export interface ActivityListQuery { q?: unknown; source?: unknown; type?: unknown; status?: unknown; upcoming?: unknown; pagination: Pagination }

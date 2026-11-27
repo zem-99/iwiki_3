@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, watch, nextTick } from 'vue';
-import { useRouter } from 'vue-router';
-import { useWikiStore, type WikiPage } from '@/stores/wiki';
+import { onBeforeUnmount } from 'vue';
+import {searchCoursePages,type CourseSearchPage} from '@/services/course-search';
+import { useRoute, useRouter } from 'vue-router';
+import { useWikiStore } from '@/stores/wiki';
 import { useWikiUiStore } from '@/stores/wiki-ui';
 import { api } from '@/services/api';
 import {
@@ -10,13 +12,15 @@ import {
   type HighlightSegment,
 } from '@/utils/search-highlight';
 
+const props=defineProps<{courseRootSpaceId?:string}>();
+const route=useRoute();
 const router = useRouter();
 const wiki = useWikiStore();
 const ui = useWikiUiStore();
 const inputRef = ref<HTMLInputElement | null>(null);
-const results = ref<WikiPage[]>([]);
+const results = ref<CourseSearchPage[]>([]);
 /** 空关键词时展示的最近更新文档 */
-const recent = ref<WikiPage[]>([]);
+const recent = ref<CourseSearchPage[]>([]);
 /** 当前结果对应的关键词（用于高亮，避免加载中把新词高亮到旧结果上） */
 const activeQuery = ref('');
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -31,6 +35,7 @@ watch(
       inputRef.value?.focus();
       if (!recent.value.length) void loadRecent();
     } else {
+      requestSeq++;if(timer)clearTimeout(timer);
       results.value = [];
       activeQuery.value = '';
     }
@@ -40,6 +45,7 @@ watch(
 
 async function loadRecent() {
   try {
+    if(props.courseRootSpaceId){recent.value=await searchCoursePages(api,props.courseRootSpaceId,String(route.params.spaceId??''),'');return;}
     const data = await api.searchPages('');
     recent.value = data.pages.slice(0, 8);
   } catch {
@@ -51,6 +57,7 @@ watch(
   () => ui.searchQuery,
   (q) => {
     if (timer) clearTimeout(timer);
+    const seq = ++requestSeq;
     const text = q.trim();
     if (!text) {
       results.value = [];
@@ -58,9 +65,10 @@ watch(
       return;
     }
     timer = setTimeout(async () => {
-      const seq = ++requestSeq;
       try {
-        const pages = await wiki.searchPages(text);
+        const pages = props.courseRootSpaceId
+          ? await searchCoursePages(api,props.courseRootSpaceId,String(route.params.spaceId??''),text)
+          : await wiki.searchPages(text);
         if (seq !== requestSeq) return;
         results.value = pages;
         activeQuery.value = text;
@@ -81,6 +89,7 @@ function openPage(spaceId: string, pageId: string) {
 /** 携带当前关键词跳到带筛选的高级搜索页 */
 function openAdvancedSearch() {
   const q = ui.searchQuery.trim();
+  if(props.courseRootSpaceId){if(results.value[0])openPage(results.value[0].spaceId,results.value[0].id);return;}
   ui.closeSearch();
   router.push({ name: 'search', query: q ? { q } : {} });
 }
@@ -92,15 +101,16 @@ function onEnter() {
   else openAdvancedSearch();
 }
 
-function titleParts(page: WikiPage, query: string): HighlightSegment[] {
+function titleParts(page: CourseSearchPage, query: string): HighlightSegment[] {
   return highlightSegments(page.title, query);
 }
 
-function snippetParts(page: WikiPage): HighlightSegment[] {
+function snippetParts(page: CourseSearchPage): HighlightSegment[] {
   if (!activeQuery.value) return [];
   const parts = buildSnippet(page.content ?? '', activeQuery.value, 110);
   return parts.some((seg) => seg.hit) ? parts : [];
 }
+onBeforeUnmount(()=>{requestSeq++;if(timer)clearTimeout(timer);});
 </script>
 
 <template>
@@ -159,7 +169,7 @@ function snippetParts(page: WikiPage): HighlightSegment[] {
         class="wiki-inline-search__empty"
       >
         <p class="wiki-inline-search__hint">未找到匹配文档</p>
-        <button type="button" class="wiki-inline-search__advanced" @click="openAdvancedSearch()">
+        <button v-if="!courseRootSpaceId" type="button" class="wiki-inline-search__advanced" @click="openAdvancedSearch()">
           用高级筛选（空间 / 作者 / 时间）再找找
         </button>
       </div>
@@ -183,7 +193,7 @@ function snippetParts(page: WikiPage): HighlightSegment[] {
         <p v-else class="wiki-inline-search__hint">输入关键词搜索 · AI 将侧重全库检索</p>
 
         <div class="wiki-inline-search__footer">
-          <button type="button" class="wiki-inline-search__advanced" @click="openAdvancedSearch()">
+          <button v-if="!courseRootSpaceId" type="button" class="wiki-inline-search__advanced" @click="openAdvancedSearch()">
             高级搜索：按空间 / 作者 / 更新时间筛选
           </button>
         </div>

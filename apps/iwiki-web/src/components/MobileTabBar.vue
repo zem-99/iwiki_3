@@ -5,6 +5,7 @@ import { useWikiStore } from '@/stores/wiki';
 import { isPersonalSpace } from '@/composables/wiki/permission';
 import {
   NAV_ICON_DOCUMENTS,
+  NAV_ICON_FLOWS,
   NAV_ICON_HOME,
   NAV_ICON_PROFILE,
   NAV_ICON_SPACES,
@@ -44,6 +45,7 @@ const items = computed<TabItem[]>(() => [
   { key: 'home', label: '首页', to: 'home', icon: NAV_ICON_HOME },
   { key: 'spaces', label: '知识库', to: 'spaces', icon: NAV_ICON_SPACES },
   { key: 'my-documents', label: '我的文档', to: 'my-documents', icon: NAV_ICON_DOCUMENTS },
+  { key: 'flows', label: '流程', to: 'flows', icon: NAV_ICON_FLOWS },
   { key: 'teams', label: '用户组', to: 'teams', icon: NAV_ICON_TEAMS },
   { key: 'profile', label: '我的', to: 'profile', icon: NAV_ICON_PROFILE },
 ]);
@@ -51,6 +53,7 @@ const items = computed<TabItem[]>(() => [
 function isActive(item: TabItem) {
   if (item.key === 'spaces') return DOC_ROUTES.includes(String(route.name)) && !routeInPersonalSpace.value;
   if (item.key === 'my-documents') return route.name === 'my-documents' || routeInPersonalSpace.value;
+  if (item.key === 'flows') return String(route.name).startsWith('flow-') || route.name === 'flows';
   return route.name === item.to;
 }
 

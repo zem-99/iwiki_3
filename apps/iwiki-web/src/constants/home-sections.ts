@@ -36,8 +36,8 @@ export const HOME_SECTIONS: readonly HomeSection[] = [
   },
   {
     key: 'student-work',
-    title: '学生工作知识空间',
-    description: '活动策划、工作流程与组织传承',
+    title: '党团学工板块',
+    description: '组织传承与党团事务',
     spaceNames: ['学生工作知识空间', '学生工作 / 组织工作知识空间', '学生组织知识空间'],
     icon: { paths: ['M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2', 'M5 7h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z', 'M3 12c5 3 13 3 18 0', 'M10 13v3h4v-3'] },
   },
@@ -56,7 +56,7 @@ interface HomeSpace {
 export function resolveHomeDestination(key: HomeSectionKey, visibleSpaces: readonly HomeSpace[]): string | null {
   if (key === 'research') return '/research';
   if (key === 'growth') return '/growth';
-  if (key === 'student-work') return '/student-work';
+  if (key === 'student-work') return '/student-affairs';
   const section = HOME_SECTIONS.find((item) => item.key === key);
   if (!section) return null;
   const matches = visibleSpaces.filter((space) =>
@@ -74,6 +74,28 @@ export const MILITARY_MODULE = {
   route: '/military',
   icon: {
     paths: ['M12 3l7 3v5c0 4.4-3 8.4-7 10-4-1.6-7-5.6-7-10V6l7-3z'],
+  } as NavIcon,
+};
+
+/** 党务板块：模块级入口（党团组织/成员足迹/审批中心）。 */
+export const PARTY_MODULE = {
+  key: 'party' as const,
+  title: '党务板块',
+  description: '党团事务、班级活动与培养进度',
+  route: '/party',
+  icon: {
+    paths: ['M5 3v18', 'M5 4h13l-2.5 4L18 12H5'],
+  } as NavIcon,
+};
+
+/** 竞赛与组队板块：模块级入口（竞赛活动/组队广场/我的）。 */
+export const COMPETITION_MODULE = {
+  key: 'competition' as const,
+  title: '竞赛与组队',
+  description: '赛事信息、活动通知与组队招募',
+  route: '/competition',
+  icon: {
+    paths: ['M8 4h8v5a4 4 0 0 1-8 0Z', 'M8 5H5v2a3 3 0 0 0 3 3M16 5h3v2a3 3 0 0 1-3 3', 'M12 13v4', 'M9 21h6', 'M10 17h4'],
   } as NavIcon,
 };
 

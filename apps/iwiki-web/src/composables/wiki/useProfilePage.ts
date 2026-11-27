@@ -14,6 +14,7 @@ export type ProfileTab =
   | 'codewiki'
   | 'tokens'
   | 'sessions'
+  | 'security'
   | 'appearance'
   | 'trash';
 
@@ -24,6 +25,7 @@ const PROFILE_TABS: ProfileTab[] = [
   'codewiki',
   'tokens',
   'sessions',
+  'security',
   'appearance',
   'trash',
 ];

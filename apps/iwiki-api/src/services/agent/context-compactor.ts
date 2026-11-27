@@ -150,8 +150,9 @@ export function compactAgentContext(args: {
   userId: string;
   model: string;
   messages: ChatMessage[];
+  persist?: boolean;
 }): CompactResult {
-  const { userId, model, messages } = args;
+  const { userId, model, messages, persist = true } = args;
   const windowTokens = getModelContextWindow(model);
   const threshold = Math.floor(windowTokens * COMPACT_THRESHOLD);
   const beforeTokens = estimateMessagesTokens(messages);
@@ -178,11 +179,13 @@ export function compactAgentContext(args: {
   }
   const digestBody = fragments.join('\n\n').slice(0, 6000);
 
-  // 沉淀到个人知识库（进 RAG；标注来源为压缩上下文）
-  const digested = appendAgentDigest(userId, digestBody);
+  // 只读领域 Agent 不写个人知识库，仅在当前上下文内压缩。
+  const digested = persist ? appendAgentDigest(userId, digestBody) : null;
 
   const summary = [
-    '（此前对话已被压缩。以下是压缩摘要；原文已沉淀到你的个人知识库文档《AI 对话沉淀（自动 · 压缩上下文）》，如需细节可调用 search_kb 检索召回。）',
+    persist
+      ? '（此前对话已被压缩。以下是压缩摘要；原文已沉淀到你的个人知识库文档《AI 对话沉淀（自动 · 压缩上下文）》，如需细节可调用 search_kb 检索召回。）'
+      : '（此前对话已在当前任务内压缩，未写入知识库。）',
     '',
     digestBody,
   ].join('\n');

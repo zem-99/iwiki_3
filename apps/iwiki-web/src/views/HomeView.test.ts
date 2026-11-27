@@ -20,7 +20,7 @@ const { compileScript, parse } = await import('@vue/compiler-sfc');
 
 const bundle = await build({
   stdin: {
-    contents: "export { default } from './HomeView.vue'; export { useWikiStore } from '@/stores/wiki'; export { default as productRouter } from '@/router'; export { api } from '@/services/api'; export { organizationApi } from '@/services/organization-work/api';",
+    contents: "export { default } from './HomeView.vue'; export { default as StudentAffairsView } from './StudentAffairsView.vue'; export { useWikiStore } from '@/stores/wiki'; export { default as productRouter } from '@/router'; export { api } from '@/services/api'; export { organizationApi } from '@/services/organization-work/api';",
     resolveDir: resolve('apps/iwiki-web/src/views'),
   },
   bundle: true,
@@ -46,7 +46,7 @@ const bundle = await build({
         resolveDir: resolve('apps/iwiki-web/src/composables/wiki'),
       }));
       builder.onLoad({ filter: /\.vue$/ }, args => {
-        if (!args.path.endsWith('HomeView.vue')) return { contents: 'export default { name: "Stub", render: () => null }', loader: 'js', resolveDir: dirname(args.path) };
+        if (!['HomeView.vue','DingTalkAnnouncementsBanner.vue','TeamPortalCard.vue','StudentAffairsView.vue'].some(name => args.path.endsWith(name)) && !args.path.includes('/features/hackathon/')) return { contents: 'export default { name: "Stub", render: () => null }', loader: 'js', resolveDir: dirname(args.path) };
         const { descriptor } = parse(readFileSync(args.path, 'utf8'), { filename: args.path });
         return { contents: compileScript(descriptor, { id: args.path, inlineTemplate: true }).content, loader: 'ts', resolveDir: dirname(args.path) };
       });
@@ -69,7 +69,13 @@ const routes = [
   { path: '/space/:spaceId/page/:pageId', name: 'page', component: { render: () => null } },
   { path: '/space/:spaceId', name: 'space', component: { render: () => null } },
   { path: '/growth', name: 'growth', component: { render: () => null } },
-  { path: '/student-work', name: 'student-work', component: { render: () => null } },
+  { path: '/student-affairs', name: 'student-affairs', component: { render: () => null } },
+  { path: '/bluehub', name: 'bluehub-home', component: { render: () => null } },
+  { path: '/party', name: 'party-home', component: { render: () => null } },
+  { path: '/competition/square', name: 'competition-square', component: { render: () => null } },
+  { path: '/flows/activities', name: 'flow-section', component: { render: () => null } },
+  { path: '/hackathon', name: 'hackathon', component: { render: () => null } },
+  { path: '/hackathon/:slug', name: 'hackathon-project', component: { render: () => null } },
   { path: '/military', name: 'military', component: { render: () => null } },
   { path: '/qa', name: 'qa', component: { render: () => null } },
   { path: '/my-docs', name: 'my-documents', component: { render: () => null } },
@@ -106,6 +112,7 @@ async function mountHome(questionContent = '如何复习数据结构？', organi
   const host = dom.document.createElement('div');
   dom.document.body.append(host);
   const app = createApp(HomeView);
+  app.component('SlMarkdownView', { render: () => null });
   app.use(pinia);
   app.use(router);
   app.mount(host as unknown as Element);
@@ -124,15 +131,20 @@ async function mountHome(questionContent = '如何复习数据结构？', organi
   };
 }
 
-test('portal home retains military and restores the latest motion hero', async () => {
+test('portal home opens DingTalk announcements above the knowledge directory', async () => {
   const page = await mountHome();
   try {
     assert.match(page.host.textContent!, /软件改变世界/);
-    assert.match(page.host.textContent!, /军理学习/);
-    const banner = page.host.querySelector('[data-military-banner]');
+    assert.match(page.host.textContent!, /钉钉公告栏/);
+    assert.ok(!page.host.querySelector('[data-hackathon-banner]'));
+    const banner = page.host.querySelector('[data-announcements-banner]');
     const directory = page.host.querySelector('[data-knowledge-directory]');
-    assert.ok(banner, 'military banner must be present');
-    assert.equal(banner.getAttribute('href'), '/military');
+    assert.ok(banner, 'announcements banner must be present');
+    assert.equal(banner.getAttribute('href'), '/flows/activities');
+    assert.equal(productRouter.resolve('/flows/activities').name,'flow-section');
+    (banner as unknown as HTMLAnchorElement).click();
+    await new Promise(resolve => setTimeout(resolve,0));
+    assert.equal(page.router.currentRoute.value.path,'/flows/activities');
     assert.ok(directory, 'knowledge directory must be present');
     assert.ok((banner.compareDocumentPosition(directory) & Node.DOCUMENT_POSITION_FOLLOWING), 'banner must precede the knowledge directory');
     assert.ok(page.host.querySelector('[data-hero-orbit]'), 'latest metal orbit is present');
@@ -169,7 +181,7 @@ test('knowledge entries preserve real routing and course spaces are resolved saf
     assert.equal((entries[0]!.querySelector('[data-section-link]') as unknown as HTMLAnchorElement).getAttribute('href'), '/research');
     assert.equal((entries[1]!.querySelector('[data-section-link]') as unknown as HTMLAnchorElement).getAttribute('href'), '/space/course-root');
     assert.equal((entries[2]!.querySelector('[data-section-link]') as unknown as HTMLAnchorElement).getAttribute('href'), '/growth');
-    assert.equal((entries[3]!.querySelector('[data-section-link]') as unknown as HTMLAnchorElement).getAttribute('href'), '/student-work');
+    assert.equal((entries[3]!.querySelector('[data-section-link]') as unknown as HTMLAnchorElement).getAttribute('href'), '/student-affairs');
   } finally {
     page.stop();
   }
@@ -222,7 +234,7 @@ test('knowledge panels expand on hover, show real content, and collapse with Esc
 test('four directories retain fourteen secondary entries and link to distinct real destinations', async () => {
   const page = await mountHome();
   try {
-    assert.equal(page.host.querySelectorAll('.portal-space__tags li').length, 14);
+    assert.equal(page.host.querySelectorAll('.portal-space__tags li').length, 12);
     const byLabel = (label: string) => [...page.host.querySelectorAll('.portal-space__tags a')].find(a => a.textContent === label)?.getAttribute('href');
     assert.equal(byLabel('研究方向'), '/research#/directions');
     assert.equal(byLabel('导师'), '/research#/teachers');
@@ -230,7 +242,8 @@ test('four directories retain fourteen secondary entries and link to distinct re
     assert.equal(byLabel('大一'), '/space/grade-1');
     assert.equal(byLabel('大二'), '/space/grade-2');
     assert.equal(byLabel('大三'), '/space/grade-3');
-    assert.equal(byLabel('活动策划'), '/student-work?section=plans');
+    assert.equal(byLabel('组织库'), '/bluehub');
+    assert.equal(byLabel('党团板块'), '/party');
     assert.match(page.host.querySelector('.portal-secondary')?.textContent ?? '', /最近维护/);
     assert.match(page.host.querySelector('.portal-secondary')?.textContent ?? '', /如何复习数据结构/);
   } finally { page.stop(); }
@@ -269,10 +282,12 @@ test('long homepage questions respect the QA search limit while keeping the ques
 });
 
 
-test('an uncertified user sees the organization access state without a retry error', async () => {
+test('student affairs always offers both existing modules without the legacy access gate', async () => {
   const page = await mountHome('如何复习数据结构？', false);
   try {
-    assert.match(page.host.querySelector('.portal-space--student-work')?.textContent ?? '', /认证/);
+    assert.match(page.host.querySelector('.portal-space--student-work')?.textContent ?? '', /党团学工板块/);
+    const links=[...page.host.querySelectorAll('.portal-space--student-work .portal-space__tags a')].map(a=>a.getAttribute('href'));
+    assert.deepEqual(links,['/bluehub','/party']);
     assert.equal(page.host.querySelector('.portal-load-error'), null);
     assert.match(page.host.querySelector('.portal-space--courses')?.textContent ?? '', /数据结构资料/);
   } finally { page.stop(); }
@@ -294,7 +309,7 @@ test('blank area enters each expanded section while collapsed touch cards first 
   const page = await mountHome();
   try {
     const cards = [...page.host.querySelectorAll('[data-section-entry]')];
-    const paths = ['/research', '/space/course-root', '/growth', '/student-work'];
+    const paths = ['/research', '/space/course-root', '/growth', '/student-affairs'];
     for (let i = 0; i < cards.length; i++) {
       await page.router.push('/home');
       cards[i].dispatchEvent(new dom.MouseEvent('click', { bubbles: true }));
@@ -346,4 +361,28 @@ test('expanded card controls and subsection links retain their own action', asyn
     assert.equal(page.router.currentRoute.value.path, '/home');
     assert.ok(!card.classList.contains('is-expanded'));
   } finally { page.stop(); }
+});
+
+
+test('team portal replaces the counselor card and opens the existing recruitment square',async()=>{const page=await mountHome();try{const link=page.host.querySelector('[data-team-entry]');assert.ok(link);assert.match(link.textContent!,/组队模块/);assert.equal(link.getAttribute('href'),'/competition/square');assert.ok(!page.host.querySelector('[data-counselor-entry]'));assert.equal(productRouter.resolve('/competition/square').name,'competition-square');(link as unknown as HTMLAnchorElement).click();await new Promise(resolve=>setTimeout(resolve,0));assert.equal(page.router.currentRoute.value.path,'/competition/square');}finally{page.stop();}});
+
+
+test('student affairs landing has exactly two choices and both open existing module routes',async()=>{
+  const router=createRouter({history:createMemoryHistory(),routes});await router.push('/student-affairs');
+  const host=dom.document.createElement('div');dom.document.body.append(host);
+  const app=createApp(portalModule.StudentAffairsView);app.use(router);app.mount(host as unknown as Element);
+  try {
+    assert.match(host.querySelector('h1')?.textContent ?? '',/党团学工板块/);
+    const links=[...host.querySelectorAll('[aria-label="党团学工入口"] a')];
+    assert.equal(links.length,2);assert.deepEqual(links.map(a=>a.getAttribute('href')),['/bluehub','/party']);
+    for(const [index,path] of ['/bluehub','/party'].entries()){
+      assert.ok(productRouter.resolve(path).matched.length>0);
+      (links[index] as unknown as HTMLAnchorElement).click();await new Promise(resolve=>setTimeout(resolve,0));
+      assert.equal(router.currentRoute.value.path,path);
+    }
+    const main=productRouter.options.routes.find((route:RouteRecordRaw)=>route.path==='/' && route.children);
+    assert.ok(main?.children?.some((route:RouteRecordRaw)=>route.path==='student-affairs'&&route.component));
+    const legacy=main?.children?.find((route:RouteRecordRaw)=>route.path==='student-work');
+    assert.deepEqual(legacy?.redirect,{name:'student-affairs'});
+  }finally{app.unmount();host.remove();}
 });

@@ -68,7 +68,7 @@ test('contribution requires a grade before course selection and clearly reuses a
  const courses=[course,{...course,id:'g2',grade:'大二',name:'物理'}];const created:Array<Record<string,string>>=[];
  const client={createCourse:async(_library:string,input:Record<string,string>)=>{created.push(input);return course;}};
  const container=window.document.createElement('div');window.document.body.append(container);
- const app=createApp({render:()=>h(Form,{open:true,client,library:{id:'lib',enabled:true,attachmentMode:'verified'},courses,teachers:[]})});
+ const app=createApp({render:()=>h(Form,{open:true,client,allowCatalogCreation:true,library:{id:'lib',enabled:true,attachmentMode:'verified'},courses,teachers:[]})});
  try{app.mount(container as unknown as Element);await flush();
  const grade=container.querySelector('#contribution-grade') as InstanceType<typeof window.HTMLSelectElement>;assert.ok(grade);
  const select=container.querySelector('#contribution-course') as InstanceType<typeof window.HTMLSelectElement>;assert.equal(select.disabled,true);

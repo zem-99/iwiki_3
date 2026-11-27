@@ -1,3 +1,4 @@
+import {enrollFixtureUsers,grantFixtureTeacher} from './native-test-support.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';
@@ -22,6 +23,7 @@ for (const [id, parent] of [['root', null], ['g1', 'root'], ['g2', 'root'], ['g4
     db.prepare('INSERT INTO spaces(id,team_id,name,visibility,updated_at,owner_id,parent_id) VALUES (?,?,?,?,?,?,?)').run(id, 'team', id, 'public', '2026-10-04', 'maintainer', parent);
 db.prepare(`INSERT INTO course_libraries(id,root_space_id,grade_space_ids,enabled,attachment_mode,maintainer_ids) VALUES ('lib','root','{"大一":"g1","大二":"g2","大四":"g4"}',1,'verified','["maintainer"]')`).run();
 db.prepare("INSERT INTO course_teachers(id,library_id,name) VALUES ('teacher','lib','张老师')").run();
+enrollFixtureUsers(db);grantFixtureTeacher(db,'contributor','lib');
 const host = new CourseHostAdapter(renderCourseIndex);
 const sync = createCourseSyncService({ db, host });
 const filename = 'synthetic.txt';
@@ -161,7 +163,8 @@ test('production_composition_starts_and_stops_cleanly_with_only_synthetic_data',
         assert.equal((await unauthorized.json()).error.code, 'FORBIDDEN');
         const { default: Database } = await import('better-sqlite3');
         const childDb = new Database(join(data, 'iwiki.db'));
-        childDb.prepare('INSERT INTO users(id,name) VALUES (?,?)').run('synthetic-json-user', 'Synthetic JSON actor');
+        childDb.prepare('INSERT INTO users(id,name,org_id) VALUES (?,?,?)').run('synthetic-json-user', 'Synthetic JSON actor', 'org-sse');
+        childDb.prepare("INSERT OR IGNORE INTO org_members(org_id,user_id,role,created_at) VALUES('org-sse',?, 'member',?)").run('synthetic-json-user', new Date().toISOString());
         // 子进程库同样只认会话凭证：给这个合成用户 pin 一个固定会话
         pinTestSession(childDb, 'synthetic-json-user');
         childDb.close();
@@ -236,6 +239,7 @@ async function fixRouteHarness(libraryId: string, blocked = false) {
     for (const [id, parent] of [[root, null], [grade, root]])
         db.prepare('INSERT INTO spaces(id,team_id,name,visibility,updated_at,owner_id,parent_id) VALUES (?,?,?,?,?,?,?)').run(id, 'team', id, 'public', '2026-10-04', 'maintainer', parent);
     db.prepare('INSERT INTO course_libraries(id,root_space_id,grade_space_ids,enabled,attachment_mode,maintainer_ids) VALUES (?,?,?,1,?,?)').run(libraryId, root, JSON.stringify({ 大一: grade }), blocked ? 'blocked' : 'verified', JSON.stringify(['maintainer']));
+    grantFixtureTeacher(db,'contributor',libraryId);
     const pendingSync = { syncCourseIndex: async () => 'pending' as const, scheduleCourseSync: () => {
         } };
     const reg = createCourseRegistrationService({ db, host, platform, sync: pendingSync });

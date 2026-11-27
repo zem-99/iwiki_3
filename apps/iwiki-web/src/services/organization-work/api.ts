@@ -13,6 +13,10 @@ const id=encodeURIComponent;
 function filters(q:Partial<OrganizationQuery>,keys:readonly (keyof OrganizationQuery)[]=['section','activityType','hostId','departmentId','methodTypeId','year']){const params=new URLSearchParams();for(const key of keys)if(q[key])params.set(key,q[key]!);return params.toString();}
 export const organizationApi:OrganizationClient={
  access:signal=>json('/access',{signal}),catalog:signal=>json('/catalog',{signal}),
+ ownAccessRequest:()=>json('/access-request'),
+ requestAccess:message=>json('/access-request',{method:'POST',body:JSON.stringify({message})}),
+ accessRequests:()=>json('/access-requests'),
+ decideAccessRequest:(value,decision)=>json(`/access-requests/${id(value)}/${decision}`,{method:'POST',body:'{}'}),
  items:(q,signal)=>json(`/items?${filters(q)}`,{signal}),item:(value,signal)=>json(`/items/${id(value)}`,{signal}),
  saveItem:(input,value)=>json(value?`/items/${id(value)}`:'/items',{method:value?'PUT':'POST',body:JSON.stringify(input)}),
  deleteItem:(value,version)=>json(`/items/${id(value)}?expectedVersion=${version}`,{method:'DELETE'}),

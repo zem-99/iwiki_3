@@ -11,6 +11,7 @@ import {
   mapSpace,
 } from '../services/permission.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
+import { isSpaceInOrganization } from '../services/organization.js';
 import {
   diffAddedMentions,
   notifyCommentMentionsInBackground,
@@ -62,12 +63,25 @@ function loadViewablePage(req: Request, res: Response): Page | null {
     res.status(404).json({ error: '空间不存在' });
     return null;
   }
+  // 组织隔离：别的组织的文档一律当不存在（个人空间在所有组织可见）
+  if (!isSpaceInOrganization(spaceRow.id, req.organizationId)) {
+    res.status(404).json({ error: '页面不存在' });
+    return null;
+  }
   const userId = req.user!.id;
   if (!canViewPage(page, mapSpace(spaceRow), userId, getGrantedPageIds(userId), req.user!.role)) {
     res.status(403).json({ error: '无权查看该文档' });
     return null;
   }
   return page;
+}
+
+/** 评论/批注本身没有组织字段，按所属文档所在空间判断当前组织 */
+function pageInCurrentOrg(pageId: string, orgId: string | undefined): boolean {
+  const row = db.prepare('SELECT space_id FROM pages WHERE id = ?').get(pageId) as
+    | { space_id: string }
+    | undefined;
+  return Boolean(row) && isSpaceInOrganization(row!.space_id, orgId);
 }
 
 // 评论列表 + 批注。批注可见性：发布者（文档创建者）的批注全员可见，
@@ -223,6 +237,10 @@ router.put('/comments/:commentId', authMiddleware, (req, res) => {
     res.status(404).json({ error: '评论不存在' });
     return;
   }
+  if (!pageInCurrentOrg(comment.page_id, req.organizationId)) {
+    res.status(404).json({ error: '评论不存在' });
+    return;
+  }
   if (comment.user_id !== req.user!.id && !isPlatformAdmin(req.user!.id)) {
     res.status(403).json({ error: '只能修改自己的评论' });
     return;
@@ -263,6 +281,10 @@ router.put('/comments/:commentId', authMiddleware, (req, res) => {
 router.delete('/comments/:commentId', authMiddleware, (req, res) => {
   const comment = getComment(req.params.commentId);
   if (!comment) {
+    res.status(404).json({ error: '评论不存在' });
+    return;
+  }
+  if (!pageInCurrentOrg(comment.page_id, req.organizationId)) {
     res.status(404).json({ error: '评论不存在' });
     return;
   }
@@ -358,6 +380,10 @@ router.put('/annotations/:annotationId', authMiddleware, (req, res) => {
     res.status(404).json({ error: '批注不存在' });
     return;
   }
+  if (!pageInCurrentOrg(annotation.page_id, req.organizationId)) {
+    res.status(404).json({ error: '批注不存在' });
+    return;
+  }
   if (annotation.user_id !== req.user!.id && !isPlatformAdmin(req.user!.id)) {
     res.status(403).json({ error: '只能修改自己的批注' });
     return;
@@ -388,6 +414,10 @@ router.put('/annotations/:annotationId', authMiddleware, (req, res) => {
 router.delete('/annotations/:annotationId', authMiddleware, (req, res) => {
   const annotation = getAnnotation(req.params.annotationId);
   if (!annotation) {
+    res.status(404).json({ error: '批注不存在' });
+    return;
+  }
+  if (!pageInCurrentOrg(annotation.page_id, req.organizationId)) {
     res.status(404).json({ error: '批注不存在' });
     return;
   }

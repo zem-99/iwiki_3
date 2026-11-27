@@ -95,7 +95,9 @@ async function runSearch() {
     }
     courseLoading.value = true; courseError.value = '';
     try {
-      const data = await api.searchCourseLibrary(library.id,text);
+      // 板块内发起的搜索带上年级（courseGrade），服务端过滤跨年级课程（测试 #22）。
+      const grade = typeof route.query.courseGrade === 'string' ? route.query.courseGrade : undefined;
+      const data = await api.searchCourseLibrary(library.id, text, grade);
       const mappings: Record<string,string> = {};
       await Promise.all(data.resources.map(async resource => {
         try { await wiki.ensurePage(resource.pageId); const page = wiki.getPage(resource.pageId); if (page && wiki.canViewPage(page)) mappings[resource.id] = page.spaceId; } catch { /* No admitted native document link. */ }

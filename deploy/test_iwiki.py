@@ -218,6 +218,22 @@ class GitTests(unittest.TestCase):
         with self.assertRaises(p.IWikiError):p.require_descendant(base,current)
         p.require_descendant(current,base)
 
+    def test_branch_build_uses_worktree_and_preserves_dirty_checkout(self):
+        self.git('checkout','-b','feature')
+        (self.repo/'feature.txt').write_text('feature')
+        self.git('add','.');self.git('commit','-m','feature');self.git('push','-u','origin','feature')
+        self.git('checkout','master')
+        original_head=self.git('rev-parse','HEAD')
+        (self.repo/'dirty.txt').write_text('keep me')
+        with patch.object(p,'ROOT',self.root),patch.object(p,'check_deps'),patch.object(p,'make_release',return_value='release') as build:
+            self.assertEqual(p.cmd_pull_branch('feature'),'release')
+        build_repo=build.call_args.kwargs['repo']
+        self.assertNotEqual(build_repo,self.repo)
+        self.assertFalse(build_repo.exists())
+        self.assertEqual(self.git('rev-parse','HEAD'),original_head)
+        self.assertEqual((self.repo/'dirty.txt').read_text(),'keep me')
+        self.assertNotIn(str(build_repo),self.git('worktree','list','--porcelain'))
+
     def test_build_stops_if_checkout_changes_during_pack(self):
         def command(args, **kwargs):
             if args[:3]==['npm','run','pack:prod']:self.commit()

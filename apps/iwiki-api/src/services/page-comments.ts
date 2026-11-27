@@ -1,3 +1,4 @@
+import { notifyCourseComment } from './course-resources/activity.js';
 import { nanoid } from 'nanoid';
 import { db } from '../db/init.js';
 import { getUserNameMap, sanitizeUserName } from './permission.js';
@@ -230,6 +231,7 @@ export function createComment(
   parentId: string | null = null,
   commentType: PageComment['commentType'] = 'comment'
 ): PageComment {
+  return db.transaction(()=>{
   const now = new Date().toISOString();
   const id = `cmt-${nanoid(10)}`;
   db.prepare(
@@ -243,7 +245,9 @@ export function createComment(
        WHERE c.id = ?`
     )
     .get(id) as CommentListRow;
+  notifyCourseComment(db,{id,pageId,userId,parentId});
   return mapComment(created, getUserNameMap());
+  })();
 }
 
 /** Persisted direct replies; the comment write path already enforces two levels. */

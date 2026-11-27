@@ -2,6 +2,9 @@ import { Router } from 'express';
 import { nanoid } from 'nanoid';
 import { db } from '../db/init.js';
 import { authMiddleware } from '../middleware/auth.js';
+import { enforceTeamOrganization } from '../middleware/org-scope.js';
+import { DEFAULT_ORG_ID } from '../constants/organization.js';
+import { isOrganizationMember, isTeamInOrganization } from '../services/organization.js';
 import { isPlatformAdmin } from '../services/platform-admin.js';
 import { DEFAULT_TEAM_ID } from '../services/default-team.js';
 import { getMyTeamIds, mapSpace } from '../services/permission.js';
@@ -29,6 +32,10 @@ import {
 import type { DocumentTemplate, EditorMode, TeamJoinMode, TeamMemberRole } from '../types.js';
 
 const router = Router();
+
+// 组织隔离：用户组按组织划分，跨组织的 teamId 一律 404
+router.use(authMiddleware, enforceTeamOrganization);
+
 const ROLE_LABEL: Record<TeamMemberRole, string> = {
   owner: '所有者',
   admin: '管理员',
@@ -77,6 +84,7 @@ const canManage = isTeamManager;
 
 router.get('/', authMiddleware, (req, res) => {
   const userId = req.user!.id;
+  const orgId = req.organizationId ?? DEFAULT_ORG_ID;
   const rows = db.prepare(`
     SELECT t.id, t.name, t.description, t.created_by AS createdBy,
            t.created_at AS createdAt, t.updated_at AS updatedAt, tm.role AS myRole,
@@ -85,9 +93,11 @@ router.get('/', authMiddleware, (req, res) => {
            (SELECT COUNT(*) FROM spaces s WHERE s.team_id = t.id) AS spaceCount,
            (SELECT COUNT(*) FROM team_join_requests jr WHERE jr.team_id = t.id AND jr.status = 'pending') AS pendingCount
     FROM teams t LEFT JOIN team_members tm ON tm.team_id = t.id AND tm.user_id = ?
-    WHERE t.id <> ? AND (? = 1 OR tm.user_id IS NOT NULL)
+    WHERE t.id <> ?
+      AND COALESCE(NULLIF(t.org_id, ''), ?) = ?
+      AND (? = 1 OR tm.user_id IS NOT NULL)
     ORDER BY COALESCE(t.updated_at, t.created_at, '') DESC, t.name COLLATE NOCASE
-  `).all(userId, DEFAULT_TEAM_ID, isPlatformAdmin(userId) ? 1 : 0);
+  `).all(userId, DEFAULT_TEAM_ID, DEFAULT_ORG_ID, orgId, isPlatformAdmin(userId) ? 1 : 0);
   res.json({ teams: rows });
 });
 
@@ -96,11 +106,12 @@ router.post('/', authMiddleware, (req, res) => {
   if (!name?.trim()) return void res.status(400).json({ error: '缺少用户组名称' });
   const id = `team-${nanoid(8)}`;
   const now = new Date().toISOString();
+  const orgId = req.organizationId ?? DEFAULT_ORG_ID;
   db.transaction(() => {
     db.prepare(
-      `INSERT INTO teams (id, name, description, created_by, created_at, updated_at, join_mode)
-       VALUES (?, ?, ?, ?, ?, ?, 'approval')`
-    ).run(id, name.trim(), description.trim(), req.user!.id, now, now);
+      `INSERT INTO teams (id, name, description, created_by, created_at, updated_at, join_mode, org_id)
+       VALUES (?, ?, ?, ?, ?, ?, 'approval', ?)`
+    ).run(id, name.trim(), description.trim(), req.user!.id, now, now, orgId);
     db.prepare(`INSERT INTO team_members (team_id, user_id, role, joined_at, added_by) VALUES (?, ?, 'owner', ?, ?)`)
       .run(id, req.user!.id, now, req.user!.id);
   })();
@@ -124,7 +135,7 @@ router.post('/', authMiddleware, (req, res) => {
 /** 浏览可自助加入的用户组（排除已加入的与 closed 的） */
 router.get('/discover', authMiddleware, (req, res) => {
   const q = String(req.query.q ?? '');
-  res.json({ teams: listJoinableTeams(req.user!.id, q) });
+  res.json({ teams: listJoinableTeams(req.user!.id, q, req.organizationId) });
 });
 
 /** 我发起的入组申请 */
@@ -143,7 +154,10 @@ router.get('/me/ids', authMiddleware, (req, res) => {
 /** 邀请码预览：登录后可见团队名与角色，用于加入确认页 */
 router.get('/invites/:code', authMiddleware, (req, res) => {
   const invite = getInvite(req.params.code);
-  if (!invite) return void res.status(404).json({ error: '邀请码不存在' });
+  // 邀请码指向的用户组必须属于当前组织，避免凭码跨组织入组
+  if (!invite || !isTeamInOrganization(invite.teamId, req.organizationId)) {
+    return void res.status(404).json({ error: '邀请码不存在' });
+  }
   res.json({
     invite: {
       code: invite.code,
@@ -160,6 +174,11 @@ router.get('/invites/:code', authMiddleware, (req, res) => {
 /** 接受邀请码加入 */
 router.post('/invites/:code/accept', authMiddleware, (req, res) => {
   try {
+    const invite = getInvite(req.params.code);
+    if (!invite || !isTeamInOrganization(invite.teamId, req.organizationId)) {
+      res.status(404).json({ error: '邀请码不存在' });
+      return;
+    }
     const result = redeemInvite(req.params.code, req.user!);
     res.json({ outcome: result.status, teamId: result.teamId, teamName: result.teamName });
   } catch (e) {
@@ -431,6 +450,10 @@ router.post('/:teamId/members', authMiddleware, (req, res) => {
     db.transaction(() => {
       for (const userId of userIds) {
         if (!exists.get(userId)) throw new Error(`用户不存在：${userId}`);
+        // 只能把同一组织的成员加进本组织的用户组
+        if (!req.organizationId || !isOrganizationMember(userId, req.organizationId)) {
+          throw new Error(`用户不属于当前组织：${userId}`);
+        }
         addTeamMember(id, userId, role, req.user!.id);
         added.push(userId);
       }

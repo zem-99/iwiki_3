@@ -1,6 +1,6 @@
 # sse-iwiki
 
-SSE Market 软工学院知识库：**多知识库空间 · Markdown 所见即所得 · CodeWiki · 三路合并协同 · 权限管理 · AI 检索问答**
+SSE Market 软工学院知识库：**UniSSO 登录 · 多组织隔离 · 多知识库空间 · Markdown 所见即所得 · CodeWiki · 三路合并协同 · 权限管理 · AI 检索问答**
 
 > 仓库：https://gitee.com/xindonhub/iwiki
 > 文档中心：[`docs/README.md`](./docs/README.md)
@@ -38,7 +38,7 @@ npm run dev:web   # http://localhost:5173
 ```
 
 - 前端 `/api` 由 Vite 代理到 `:3001`
-- 本地 OAuth：`OAUTH_REDIRECT_URI=http://localhost:5173/oauth/callback`
+- 本地登录：`UNISSO_CLIENT_ID` / `UNISSO_CLIENT_SECRET` / `UNISSO_REDIRECT_URI=http://localhost:5173/oauth/callback`
 
 ---
 
@@ -85,7 +85,7 @@ python3 iwiki.py logs                 # 跟随查看容器日志
 
 | 变量 | 说明 |
 |------|------|
-| `OAUTH_*` | SSE Market OAuth 接入（含多回调地址 / 子域密钥） |
+| `UNISSO_*` | UniSSO 统一身份登录（OAuth2 + PKCE / OIDC，含多回调地址） |
 | `IWIKI_DATA_DIR` / `IWIKI_UPLOAD_DIR` | SQLite 与上传图片持久化目录 |
 | `IWIKI_SECRET_SM4_KEY` | 敏感配置落库主密钥（32 位 hex），留空则自动生成 `data/secret.key` |
 | `IWIKI_SECRET_SM2_PRIVATE_KEY` | 解密前端提交密钥（64 位 hex），留空则由 SM4 主密钥派生 |

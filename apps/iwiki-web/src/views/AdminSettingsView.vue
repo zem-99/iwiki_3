@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import OrganizationCertificates from '@/components/organization-work/OrganizationCertificates.vue';
+import AdminOrganizationsSection from '@/components/organization/AdminOrganizationsSection.vue';
+import AnnouncementAdminSection from '@/components/AnnouncementAdminSection.vue';
 import { ref, watch } from 'vue';
 import { useAdminSettings } from '@/composables/admin/useAdminSettings';
 import { useAuditLogs } from '@/composables/admin/useAuditLogs';
@@ -47,6 +49,12 @@ const {
   saveCustomEndpoint,
   deleteCustomEndpoint,
   ragSettings,
+  dingtalkSettings,
+  dingtalkClientId,
+  dingtalkClientSecret,
+  dingtalkSaving,
+  saveDingTalkSettings,
+  clearDingTalkSettings,
   siliconflowApiKey,
   embeddingModel,
   rerankModel,
@@ -117,14 +125,17 @@ const {
 /** 管理配置域：左侧分组导航，一屏内切换，避免长滚动 */
 type SectionKey =
   | 'users'
+  | 'organizations'
   | 'admins'
   | 'ai'
   | 'rag'
+  | 'dingtalk'
   | 'concurrency'
   | 'audit'
   | 'codewiki-quota'
   | 'codewiki-git'
   | 'pages'
+  | 'announcements'
   | 'organization-members';
 
 const activeSection = ref<SectionKey>('users');
@@ -134,8 +145,9 @@ const navGroups: { label: string; items: { key: SectionKey; label: string }[] }[
     label: '用户与权限',
     items: [
       { key: 'users', label: '已登录用户' },
+      { key: 'organizations', label: '组织管理' },
       { key: 'admins', label: '平台管理员' },
-      { key: 'organization-members', label: '组织工作成员认证' },
+      { key: 'organization-members', label: '组织库申请与成员' },
     ],
   },
   {
@@ -144,6 +156,10 @@ const navGroups: { label: string; items: { key: SectionKey; label: string }[] }[
       { key: 'ai', label: 'AI 问答' },
       { key: 'rag', label: 'RAG 检索' },
     ],
+  },
+  {
+    label: '消息集成',
+    items: [{ key: 'dingtalk', label: '钉钉机器人' }],
   },
   {
     label: 'CodeWiki',
@@ -158,6 +174,7 @@ const navGroups: { label: string; items: { key: SectionKey; label: string }[] }[
       { key: 'concurrency', label: 'API 并发' },
       { key: 'audit', label: '操作审计' },
       { key: 'pages', label: '删除文档' },
+      { key: 'announcements', label: '开屏公告' },
     ],
   },
 ];
@@ -206,7 +223,11 @@ watch(activeSection, (section) => {
       </nav>
 
       <div class="admin-content">
+        <AnnouncementAdminSection v-if="activeSection === 'announcements'" class="admin-section iwiki-surface" />
         <section v-if="activeSection === 'organization-members'" class="admin-section iwiki-surface"><OrganizationCertificates /></section>
+        <section v-if="activeSection === 'organizations'" class="admin-section iwiki-surface">
+          <AdminOrganizationsSection />
+        </section>
         <section v-show="activeSection === 'users'" class="admin-section iwiki-surface">
           <header class="admin-section__head">
             <h2 class="admin-section__title">已登录用户</h2>
@@ -746,6 +767,28 @@ watch(activeSection, (section) => {
                 </div>
               </form>
             </div>
+          </div>
+        </section>
+
+        <section v-if="dingtalkSettings" v-show="activeSection === 'dingtalk'" class="admin-section iwiki-surface">
+          <header class="admin-section__head">
+            <h2 class="admin-section__title">钉钉机器人</h2>
+            <p class="admin-section__desc">配置企业内部应用机器人的 Stream 接收凭证。Secret 加密传输和存储，不会回显。</p>
+            <div class="admin-ai-status">
+              <span class="admin-ai-status__dot" :class="dingtalkSettings.configured ? 'admin-ai-status__dot--ok' : 'admin-ai-status__dot--off'" />
+              {{ dingtalkSettings.configured ? '已配置' : '未配置' }}
+            </div>
+          </header>
+          <div class="admin-card">
+            <form class="admin-form admin-form--stack" @submit.prevent="saveDingTalkSettings">
+              <label class="admin-field">Client ID<SlInput v-model="dingtalkClientId" placeholder="钉钉应用 Client ID" autocomplete="off" /></label>
+              <label class="admin-field">Client Secret<SlInput v-model="dingtalkClientSecret" type="password" :placeholder="dingtalkSettings.secretConfigured ? '留空保留现有 Secret' : '钉钉应用 Client Secret'" autocomplete="off" /></label>
+              <p class="admin-hint admin-hint--tight">保存或清除后需要重启 API，才能重新建立 Stream 连接。</p>
+              <div class="admin-form__actions">
+                <SlButton type="submit" size="sm" :disabled="dingtalkSaving || !dingtalkClientId.trim()">{{ dingtalkSaving ? '保存中…' : '保存配置' }}</SlButton>
+                <SlButton v-if="dingtalkSettings.configured" type="button" size="sm" :disabled="dingtalkSaving" @click="clearDingTalkSettings">清除配置</SlButton>
+              </div>
+            </form>
           </div>
         </section>
 

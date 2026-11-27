@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { useAuthStore } from '@/stores/auth';
 import AddDocButton from '@/components/AddDocButton.vue';
 import RecycleBin from '@/components/RecycleBin.vue';
 import CodeWikiRegisterModal from '@/components/CodeWikiRegisterModal.vue';
@@ -15,6 +16,7 @@ import {
   formatSessionExpiry,
 } from '@/composables/wiki/useSessions';
 import { useUserAvatar } from '@/composables/useUserAvatar';
+import { useLocalPassword } from '@/composables/auth/useLocalPassword';
 import { api, type CodeWikiItem } from '@/services/api';
 import {
   computeCodeWikiDisplayProgress,
@@ -24,6 +26,44 @@ import { FONT_PREFS, loadFontPref, saveFontPref, type FontPref } from '@/service
 import { getApiBase } from '@/config/app-base';
 
 const router = useRouter();
+const auth = useAuthStore();
+const switchingOrgId = ref('');
+const orgSwitchError = ref('');
+
+function orgRoleLabel(role?: string) {
+  return role === 'owner' ? '所有者' : role === 'admin' ? '管理员' : '成员';
+}
+
+const canManageActiveOrg = computed(
+  () =>
+    Boolean(auth.user?.isPlatformAdmin) ||
+    auth.activeOrganization?.role === 'owner' ||
+    auth.activeOrganization?.role === 'admin'
+);
+
+function openOrgSettings() {
+  const orgId = auth.user?.organizationId || auth.activeOrganization?.id;
+  if (orgId) void router.push({ name: 'org-settings', params: { orgId } });
+}
+
+async function changeOrganization(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const orgId = select.value;
+  if (!orgId || orgId === auth.user?.organizationId) return;
+  switchingOrgId.value = orgId;
+  orgSwitchError.value = '';
+  try {
+    await auth.switchOrganization(orgId);
+    // 整页重载，确保所有按组织缓存的数据都按新组织重新拉取
+    window.location.reload();
+  } catch (e) {
+    orgSwitchError.value = e instanceof Error ? e.message : '切换组织失败';
+    select.value = auth.user?.organizationId || '';
+  } finally {
+    switchingOrgId.value = '';
+  }
+}
+
 const {
   wiki,
   activeTab,
@@ -84,6 +124,17 @@ const {
   markTokenCopied,
 } = useApiTokens();
 
+const {
+  enabled: localPasswordEnabled,
+  loading: localPasswordLoading,
+  saving: localPasswordSaving,
+  error: localPasswordError,
+  saved: localPasswordSaved,
+  password: localPassword,
+  confirm: localPasswordConfirm,
+  save: saveLocalPassword,
+} = useLocalPassword();
+
 /*
  * MCP 接入说明的数据：地址跟随当前环境（getApiBase 已含 origin，见 app-base.ts:41，
  * 返回形如 https://iwiki.ssemarket.cn/iwiki-api 的绝对地址），让用户复制到 AI
@@ -126,6 +177,7 @@ const profileTabs = computed<ProfileTabDef[]>(() => [
   { key: 'codewiki', label: 'CodeWiki' },
   { key: 'tokens', label: 'MCP 接入' },
   { key: 'sessions', label: '登录设备' },
+  { key: 'security', label: '账号安全' },
   { key: 'appearance', label: '外观设置' },
 ]);
 
@@ -313,7 +365,46 @@ onBeforeUnmount(() => {
       <div class="profile-head__info">
         <h1 class="profile-head__name">{{ wiki.currentUser.name }}</h1>
         <p v-if="wiki.currentUser.email" class="profile-head__email">{{ wiki.currentUser.email }}</p>
+        <div class="profile-org">
+          <span
+            class="profile-org__dot"
+            :style="{ background: auth.activeOrganization?.themeColor || 'var(--iwiki-primary)' }"
+            aria-hidden="true"
+          />
+          <span class="profile-org__label">
+            当前组织：<strong>{{ auth.activeOrganization?.name || '未加入组织' }}</strong>
+          </span>
+          <label v-if="auth.organizations.length > 1" class="profile-org__switch">
+            <span class="profile-org__switch-text">切换</span>
+            <select
+              :value="auth.user?.organizationId || ''"
+              :disabled="Boolean(switchingOrgId)"
+              @change="changeOrganization"
+            >
+              <option v-for="org in auth.organizations" :key="org.id" :value="org.id">
+                {{ org.name }}（{{ orgRoleLabel(org.role) }}）
+              </option>
+            </select>
+          </label>
+          <span v-if="switchingOrgId" class="profile-org__hint">正在切换…</span>
+          <span v-else-if="orgSwitchError" class="profile-org__error">{{ orgSwitchError }}</span>
+        </div>
       </div>
+      <button
+        type="button"
+        class="profile-head__admin"
+        @click="router.push({ name: 'join-org' })"
+      >
+        申请加入组织
+      </button>
+      <button
+        v-if="canManageActiveOrg"
+        type="button"
+        class="profile-head__admin"
+        @click="openOrgSettings"
+      >
+        管理组织
+      </button>
       <button
         v-if="wiki.isPlatformAdmin"
         type="button"
@@ -638,6 +729,48 @@ onBeforeUnmount(() => {
     </section>
     </div>
 
+    <!-- 账号安全 -->
+    <div v-else-if="activeTab === 'security'">
+    <section class="profile-section">
+      <h2 class="iwiki-section-label">账号安全</h2>
+      <div class="profile-security iwiki-surface">
+        <p class="profile-security__desc">
+          日常登录使用 UniSSO 统一身份认证。这里的「故障备用密码」只在 UniSSO 不可用时
+          用于临时登录，平时不参与任何登录流程。
+        </p>
+        <p class="profile-security__status">
+          当前状态：
+          <strong>{{ localPasswordLoading ? '读取中…' : localPasswordEnabled ? '已设置' : '未设置' }}</strong>
+        </p>
+        <form class="profile-security__form" @submit.prevent="saveLocalPassword">
+          <label class="profile-security__field">
+            <span>新密码</span>
+            <input
+              v-model="localPassword"
+              type="password"
+              autocomplete="new-password"
+              placeholder="至少 8 位"
+            />
+          </label>
+          <label class="profile-security__field">
+            <span>确认密码</span>
+            <input
+              v-model="localPasswordConfirm"
+              type="password"
+              autocomplete="new-password"
+              placeholder="再次输入"
+            />
+          </label>
+          <SlButton size="sm" :disabled="localPasswordSaving" @click="saveLocalPassword">
+            {{ localPasswordSaving ? '保存中…' : localPasswordEnabled ? '更新备用密码' : '设置备用密码' }}
+          </SlButton>
+        </form>
+        <p v-if="localPasswordError" class="profile-security__error">{{ localPasswordError }}</p>
+        <p v-else-if="localPasswordSaved" class="profile-security__ok">备用密码已保存</p>
+      </div>
+    </section>
+    </div>
+
     <!-- 外观设置 -->
     <div v-else-if="activeTab === 'appearance'">
     <section class="profile-section">
@@ -929,6 +1062,40 @@ onBeforeUnmount(() => {
   color: var(--iwiki-muted-fg);
   margin: 0;
 }
+.profile-org {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.5rem;
+  margin-top: 0.375rem;
+  font-size: 0.75rem;
+  color: var(--iwiki-muted-fg);
+}
+.profile-org__dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.profile-org__label strong { color: var(--iwiki-fg); font-weight: 600; }
+.profile-org__switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.profile-org__switch-text { color: var(--iwiki-muted-fg); }
+.profile-org__switch select {
+  font: inherit;
+  padding: 0.1rem 0.3rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 6px;
+  background: var(--iwiki-surface);
+  color: var(--iwiki-fg);
+  cursor: pointer;
+}
+.profile-org__switch select:disabled { cursor: progress; opacity: 0.6; }
+.profile-org__hint { color: var(--iwiki-muted-fg); }
+.profile-org__error { color: var(--iwiki-danger, #dc2626); }
 .profile-head__admin {
   border: 1px solid var(--iwiki-border-subtle);
   background: transparent;
@@ -1433,4 +1600,21 @@ onBeforeUnmount(() => {
   .profile-cw__head { flex-wrap: wrap; }
   .profile-cw__actions { flex-wrap: wrap; }
 }
+/* ---- 账号安全：故障备用密码 ---- */
+.profile-security__desc { margin: 0 0 0.75rem; font-size: 0.875rem; color: var(--iwiki-muted-fg); }
+.profile-security__status { margin: 0 0 1rem; font-size: 0.875rem; }
+.profile-security__form { display: flex; flex-direction: column; gap: 0.75rem; max-width: 24rem; }
+.profile-security__field { display: flex; flex-direction: column; gap: 0.375rem; font-size: 0.875rem; }
+.profile-security__field input {
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--iwiki-border-subtle);
+  border-radius: 8px;
+  background: var(--iwiki-surface-raised, var(--iwiki-bg));
+  color: var(--iwiki-fg);
+  font-size: 0.9rem;
+}
+.profile-security__field input:focus { outline: 2px solid var(--iwiki-primary); outline-offset: 1px; }
+.profile-security__form .sl-button { align-self: flex-start; }
+.profile-security__error { margin: 0.5rem 0 0; color: var(--iwiki-danger, #d92d20); font-size: 0.875rem; }
+.profile-security__ok { margin: 0.5rem 0 0; color: var(--iwiki-success, #12805c); font-size: 0.875rem; }
 </style>

@@ -31,6 +31,7 @@ import {
   setModelsDisabled,
 } from '../services/platform-settings.js';
 import { decryptFromClient, getSm2PublicKey, isSm2KeyConfigured } from '../services/client-crypto.js';
+import { clearDingTalkCredentials, getDingTalkSettingsForAdmin, setDingTalkCredentials } from '../services/dingtalk/settings.js';
 import {
   getApiConcurrencyStatus,
   setApiMaxConcurrent,
@@ -58,6 +59,8 @@ import {
   setGiteeGitCredential,
 } from '../services/code-wiki-git-credentials.js';
 import { getDefaultTeamId } from '../services/default-team.js';
+import { DEFAULT_ORG_ID } from '../constants/organization.js';
+import { getOrganization } from '../services/organization.js';
 import { deletePageById, getPageAdminInfo } from '../services/page-admin.js';
 import { listAuditActions, listAuditLogs, listAuditUsers } from '../services/audit-log.js';
 import {
@@ -282,6 +285,23 @@ router.delete('/settings/ai/custom-endpoints/:id', (req, res) => {
     const message = e instanceof Error ? e.message : '删除失败';
     res.status(message.includes('不存在') ? 404 : 400).json({ error: message });
   }
+});
+
+router.get('/settings/dingtalk', (_req, res) => {
+  res.json(getDingTalkSettingsForAdmin());
+});
+
+router.put('/settings/dingtalk', (req, res) => {
+  try {
+    const { clientId, clientSecret } = req.body as { clientId?: string; clientSecret?: string };
+    res.json(setDingTalkCredentials(String(clientId ?? ''), clientSecret?.trim() ? decryptFromClient(clientSecret) : undefined, req.user!.id));
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : '保存失败' });
+  }
+});
+
+router.delete('/settings/dingtalk', (_req, res) => {
+  res.json(clearDingTalkCredentials());
 });
 
 router.get('/settings/rag', (_req, res) => {
@@ -616,12 +636,14 @@ router.post('/spaces', (req, res) => {
     visibility = 'public',
     allowedUserIds = [],
     parentId = null,
+    orgId: requestedOrgId,
   } = req.body as {
     name?: string;
     description?: string;
     visibility?: Visibility;
     allowedUserIds?: string[];
     parentId?: string | null;
+    orgId?: string | null;
   };
   if (!name?.trim()) {
     res.status(400).json({ error: '缺少空间名称' });
@@ -630,6 +652,11 @@ router.post('/spaces', (req, res) => {
   let parent_id: string | null = parentId?.trim() || null;
   let effectiveVisibility = visibility;
   let effectiveAllowed = allowedUserIds;
+  let targetOrgId = requestedOrgId?.trim() || req.organizationId || DEFAULT_ORG_ID;
+  if (!getOrganization(targetOrgId)) {
+    res.status(400).json({ error: '目标组织不存在' });
+    return;
+  }
 
   if (parent_id) {
     const parentRow = getSpaceRow(parent_id);
@@ -637,6 +664,8 @@ router.post('/spaces', (req, res) => {
       res.status(404).json({ error: '父空间不存在' });
       return;
     }
+    // 子空间跟随父空间的组织
+    targetOrgId = (parentRow as { org_id?: string | null }).org_id || targetOrgId;
     const parent = mapSpace(parentRow);
     if (parent.isPersonal) {
       res.status(400).json({ error: '不能在个人空间下创建子空间' });
@@ -653,9 +682,18 @@ router.post('/spaces', (req, res) => {
   const id = `space-${nanoid(8)}`;
   const now = new Date().toISOString().slice(0, 10);
   db.prepare(
-    `INSERT INTO spaces (id, team_id, name, description, visibility, updated_at, parent_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, teamId, name.trim(), description.trim(), effectiveVisibility, now, parent_id);
+    `INSERT INTO spaces (id, team_id, name, description, visibility, updated_at, parent_id, org_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    teamId,
+    name.trim(),
+    description.trim(),
+    effectiveVisibility,
+    now,
+    parent_id,
+    targetOrgId
+  );
   const allowed =
     effectiveVisibility === 'public'
       ? effectiveAllowed

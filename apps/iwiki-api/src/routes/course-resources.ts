@@ -1,12 +1,19 @@
+import type { CourseMembership } from '../services/course-resources/membership.js';
+import type { CourseActivity } from '../services/course-resources/activity.js';
 import express from 'express';
 import type { Request, Response, NextFunction, RequestHandler, Router } from 'express';
 import { GRADES } from '../services/course-resources/contracts.js';
+import { isPlatformAdmin } from '../services/platform-admin.js';
+import { db } from '../db/init.js';
+import { CourseAccess } from '../services/course-resources/access.js';
 import type { Actor, CourseHost, CoursePatch, ResourcePatch, RegisterInput, ResourceInput, Grade, ModuleErrorCode } from '../services/course-resources/contracts.js';
 import type { CourseQueryService } from '../services/course-resources/query.js';
 import type { CourseMaintenanceService } from '../services/course-resources/maintenance.js';
 import type { createCourseRegistrationService } from '../services/course-resources/registration.js';
 import type { CourseSyncService } from '../services/course-resources/sync.js';
 export type CourseRouteDependencies = {
+    membership?: CourseMembership;
+    activity?: CourseActivity;
     query: CourseQueryService;
     maintenance: CourseMaintenanceService;
     registration: ReturnType<typeof createCourseRegistrationService>;
@@ -16,9 +23,11 @@ export type CourseRouteDependencies = {
     uploadHandler?: RequestHandler;
     fileHandler?: RequestHandler;
     zipHandler?: RequestHandler;
+    ocrStatus?: (actor: Actor, upload: { filename: string; originalName: string; mime: string }, context: { courseId: string }) => Promise<'ok' | 'pending' | 'failed' | 'unavailable' | 'none'>;
+    ocrAdmin?: { backfillStart(): void; backfillPause(): void; backfillStatus(): { running: boolean; processed: number; remaining: number; lastError: string | null } };
 };
-const errorStatus: Record<ModuleErrorCode, number> = { VALIDATION: 400, NOT_FOUND: 404, FORBIDDEN: 404, CONFLICT: 409, DUPLICATE_REVIEW_REQUIRED: 409, RATE_LIMITED: 429, LIMIT_EXCEEDED: 413, FILE_UNAVAILABLE: 404, PLATFORM_DEPENDENCY: 503, INDEX_PENDING: 409, INTERNAL: 500 };
-const messages: Record<ModuleErrorCode, string> = { VALIDATION: '请求字段无效', NOT_FOUND: '课程资料不可用', FORBIDDEN: '课程资料不可用', CONFLICT: '数据已修改，请刷新后重试', DUPLICATE_REVIEW_REQUIRED: '疑似重复，请确认仍上传的原因', RATE_LIMITED: '请求过于频繁，请稍后重试', LIMIT_EXCEEDED: '请求超出资源限制', FILE_UNAVAILABLE: '文件不可用', PLATFORM_DEPENDENCY: '附件权限平台尚未验证', INDEX_PENDING: '索引待同步', INTERNAL: '课程资料请求失败' };
+const errorStatus: Record<ModuleErrorCode, number> = { VALIDATION: 400, NOT_FOUND: 404, FORBIDDEN: 404, CONFLICT: 409, DUPLICATE_REVIEW_REQUIRED: 409, OCR_REVIEW_REQUIRED: 409, RATE_LIMITED: 429, LIMIT_EXCEEDED: 413, FILE_UNAVAILABLE: 404, PLATFORM_DEPENDENCY: 503, INDEX_PENDING: 409, INTERNAL: 500 };
+const messages: Record<ModuleErrorCode, string> = { VALIDATION: '请求字段无效', NOT_FOUND: '课程资料不可用', FORBIDDEN: '课程资料不可用', CONFLICT: '数据已修改，请刷新后重试', DUPLICATE_REVIEW_REQUIRED: '疑似重复，请确认仍上传的原因', OCR_REVIEW_REQUIRED: '文字识别（OCR）评估未完成，请稍后重试或确认知情后继续', RATE_LIMITED: '请求过于频繁，请稍后重试', LIMIT_EXCEEDED: '请求超出资源限制', FILE_UNAVAILABLE: '文件不可用', PLATFORM_DEPENDENCY: '附件权限平台尚未验证', INDEX_PENDING: '索引待同步', INTERNAL: '课程资料请求失败' };
 function reject(): never {
     throw Object.assign(new Error('请求字段无效'), { code: 'VALIDATION' });
 }
@@ -41,8 +50,9 @@ function body(req: Request, keys: string[], required: string[] = []): Record<str
     }
     return b;
 }
-const resourceKeys = ['courseId', 'teacherId', 'year', 'semester', 'kind', 'title', 'sequence', 'note'];
-const resourcePatchKeys = ['teacherId', 'year', 'semester', 'kind', 'title', 'sequence', 'note', 'upload'];
+const requiredResourceKeys = ['courseId', 'teacherId', 'year', 'semester', 'kind', 'title', 'sequence', 'note'];
+const resourceKeys = [...requiredResourceKeys,'week','lessonDate'];
+const resourcePatchKeys = ['teacherId', 'year', 'semester', 'kind', 'title', 'sequence', 'note', 'upload', 'week', 'lessonDate'];
 function actor(req: Request): Actor {
     if (!req.user)
         throw Object.assign(new Error('未登录'), { httpStatus: 401, code: 'FORBIDDEN' });
@@ -77,6 +87,7 @@ export function createCourseResourcesRouter(deps: CourseRouteDependencies): Rout
         }) as Response['json'];
         deps.authMiddleware(req, res, next);
     });
+    router.use((_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
     // Binary course uploads authenticate first and bypass only the JSON parser.
     if (deps.uploadHandler) router.post('/courses/:courseId/uploads', deps.uploadHandler);
     router.use(express.json({ limit: '64kb' }));
@@ -90,6 +101,19 @@ export function createCourseResourcesRouter(deps: CourseRouteDependencies): Rout
     const route = (fn: (req: Request) => Promise<unknown>, status = 200): RequestHandler => (req, res, next) => {
         void fn(req).then(value => res.status(status).json(value)).catch(next);
     };
+    if(deps.membership && deps.activity){
+        const m=deps.membership,a=deps.activity;
+        router.get('/libraries/:libraryId/profile',route(req=>a.profile(actor(req).userId,id(req,'libraryId'))));
+        router.post('/libraries/:libraryId/applications',route(req=>m.apply(actor(req).userId,id(req,'libraryId'),body(req,['role','realName','courseName','teacherName','grade','category'],['role','realName'])),201));
+        router.patch('/applications/:applicationId',route(req=>m.review(actor(req).userId,id(req,'applicationId'),body(req,['status','expectedVersion','reason'],['status','expectedVersion']) as {status:unknown;expectedVersion:unknown;reason?:unknown})));
+        router.delete('/grants/:grantId',route(async req=>{body(req,[]);await m.revoke(actor(req).userId,id(req,'grantId'));return {revoked:true};}));
+        router.post('/libraries/:libraryId/test-role',route(async req=>m.switchRole(actor(req).userId,id(req,'libraryId'),body(req,['target','courseId'],['target']) as {target:unknown;courseId?:unknown})));
+        router.put('/courses/:courseId/saved',route(req=>a.saveCourse(actor(req).userId,id(req,'courseId'),body(req,['saved'],['saved']).saved)));
+        router.post('/libraries/:libraryId/messages/read',route(async req=>{body(req,[]);return a.readMessages(actor(req).userId,id(req,'libraryId'));}));
+        router.post('/downloads/history',route(req=>a.download(actor(req).userId,body(req,['resourceIds'],['resourceIds']).resourceIds)));
+        router.get('/courses/:courseId/lessons',route(req=>a.lessons(actor(req).userId,id(req,'courseId'))));
+        router.put('/courses/:courseId/lessons',route(req=>a.saveLesson(actor(req).userId,id(req,'courseId'),body(req,['year','semester','week','introduction','lessonDate','expectedVersion'],['year','semester','week','introduction','lessonDate','expectedVersion']))));
+    }
     router.get('/context', route(req => deps.query.getContext(actor(req), queryString(req, 'spaceId', true), queryString(req, 'pageId') || undefined)));
     router.get('/libraries/:libraryId', route(req => deps.query.getLibrary(actor(req), id(req, 'libraryId'))));
     router.put('/libraries/:libraryId', route(req => {
@@ -105,7 +129,7 @@ export function createCourseResourcesRouter(deps: CourseRouteDependencies): Rout
     }));
     router.post('/libraries/:libraryId/courses', route(req => deps.registration.createRegisteredCourse(actor(req), id(req, 'libraryId'), body(req, ['grade', 'name', 'introduction', 'coverUrl'], ['grade', 'name']) as Parameters<ReturnType<typeof createCourseRegistrationService>['createRegisteredCourse']>[2]), 201));
     router.patch('/courses/:courseId', route(async (req) => {
-        const { expectedVersion, ...patch } = body(req, ['expectedVersion', 'name', 'grade', 'introduction', 'coverUrl', 'teacherIds'], ['expectedVersion']);
+        const { expectedVersion, ...patch } = body(req, ['expectedVersion', 'name', 'grade', 'introduction', 'coverUrl', 'teacherIds', 'category'], ['expectedVersion']);
         const c = await deps.maintenance.updateCourse(actor(req), id(req, 'courseId'), expectedVersion as number, patch as CoursePatch);
         return { ...c, indexSync: (await deps.query.queryCourse(actor(req), c.id)).indexSync };
     }));
@@ -128,10 +152,10 @@ export function createCourseResourcesRouter(deps: CourseRouteDependencies): Rout
             limit: numeric('limit', 20), offset: numeric('offset', 0),
         });
     }));
-    router.get('/libraries/:libraryId/search', route(req => deps.query.searchLibrary(actor(req), id(req, 'libraryId'), queryString(req, 'q', true))));
+    router.get('/libraries/:libraryId/search', route(req => deps.query.searchLibrary(actor(req), id(req, 'libraryId'), queryString(req, 'q', true), undefined, false, queryString(req, 'grade') as import('../services/course-resources/contracts.js').Grade | '')));
     router.post('/resources/precheck', route(async (req) => {
         const a = actor(req);
-        const result = await deps.registration.precheckResource(a, body(req, resourceKeys, resourceKeys) as ResourceInput);
+        const result = await deps.registration.precheckResource(a, body(req, resourceKeys, requiredResourceKeys) as ResourceInput);
         const duplicates = [];
         for (const candidate of result.duplicates) {
             try {
@@ -148,7 +172,7 @@ export function createCourseResourcesRouter(deps: CourseRouteDependencies): Rout
     }));
     router.post('/resources', (req, res, next) => {
         const run = async () => {
-            const result = await deps.registration.registerResource(actor(req), body(req, [...resourceKeys, 'upload', 'idempotencyKey', 'overrideDuplicate', 'duplicateNote'], [...resourceKeys, 'upload', 'idempotencyKey', 'overrideDuplicate', 'duplicateNote']) as RegisterInput);
+            const result = await deps.registration.registerResource(actor(req), body(req, [...resourceKeys, 'upload', 'idempotencyKey', 'overrideDuplicate', 'duplicateNote'], [...requiredResourceKeys, 'upload', 'idempotencyKey', 'overrideDuplicate', 'duplicateNote']) as RegisterInput);
             const resource = await deps.query.queryResource(actor(req), result.resource.id);
             res.status(result.replayed ? 200 : 201).json({ ...result, resource });
         };
@@ -179,6 +203,33 @@ export function createCourseResourcesRouter(deps: CourseRouteDependencies): Rout
         await deps.host.assertLibrary(a, course.libraryId, 'maintain');
         return { indexSync: await deps.sync.syncCourseIndex(course.id, a) };
     }));
+    router.get('/courses/:courseId/uploads/:filename/ocr', route(async req => {
+        body(req, []);
+        if (!deps.ocrStatus)
+            throw Object.assign(new Error('OCR 未启用'), { code: 'NOT_FOUND' });
+        return { status: await deps.ocrStatus(actor(req), { filename: id(req, 'filename'), originalName: '', mime: '' }, { courseId: id(req, 'courseId') }) };
+    }));
+    const ocrAdminRoute = (fn: () => unknown): RequestHandler => (req, res, next) => {
+        void (async () => {
+            if (!deps.ocrAdmin)
+                throw Object.assign(new Error('OCR 未启用'), { code: 'NOT_FOUND' });
+            if (!req.user || !isPlatformAdmin(String(req.user.id)))
+                throw Object.assign(new Error('仅平台管理员可操作'), { code: 'FORBIDDEN' });
+            const userId=String(req.user.id);
+            if(new CourseAccess(db,isPlatformAdmin).testAccount(userId)&&db.prepare("SELECT 1 FROM course_test_roles WHERE user_id=? AND target IN ('member','assistant')").get(userId))
+                throw Object.assign(new Error('当前测试身份不能操作全库 OCR 回填'),{code:'FORBIDDEN'});
+            return res.status(200).json(await fn());
+        })().catch(next);
+    };
+    router.post('/ocr/backfill/start', ocrAdminRoute(async () => {
+        deps.ocrAdmin!.backfillStart();
+        return deps.ocrAdmin!.backfillStatus();
+    }));
+    router.post('/ocr/backfill/pause', ocrAdminRoute(() => {
+        deps.ocrAdmin!.backfillPause();
+        return deps.ocrAdmin!.backfillStatus();
+    }));
+    router.get('/ocr/backfill', ocrAdminRoute(() => deps.ocrAdmin!.backfillStatus()));
     const unavailableFile: RequestHandler = (req, _res, next) => {
         void deps.query.resolveDownloadResource(actor(req), id(req, 'resourceId')).then(() => {
             throw Object.assign(new Error('Attachment platform unavailable'), { code: 'PLATFORM_DEPENDENCY' });

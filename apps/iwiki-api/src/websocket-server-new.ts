@@ -463,6 +463,11 @@ export class WebSocketServerManager {
     return this.connectionManager.getStats();
   }
 
+  /** 把任意消息推给指定用户的所有连接（通知铃铛实时推送用） */
+  pushToUser(userId: string, message: unknown): void {
+    this.connectionManager.sendToUser(userId, message);
+  }
+
   /**
    * 目录变更广播：通知所有在线客户端刷新对应空间的文档列表/目录树
    */
@@ -508,4 +513,13 @@ export function broadcastPageMetaChange(pageId: string): void {
 /** 正文被外部改动（回档 / 发布 / 冲突处理）→ 打开该文档的端重拉正文 */
 export function broadcastPageContentChange(pageId: string, revNo: number, source: string): void {
   wsServerInstance?.broadcastPageContentChange(pageId, revNo, source);
+}
+
+/** 把一条已落库的通知实时推给在线用户的铃铛（消息结构与 WebSocketNotificationSender 一致） */
+export function pushNotificationToUser(userId: string, notification: Record<string, unknown>): void {
+  wsServerInstance?.pushToUser(userId, {
+    type: 'notification',
+    notification,
+    timestamp: new Date().toISOString(),
+  });
 }

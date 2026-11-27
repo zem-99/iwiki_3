@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { RouterLink } from 'vue-router';
+import { RouterLink, type RouteLocationRaw } from 'vue-router';
+
+withDefaults(defineProps<{ to?: RouteLocationRaw; label?: string }>(), {
+  to: '/home',
+  label: '返回首页',
+});
 
 </script>
 
 <template>
-  <nav class="module-return" aria-label="返回首页">
-    <RouterLink class="module-return__link" to="/home">← 返回首页</RouterLink>
+  <nav class="module-return" :aria-label="label">
+    <RouterLink class="module-return__link" :to="to">← {{ label }}</RouterLink>
   </nav>
 </template>
 

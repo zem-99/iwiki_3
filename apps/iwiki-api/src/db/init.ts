@@ -8,6 +8,7 @@ import { initResearchMeetingSchema } from '../services/research-meetings.js';
 import { initOrganizationSchema } from '../services/organization-work/schema.js';
 import { ensureResearchSpaceSchema } from './research-space-schema.js';
 import { initMilitarySchema } from '../services/military-resources/schema.js';
+import { ensureOrganizationSchema } from './organization-schema.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.IWIKI_DATA_DIR ?? join(__dirname, '../../data');
@@ -347,6 +348,9 @@ export function initSchema() {
   ensureEmailActionTokensTable();
   ensureApiTokensTable();
   ensureUserSessionsTable();
+  ensureLocalCredentialsTable();
+  // 组织体系依赖 users / teams / spaces / user_sessions，必须放在这些表补齐之后
+  ensureOrganizationSchema(db);
   ensureCodeWikiTables();
   ensureCodeWikiQuotaRequestTable();
   ensureCodeWikiProUsageTable();
@@ -860,6 +864,17 @@ function ensureUserSessionsTable() {
   `);
 }
 
+/** 故障兜底：本地备用密码，只在 UniSSO 不可用时允许登录 */
+function ensureLocalCredentialsTable() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS local_credentials (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      password_hash TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+}
+
 /** 公共词库：全局术语表。doc_id 指向关联文档（文档删除时置空，词条本身保留）。 */
 function ensureGlossaryTermsTable() {
   db.exec(`
@@ -1305,6 +1320,7 @@ export function resetDatabase() {
     'organization_files',
     'organization_blobs',
     'organization_leaders',
+    'organization_access_requests',
     'organization_members',
     'audit_logs',
     'research_meetings',
@@ -1314,6 +1330,11 @@ export function resetDatabase() {
     'page_favorites',
     'page_views',
     'user_sessions',
+    'local_credentials',
+    'pending_org_logins',
+    'sso_auth_requests',
+    'org_members',
+    'organizations',
     'api_tokens',
     'email_action_tokens',
     'code_wiki_quota_requests',
@@ -1356,6 +1377,7 @@ export function resetDatabase() {
     db.exec(`DELETE FROM ${table}`);
   }
   db.exec('PRAGMA foreign_keys = ON');
+  ensureOrganizationSchema(db);
   initOrganizationSchema(db);
   initMilitarySchema(db);
   console.log('Database cleared.');

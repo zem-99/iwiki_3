@@ -7,7 +7,7 @@
  * 放到 public/ 根目录后：文件一定随 dist 一起同步，引用用 document.baseURI 解析，
  * 子路径部署也正确。
  */
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,3 +27,11 @@ copyFileSync(src, dest);
 // Standard .js MIME works with older static hosts; module-worker content is identical.
 copyFileSync(src, resolve(destDir, 'pdf.worker.min.js'));
 console.log('[pdf-worker] 已复制到 public/pdf.worker.min.mjs');
+
+// Scanned PDFs need image decoders; CJK and standard fonts are separate PDF.js assets.
+// Copy the installed version together with its worker, including decoder fallback code/licenses.
+for (const name of ['wasm', 'cmaps', 'standard_fonts']) {
+  const source = resolve(root, 'node_modules/pdfjs-dist', name);
+  if (!existsSync(source)) throw new Error(`PDF 预览资源缺失：${name}`);
+  cpSync(source, resolve(destDir, 'pdfjs', name), { recursive: true });
+}

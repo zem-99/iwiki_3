@@ -161,6 +161,10 @@ export interface CompetitionDto {
   isFeatured: boolean;
   status: CompetitionStatus;
   version: number;
+  /** 创建者（发布者），供前端展示与权限判断。 */
+  createdByUserId?: string;
+  /** 编辑/撤销入口仅管理员和发布者可见（PRD 权限④）。 */
+  canEdit?: boolean;
 }
 
 export interface ActivityDto {

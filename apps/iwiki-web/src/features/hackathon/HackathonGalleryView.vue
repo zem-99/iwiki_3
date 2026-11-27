@@ -1,0 +1,211 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import { filterProjects, type HackathonProject } from "./catalog";
+import { api } from "@/services/api";
+import { useHackathonResource } from "./useHackathonResource";
+import HackathonArchive from "./HackathonArchive.vue";
+import HackathonCover from "./HackathonCover.vue";
+import CompetitionHall from "./CompetitionHall.vue";
+import { competitionTitle } from "./competitions";
+import ExhibitionHeader from "./ExhibitionHeader.vue";
+import "./hackathon.css";
+const props = defineProps<{ projects?: readonly HackathonProject[] }>();
+const { data, loading, error, reload } = useHackathonResource(
+  () =>
+    props.projects !== undefined
+      ? Promise.resolve(undefined)
+      : api.listHackathonProjects(),
+  () => props.projects,
+);
+const projects = computed(() => props.projects ?? data.value?.projects ?? []);
+const route = useRoute();
+const router = useRouter();
+const editions = computed(() => [
+  ...new Set(projects.value.map((project) => project.edition)),
+]);
+const q = computed(() =>
+  typeof route.query.q === "string" ? route.query.q : "",
+);
+const edition = computed(() =>
+  typeof route.query.edition === "string" &&
+  editions.value.includes(route.query.edition)
+    ? route.query.edition
+    : "",
+);
+const collection = computed(() => filterProjects(projects.value, { edition: edition.value }));
+const categoryCounts = computed(() => {
+  const counts = new Map<string, number>();
+  for (const project of collection.value) counts.set(project.category, (counts.get(project.category) ?? 0) + 1);
+  return counts;
+});
+const categories = computed(() => [...categoryCounts.value.keys()]);
+const category = computed(() =>
+  typeof route.query.category === "string" &&
+  categories.value.includes(route.query.category)
+    ? route.query.category
+    : "",
+);
+const filtered = computed(() =>
+  filterProjects(collection.value, {
+    q: q.value,
+    category: category.value,
+  }),
+);
+const showHall = computed(() => !edition.value && !q.value && !category.value && route.query.view !== "works");
+function updateFilter(key: string, value: string) {
+  void router.replace({ query: { ...route.query, ...(!edition.value ? { view: "works" } : {}), [key]: value || undefined } });
+}
+function resetFilters() {
+  void router.replace({ query: edition.value ? { edition: edition.value } : { view: "works" } });
+}
+</script>
+
+<template>
+  <HackathonArchive
+    :chapters="[
+      { id: 'gallery-intro', title: '展厅简介' },
+      { id: 'gallery-works', title: '收录作品' },
+    ]"
+  >
+    <div class="hackathon-page hackathon-gallery" :class="{ 'hackathon-gallery--hall': showHall && projects.length > 0 }">
+      <div v-if="!showHall" id="gallery-intro"><ExhibitionHeader compact /></div>
+      <RouterLink
+        v-if="data?.canManage && showHall"
+        class="hackathon-button"
+        data-manage-link
+        :to="{ name: 'hackathon-manage' }"
+        >管理作品</RouterLink
+      >
+      <div id="gallery-works" class="archive-works">
+        <div
+          v-if="loading && props.projects === undefined"
+          class="hackathon-empty"
+          role="status"
+        >
+          正在加载作品…
+        </div>
+        <div v-else-if="error" class="hackathon-empty" role="alert">
+          <h2>作品暂时无法加载</h2>
+          <p>{{ error }}</p>
+          <button class="hackathon-button" data-retry @click="reload">
+            重试
+          </button>
+        </div>
+        <template v-else-if="projects.length">
+          <CompetitionHall v-if="showHall" :projects="projects" />
+          <div v-else class="gallery-collection">
+            <form class="hackathon-filters" role="search" @submit.prevent>
+              <div class="gallery-filter-toolbar">
+                <nav class="gallery-filter-heading" aria-label="赛事作品导航">
+                  <RouterLink class="gallery-back" :to="{ name: 'hackathon' }">全部赛事</RouterLink>
+                  <span class="gallery-breadcrumb-divider" aria-hidden="true">/</span>
+                  <span class="gallery-current-edition" :title="edition ? competitionTitle(edition) : '全部作品'" aria-current="page">{{ edition ? competitionTitle(edition) : "全部作品" }}</span>
+                  <span class="gallery-inline-results" role="status" aria-live="polite" aria-atomic="true">{{ filtered.length }} 件作品</span>
+                </nav>
+                <label class="hackathon-search">
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+                  <span class="hackathon-sr-only">搜索作品、团队或技术</span>
+                  <input
+                    type="search"
+                    :value="q"
+                    placeholder="搜索作品、团队或技术"
+                    @input="updateFilter('q', ($event.target as HTMLInputElement).value)"
+                  />
+                </label>
+                <RouterLink v-if="data?.canManage" class="hackathon-button gallery-manage" data-manage-link :to="{ name: 'hackathon-manage' }">管理作品</RouterLink>
+              </div>
+              <div v-if="categories.length > 1" class="hackathon-filter-group">
+                <span class="hackathon-sr-only" id="gallery-category-label">作品分类</span>
+                <div class="hackathon-categories" role="group" aria-labelledby="gallery-category-label">
+                  <button type="button" :aria-pressed="!category" @click="updateFilter('category', '')">
+                    全部<span class="gallery-category-count">{{ collection.length }}</span>
+                  </button>
+                  <button
+                    v-for="item in categories"
+                    :key="item"
+                    type="button"
+                    :aria-pressed="category === item"
+                    @click="updateFilter('category', item)"
+                  >
+                    {{ item.replace(/[-－]/g, ' / ') }}<span class="gallery-category-count">{{ categoryCounts.get(item) }}</span>
+                  </button>
+                </div>
+              </div>
+              <button v-if="q || category" class="gallery-clear-filters" type="button" @click="resetFilters">清除筛选</button>
+            </form>
+            <div v-if="filtered.length" class="hackathon-grid">
+              <article
+                v-for="project in filtered"
+                :key="project.slug"
+                class="hackathon-card"
+                data-project-card
+              >
+                <RouterLink
+                  :to="{
+                    name: 'hackathon-project',
+                    params: { slug: project.slug },
+                    query: {
+                      view: !edition ? 'works' : undefined,
+                      q: q || undefined,
+                      edition: edition || undefined,
+                      category: category || undefined,
+                    },
+                  }"
+                  :aria-label="`查看作品：${project.name}`"
+                >
+                  <div class="hackathon-card__cover">
+                    <HackathonCover
+                      :src="project.cover"
+                      :name="project.name"
+                    /><span v-if="project.award" class="hackathon-award">{{
+                      project.award
+                    }}</span>
+                  </div>
+                  <div class="hackathon-card__body">
+                    <span class="hackathon-card__category">{{
+                      project.category
+                    }}</span>
+                    <h2>{{ project.name }}</h2>
+                    <p>{{ project.summary }}</p>
+                    <div class="hackathon-card__footer">
+                      <span
+                        >{{ project.team }}<br /><small>{{
+                          project.edition
+                        }}</small></span
+                      ><span class="hackathon-card__arrow" aria-hidden="true"
+                        >↗</span
+                      >
+                    </div>
+                  </div>
+                </RouterLink>
+              </article>
+            </div>
+            <div v-else class="hackathon-empty">
+              <span class="hackathon-empty__symbol" aria-hidden="true">⌕</span>
+              <h2>没有找到匹配的作品</h2>
+              <p>试试其他关键词，或清除筛选查看全部作品。</p>
+              <button
+                class="hackathon-button hackathon-button--primary"
+                type="button"
+                data-reset-filters
+                @click="resetFilters"
+              >
+                清除筛选
+              </button>
+            </div>
+          </div>
+        </template>
+        <div v-else class="hackathon-empty hackathon-empty--collection">
+          <span class="hackathon-empty__symbol" aria-hidden="true">✦</span>
+          <p class="hackathon-eyebrow">优秀作品 · 即将见面</p>
+          <h2>作品正在整理中</h2>
+          <p>项目介绍、演示与团队的创作经验，将在这里陆续收录。</p>
+          <RouterLink class="hackathon-button" :to="{ name: 'home' }"
+            >返回首页 <span aria-hidden="true">→</span></RouterLink
+          >
+        </div>
+      </div>
+    </div>
+  </HackathonArchive>
+</template>

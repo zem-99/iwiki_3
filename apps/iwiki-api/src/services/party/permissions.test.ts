@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import Database from 'better-sqlite3';
+import express from 'express';
+
+// Only exercise the changed real-name and role boundaries, using the real HTTP handlers.
+test('party real names and class-scoped role permissions', async () => {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'party-permissions-')));
+  process.env.IWIKI_DATA_DIR = directory;
+  const { createPartyRouter } = await import('../../routes/party.js');
+  const db = new Database(':memory:');
+  db.exec('CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT)');
+  const names: Record<string, string> = { admin: '王老师', teacher: '李老师', secA: '张支书', secB: '陈支书', member: '赵同学', other: '钱同学', applicant: '孙同学', secApplicant: '周同学' };
+  for (const id of Object.keys(names)) db.prepare('INSERT INTO users VALUES (?,?)').run(id, '账号昵称-'+id);
+  const app = express();
+  app.use('/party', createPartyRouter({ db, privateRoot: directory, isAdmin: id => id === 'admin', authMiddleware: (req, _res, next) => { req.user = { id: String(req.header('X-Actor') || 'member') } as any; next(); } }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/party`;
+  const request = async (actor: string, path: string, method = 'GET', body?: unknown) => {
+    const response = await fetch(base+path, { method, headers: { 'X-Actor': actor, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  const ok = async (actor: string, path: string, method = 'GET', body?: unknown) => { const result = await request(actor,path,method,body); assert.ok(result.status < 300,JSON.stringify({actor,path,...result})); return result.body; };
+  try {
+    assert.equal((await ok('member','/session')).requiresRealName,true);
+    assert.equal((await request('member','/classes')).status,403);
+    assert.equal((await request('member','/identity','PUT',{realName:'匿名'})).status,400);
+    for (const [id,name] of Object.entries(names)) await ok(id,'/identity','PUT',{realName:name});
+    const session = await ok('member','/session');
+    assert.equal(session.user.name,'赵同学');assert.equal(session.requiresRealName,false);
+    db.prepare("INSERT INTO party_teachers VALUES ('teacher','admin',datetime('now'))").run();
+    const classA = (await ok('teacher','/classes','POST',{grade:'2026级',name:'权限甲班'})).id;
+    const classB = (await ok('teacher','/classes','POST',{grade:'2026级',name:'权限乙班'})).id;
+    const membership = db.prepare("INSERT INTO party_members(id,userId,classId,memberType,politicalStatus,startedAt,createdAt,updatedAt) VALUES (?,?,?,?,'共青团员',datetime('now'),datetime('now'),datetime('now'))");
+    membership.run('sec-a','secA',classA,'secretary');membership.run('sec-b','secB',classB,'secretary');membership.run('member-a','member',classA,'member');membership.run('member-b','other',classB,'member');
+    const apply = (actor: string, classId: string, memberType: string) => ok(actor,'/applications','POST',{classId,memberType,politicalStatus:'共青团员',realName:names[actor],studentNo:'20260001',birthDate:'2005-01-01'});
+    const entry = await apply('applicant',classA,'member');
+    const secretaryEntry = await apply('secApplicant',classA,'secretary');
+    const approve = {decision:'approved',expectedVersion:1};
+    assert.equal((await request('member','/applications')).status,403);
+    assert.equal((await request('member',`/applications/${entry.id}/decision`,'POST',approve)).status,403);
+    assert.equal((await request('secB',`/applications/${entry.id}/decision`,'POST',approve)).status,403);
+    assert.equal((await request('secA',`/applications/${secretaryEntry.id}/decision`,'POST',approve)).status,403);
+    assert.deepEqual((await ok('secA','/applications')).map((x:any)=>x.id),[entry.id]);
+    await ok('secA',`/applications/${entry.id}/decision`,'POST',approve);
+    await ok('admin',`/applications/${secretaryEntry.id}/decision`,'POST',{decision:'rejected',decisionNote:'角色由老师管理',expectedVersion:1});
+    const study = {recordType:'study',occurredAt:'2026-11-06',title:'理论学习',hours:2};
+    const record = await ok('member','/records','POST',study);
+    const secRecord = await ok('secA','/records','POST',study);
+    const otherRecord = await ok('other','/records','POST',study);
+    const milestone = await ok('member','/records','POST',{recordType:'milestone',occurredAt:'2026-11-06',milestoneType:'提交申请书'});
+    assert.equal((await request('member','/records/pending')).status,403);
+    assert.equal((await request('member',`/records/${record.id}/decision`,'POST',{decision:'approved'})).status,403);
+    assert.equal((await request('secA',`/records/${otherRecord.id}/decision`,'POST',{decision:'approved'})).status,403);
+    assert.equal((await request('secA',`/records/${secRecord.id}/decision`,'POST',{decision:'approved'})).status,403);
+    assert.equal((await request('secA',`/records/${milestone.id}/decision`,'POST',{decision:'approved'})).status,403);
+    await ok('secA',`/records/${record.id}/decision`,'POST',{decision:'approved'});
+    await ok('teacher',`/records/${secRecord.id}/decision`,'POST',{decision:'approved'});
+    await ok('admin',`/records/${milestone.id}/decision`,'POST',{decision:'approved'});
+    assert.equal((await request('secA','/members/member','PUT',{politicalStatus:'发展对象',expectedVersion:2})).status,403);
+    assert.equal((await request('member','/members/other','PUT',{ended:true,expectedVersion:1})).status,403);
+    assert.equal((await request('secA','/members/other','PUT',{ended:true,expectedVersion:1})).status,403);
+    const profile = await ok('secA','/members/member');assert.equal(profile.name,'赵同学');
+    const org = JSON.stringify(await ok('teacher','/organization'));assert.ok(!org.includes('账号昵称'));
+    await ok('secA','/members/member','PUT',{ended:true,expectedVersion:profile.version});
+    const activity = {classId:classA,title:'党团活动',category:'理论学习',occurredAt:'2026-11-06'};
+    assert.equal((await request('secA','/activities','POST',activity)).status,403);
+    const event = await ok('teacher','/activities','POST',activity);
+    assert.equal((await request('member',`/activities/${event.id}?expectedVersion=1`,'DELETE')).status,403);
+    assert.equal((await request('secA',`/activities/${event.id}`,'PUT',{title:'越权',expectedVersion:1})).status,403);
+    const updated = await ok('admin',`/activities/${event.id}`,'PUT',{title:'管理员修改',expectedVersion:1});
+    await ok('teacher',`/activities/${event.id}?expectedVersion=${updated.version}`,'DELETE');
+    assert.equal((await ok('teacher','/activities')).length,0);
+  } finally {
+    await new Promise<void>(resolve => server.close(()=>resolve()));
+    db.close();rmSync(directory,{recursive:true,force:true});
+  }
+});

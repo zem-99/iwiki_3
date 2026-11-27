@@ -61,9 +61,11 @@ Object.assign(environment, {
 Object.assign(process.env, environment);
 const { db, initSchema } = await import('../apps/iwiki-api/src/db/init.ts');
 initSchema();
+const {initHeritageSchema}=await import('../apps/iwiki-api/src/services/heritage/schema.ts');initHeritageSchema(db);
 for (const [id, name] of [['course-demo-author', '课程演示贡献者（隔离数据）'], ['course-demo-reader', '课程演示读者（隔离数据）'], ['course-demo-admin', '课程演示管理员（隔离数据）']]) {
   db.prepare('INSERT INTO users(id,name,oauth_id,onboarding_completed) VALUES (?,?,?,1)').run(id, name, id);
 }
+for(const id of ['course-demo-author','course-demo-admin'])db.prepare('INSERT INTO heritage_test_accounts(userId,note,createdAt) VALUES (?,?,?)').run(id,'课程隔离测试',new Date().toISOString());
 // 隔离验收库：给演示账号 pin 固定会话凭证（生产鉴权只认服务端签发的会话 token）
 const { pinTestSessionsForAllUsers } = await import('../apps/iwiki-api/src/testing/test-sessions.ts');
 pinTestSessionsForAllUsers();
@@ -72,6 +74,7 @@ db.prepare("INSERT INTO teams(id,name) VALUES ('course-demo-team','课程模块�
 for (const [id, name, parent] of [['course-demo-root', '课程教学资源库（本地验收）', null], ['course-demo-g1', '大一', 'course-demo-root'], ['course-demo-g2', '大二', 'course-demo-root'], ['course-demo-g3', '大三', 'course-demo-root']]) {
   db.prepare('INSERT INTO spaces(id,team_id,name,visibility,updated_at,owner_id,parent_id,is_root) VALUES (?,?,?,?,?,?,?,?)').run(id, 'course-demo-team', name, 'public', '2026-10-05', 'course-demo-admin', parent, parent === null ? 1 : 0);
 }
+db.prepare("INSERT OR IGNORE INTO org_members(org_id,user_id,role,created_at) SELECT 'org-sse',id,'member','2026-11-02' FROM users").run();
 db.close();
 
 const children = new Set();
@@ -121,7 +124,7 @@ try {
   const api = launch('api', ['--import', 'tsx', 'apps/iwiki-api/src/index.ts']);
   await waitFor(api, apiBase + '/health', `iWiki running at http://localhost:${apiPort}`);
   await json('/course-resources/libraries/course-demo-library', { actor: 'course-demo-admin', method: 'PUT', body: {
-    expectedVersion: 0, rootSpaceId: 'course-demo-root', gradeSpaceIds: { 大一: 'course-demo-g1', 大二: 'course-demo-g2', 大三: 'course-demo-g3' }, enabled: true, attachmentMode: 'verified', maintainerIds: ['course-demo-admin'],
+    expectedVersion: 0, rootSpaceId: 'course-demo-root', gradeSpaceIds: { 大一: 'course-demo-g1', 大二: 'course-demo-g2', 大三: 'course-demo-g3' }, enabled: true, attachmentMode: 'verified', maintainerIds: ['course-demo-admin','course-demo-author'],
   } });
   const bootstrap = await json('/bootstrap');
   assert.equal(bootstrap.spaces.find(space => space.id === 'course-demo-root')?.isRoot, true, 'Demo library must remain reachable from the native knowledge list');
@@ -150,7 +153,16 @@ try {
     const upload = await fetch(apiBase + `/course-resources/courses/${course.id}/uploads`, { method: 'POST', headers: { Authorization: 'Bearer ' + actor, 'Content-Type': file.mime, 'X-Filename': encodeURIComponent(file.name) }, body: bytes });
     assert.equal(upload.status, 201, await upload.clone().text());
     const receipt = await upload.json(); assert.equal('url' in receipt, false);
-    const registration = await json('/course-resources/resources', { actor, method: 'POST', body: { courseId: course.id, teacherId: teacher.id, year: file.year ?? 2026, semester: '秋', kind: file.kind, title: file.title, sequence: file.sequence, note: '隔离验收文件，经课程专用私有上传接口登记。', upload: { filename: receipt.filename, originalName: receipt.name, mime: receipt.type }, idempotencyKey: `demo-upload-${index}`, overrideDuplicate: false, duplicateNote: '' } });
+    const registrationBody = { courseId: course.id, teacherId: teacher.id, year: file.year ?? 2026, semester: '秋', kind: file.kind, title: file.title, sequence: file.sequence, note: '隔离验收文件，经课程专用私有上传接口登记。', upload: { filename: receipt.filename, originalName: receipt.name, mime: receipt.type }, idempotencyKey: `demo-upload-${index}`, overrideDuplicate: false, duplicateNote: '' };
+    let registration;
+    try {
+      registration = await json('/course-resources/resources', { actor, method: 'POST', body: registrationBody });
+    } catch (error) {
+      // 演示环境未配置 OCR 服务：对图片/扫描件按界面提供的知情继续路径重试同一登记（幂等键不变，不重新上传）。
+      const message = String(error?.message ?? '');
+      if (!message.includes('OCR_REVIEW_REQUIRED')) throw error;
+      registration = await json('/course-resources/resources', { actor, method: 'POST', body: { ...registrationBody, overrideDuplicate: true, duplicateNote: '演示环境未配置 OCR，已确认知情继续登记。' } });
+    }
     assert.equal(registration.resource.contributorId, actor);
     resources.push({ ...registration.resource, sourcePath: filePath, sha256: sha256(bytes) });
     const downloaded = await request(`/course-resources/resources/${registration.resource.id}/file`, { actor: 'course-demo-reader' });

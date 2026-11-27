@@ -8,5 +8,6 @@ test('Heritage routes now require real iWiki login (no public demo bypass)',()=>
 test('Blue Hub prefix never makes real organization or admin routes public',()=>{
   for(const path of ['/bluehub-admin','/bluehubish','/admin','/student-work','/iwiki/admin','/iwiki/bluehubish']) assert.equal(isPublicPath(path),false,path);
   assert.equal(isPublicPath('/login'),true);
-  assert.equal(isPublicPath('/oauth/callback'),true);
+  assert.equal(isPublicPath('/join-org'),true);
+  assert.equal(isPublicPath('/oauth/callback'),false);
 });

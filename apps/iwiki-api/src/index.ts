@@ -1,3 +1,6 @@
+import { CourseAccess } from './services/course-resources/access.js';
+import { CourseMembership } from './services/course-resources/membership.js';
+import { CourseActivity } from './services/course-resources/activity.js';
 import express from 'express';
 import cors from 'cors';
 import { existsSync } from 'fs';
@@ -28,9 +31,12 @@ import wikiCollabRoutes from './routes/wiki-collab.js';
 import tokensRoutes from './routes/tokens.js';
 import codeWikiRoutes from './routes/code-wiki.js';
 import uploadsRoutes from './routes/uploads.js';
-import { authMiddleware } from './middleware/auth.js';
+import { authMiddleware, optionalAuth } from './middleware/auth.js';
+import { createFormsRouter } from './routes/forms.js';
+import { createCompetitionRouter } from './routes/competition.js';
 import { createCourseResourcesRouter } from './routes/course-resources.js';
 import { createHeritageRouter } from './routes/heritage.js';
+import { createPartyRouter } from './routes/party.js';
 import { createOrganizationWorkRouter } from './routes/organization-work.js';
 import { createMilitaryResourcesRouter } from './routes/military-resources.js';
 import { CourseHostAdapter } from './services/course-resources/host-adapter.js';
@@ -42,11 +48,15 @@ import { createCourseMaintenanceService } from './services/course-resources/main
 import { createCourseDownloadService } from './services/course-resources/download.js';
 import type { AttachmentPlatform } from './services/course-resources/contracts.js';
 import { createCourseAttachmentPlatform } from './services/course-resources/attachment-platform.js';
+import { createMineruOcrProvider } from './services/course-resources/ocr-provider.js';
+import { createCourseOcrService } from './services/course-resources/ocr-tasks.js';
 import notificationsRoutes from './routes/notifications.js';
 import { createFeedbackRouter } from './routes/feedback.js';
 import commentsRoutes from './routes/comments.js';
 import glossaryRoutes from './routes/glossary.js';
-import { oauthConfig } from './config/oauth.js';
+import { isSsoConfigured, ssoConfig } from './config/sso.js';
+import organizationsRoutes from './routes/organizations.js';
+import { createHackathonRouter } from './routes/hackathon.js';
 import { runCollabMaintenance } from './services/collab/maintenance.js';
 import { countStaleChunks, pruneOrphanRagVectors, syncPageIndexes, syncFileIndexes } from './services/rag-index.js';
 import { startRagOutbox } from './services/rag-outbox.js';
@@ -68,6 +78,11 @@ import { auditMiddleware } from './middleware/audit.js';
 import { WebSocketServerManager } from './websocket-server-new.js';
 import { setupCollabServer } from './collab/yjs-server.js';
 import { runDueAssignmentReminders } from './services/assignment-reminder.js';
+import { startDingTalkRobot } from './services/dingtalk/robot.js';
+import { createActivityProcessor } from './services/activities/processor.js';
+import { runDueActivityReminders } from './services/activities/service.js';
+import { createActivitiesRouter } from './routes/activities.js';
+import { createAnnouncementsRouter } from './routes/announcements.js';
 
 // 确保 .env 已加载（oauth 也会加载；此处再调一次保证 PORT 等生效）
 loadEnvFile();
@@ -97,6 +112,14 @@ backfillCollectionSpaces();
 migrateLegacySecrets();
 // 清理过期 / 已吊销的登录会话（登录凭证见 services/session.ts）
 purgeExpiredSessions();
+const activityProcessor = createActivityProcessor({ db });
+const dingTalkRobot = startDingTalkRobot({ db, onMessage: activityProcessor.enqueue });
+activityProcessor.processPending();
+setInterval(() => {
+  try { runDueActivityReminders(db); } catch (error) {
+    console.warn('[activities] 开始提醒发送失败:', error instanceof Error ? error.message : error);
+  }
+}, 60 * 1000).unref();
 startCodeWikiWorker();
 startResearchDocumentSyncWorker();
 // RAG 事件引擎：崩溃恢复（running 悬置文件回 pending）+ 20s 巡检兜底（设计 D5）
@@ -121,8 +144,18 @@ const unavailableAttachment = async (): Promise<never> => {
   throw Object.assign(new Error('附件权限平台尚未验证'), { code: 'PLATFORM_DEPENDENCY' });
 };
 let courseAttachments: Awaited<ReturnType<typeof createCourseAttachmentPlatform>> | undefined;
+// OCR 推理由独立 Python 服务承载，本 API 只提交任务并读取规范化文字；未配置即整体停用。
+const ocrProvider = process.env.IWIKI_OCR_SERVICE_URL?.trim() ? createMineruOcrProvider({
+  baseUrl: process.env.IWIKI_OCR_SERVICE_URL.trim(),
+  apiKey: process.env.IWIKI_OCR_SERVICE_KEY?.trim() || undefined,
+  allowedOrigins: process.env.IWIKI_OCR_ALLOWED_ORIGINS?.split(',').map(value => value.trim()).filter(Boolean),
+  ocrMode: (process.env.IWIKI_OCR_MODE?.trim() || 'ocr') as 'auto' | 'ocr' | 'txt',
+  tier: process.env.IWIKI_OCR_TIER?.trim() || undefined,
+  modelVersion: process.env.IWIKI_OCR_MODEL_VERSION?.trim() || undefined,
+}) : null;
+const courseOcr = createCourseOcrService({ db, provider: ocrProvider, privateRoot: resolve(process.env.IWIKI_COURSE_UPLOAD_DIR?.trim() || join(dirname(db.name), 'course-uploads')) });
 try {
-  courseAttachments = await createCourseAttachmentPlatform({ db, host: courseHost, publicUploadRoot: getUploadDir(), publicStaticRoot: staticDir ?? undefined });
+  courseAttachments = await createCourseAttachmentPlatform({ db, host: courseHost, publicUploadRoot: getUploadDir(), publicStaticRoot: staticDir ?? undefined, ocr: courseOcr });
 } catch {
   // A storage misconfiguration disables only this module's file operations.
   console.warn('[course-resources] 私有附件目录不可用；课程附件保持停用，共享上传不受影响');
@@ -134,9 +167,13 @@ const coursePlatform: AttachmentPlatform = courseAttachments?.platform ?? {
 const courseRegistration = createCourseRegistrationService({ db, host: courseHost, platform: coursePlatform, sync: courseSync });
 const courseQuery = createCourseQueryService({ db, host: courseHost });
 const courseMaintenance = createCourseMaintenanceService({ db, host: courseHost, platform: coursePlatform, sync: courseSync, platformReady: Boolean(courseAttachments) });
+const courseAccess=new CourseAccess(db,isPlatformAdmin);
+const courseMembership=new CourseMembership(courseAccess,courseHost);
+const courseActivity=new CourseActivity(courseAccess,courseMembership,courseQuery,courseHost);
 const courseDownload = createCourseDownloadService({ query: courseQuery, platform: coursePlatform, uploadRoot: courseAttachments?.privateRoot ?? getUploadDir() });
 await courseDownload.cleanupStaleArtifacts();
 void courseSync.start().catch(() => console.warn('[course-resources] 索引恢复启动失败'));
+courseOcr.resume();
 
 // 创建Express应用
 const app = express();
@@ -157,7 +194,7 @@ const hostJsonParser = express.json({ limit: '2mb' });
 app.use((req, res, next) => {
   // Private module requests keep concurrency/audit protection below, then use their
   // authenticated parser/error boundaries. Ordinary routes retain the host parser.
-  if (/^\/api\/(?:course-resources|organization-work|military-resources|heritage)(?:\/|$)/i.test(req.path)) next();
+  if (/^\/api\/(?:course-resources|organization-work|military-resources|heritage|hackathon|party|competition)(?:\/|$)/i.test(req.path)) next();
   else hostJsonParser(req, res, next);
 });
 
@@ -183,6 +220,9 @@ app.use('/api', auditMiddleware);
 
 // 设置路由
 app.use('/api/auth', authRoutes);
+// 组织（租户）管理：创建组织、成员、首页/根页面配置
+app.use('/api/orgs', organizationsRoutes);
+app.use('/api/hackathon', createHackathonRouter({ db }));
 app.use('/api/counselor-guide', counselorGuideRoutes);
 app.use('/api/spaces', spacesRoutes);
 app.use('/api/teams', teamsRoutes);
@@ -201,9 +241,18 @@ app.use('/api/tokens', tokensRoutes);
 
 
 app.use('/api/code-wiki', codeWikiRoutes);
+// 竞赛组队板块：组队帖 / 入队申请 / 板块内消息。applications 暴露给 forms 提交钩子，
+// 组队帖绑定的报名问卷每收到一份答卷，就自动登记申请并提醒发起者。
+const competition = createCompetitionRouter({ db, authMiddleware, isAdmin: isPlatformAdmin });
+app.use('/api/competition', competition.router);
+app.use('/api/forms', createFormsRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'form-uploads'), authMiddleware, optionalAuth, onSubmitted: (event) => competition.applications.recordFromForm(event) }));
+app.use('/api/activities', createActivitiesRouter({ db, authMiddleware, isAdmin: isPlatformAdmin, processor: activityProcessor }));
+app.use('/api/announcements', createAnnouncementsRouter({ db, authMiddleware, isAdmin: isPlatformAdmin }));
 app.use('/api/uploads', uploadsRoutes);
-app.use('/api/course-resources', createCourseResourcesRouter({ query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, uploadHandler: courseAttachments?.uploadHandler ?? ((_req, _res, next) => { void unavailableAttachment().catch(next); }), fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler }));
+app.use('/api/course-resources', createCourseResourcesRouter({ membership:courseMembership,activity:courseActivity,query: courseQuery, maintenance: courseMaintenance, registration: courseRegistration, sync: courseSync, host: courseHost, authMiddleware, uploadHandler: courseAttachments?.uploadHandler ?? ((_req, _res, next) => { void unavailableAttachment().catch(next); }), fileHandler: courseDownload.fileHandler, zipHandler: courseDownload.zipHandler, ocrStatus: courseAttachments?.platform.ocrStatus?.bind(courseAttachments.platform), ocrAdmin: { backfillStart: () => courseOcr.backfill.start(), backfillPause: () => courseOcr.backfill.pause(), backfillStatus: () => courseOcr.backfill.status() } }));
 app.use('/api/heritage', createHeritageRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'heritage-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
+// 党务板块：独立模块路由（班级/成员/审批流/活动图谱/证明材料导出），私有附件目录与公开上传隔离
+app.use('/api/party', createPartyRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'party-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/organization-work', createOrganizationWorkRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'organization-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/military-resources', createMilitaryResourcesRouter({ db, privateRoot: resolve(process.env.IWIKI_DATA_DIR ?? join(__dirname, '../data'), 'military-uploads'), authMiddleware, isAdmin: isPlatformAdmin, forbiddenRoots: [getUploadDir(), ...(staticDir ? [staticDir] : [])] }));
 app.use('/api/notifications', notificationsRoutes);
@@ -238,11 +287,10 @@ const server = app.listen(PORT, () => {
   if (staticDir && existsSync(staticDir)) {
     console.log(`Static web: ${staticDir}`);
   }
-  console.log(`OAuth appId: ${oauthConfig.appId || '(未配置)'}`);
-  console.log(`OAuth redirect: ${oauthConfig.redirectUri}`);
-  console.log(`OAuth 授权页: ${oauthConfig.webBaseUrl}${oauthConfig.authorizePath}`);
-  console.log(`OAuth API:    ${oauthConfig.apiBaseUrl}/api/auth/connect/*`);
-  
+  console.log(
+    `UniSSO: ${isSsoConfigured() ? ssoConfig.issuer : '(未配置，请设置 UNISSO_CLIENT_ID / UNISSO_CLIENT_SECRET)'}`
+  );
+
   // 启动维护任务
   runCollabMaintenance();
   setInterval(runCollabMaintenance, 60 * 60 * 1000);
@@ -314,7 +362,11 @@ const server = app.listen(PORT, () => {
   }
 });
 
-server.once('close', () => courseSync.stop());
+server.once('close', () => {
+  courseSync.stop();
+  dingTalkRobot?.stop();
+  activityProcessor.stop();
+});
 
 // 初始化WebSocket服务器
 const wsServer = new WebSocketServerManager(server);
@@ -325,6 +377,7 @@ function shutdownCourseResources(): void {
   if (shuttingDown) return;
   shuttingDown = true;
   courseSync.stop();
+  courseOcr.stop();
   // Stop HTTP acceptance; accepted requests may finish. Interrupted projections remain durable.
   const deadline = setTimeout(() => process.exit(0), 5000);
   deadline.unref();

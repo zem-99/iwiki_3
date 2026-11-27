@@ -117,6 +117,8 @@ export function migrateLegacySecrets() {
   try {
     migrateSingleKey('deepseek_api_key', 'DEEPSEEK_API_KEY', 'DeepSeek API Key');
     migrateSingleKey('siliconflow_api_key', 'SILICONFLOW_API_KEY', 'SiliconFlow API Key');
+    migrateSingleKey('dingtalk_client_id', 'DINGTALK_CLIENT_ID', '钉钉 Client ID');
+    migrateSingleKey('dingtalk_client_secret', 'DINGTALK_CLIENT_SECRET', '钉钉 Client Secret');
     migrateCustomEndpoints();
     migrateGiteeCredential();
   } catch (e) {
@@ -131,7 +133,7 @@ export function countPlaintextSecrets(): number {
   const rows = db
     .prepare(
       `SELECT key, value FROM platform_settings
-       WHERE key IN ('deepseek_api_key', 'siliconflow_api_key', 'code_wiki_git_gitee_secret')`
+       WHERE key IN ('deepseek_api_key', 'siliconflow_api_key', 'code_wiki_git_gitee_secret', 'dingtalk_client_id', 'dingtalk_client_secret')`
     )
     .all() as SettingsRow[];
   let count = rows.filter((r) => r.value.trim() && !isEncryptedValue(r.value.trim())).length;
