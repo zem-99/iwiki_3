@@ -18,6 +18,10 @@ import type {
   RecordTimeline,
   RecordType,
   StageConfigRow,
+  ReportContext,
+  ReportSubmission,
+  CollectOverview,
+  SignatureState,
 } from './types';
 
 export class PartyApiError extends Error {
@@ -95,6 +99,61 @@ export const partyApi = {
   testRoles: () => request<PartyTestRolesState>('/test/roles'),
   switchTestRole: (target: string) =>
     request<PartyTestRolesState>('/test/roles', { method: 'POST', body: JSON.stringify({ target }) }),
+
+  // ---- 推优材料报送：电子签名（仅本人可见） ----
+  signature: () => request<SignatureState>('/signature/me'),
+  async uploadSignature(file: File): Promise<SignatureState> {
+    const response = await fetch(apiUrl('/party/signature/me/image'), {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/octet-stream' }),
+      body: file,
+    });
+    if (response.status === 401) notifySessionExpired();
+    const data = (await response.json().catch(() => ({}))) as SignatureState & { error?: string };
+    if (!response.ok) throw new PartyApiError(data.error ?? `签名上传失败 (${response.status})`, response.status);
+    return data;
+  },
+  deleteSignature: () => request<SignatureState>('/signature/me', { method: 'DELETE' }),
+  /** 取本人签名图（带鉴权），调用方负责释放 ObjectURL。 */
+  async signatureImage(): Promise<{ blob: Blob; type: string }> {
+    const response = await fetch(apiUrl('/party/signature/me/image'), { headers: authHeaders() });
+    if (response.status === 401) notifySessionExpired();
+    if (!response.ok) throw new PartyApiError('签名读取失败', response.status);
+    return { blob: await response.blob(), type: response.headers.get('Content-Type') ?? 'image/png' };
+  },
+
+  // ---- 推优材料报送：向导与老师端汇总 ----
+  reportContext: (filter: { classId?: string; term?: string } = {}) =>
+    request<ReportContext>(`/report/context${query(filter)}`),
+  saveReportDraft: (body: {
+    classId: string;
+    term: string;
+    meetingAt?: string;
+    meetingPlace?: string;
+    memberTotal?: number;
+    attendCount?: number;
+    newsText?: string;
+    members: { userId: string; votes: number; applyMode: 'confirm' | 'proxy' }[];
+    expectedVersion?: number;
+  }) => request<{ submission: ReportSubmission }>('/report/draft', { method: 'PUT', body: JSON.stringify(body) }),
+  submitReport: (submissionId: string, note = '') =>
+    request<{ submission: ReportSubmission; receiptNo: string; appliedStage: number }>(
+      `/report/submissions/${id(submissionId)}/submit`,
+      { method: 'POST', body: JSON.stringify({ note }) },
+    ),
+  reportSubmission: (submissionId: string) =>
+    request<{ submission: ReportSubmission }>(`/report/submissions/${id(submissionId)}`),
+  collectOverview: (filter: { term?: string } = {}) =>
+    request<CollectOverview>(`/report/submissions${query(filter)}`),
+  remindReport: (submissionId: string) =>
+    request<{ ok: boolean }>(`/report/submissions/${id(submissionId)}/remind`, { method: 'POST' }),
+  archiveReport: (submissionId: string) =>
+    request<{ submission: ReportSubmission }>(`/report/submissions/${id(submissionId)}/archive`, { method: 'POST' }),
+  returnReport: (submissionId: string, reason: string) =>
+    request<{ submission: ReportSubmission }>(`/report/submissions/${id(submissionId)}/return`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
 
   // ---- 组织与成员 ----
   classes: () => request<PartyClass[]>('/classes'),

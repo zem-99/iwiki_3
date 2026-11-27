@@ -68,6 +68,8 @@ async function refreshCounters(): Promise<void> {
 
 const isReviewer = computed(() => state.role === 'teacher' || state.role === 'secretary');
 const isActiveMember = computed(() => state.role === 'teacher' || state.role === 'secretary' || state.role === 'member');
+/** 团支书（可填报本班材料报送）。 */
+const isSecretary = computed(() => state.role === 'secretary');
 const roleLabel = computed(() => {
   if (state.role === 'teacher') return state.isPlatformAdmin ? '指导老师 · 平台管理员' : '指导老师';
   if (state.role === 'secretary') return '团支书';
@@ -79,5 +81,5 @@ const roleLabel = computed(() => {
 const myClassId = computed(() => state.membership?.classId ?? '');
 
 export function usePartySession() {
-  return { state, loadSession, refreshCounters, isReviewer, isActiveMember, roleLabel, myClassId };
+  return { state, loadSession, refreshCounters, isReviewer, isActiveMember, isSecretary, roleLabel, myClassId };
 }

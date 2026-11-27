@@ -284,3 +284,94 @@ export interface CultivationSummary {
   generatedAt: string;
   items: CultivationSummaryItem[];
 }
+
+/* ---------------- 推优材料报送（B 线，PRD 第二章） ---------------- */
+
+export type ReportStatus = 'draft' | 'submitted' | 'returned' | 'archived';
+/** 汇总列表里多一个「未提交」态 */
+export type CollectStatus = ReportStatus | 'missing';
+
+export interface SignatureState {
+  hasSignature: boolean;
+  updatedAt: string | null;
+  sizeBytes: number;
+}
+
+export interface ReportMember {
+  userId: string;
+  name: string;
+  studentNo: string;
+  politicalStatus: PoliticalStatus;
+  isSecretary: boolean;
+  /** 只有「共青团员」可被推优为入党积极分子 */
+  eligible: boolean;
+  /** 已提交本阶段线上申请待审批 → 勾选后走「一键确认」 */
+  appliedStage: string | null;
+  applyMode: 'confirm' | 'proxy';
+  selected: boolean;
+  votes: number;
+  stage: string;
+}
+
+export interface ReportFileRow {
+  id: string;
+  kind: 'signature-sheet' | 'meeting-photo' | 'meeting-docx' | 'personal-docx' | 'zip';
+  ownerUserId: string | null;
+  name: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface ReportSubmission {
+  id: string;
+  classId: string;
+  classLabel: string;
+  term: string;
+  meetingAt: string;
+  meetingPlace: string;
+  memberTotal: number;
+  attendCount: number;
+  newsText: string;
+  status: ReportStatus;
+  receiptNo: string | null;
+  submittedAt: string | null;
+  archivedAt: string | null;
+  returnReason: string;
+  version: number;
+  members: ReportMember[];
+  files: ReportFileRow[];
+  engineReady: boolean;
+}
+
+export interface ReportContext {
+  term: string;
+  termOptions: string[];
+  classes: { id: string; label: string }[];
+  classId: string;
+  classLabel: string;
+  memberTotal: number;
+  signature: SignatureState;
+  submission: ReportSubmission | null;
+  members: ReportMember[];
+}
+
+export interface CollectClassRow {
+  classId: string;
+  classLabel: string;
+  status: CollectStatus;
+  submissionId: string | null;
+  receiptNo: string | null;
+  submittedAt: string | null;
+  archivedAt: string | null;
+  returnReason: string;
+  memberCount: number;
+  fileCount: number;
+  secretary: { userId: string; name: string } | null;
+}
+
+export interface CollectOverview {
+  term: string;
+  termOptions: string[];
+  summary: { submitted: number; archived: number; missing: number; total: number };
+  classes: CollectClassRow[];
+}

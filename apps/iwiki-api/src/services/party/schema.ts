@@ -168,6 +168,62 @@ export function initPartySchema(db: Database.Database) {
       userId TEXT PRIMARY KEY REFERENCES users(id),
       target TEXT NOT NULL
     );
+    /* ---------------- 推优材料报送（B 线：PRD 第二章） ----------------
+     * 签名留底：每人仅一条，图片单独落在私有目录 party-signatures/<userId>/，
+     * 库里只记文件名；读取接口只允许本人（PRD：连同开发后端在内都不可查阅他人）。
+     */
+    CREATE TABLE IF NOT EXISTS party_signatures(
+      userId TEXT PRIMARY KEY REFERENCES users(id),
+      fileName TEXT NOT NULL,
+      mime TEXT NOT NULL DEFAULT 'image/png',
+      sizeBytes INTEGER NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
+    /* 一次报送批次：一个班一学期一份在途，被退回后可修改重提。 */
+    CREATE TABLE IF NOT EXISTS party_submissions(
+      id TEXT PRIMARY KEY,
+      classId TEXT NOT NULL REFERENCES party_classes(id),
+      term TEXT NOT NULL,
+      meetingAt TEXT NOT NULL DEFAULT '',
+      meetingPlace TEXT NOT NULL DEFAULT '',
+      memberTotal INTEGER NOT NULL DEFAULT 0,
+      attendCount INTEGER NOT NULL DEFAULT 0,
+      newsText TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','submitted','returned','archived')),
+      receiptNo TEXT,
+      submittedBy TEXT REFERENCES users(id),
+      submittedAt TEXT,
+      archivedBy TEXT REFERENCES users(id),
+      archivedAt TEXT,
+      returnReason TEXT NOT NULL DEFAULT '',
+      version INTEGER NOT NULL DEFAULT 1,
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL,
+      UNIQUE(classId, term)
+    );
+    CREATE INDEX IF NOT EXISTS party_submissions_status ON party_submissions(status,term);
+    /* 本批次推优对象：applyMode 区分「已申请待确认」与「未申请代发」。 */
+    CREATE TABLE IF NOT EXISTS party_submission_members(
+      submissionId TEXT NOT NULL REFERENCES party_submissions(id),
+      userId TEXT NOT NULL REFERENCES users(id),
+      votes INTEGER NOT NULL DEFAULT 0,
+      applyMode TEXT NOT NULL DEFAULT 'confirm' CHECK(applyMode IN ('confirm','proxy')),
+      stage TEXT NOT NULL DEFAULT '入党积极分子',
+      passed INTEGER,
+      PRIMARY KEY(submissionId, userId)
+    );
+    /* 报送相关文件：签字照 / 会议照片 / 生成的 Word / 打包 zip（生成物待 C 线引擎）。 */
+    CREATE TABLE IF NOT EXISTS party_submission_files(
+      id TEXT PRIMARY KEY,
+      submissionId TEXT NOT NULL REFERENCES party_submissions(id),
+      kind TEXT NOT NULL CHECK(kind IN ('signature-sheet','meeting-photo','meeting-docx','personal-docx','zip')),
+      ownerUserId TEXT REFERENCES users(id),
+      name TEXT NOT NULL,
+      mime TEXT NOT NULL DEFAULT '',
+      sizeBytes INTEGER NOT NULL DEFAULT 0,
+      createdAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS party_submission_files_sub ON party_submission_files(submissionId,kind);
   `);
   // 2026-11 测试反馈：申请表补姓名/学号/出生日期列（老库幂等补齐，新库已在建表语句里）。
   const applicationColumns = new Set(
@@ -181,6 +237,18 @@ export function initPartySchema(db: Database.Database) {
         `ALTER TABLE party_applications ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`,
       );
   }
+  /* 材料报送自动写出的里程碑要能溯源，老师退回补正时据此回滚（甲方案的配套）。
+   * 老库幂等补列；新库随后一条 ALTER 会命中已存在而跳过。 */
+  const recordColumns = new Set(
+    (db.prepare("PRAGMA table_info(party_records)").all() as any[]).map(
+      (column) => column.name as string,
+    ),
+  );
+  if (!recordColumns.has("sourceSubmissionId"))
+    db.exec("ALTER TABLE party_records ADD COLUMN sourceSubmissionId TEXT");
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS party_records_submission ON party_records(sourceSubmissionId)",
+  );
   db.exec(`INSERT OR IGNORE INTO party_profiles(userId,realName,updatedAt)
     SELECT a.userId,trim(a.realName),a.createdAt FROM party_applications a
     WHERE a.status='approved' AND length(trim(a.realName)) BETWEEN 2 AND 40

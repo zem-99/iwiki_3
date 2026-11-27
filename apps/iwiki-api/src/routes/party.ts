@@ -10,7 +10,9 @@ import { MAX_UPLOAD, PartyFiles } from "../services/party/files.js";
 import { PartyMembers } from "../services/party/members.js";
 import { PartyMessages } from "../services/party/messages.js";
 import { PartyRecords } from "../services/party/records.js";
+import { PartyReport, UnavailableEngine } from "../services/party/report.js";
 import { initPartySchema } from "../services/party/schema.js";
+import { MAX_SIGNATURE_BYTES, PartySignatures } from "../services/party/signature.js";
 import { PartyStats } from "../services/party/stats.js";
 import { PartyTestRoles } from "../services/party/test-roles.js";
 
@@ -31,6 +33,9 @@ export function createPartyRouter(options: {
   const stats = new PartyStats(access);
   const partyExport = new PartyExport(access, files);
   const testRoles = new PartyTestRoles(access);
+  // 推优材料报送（B 线）：签名留底 + 报送批次；文档引擎接入前一律「敬请期待」
+  const signatures = new PartySignatures(access, options.privateRoot);
+  const report = new PartyReport(access, messages, signatures, new UnavailableEngine());
 
   const router = express.Router();
   const actor = (req: express.Request) => {
@@ -108,7 +113,60 @@ export function createPartyRouter(options: {
     }),
   );
 
+  // 电子签名留底（PRD 2.1 ps1）：上传走 raw 管道；读取只返回本人那一份。
+  router.post(
+    "/signature/me/image",
+    express.raw({ type: () => true, limit: MAX_SIGNATURE_BYTES }),
+    run((req, res) => res.json(signatures.save(actor(req), req.body))),
+  );
+  router.get("/signature/me", run((req, res) => res.json(signatures.state(actor(req)))));
+  router.get(
+    "/signature/me/image",
+    run((req, res) => {
+      const image = signatures.readOwn(actor(req));
+      res.set({
+        "Content-Type": image.mime,
+        "X-Content-Type-Options": "nosniff",
+        // 签名图不允许被任何中间层缓存或嵌入他人页面
+        "Content-Security-Policy": "sandbox; default-src 'none'",
+        "Cache-Control": "private, no-store",
+      });
+      res.send(image.bytes);
+    }),
+  );
+  router.delete("/signature/me", run((req, res) => res.json(signatures.remove(actor(req)))));
+
   router.use(express.json({ limit: "256kb" }));
+
+  // ---------------- 推优材料报送（B 线，PRD 第二章） ----------------
+  router.get("/report/context", run((req, res) => res.json(report.context(actor(req), req.query))));
+  router.put("/report/draft", run((req, res) => res.json(report.saveDraft(actor(req), req.body))));
+  router.post(
+    "/report/submissions/:id/submit",
+    run((req, res) => res.json(report.submit(actor(req), req.params.id, req.body))),
+  );
+  router.get(
+    "/report/submissions",
+    run((req, res) => res.json(report.listForTeacher(actor(req), req.query))),
+  );
+  router.get(
+    "/report/submissions/:id",
+    run((req, res) => res.json(report.detail(actor(req), req.params.id))),
+  );
+  router.post(
+    "/report/submissions/:id/remind",
+    run((req, res) => res.json(report.remind(actor(req), req.params.id))),
+  );
+  router.post(
+    "/report/submissions/:id/archive",
+    run((req, res) => res.json(report.archive(actor(req), req.params.id))),
+  );
+  router.post(
+    "/report/submissions/:id/return",
+    run((req, res) => res.json(report.returnForFix(actor(req), req.params.id, req.body))),
+  );
+  /** 文档引擎（C 线）接入状态：未接入时前端把生成/预览/下载显示为「敬请期待」。 */
+  router.get("/report/engine", run((_req, res) => res.json({ ready: report.engineReady })));
 
   router.get(
     "/session",

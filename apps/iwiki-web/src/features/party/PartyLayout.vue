@@ -42,6 +42,10 @@ const links = computed<NavLink[]>(() => {
     }
   }
   if (session.isReviewer.value) all.push({ name: 'party-review', label: '审批中心', icon: 'check' });
+  // 推优材料报送（B 线）：团支书填报、老师汇总
+  if (session.isSecretary.value) all.push({ name: 'party-report', label: '材料报送', icon: 'doc' });
+  if (session.state.role === 'teacher') all.push({ name: 'party-collect', label: '材料汇总', icon: 'file' });
+  if (session.isActiveMember.value) all.push({ name: 'party-signature', label: '电子签名', icon: 'star' });
   all.push({ name: 'party-messages', label: '消息', icon: 'mail' });
   if (session.state.role === 'guest') all.push({ name: 'party-apply', label: '申请加入', icon: 'flag' });
   return all;

@@ -6,7 +6,13 @@ export type MessageType =
   | "record.decided"
   | "record.edited"
   | "application.pending"
-  | "application.decided";
+  | "application.decided"
+  /* 推优材料报送（B 线）：提交给老师 / 老师归档 / 退回补正 / 老师催办 / 学生侧确认 */
+  | "report.submitted"
+  | "report.archived"
+  | "report.returned"
+  | "report.remind"
+  | "report.confirmed";
 
 /** 站内消息：审批请求、审批结果、编辑留痕通知。复用 course_messages 的极简形态。 */
 export class PartyMessages {

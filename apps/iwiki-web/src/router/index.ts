@@ -53,6 +53,10 @@ const router = createRouter({
         { path: 'members/:userId', name: 'party-member', component: () => import('@/features/party/PartyMemberDetail.vue') },
         { path: 'review', name: 'party-review', component: () => import('@/features/party/PartyReview.vue') },
         { path: 'summary', name: 'party-summary', component: () => import('@/features/party/PartySummary.vue') },
+        // 推优材料报送（B 线）：团支书填报向导 / 老师材料汇总 / 电子签名留底
+        { path: 'report', name: 'party-report', component: () => import('@/features/party/PartyReport.vue') },
+        { path: 'collect', name: 'party-collect', component: () => import('@/features/party/PartyCollect.vue') },
+        { path: 'signature', name: 'party-signature', component: () => import('@/features/party/PartySignature.vue') },
         { path: 'messages', name: 'party-messages', component: () => import('@/features/party/PartyMessages.vue') },
         { path: 'apply', name: 'party-apply', component: () => import('@/features/party/PartyApply.vue') },
         { path: ':pathMatch(.*)*', redirect: { name: 'party-home' } },
