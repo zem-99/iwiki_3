@@ -1,4 +1,4 @@
-import { defineAsyncComponent, type App } from 'vue';
+import { defineAsyncComponent, type App, type Component } from 'vue';
 
 import SlAppShell from './components/SlAppShell.vue';
 import SlSidebar from './components/SlSidebar.vue';
@@ -37,7 +37,7 @@ import './styles/tokens.css';
  * 改成 defineAsyncComponent 后：注册照旧（模板里 `<SlDocViewer>` 等全局名字不变），
  * 但代码只在该组件第一次渲染时才拉自己的 chunk。首屏不再为编辑器买单。
  */
-const lazyComponents = {
+const lazyComponents: Record<string, () => Promise<{ default: Component }>> = {
   SlMarkdownView: () => import('./components/SlMarkdownView.vue'),
   SlMarkdownEditor: () => import('./components/SlMarkdownEditor.vue'),
   SlMarkdownSplitEditor: () => import('./components/SlMarkdownSplitEditor.vue'),
