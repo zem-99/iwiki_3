@@ -215,23 +215,53 @@ function uploadWithProgress(
   });
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+/**
+ * 通用 JSON 请求的超时。
+ *
+ * 这里原先**没有任何超时**：一条请求只要不返回，Promise 就永远 pending，
+ * 界面永远停在「正在加载内容…」（首页各卡片、课程原文件预览就是这么卡死的），
+ * 而且会把连接一直占住。线上实测确有请求挂 30～50 秒不返回的情况。
+ *
+ * 20 秒后中止并抛「请求超时」，让调用方的错误兜底生效。
+ * 确实可能长时间不返回的接口（大模型推理等）显式传 `timeoutMs: 0` 关掉。
+ */
+const DEFAULT_TIMEOUT_MS = 20_000;
+
+async function request<T>(path: string, options: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal: externalSignal, ...init } = options;
   const token = getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...(options.headers as Record<string, string>),
+    ...(init.headers as Record<string, string>),
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
+  // 调用方自带 signal（可取消的下载/预览等）就由它负责，不再叠加计时器
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let timedOut = false;
+  let signal = externalSignal ?? undefined;
+  if (!signal && timeoutMs > 0) {
+    const controller = new AbortController();
+    signal = controller.signal;
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+  }
+
   let res: Response;
   try {
-    res = await fetch(apiUrl(path), { ...options, headers });
+    res = await fetch(apiUrl(path), { ...init, headers, ...(signal ? { signal } : {}) });
   } catch {
     throw new Error(
-      import.meta.env.DEV
-        ? '无法连接后端 API，请确认 iwiki-api 已在 localhost:3001 运行'
-        : '无法连接后端 API'
+      timedOut
+        ? '请求超时，请稍后重试'
+        : import.meta.env.DEV
+          ? '无法连接后端 API，请确认 iwiki-api 已在 localhost:3001 运行'
+          : '无法连接后端 API'
     );
+  } finally {
+    if (timer) clearTimeout(timer);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -2021,7 +2051,8 @@ export const api = {
   ) {
     return request<{ answer: string; citations: import('./ai-rag').RagCitation[]; model?: string }>(
       '/ai/ask',
-      { method: 'POST', body: JSON.stringify({ question, ...options }) }
+      // 大模型整段生成可能超过默认 20s 超时，这里不设上限（由后端自己的超时兜底）
+      { method: 'POST', body: JSON.stringify({ question, ...options }), timeoutMs: 0 }
     );
   },
 
@@ -2044,6 +2075,8 @@ export const api = {
     return request<{ answer: string; model?: string; task: string }>('/ai/text-task', {
       method: 'POST',
       body: JSON.stringify(input),
+      // 摘要/续写/翻译同样是整段生成，可能超过默认 20s
+      timeoutMs: 0,
     });
   },
 
