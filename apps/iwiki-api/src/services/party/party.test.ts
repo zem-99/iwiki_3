@@ -676,6 +676,76 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
     await json("/test/roles", "outsider", "POST", { target: "clear" });
   });
 
+  await t.test("report: 草稿/提交/归档签名门禁/按班催办/签名锁", async () => {
+    // 学期初班级还没有任何批次：老师必须能按 classId 直接催办（PRD 2.2 图 2-14）
+    const ctx = await json("/report/context", "secretary");
+    assert.equal(ctx.classId, classA);
+    assert.equal(ctx.signature.hasSignature, false, "还没上传签名");
+    assert.ok(ctx.members.some((m: any) => m.userId === "member1"), "本班在任成员应含陈一");
+    const rosterSize = ctx.members.length;
+    const reminded = await json(`/report/classes/${classA}/remind`, "teacher1", "POST");
+    assert.equal(reminded.ok, true);
+    // 非老师不能催办
+    assert.equal((await call(`/report/classes/${classA}/remind`, "secretary", "POST")).status, 403);
+    // 没有团支书的班级：明确报「无法发送提醒」而不是静默成功
+    const seeded = await json("/classes", "teacher1");
+    const emptyClass = seeded.find((c: any) => c.grade === "2023级" && c.name === "一班");
+    assert.ok(emptyClass, "自动补齐的行政班应存在");
+    assert.equal((await call(`/report/classes/${emptyClass.id}/remind`, "teacher1", "POST")).status, 409);
+
+    // 草稿：票数过半判定落库（2/2 出席，2 票 → 过半）
+    const draft = await json("/report/draft", "secretary", "PUT", {
+      classId: classA,
+      term: ctx.term,
+      branchName: "2023级软件一班软件工程学院团支部",
+      meetingAt: "2026-11-20",
+      meetingPlace: "教学楼 A301",
+      memberTotal: rosterSize,
+      attendCount: rosterSize,
+      newsText: "本次推优大会应到全员实到全员。",
+      members: [{ userId: "member1", votes: rosterSize, applyMode: "proxy" }],
+    });
+    assert.equal(draft.submission.status, "draft");
+    assert.equal(draft.submission.members[0].passed, 1);
+    const draftId = draft.submission.id;
+
+    // 没有团支书签名：会议登记表盖不了章，提交必须 400
+    const noSignature = await call(`/report/submissions/${draftId}/submit`, "secretary", "POST", { note: "请老师查收" });
+    assert.equal(noSignature.status, 400);
+
+    // 上传签名后再提交
+    const signRes = await upload("/signature/me/image", "secretary", "signature.png", pngBytes);
+    assert.equal(signRes.status, 200);
+    const submitted = await json(`/report/submissions/${draftId}/submit`, "secretary", "POST", {
+      note: "请老师查收（含新闻稿）",
+    });
+    assert.match(submitted.receiptNo, /^TY-\d{8}-\d-\d{3}$/);
+    // 提交说明要落库并被老师看到（此前只进审计日志）
+    assert.equal(submitted.submission.submitNote, "请老师查收（含新闻稿）");
+
+    const history = await json("/report/history", "secretary");
+    assert.equal(history.items[0].receiptNo, submitted.receiptNo);
+
+    // 老师还没签名：归档 400，避免个人推优表缺章
+    const beforeSign = await json("/report/submissions", "teacher1");
+    assert.equal(beforeSign.signature.hasSignature, false);
+    assert.equal((await call(`/report/submissions/${draftId}/archive`, "teacher1", "POST")).status, 400);
+
+    const teacherSign = await upload("/signature/me/image", "teacher1", "teacher.png", pngBytes);
+    assert.equal(teacherSign.status, 200);
+    const archived = await json(`/report/submissions/${draftId}/archive`, "teacher1", "POST");
+    assert.equal(archived.submission.status, "archived");
+    assert.equal(archived.submission.submitNote, "请老师查收（含新闻稿）");
+
+    // 已被提交/归档批次引用的签名不能删除（换签名请重新上传覆盖）
+    assert.equal((await call("/signature/me", "secretary", "DELETE")).status, 409);
+    assert.equal((await call("/signature/me", "teacher1", "DELETE")).status, 409);
+
+    // 签名权限：只有本人那一份，没有按 userId 取图的出口
+    assert.equal((await call("/signature/member1")).status, 404);
+    assert.equal((await call("/signature/me/image?userId=secretary", "member1")).status, 404);
+  });
+
   server.close();
   rmSync(directory, { recursive: true, force: true });
 });

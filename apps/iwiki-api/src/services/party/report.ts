@@ -183,6 +183,8 @@ export class PartyReport {
       receiptNo: row.receiptNo ?? null,
       submittedAt: row.submittedAt ?? null,
       archivedAt: row.archivedAt ?? null,
+      /** 团支书写给党务老师的提交说明（Step5） */
+      submitNote: row.note ?? "",
       returnReason: row.returnReason ?? "",
       version: row.version,
       members: this.membersOf(row.id),
@@ -392,7 +394,10 @@ export class PartyReport {
     if (!this.signatures.state(user).hasSignature)
       fail(400, "请先在「电子签名」上传你的签名，生成的会议登记表需要自动盖章");
     if (!row.meetingAt) fail(400, "请先填写推优时间");
+    if (!row.meetingPlace.trim()) fail(400, "请先填写推优地点");
     if (!row.attendCount) fail(400, "请先填写出席团员大会人数");
+    // 会议登记表第 2 页的正文就是新闻稿，空着=表格不完整（前端 Step3 的关卡在这里兜底）
+    if (!row.newsText.trim()) fail(400, "请先填写新闻稿 / 会议纪要（会议登记表第 2 页的内容）");
     if (row.memberTotal > 0) {
       const need = Math.ceil((row.memberTotal * QUORUM_NUMERATOR) / QUORUM_DENOMINATOR);
       if (row.attendCount < need)
@@ -406,9 +411,9 @@ export class PartyReport {
       this.db
         .prepare(
           `UPDATE party_submissions SET status='submitted',receiptNo=?,submittedBy=?,submittedAt=?,
-             returnReason='',version=version+1,updatedAt=? WHERE id=?`,
+             note=?,returnReason='',version=version+1,updatedAt=? WHERE id=?`,
         )
-        .run(receiptNo, user, ts, ts, row.id);
+        .run(receiptNo, user, ts, note, ts, row.id);
       // 甲方案：提交即写 A 线状态（老师退回时按批次回滚，见返回给老师的 returnSubmission 占位）
       // PRD 0.3：B 不直接改 A 的表，统一调 records 的批量阶段确认；未通过者不推进
       const written = this.records.applyStageForMembers(
@@ -528,6 +533,8 @@ export class PartyReport {
     return {
       term,
       termOptions: this.termOptions(),
+      /** 老师本人的签名状态：归档要把他的签名合成进个人推优表，缺签名时前端提前提示 */
+      signature: this.signatures.state(user),
       summary: {
         submitted: rows.filter((r) => r.status === "submitted").length,
         archived: rows.filter((r) => r.status === "archived").length,
@@ -543,24 +550,49 @@ export class PartyReport {
     return { submission: this.dto(row) };
   }
 
-  /** 老师：给未提交班级的团支书发提醒。 */
+  /** 老师：给未提交班级的团支书发提醒（按已存在的报送批次）。 */
   remind(user: string, submissionId: string) {
     this.access.requireTeacher(user);
     const row = this.submissionRow(user, submissionId);
+    return this.remindClassOf(user, row.classId, row.id);
+  }
+
+  /**
+   * 老师：按班级催办。PRD 2.2 图 2-14「未提交班级发送提醒」——学期初的班级往往连草稿都没有，
+   * 没有 submissionId 可传，必须能直接按 classId 发提醒，否则大多数「未提交」班级根本催不动。
+   */
+  remindClass(user: string, classId: string) {
+    this.access.requireTeacher(user);
+    const target = text(classId, 100);
+    this.access.class(target); // 班级不存在 → 404
+    const existing = this.db
+      .prepare("SELECT id FROM party_submissions WHERE classId=? AND term=?")
+      .get(target, termOf()) as { id: string } | undefined;
+    return this.remindClassOf(user, target, existing?.id ?? null);
+  }
+
+  private remindClassOf(user: string, classId: string, submissionId: string | null) {
     const secretary = this.db
       .prepare(
         "SELECT userId FROM party_members WHERE classId=? AND memberType='secretary' AND endedAt IS NULL",
       )
-      .get(row.classId) as { userId: string } | undefined;
+      .get(classId) as { userId: string } | undefined;
     if (!secretary) fail(409, "该班尚未设置团支书，无法发送提醒");
     this.messages.send(
       secretary.userId,
       "report.remind",
-      `${this.className(row.classId)}推优材料待提交`,
+      `${this.className(classId)}推优材料待提交`,
       "请尽快完成推优会议材料填报并提交给党务老师。",
-      { type: "submission", id: row.id },
+      { type: "submission", id: submissionId ?? classId },
     );
-    this.access.audit(user, "report.remind", "party_submission", row.id, {});
+    // 还没有批次时没有 submission 可挂，按班级留痕
+    this.access.audit(
+      user,
+      "report.remind",
+      submissionId ? "party_submission" : "party_class",
+      submissionId ?? classId,
+      { classId },
+    );
     return { ok: true };
   }
 
@@ -569,6 +601,9 @@ export class PartyReport {
     this.access.requireTeacher(user);
     const row = this.submissionRow(user, submissionId);
     if (row.status !== "submitted") fail(409, "只有已提交的材料可以归档");
+    // 个人推优表要盖党务老师的章：归档前必须已有签名，否则归档后合成不出来（PRD 2.1 Step4）
+    if (!this.signatures.state(user).hasSignature)
+      fail(400, "请先在「电子签名」上传你的签名——归档时要把老师签名合成到个人推优表");
     const ts = now();
     this.db
       .prepare(

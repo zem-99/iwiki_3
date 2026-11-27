@@ -252,6 +252,10 @@ export function initPartySchema(db: Database.Database) {
   );
   if (!submitColumns.has("branchName"))
     db.exec("ALTER TABLE party_submissions ADD COLUMN branchName TEXT NOT NULL DEFAULT ''");
+  /* 提交说明（PRD 2.1 Step5「填写提交说明并提交党务老师」）：此前只进审计日志，
+   * 老师端看不到团支书写了什么，这里落库供「材料汇总」展示。 */
+  if (!submitColumns.has("note"))
+    db.exec("ALTER TABLE party_submissions ADD COLUMN note TEXT NOT NULL DEFAULT ''");
   if (!recordColumns.has("sourceSubmissionId"))
     db.exec("ALTER TABLE party_records ADD COLUMN sourceSubmissionId TEXT");
   db.exec(

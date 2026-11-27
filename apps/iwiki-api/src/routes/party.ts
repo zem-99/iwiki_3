@@ -200,6 +200,11 @@ export function createPartyRouter(options: {
     "/report/submissions/:id/remind",
     run((req, res) => res.json(report.remind(actor(req), req.params.id))),
   );
+  /** 按班级催办：学期初班级可能还没有草稿（没有 submissionId），老师必须能直接提醒。 */
+  router.post(
+    "/report/classes/:classId/remind",
+    run((req, res) => res.json(report.remindClass(actor(req), req.params.classId))),
+  );
   router.post(
     "/report/submissions/:id/archive",
     run((req, res) => res.json(report.archive(actor(req), req.params.id))),

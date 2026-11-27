@@ -357,6 +357,8 @@ export interface ReportSubmission {
   receiptNo: string | null;
   submittedAt: string | null;
   archivedAt: string | null;
+  /** 团支书写给党务老师的提交说明（Step5） */
+  submitNote: string;
   returnReason: string;
   version: number;
   members: ReportMember[];
@@ -411,6 +413,8 @@ export interface CollectClassRow {
 export interface CollectOverview {
   term: string;
   termOptions: string[];
+  /** 老师本人的签名状态：缺签名时归档会失败，界面提前提示 */
+  signature: SignatureState;
   summary: { submitted: number; archived: number; missing: number; total: number };
   classes: CollectClassRow[];
 }

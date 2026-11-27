@@ -108,11 +108,27 @@ export class PartySignatures {
       .prepare("SELECT fileName FROM party_signatures WHERE userId=?")
       .get(user) as { fileName: string } | undefined;
     if (!row) return this.state(user);
+    // 已被已提交/已归档批次引用的签名不能删：文档再次合成时就没有章了。
+    // 换签名请直接重新上传（覆盖文件），不要删除。
+    const inUse = this.inUseCount(user);
+    if (inUse > 0)
+      fail(409, `已有 ${inUse} 个已提交/已归档批次使用该签名，不能删除；如需更换请直接重新上传（会覆盖旧签名）`);
     const path = join(this.root, user, row.fileName);
     if (existsSync(path)) unlinkSync(path);
     this.db.prepare("DELETE FROM party_signatures WHERE userId=?").run(user);
     this.access.audit(user, "signature.remove", "party_signatures", user, {});
     return this.state(user);
+  }
+
+  /** 引用该签名的批次：团支书看自己提交过的批次、老师看自己归档过的批次（都是已定稿、可能再次合成文档的）。 */
+  private inUseCount(user: string) {
+    const row = this.db
+      .prepare(
+        `SELECT count(*) AS n FROM party_submissions
+         WHERE status IN ('submitted','archived') AND (submittedBy=? OR archivedBy=?)`,
+      )
+      .get(user, user) as { n: number };
+    return row.n;
   }
 
   /**

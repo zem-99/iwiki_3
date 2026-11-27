@@ -150,6 +150,9 @@ export const partyApi = {
     request<CollectOverview>(`/report/submissions${query(filter)}`),
   remindReport: (submissionId: string) =>
     request<{ ok: boolean }>(`/report/submissions/${id(submissionId)}/remind`, { method: 'POST' }),
+  /** 按班级催办：未提交（连草稿都没有）的班级没有 submissionId，必须走这个入口 */
+  remindReportClass: (classId: string) =>
+    request<{ ok: boolean }>(`/report/classes/${id(classId)}/remind`, { method: 'POST' }),
   archiveReport: (submissionId: string) =>
     request<{ submission: ReportSubmission }>(`/report/submissions/${id(submissionId)}/archive`, { method: 'POST' }),
   returnReport: (submissionId: string, reason: string) =>
