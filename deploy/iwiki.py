@@ -28,7 +28,7 @@ iWiki 发布流水线：拉代码 → 部署测试 → 部署正式
   - .env / docker-compose.yml / data / upload 属于环境私有，永不被覆盖
   - 正式部署前自动备份 SQLite（VACUUM INTO 一致性快照）；前端产物以 release 快照为准，不重复备份
   - 部署前备份只保留最近 2 份，更早版本自动清理
-  - 证书缺失时自动签发（统一邮箱 ssemarket@163.com）
+  - 同步产物之前先验证 API 端口仅绑定本机，并检查 Caddy 提供的 HTTPS 证书
   - prod 前校验该 release 已在测试站验过，防止未经测试直接上线
 =============================================================================
 """
@@ -207,7 +207,7 @@ def dir_size(path: Path) -> int:
 # 前置检查
 # ---------------------------------------------------------------------------
 def check_deps() -> None:
-    for tool in ("git", "rsync", "docker", "curl", "openssl"):
+    for tool in ("git", "rsync", "docker", "curl"):
         if shutil.which(tool) is None:
             die(f"缺少命令：{tool}")
     if not REPO.is_dir():
@@ -458,9 +458,36 @@ def sync_web(src: Path, dst: Path) -> None:
 
 
 def guard_port_binding(compose_file: Path, port: int) -> None:
-    binding = f'"127.0.0.1:{port}:3001"'
-    if not compose_file.is_file() or binding not in compose_file.read_text(encoding="utf-8"):
-        die(f"请在 {compose_file} 使用本机绑定 {binding}")
+    if not compose_file.is_file():
+        die(f"部署配置不存在：{compose_file}")
+
+    resolved = run(
+        ["docker", "compose", "-f", compose_file.name, "config", "--format", "json"],
+        cwd=compose_file.parent,
+        check=False,
+        capture=True,
+    )
+    if resolved.returncode != 0:
+        die(f"无法解析 Docker Compose 配置：{compose_file}（请在该目录运行 docker compose -f docker-compose.yml config --quiet 检查）")
+
+    try:
+        api = json.loads(resolved.stdout)["services"]["api"]
+        ports = api.get("ports", [])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        die(f"无法读取 Docker Compose 的 api 服务端口：{compose_file}")
+
+    if (
+        isinstance(ports, list)
+        and len(ports) == 1
+        and isinstance(ports[0], dict)
+        and ports[0].get("host_ip") == "127.0.0.1"
+        and str(ports[0].get("published")) == str(port)
+        and ports[0].get("target") == 3001
+        and ports[0].get("protocol") == "tcp"
+        and api.get("network_mode") != "host"
+    ):
+        return
+    die(f"请在 {compose_file} 将 api 服务的端口仅绑定到 127.0.0.1:{port}:3001/tcp")
 
 
 def env_keys(text: str) -> set[str]:
@@ -491,8 +518,9 @@ def check_env_keys(env_file: Path, rel: str) -> None:
 
 
 def compose_up(api_dir: Path) -> None:
-    run(["docker", "compose", "build"], cwd=api_dir)
-    run(["docker", "compose", "up", "-d"], cwd=api_dir)
+    compose = ["docker", "compose", "-f", "docker-compose.yml"]
+    run([*compose, "build"], cwd=api_dir)
+    run([*compose, "up", "-d"], cwd=api_dir)
 
 
 def read_marker(path: Path) -> str:
@@ -712,16 +740,16 @@ def cmd_test(release: str | None = None, branch: str | None = None) -> None:
     require_pushed_commit(meta_field(rel, "commit"))
     log(f"部署到测试站：{rel} → {TEST_DOMAIN}")
 
-    step("1/4 同步产物到测试目录")
+    step("1/4 检查端口绑定与 HTTPS 证书")
+    guard_port_binding(TEST_API / "docker-compose.yml", TEST_PORT)
+    ensure_cert(TEST_DOMAIN)
+
+    step("2/4 同步产物到测试目录")
     sync_api(RELEASES / rel / "api", TEST_API)
     sync_web(RELEASES / rel / "web" / "html", TEST_WEB)
-    guard_port_binding(TEST_API / "docker-compose.yml", TEST_PORT)
     check_env_keys(TEST_API / ".env", rel)
     info(f"后端 → {TEST_API}")
     info(f"前端 → {TEST_WEB}")
-
-    step("2/4 确保证书")
-    ensure_cert(TEST_DOMAIN)
 
     step("3/4 重建并启动 iwiki-api-test 容器")
     compose_up(TEST_API)
@@ -769,19 +797,19 @@ def cmd_prod(release: str | None = None, skip_guard: bool = False, *, rollback: 
     log(f"部署到正式站：{rel} → {PROD_DOMAIN}")
     stamp = f"{datetime.now():%Y%m%d-%H%M%S}"
 
-    step("1/5 备份正式站数据")
+    step("1/5 检查端口绑定与 HTTPS 证书")
+    guard_port_binding(PROD_API / "docker-compose.yml", PROD_PORT)
+    ensure_cert(PROD_DOMAIN)
+
+    step("2/5 备份正式站数据")
     backup_path = backup_prod(stamp)
 
-    step("2/5 同步产物到正式目录")
+    step("3/5 同步产物到正式目录")
     sync_api(RELEASES / rel / "api", PROD_API)
     sync_web(RELEASES / rel / "web" / "html", PROD_WEB)
-    guard_port_binding(PROD_API / "docker-compose.yml", PROD_PORT)
     check_env_keys(PROD_API / ".env", rel)
     info(f"后端 → {PROD_API}")
     info(f"前端 → {PROD_WEB}")
-
-    step("3/5 确保证书")
-    ensure_cert(PROD_DOMAIN)
 
     step("4/5 重建并启动 iwiki-api 容器")
     compose_up(PROD_API)

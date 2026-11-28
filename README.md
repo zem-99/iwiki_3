@@ -13,7 +13,7 @@ SSE Market 软工学院知识库：**UniSSO 登录 · 多组织隔离 · 多知�
 |------|------|------|
 | 测试 | https://test.iwiki.ssemarket.cn/ | **所有改动先上测试验收** |
 | 正式 | https://iwiki.ssemarket.cn/ | 兼容旧入口 https://ssemarket.cn/iwiki/ |
-| 健康检查 | `GET /iwiki-api/health` | 前后端同域，Nginx 反代 `/iwiki-api` |
+| 健康检查 | `GET /iwiki-api/health` | 前后端同域，新机由 Caddy 反代 `/iwiki-api` |
 
 ---
 
@@ -23,7 +23,7 @@ SSE Market 软工学院知识库：**UniSSO 登录 · 多组织隔离 · 多知�
 apps/iwiki-web/       # 前端 Vue 3 + Vite + Pinia
 apps/iwiki-api/       # 后端 Express + better-sqlite3
 packages/sse-ui/      # 共享 UI 组件库
-deploy/               # Docker / Nginx / 拆分包配置
+deploy/               # 发布脚本 / Docker / 拆分包与 Nginx 示例
 docs/                 # 产品与技术文档
 ```
 
@@ -75,7 +75,7 @@ iwiki logs                 # 跟随查看容器日志
 - 使用开发者本机配置的昵称和邮箱提交；保留他人历史署名，不以改写历史补署名
 - 默认构建要求本地 master 与 origin/master 一致；测试分支必须先推送，正式提交必须已进入主干并包含当前正式版本
 - 新发布包带完整文件校验清单；测试、正式使用同一份产物。恢复版本按正式发布历史选择，兼容旧完整恢复包
-- 详细步骤（编译、Nginx、Docker、`.env`）→ [部署指南](./docs/部署指南.md)
+- 详细步骤（编译、Caddy、Docker、`.env`）→ [部署指南](./docs/部署指南.md)
 
 ---
 
@@ -92,7 +92,7 @@ iwiki logs                 # 跟随查看容器日志
 
 > AI / RAG / Git 凭据**不再走环境变量**，统一在「平台管理」界面配置：前端 SM2 加密传输，后端 SM4 密文入库。
 
-SSE 流式（AI 问答）要求 Nginx 配置 `proxy_buffering off`。
+新机由 Caddy 转发 AI 问答的 SSE 流。手工部署使用 Nginx 时，需对该路由配置 `proxy_buffering off`。
 
 ---
 
@@ -118,7 +118,7 @@ SSE 流式（AI 问答）要求 Nginx 配置 `proxy_buffering off`。
 |------|------|
 | [文档中心](./docs/README.md) | 全部文档入口 |
 | [平台介绍](./docs/平台介绍.md) | 产品定位、功能清单、架构、数据模型 |
-| [部署指南](./docs/部署指南.md) | 编译、打包、上传、Nginx、Docker |
+| [部署指南](./docs/部署指南.md) | 发布流水线、编译、打包、Caddy、Docker |
 | [更新公告 2026-07-25](./docs/更新公告-2026-07-25.md) | 编辑器 + CodeWiki 拉取/探索上线说明 |
 | [多人协作设计](./docs/多人协作设计.md) | 三路合并协同设计规格 |
 | [多人协作实现说明](./docs/多人协作实现说明.md) | 三路合并协同实现细节 |
