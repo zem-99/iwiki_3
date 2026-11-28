@@ -30,15 +30,15 @@ python3 scripts/git_workflow.py setup
 
 ## 发布
 
-发布脚本现在由 Git 管理：`deploy/iwiki.py`，运行环境为服务器上的 Python 3.10+、Git、Node/npm、Docker、rsync 等现有工具。服务器入口应指向这份源码，升级入口前备份旧脚本并验证新脚本。
+发布脚本由 Git 管理，源码位于 `deploy/iwiki.py`。通过 `ssh iwiki` 登录后，使用 `iwiki` 发布。工作区在 `/srv/iwiki/iWiki/code/iwiki`。部署台的 iWiki 按钮会到同一台机器执行。升级已安装脚本前先备份并验证。
 
 ```bash
-python3 iwiki.py pull                  # 干净 master 与 origin/master 对齐后构建
-python3 iwiki.py pull -b feat/example  # 构建已推送分支，完成后恢复原检出状态
-python3 iwiki.py test <release-id>
-python3 iwiki.py verify <release-id>
+iwiki pull                  # 干净 master 与 origin/master 对齐后构建
+iwiki pull -b feat/example  # 构建已推送分支，完成后恢复原检出状态
+iwiki test <release-id>
+iwiki verify <release-id>
 # 在测试站按 PR 的真实操作验收后：
-python3 iwiki.py prod <release-id>
+iwiki prod <release-id>
 ```
 
 构建使用 `npm ci` 固定依赖版本。未提交文件和锁文件变动必须处理，不能把锁文件变动丢弃。`--allow-dirty` 只暂存并恢复未提交改动，这些改动不会进入发布包。没有推到 origin 的本地提交禁止发布。

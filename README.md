@@ -44,7 +44,7 @@ npm run dev:web   # http://localhost:5173
 
 ## 部署（发布流水线）
 
-线上发布脚本源码为 [`deploy/iwiki.py`](./deploy/iwiki.py)，服务器入口 `/root/SSE_Market/iWiki/iwiki.py`，**提交并推送分支 → PR 审查 → 主干整合 → 测试验收 → 正式发布**。开发者首次进入仓库执行：
+线上发布脚本源码为 [`deploy/iwiki.py`](./deploy/iwiki.py)，在 `ssh iwiki` 登录后使用 `iwiki`，**提交并推送分支 → PR 审查 → 主干整合 → 测试验收 → 正式发布**。开发者首次进入仓库执行：
 
 ```bash
 python3 scripts/git_workflow.py setup   # 保留本人昵称/邮箱，启用本仓库检查
@@ -54,17 +54,17 @@ npm run check:git                      # Git 与发布保护回归测试（不�
 完整操作与现有 PR 整理规则见 [Git 与发布管理](./docs/Git与发布管理.md)。
 
 ```bash
-python3 iwiki.py pull                 # 拉最新代码并构建 release
-python3 iwiki.py pull -b feat/x       # 构建指定分支（构建后切回原分支）
-python3 iwiki.py test                 # 部署测试站
-python3 iwiki.py test -b feat/x       # 构建该分支并直接部署测试站
-python3 iwiki.py prod                 # 部署正式站
-python3 iwiki.py test <release-id>    # 部署指定 release
-python3 iwiki.py rollback prod        # 回滚正式站到上一个 release
-python3 iwiki.py status               # 查看部署状态 / 容器 / 证书 / 磁盘
-python3 iwiki.py releases             # 列出所有 release
-python3 iwiki.py verify <release-id>   # 只读核对完整发布包及校验值
-python3 iwiki.py logs                 # 跟随查看容器日志
+iwiki pull                 # 拉最新代码并构建 release
+iwiki pull -b feat/x       # 构建指定分支（构建后切回原分支）
+iwiki test                 # 部署测试站
+iwiki test -b feat/x       # 构建该分支并直接部署测试站
+iwiki prod                 # 部署正式站
+iwiki test <release-id>    # 部署指定 release
+iwiki rollback prod        # 回滚正式站到上一个 release
+iwiki status               # 查看部署状态 / 容器 / 证书 / 磁盘
+iwiki releases             # 列出所有 release
+iwiki verify <release-id>   # 只读核对完整发布包及校验值
+iwiki logs                 # 跟随查看容器日志
 ```
 
 约定：

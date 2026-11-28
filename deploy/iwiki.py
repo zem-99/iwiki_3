@@ -45,6 +45,8 @@ import re
 import shutil
 import stat
 import subprocess
+import socket
+import ssl
 import sys
 import time
 from datetime import datetime
@@ -53,7 +55,7 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 # 路径与常量
 # ---------------------------------------------------------------------------
-ROOT = Path(os.environ.get("IWIKI_ROOT", "/root/SSE_Market/iWiki"))
+ROOT = Path(os.environ.get("IWIKI_ROOT", "/srv/iwiki/iWiki"))
 REPO = ROOT / "code" / "iwiki"
 RELEASES = ROOT / "releases"
 BACKUPS = ROOT / "backups"
@@ -61,19 +63,12 @@ KEEP_RELEASES = 5
 # 部署前备份只保留最近 N 份（当前 + 上一版本）；更早的整目录删除。
 KEEP_PROD_BACKUPS = 2
 
-TEST_DIR = Path("/root/SSE_Market/iWiki-test")
+TEST_DIR = Path(os.environ.get("IWIKI_TEST_ROOT", ROOT.parent / "iWiki-test"))
 TEST_API = TEST_DIR / "api"
 TEST_WEB = TEST_DIR / "web"
 
 PROD_API = ROOT / "api"
 PROD_WEB = ROOT / "web"
-
-NGINX_PROJECT = Path("/root/SSE_Market/SSE_market_server")
-NGINX_COMPOSE = NGINX_PROJECT / "compose.yml"
-NGINX_CONF = Path("/root/SSE_Market/nginx_proxy/nginx.conf")
-CERTS_DIR = Path("/root/SSE_Market/Nginx")
-CERTBOT_WWW = Path("/root/SSE_Market/certbot/www")
-CERT_EMAIL = "ssemarket@163.com"
 
 TEST_DOMAIN = "test.iwiki.ssemarket.cn"
 PROD_DOMAIN = "iwiki.ssemarket.cn"
@@ -341,93 +336,21 @@ def prune_releases() -> None:
 # ---------------------------------------------------------------------------
 # 证书
 # ---------------------------------------------------------------------------
-def cert_matches(domain: str, pem: Path) -> bool:
-    """判断某证书是否匹配域名。
-
-    注意：OpenSSL 3.0.x 的 -checkhost 退出码不可靠（不匹配也返回 0），
-    必须匹配输出文本「does match certificate」（"does NOT match" 不包含它）。
-    """
-    if not pem.is_file():
-        return False
-    proc = subprocess.run(
-        ["openssl", "x509", "-in", str(pem), "-noout", "-checkhost", domain],
-        capture_output=True,
-        text=True,
-    )
-    return "does match certificate" in (proc.stdout or "") + (proc.stderr or "")
-
-
-def cert_path_for(domain: str) -> Path | None:
-    """返回覆盖该域名的证书路径。
-
-    certbot 目录名不一定等于域名（通配证书存在 live/ssemarket.cn 下却覆盖
-    *.ssemarket.cn），因此优先同名目录，再遍历所有 live/*/fullchain.pem。
-    """
-    same_name = CERTS_DIR / "live" / domain / "fullchain.pem"
-    if cert_matches(domain, same_name):
-        return same_name
-    live = CERTS_DIR / "live"
-    if live.is_dir():
-        for pem in sorted(live.glob("*/fullchain.pem")):
-            if cert_matches(domain, pem):
-                return pem
-    return None
-
-
-def cert_covers(domain: str) -> bool:
-    return cert_path_for(domain) is not None
-
-
-def nginx_reload() -> None:
-    proc = run(
-        ["docker", "compose", "-f", NGINX_COMPOSE, "ps", "-q", "nginx_proxy"],
-        capture=True,
-        check=False,
-    )
-    cid = (proc.stdout or "").strip()
-    if not cid:
-        warn("未找到 nginx_proxy 容器，跳过 reload")
-        return
-    if not run_ok(["docker", "exec", cid, "nginx", "-t", "-c", "/etc/nginx/custom.conf"]):
-        die("nginx 配置校验失败，未 reload（请检查 nginx.conf）")
-    run(["docker", "exec", cid, "nginx", "-s", "reload"], quiet=True)
-    info("nginx 已 reload")
+def cert_expiry(domain: str) -> str:
+    context = ssl.create_default_context()
+    try:
+        with socket.create_connection(("127.0.0.1", 443), timeout=6) as conn:
+            with context.wrap_socket(conn, server_hostname=domain) as tls:
+                return tls.getpeercert()["notAfter"]
+    except (OSError, KeyError):
+        return ""
 
 
 def ensure_cert(domain: str) -> None:
-    if cert_covers(domain):
-        info(f"证书 OK：{domain}")
-        return
-
-    warn(f"证书缺失或不覆盖 {domain}，开始签发（邮箱 {CERT_EMAIL}）...")
-    CERTBOT_WWW.mkdir(parents=True, exist_ok=True)
-
-    # webroot 校验依赖该域名的 HTTP server 块存在 acme-challenge location
-    if NGINX_CONF.is_file():
-        conf = NGINX_CONF.read_text(encoding="utf-8", errors="ignore")
-        if not re.search(rf"server_name\s+{re.escape(domain)}", conf):
-            warn(
-                f"nginx.conf 中未找到 {domain} 的 server 块，签发可能失败。"
-                "请先补齐 80 端口 server 块（含 /.well-known/acme-challenge/）"
-            )
-
-    proc = run(
-        [
-            "docker", "run", "--rm",
-            "-v", f"{CERTBOT_WWW}:/var/www/certbot",
-            "-v", f"{CERTS_DIR}:/etc/letsencrypt",
-            "certbot/certbot", "certonly", "--webroot", "-w", "/var/www/certbot",
-            "-d", domain, "--email", CERT_EMAIL, "--agree-tos", "--non-interactive",
-        ],
-        check=False,
-    )
-    if proc.returncode != 0:
-        die(f"证书签发失败：{domain}（请检查 DNS 解析与 nginx 80 端口 acme-challenge 路径）")
-
-    if not cert_covers(domain):
-        die(f"证书已签发但校验不通过：{domain}")
-    log(f"证书签发成功：{domain}")
-    nginx_reload()
+    expiry = cert_expiry(domain)
+    if not expiry:
+        die(f"Caddy 证书不可用：{domain}（请检查 sudo journalctl -u caddy）")
+    info(f"证书 OK：{domain}（{expiry}）")
 
 
 # ---------------------------------------------------------------------------
@@ -535,17 +458,9 @@ def sync_web(src: Path, dst: Path) -> None:
 
 
 def guard_port_binding(compose_file: Path, port: int) -> None:
-    """确保容器端口绑定在 0.0.0.0，否则 nginx 经 host.docker.internal 连不上。"""
-    if not compose_file.is_file():
-        return
-    text = compose_file.read_text(encoding="utf-8")
-    pattern = re.compile(
-        rf'^(\s*-\s*)"?127\.0\.0\.1:\$\{{API_PORT:-{port}\}}:3001"?\s*$', re.MULTILINE
-    )
-    new_text, n = pattern.subn(rf'\1"${{API_PORT:-{port}}}:3001"', text)
-    if n:
-        compose_file.write_text(new_text, encoding="utf-8")
-        warn(f"已修正 {compose_file} 端口绑定为 0.0.0.0（原 127.0.0.1 会导致 nginx 502）")
+    binding = f'"127.0.0.1:{port}:3001"'
+    if not compose_file.is_file() or binding not in compose_file.read_text(encoding="utf-8"):
+        die(f"请在 {compose_file} 使用本机绑定 {binding}")
 
 
 def env_keys(text: str) -> set[str]:
@@ -981,18 +896,16 @@ def cmd_status() -> None:
     print()
     print(f"{CYAN}== 证书 =={NC}")
     for domain in (TEST_DOMAIN, PROD_DOMAIN):
-        pem = cert_path_for(domain)
-        if pem:
-            enddate = run_out(["openssl", "x509", "-in", pem, "-noout", "-enddate"]).strip()
-            expiry = enddate.split("=", 1)[1] if "=" in enddate else "?"
-            print(f"  {domain}  有效至 {expiry}   ({pem.parent.name})")
+        expiry = cert_expiry(domain)
+        if expiry:
+            print(f"  {domain}  有效至 {expiry}   (Caddy)")
         else:
             print(f"  {domain}  {RED}缺失或不匹配{NC}")
 
     print()
     print(f"{CYAN}== 磁盘 =={NC}")
-    usage = shutil.disk_usage("/root")
-    print(f"  /root  {human_size(usage.total)} 总 / {human_size(usage.used)} 已用 / "
+    usage = shutil.disk_usage(ROOT)
+    print(f"  {ROOT}  {human_size(usage.total)} 总 / {human_size(usage.used)} 已用 / "
           f"{human_size(usage.free)} 可用 ({usage.used / usage.total * 100:.0f}%)")
     print()
 
