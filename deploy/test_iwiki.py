@@ -87,6 +87,67 @@ class ReleaseTests(unittest.TestCase):
     def test_release_name_cannot_escape_release_directory(self):
         with self.assertRaises(p.IWikiError): p.verify_release('../outside')
 
+    def test_preflight_error_preserves_live_files_and_skips_backup(self):
+        target = self.release('20260101-a')
+        p.seal_release(target.name)
+        self.root.joinpath('test').mkdir()
+        self.root.joinpath('test/.deployed-release').write_text(target.name)
+
+        for deploy in (p.cmd_test, p.cmd_prod):
+            for check in ('guard_port_binding', 'ensure_cert'):
+                with self.subTest(deploy=deploy.__name__, check=check):
+                    with (
+                        patch.object(p, 'check_deps'),
+                        patch.object(p, 'require_pushed_commit'),
+                        patch.object(p, 'run_ok', return_value=True),
+                        patch.object(p, 'guard_port_binding'),
+                        patch.object(p, 'ensure_cert'),
+                        patch.object(p, check, side_effect=p.IWikiError('preflight failed')),
+                        patch.object(p, 'sync_api') as sync_api,
+                        patch.object(p, 'sync_web') as sync_web,
+                        patch.object(p, 'backup_prod', return_value=self.root) as backup_prod,
+                    ):
+                        with self.assertRaisesRegex(p.IWikiError, 'preflight failed'):
+                            deploy(target.name)
+                    sync_api.assert_not_called()
+                    sync_web.assert_not_called()
+                    backup_prod.assert_not_called()
+
+    def test_effective_compose_binding_accepts_normalized_loopback(self):
+        compose = self.root / 'docker-compose.yml'
+        compose.write_text('services:\n  api:\n    ports: [127.0.0.1:3011:3001]\n')
+        port = {'host_ip': '127.0.0.1', 'published': '3011', 'target': 3001, 'protocol': 'tcp'}
+        response = subprocess.CompletedProcess(
+            [], 0, json.dumps({'services': {'api': {'ports': [port]}}}), ''
+        )
+        with patch.object(p, 'run', return_value=response) as run:
+            p.guard_port_binding(compose, 3011)
+            p.compose_up(compose.parent)
+
+        compose_command = ['docker', 'compose', '-f', compose.name]
+        self.assertEqual(
+            [(entry.args[0], entry.kwargs['cwd']) for entry in run.call_args_list],
+            [
+                (compose_command + ['config', '--format', 'json'], compose.parent),
+                (compose_command + ['build'], compose.parent),
+                (compose_command + ['up', '-d'], compose.parent),
+            ],
+        )
+
+    def test_effective_compose_binding_rejects_public_ports(self):
+        compose = self.root / 'docker-compose.yml'
+        compose.write_text('    # Previous mapping: "127.0.0.1:3011:3001"\n')
+        local = {'host_ip': '127.0.0.1', 'published': '3011', 'target': 3001, 'protocol': 'tcp'}
+        public = {'published': '3011', 'target': 3001, 'protocol': 'tcp'}
+        for ports in ([public], [local, public], []):
+            with self.subTest(ports=ports):
+                response = subprocess.CompletedProcess(
+                    [], 0, json.dumps({'services': {'api': {'ports': ports}}}), ''
+                )
+                with patch.object(p, 'run', return_value=response):
+                    with self.assertRaises(p.IWikiError):
+                        p.guard_port_binding(compose, 3011)
+
     def test_normal_deployment_rejects_unsealed_legacy_package(self):
         target=self.release('20260101-a')
         with patch.object(p,'check_deps'),patch.object(p,'sync_api') as sync:
@@ -125,8 +186,16 @@ class ReleaseTests(unittest.TestCase):
     def test_emergency_rollback_does_not_require_network(self):
         target=self.release('20260101-a')
         class Completed(Exception):pass
-        with patch.object(p,'check_deps'),patch.object(p,'run_ok',return_value=True),patch.object(p,'require_pushed_commit',side_effect=p.IWikiError('offline')) as remote,patch.object(p,'backup_prod',side_effect=Completed):
-            with self.assertRaises(Completed):p.cmd_prod(target.name,skip_guard=True,rollback=True)
+        with (
+            patch.object(p, 'check_deps'),
+            patch.object(p, 'run_ok', return_value=True),
+            patch.object(p, 'require_pushed_commit', side_effect=p.IWikiError('offline')) as remote,
+            patch.object(p, 'guard_port_binding'),
+            patch.object(p, 'ensure_cert'),
+            patch.object(p, 'backup_prod', side_effect=Completed),
+        ):
+            with self.assertRaises(Completed):
+                p.cmd_prod(target.name, skip_guard=True, rollback=True)
         remote.assert_not_called()
 
     def test_rollback_skips_newer_and_incomplete_releases(self):
