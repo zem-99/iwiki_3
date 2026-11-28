@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>中山医科研 · iWiki</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="#/" aria-label="iWiki · 中山医科研首页">
+        <span class="brand-mark" aria-hidden="true">iW</span>
+        <span>iWiki</span>
+      </a>
+      <span class="site-name">中山医科研</span>
+      <form class="search" role="search">
+        <label class="sr-only" for="research-search">搜索导师、方向、论文或大创</label>
+        <input id="research-search" type="search" placeholder="搜索导师、方向、论文或大创" autocomplete="off" aria-controls="search-results">
+        <section id="search-results" class="search-results" aria-label="搜索结果" hidden>
+          <p id="search-status" role="status"></p>
+          <ul id="search-matches"></ul>
+        </section>
+      </form>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav class="site-nav" aria-label="科研栏目">
+      <a href="#/" aria-current="page">总览</a>
+      <a href="#/teacher/xu-ting">导师档案</a>
+      <a href="#/direction/chronic-pain-depression">研究方向</a>
+      <a href="#/projects">大创档案</a>
+    </nav>
+
+    <main id="main" tabindex="-1">
+      <section data-route="#/" aria-labelledby="home-title">
+        <div class="hero">
+          <div class="hero-copy">
+            <p class="hero-label">中山大学 · 中山医学院</p>
+            <h1 id="home-title" tabindex="-1">中山医科研</h1>
+            <p class="hero-desc">从感兴趣的医学问题出发，找到研究方向、导师和往届大创选题。</p>
+            <a class="button button-light" href="#/direction/chronic-pain-depression">浏览研究方向 <span aria-hidden="true">↗</span></a>
+          </div>
+          <div class="hero-map" aria-label="按方向或大创项目找导师">
+            <a class="map-node map-direction" href="#/direction/chronic-pain-depression">
+              <span>研究方向</span>
+              <strong>慢性疼痛与抑郁共病</strong>
+            </a>
+            <a class="map-node map-teacher" href="#/teacher/xu-ting">
+              <span>导师档案</span>
+              <strong>徐婷 <small>副教授</small></strong>
+            </a>
+            <a class="map-node map-project" href="#/projects">
+              <span>大创档案</span>
+              <strong>慢性疼痛相关课题</strong>
+            </a>
+          </div>
+        </div>
+
+        <section class="home-section" aria-labelledby="browse-title">
+          <h2 id="browse-title">按兴趣浏览</h2>
+          <div class="cards">
+            <a class="entry-card" href="#/direction/chronic-pain-depression">
+              <span class="card-kicker">基础学科 / 生理学</span>
+              <h3 data-search="研究方向" data-keywords="神经科学 脑科学 慢痛 神经环路 基础医学 PVT">慢性疼痛与抑郁共病</h3>
+              <p>为什么慢性疼痛常伴随情绪变化？从神经环路看这两个问题如何相互关联。</p>
+              <span class="card-action">查看方向 <span aria-hidden="true">→</span></span>
+            </a>
+            <a class="entry-card" href="#/teacher/xu-ting">
+              <span class="card-kicker">中山医学院 / 生理学教研室</span>
+              <h3 data-search="导师档案" data-keywords="Ting Xu Xuting 中山医学院 副教授 生理学 慢性疼痛 导师">徐婷 · 副教授</h3>
+              <p>关注慢性疼痛及痛相关情绪。档案汇集研究方向、代表论文和往届大创记录。</p>
+              <span class="card-action">查看导师 <span aria-hidden="true">→</span></span>
+            </a>
+            <a class="entry-card" href="#/projects">
+              <span class="card-kicker">往届项目 / 2022</span>
+              <h3 data-search="大创档案" data-keywords="大创 创新训练 徐婷 臧颖 fMRI 2022 慢性疼痛 神经环路 TNFα-NLRP3 前扣带皮层 小胶质细胞">大创项目档案</h3>
+              <p>查看中山医学院公开的项目名称、指导教师、立项级别和结题结果。</p>
+              <span class="card-action">查看项目 <span aria-hidden="true">→</span></span>
+            </a>
+          </div>
+        </section>
+      </section>
+
+      <section data-route="#/teacher/xu-ting" aria-labelledby="teacher-title" hidden>
+        <a class="return-link" href="#/">← 返回总览</a>
+        <header class="profile">
+          <div class="profile-avatar" aria-hidden="true">徐</div>
+          <div>
+            <p class="eyebrow">中山医学院 · 生理学教研室</p>
+            <h1 id="teacher-title" tabindex="-1">徐婷</h1>
+            <p class="profile-role">副教授 · 硕士生导师（学院档案）</p>
+          </div>
+        </header>
+        <div class="detail-grid">
+          <div>
+            <section class="detail-section">
+              <h2>研究方向</h2>
+              <p>研究慢性疼痛的外周与中枢机制，以及疼痛相关情绪的神经环路。公开资料列出的研究方法包括动物行为学、分子生物学和神经环路追踪。</p>
+              <a class="entity-link" href="#/direction/chronic-pain-depression">慢性疼痛与抑郁共病 <span aria-hidden="true">→</span></a>
+            </section>
+            <section class="detail-section">
+              <h2>科研成果与带教</h2>
+              <a class="related-link" href="#/paper/pain-depression-circuits">
+                <span><small>代表论文 · Advanced Science · 2024</small><strong>神经损伤后，疼痛与抑郁样行为如何发生？</strong></span>
+                <span aria-hidden="true">→</span>
+              </a>
+              <a class="related-link" href="#/projects">
+                <span><small>2022 · 校级项目 · 结题良好</small><strong>多模态 fMRI 与慢性疼痛共患抑郁的神经环路 · 大创档案</strong></span>
+                <span aria-hidden="true">→</span>
+              </a>
+            </section>
+          </div>
+          <aside class="facts" aria-label="联系与带教信息">
+            <h2>联系与带教</h2>
+            <p><a class="external" href="mailto:xuting8@mail.sysu.edu.cn">xuting8@mail.sysu.edu.cn</a></p>
+            <dl>
+              <div><dt>本科生进组</dt><dd>当期安排待确认</dd></div>
+              <div><dt>竞赛指导</dt><dd>待确认</dd></div>
+              <div><dt>研究生招生</dt><dd>当期名额待确认</dd></div>
+            </dl>
+            <a class="external" href="https://zssom.sysu.edu.cn/teacher/xuting" target="_blank" rel="noopener noreferrer">查看学院导师档案 ↗</a>
+          </aside>
+        </div>
+      </section>
+
+      <section data-route="#/direction/chronic-pain-depression" aria-labelledby="direction-title" hidden>
+        <a class="return-link" href="#/">← 返回总览</a>
+        <header class="document-header">
+          <p class="eyebrow">基础学科 / 生理学</p>
+          <h1 id="direction-title" tabindex="-1">慢性疼痛与抑郁共病</h1>
+          <p>从神经科学角度理解长时间的疼痛如何伴随情绪变化，以及哪些脑回路可能分别参与两类行为。</p>
+        </header>
+        <section class="detail-section">
+          <h2>主要研究问题</h2>
+          <ul class="question-list">
+            <li>慢性疼痛状态下，大脑对疼痛和情绪的处理发生了哪些变化？</li>
+            <li>疼痛行为和抑郁样行为由共同的神经环路驱动，还是分别涉及不同通路？</li>
+          </ul>
+        </section>
+        <section class="detail-section">
+          <h2>代表论文</h2>
+          <a class="related-link" href="#/paper/pain-depression-circuits">
+            <span><small>论文导读 · Advanced Science · 2024</small><strong>神经损伤后，疼痛与抑郁样行为如何发生？</strong></span>
+            <span aria-hidden="true">→</span>
+          </a>
+        </section>
+        <section class="detail-section">
+          <h2>方向导师</h2>
+          <a class="related-link" href="#/teacher/xu-ting">
+            <span><small>中山医学院 · 生理学教研室</small><strong>徐婷 · 副教授</strong></span>
+            <span aria-hidden="true">→</span>
+          </a>
+        </section>
+      </section>
+
+      <section data-route="#/paper/pain-depression-circuits" aria-labelledby="paper-title" hidden>
+        <a class="return-link" href="#/direction/chronic-pain-depression">← 返回研究方向</a>
+        <header class="document-header">
+          <p class="eyebrow">代表论文 · Advanced Science · 2024</p>
+          <h1 id="paper-title" tabindex="-1">神经损伤后，疼痛与抑郁样行为如何发生？</h1>
+          <p lang="en" data-search="代表论文" data-keywords="Advanced Science 2024 10.1002/advs.202401855 神经环路 慢性疼痛 论文 38973158">Distinct Thalamo-Subcortical Circuits Underlie Painful Behavior and Depression-Like Behavior Following Nerve Injury</p>
+          <div class="inline-links">
+            <a class="external" href="https://doi.org/10.1002/advs.202401855" target="_blank" rel="noopener noreferrer">阅读论文原文 ↗</a>
+            <a class="external" href="https://zssom.sysu.edu.cn/article/10769" target="_blank" rel="noopener noreferrer">学院科研报道 ↗</a>
+          </div>
+        </header>
+        <section class="detail-section">
+          <h2>摘要要点</h2>
+          <p>研究在小鼠模型中发现，丘脑室旁核的前区和后区参与了不同的行为。后区通往腹外侧导水管周围灰质的环路参与疼痛行为，前区经伏隔核的环路则参与抑郁样行为。</p>
+        </section>
+        <section class="detail-section">
+          <h2>本科生导读</h2>
+          <p>读这篇文章时，可以先把两种行为分开看。它们在同一疾病模型中出现，研究者却在同一个脑区找到分别对应它们的两条通路。论文观察的是小鼠的抑郁样行为，人体中的机制和临床用途仍需进一步验证。</p>
+          <a class="entity-link" href="#/teacher/xu-ting">相关导师 · 徐婷 <span aria-hidden="true">→</span></a>
+        </section>
+      </section>
+
+      <section data-route="#/projects" aria-labelledby="projects-title" hidden>
+        <a class="return-link" href="#/">← 返回总览</a>
+        <header class="document-header">
+          <p class="eyebrow">大学生创新训练计划</p>
+          <h1 id="projects-title" tabindex="-1">大创项目档案</h1>
+          <p>中山医学院公开的往届项目节选。可按课题找方向，也可从指导教师进入导师档案。</p>
+        </header>
+        <section class="detail-section">
+          <h2>2022 年</h2>
+          <ul class="project-list" aria-label="2022 年项目">
+            <li>
+              <p class="card-kicker">校级 · 结题良好 · 202210748</p>
+              <h3>基于多模态fMRI数据探究导致大鼠慢性疼痛共患抑郁症的神经环路</h3>
+              <p>指导教师 <a class="external" href="#/teacher/xu-ting">徐婷</a></p>
+            </li>
+            <li>
+              <p class="card-kicker">校级 · 结题通过 · 202210680</p>
+              <h3>TNFα-NLRP3促前扣带皮层小胶质细胞-神经元交互作用介导慢性痛和痛情绪反应的机制研究</h3>
+              <p>指导教师 <span>臧颖</span></p>
+            </li>
+          </ul>
+          <div class="inline-links">
+            <a class="external" href="https://zssom.sysu.edu.cn/sites/default/files/2022-12/2022年大学生创新训练计划项目及2021年延期项目结题验收答辩评审结果.pdf" target="_blank" rel="noopener noreferrer">学院结题评审结果 ↗</a>
+            <a class="external" href="#/direction/chronic-pain-depression">相关方向 · 慢性疼痛与抑郁共病 →</a>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span>iWiki · 中山医科研</span>
+      <span>演示版 · 资料来自学院官网与公开论文</span>
+    </footer>
+  </div>
+</body>
+</html>
