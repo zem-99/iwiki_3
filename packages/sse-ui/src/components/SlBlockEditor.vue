@@ -515,7 +515,8 @@ const editor = useEditor({
     Placeholder.configure({ placeholder: props.placeholder }),
     InlineFontMark,
     InlineAlignMark,
-    VideoEmbed,
+    // 视频注由 CaptionWidgets 显示，阅读页只让节点渲染播放器。
+    VideoEmbed.configure({ readonly: props.readonly, renderCaption: false }),
     RichEmbed.configure({
       // 评论入口只在「有评论栏」的页面出现（查看页）：编辑页没有评论栏，
       // 传 undefined 后 nodeView 里也不会渲染「评论」项。
@@ -2670,6 +2671,15 @@ const mobileToolsOpen = ref(false);
  * pointer-events: none 是关键——点击会直接穿过它落到文档上，
  * 不影响图片 / 表格的选中；user-select: none 避免拖选时把图注文字裹进去。
  */
+.sl-block__canvas :deep(.sl-md-video-embed) {
+  display: block;
+  width: min(100%, 900px);
+  aspect-ratio: 16 / 9;
+  margin: 1rem auto;
+  border: 0;
+  border-radius: 8px;
+  background: #0f172a;
+}
 .sl-block__canvas :deep(.sl-caption-widget) {
   pointer-events: none;
   user-select: none;

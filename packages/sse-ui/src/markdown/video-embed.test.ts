@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Window } from 'happy-dom';
 
@@ -15,7 +16,10 @@ const {
   markdownToEditableHtml,
   editableHtmlToMarkdown,
 } = await import('./md-html.js');
-const { renderVideoEmbedNodeHtml } = await import('./video-node.js');
+const { Editor } = await import('@tiptap/core');
+const { default: StarterKit } = await import('@tiptap/starter-kit');
+const { CaptionWidgets } = await import('./caption-widgets.js');
+const { renderVideoEmbedNodeHtml, VideoEmbed } = await import('./video-node.js');
 
 test('parses marketplace video IDs and URLs', () => {
   assert.equal(parseVideoReference('8'), 8);
@@ -112,4 +116,33 @@ test('renders block video nodes as editor cards and readonly players', () => {
   assert.equal(readonlyPlayer[0], 'iframe');
   assert.equal(readonlyAttrs.src, 'https://ssemarket.cn/embed/video/8');
   assert.equal(renderVideoEmbedNodeHtml(0, { readonly: false }), null);
+});
+
+test('uses readonly video players in the universal document viewer', () => {
+  const blockEditor = readFileSync(new URL('../components/SlBlockEditor.vue', import.meta.url), 'utf8');
+
+  assert.ok(
+    /\bVideoEmbed\.configure\(\{\s*readonly:\s*props\.readonly,\s*renderCaption:\s*false\s*\}\)/.test(blockEditor),
+    'The block editor must pass its readonly mode to the video node',
+  );
+});
+
+test('keeps one saved video caption when switching from editor card to viewer', () => {
+  for (const readonly of [false, true]) {
+    const element = document.createElement('div');
+    const editor = new Editor({
+      element,
+      editable: !readonly,
+      extensions: [StarterKit, VideoEmbed.configure({ readonly, renderCaption: false }), CaptionWidgets],
+      content: { type: 'doc', content: [{ type: 'videoEmbed', attrs: { videoID: 8, caption: 'Existing caption' } }] },
+    });
+    try {
+      assert.equal(element.querySelectorAll('iframe').length, Number(readonly));
+      assert.equal(element.querySelectorAll('.sl-md-video-card').length, Number(!readonly));
+      assert.equal(element.querySelectorAll('.sl-caption-widget, figcaption').length, 1);
+      assert.equal(element.querySelector('.sl-caption-widget')?.textContent, 'Existing caption');
+    } finally {
+      editor.destroy();
+    }
+  }
 });
