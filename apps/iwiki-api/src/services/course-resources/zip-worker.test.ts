@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, open, stat, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, open, stat, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import AdmZip from 'adm-zip';
@@ -40,4 +40,17 @@ test('invalid_descriptor_read_failure_rejects_before_any_archive_is_written',asy
     const {runZipWorker}=await import('./zip-worker.js');f.request.files[0].fd=-1;
     await assert.rejects(runZipWorker(f.request,new AbortController().signal),{code:'FILE_UNAVAILABLE'});await assert.rejects(stat(f.request.outputPath),{code:'ENOENT'});
   }finally{await f.close();}
+});
+
+test('worker preserves an archive already present at the output path', async () => {
+  const fixture = await setup();
+  try {
+    const { runZipWorker } = await import('./zip-worker.js');
+    const original = Buffer.from('previous archive from another task');
+    await writeFile(fixture.request.outputPath, original);
+    await assert.rejects(runZipWorker(fixture.request, new AbortController().signal), { code: 'FILE_UNAVAILABLE' });
+    assert.deepEqual(await readFile(fixture.request.outputPath), original);
+  } finally {
+    await fixture.close();
+  }
 });

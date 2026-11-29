@@ -14,18 +14,39 @@ function buildStamp(): { commit: string; time: string } {
   return { commit, time: new Date().toISOString() };
 }
 
-/** 双入口（/iwiki 与子域）下 index.html 须动态 <base>，否则深链 ./assets 会 404/回退 HTML */
+/** Same build is served at the subdomain root and below /iwiki. */
 function dynamicBasePlugin(subdomainHosts: string[], pathMount: string): Plugin {
   const snippet = `<script>(function(){var h=location.hostname.toLowerCase(),subs=${JSON.stringify(
     subdomainHosts
-  )},mount=${JSON.stringify(pathMount)},base="/";for(var i=0;i<subs.length;i++){var s=subs[i];if(h===s||h.endsWith("."+s)){base="/";break}}if(base==="/"&&(location.pathname===mount||location.pathname.indexOf(mount+"/")===0)){base=mount+"/"}var el=document.createElement("base");el.href=base;document.head.insertBefore(el,document.head.firstChild)})();</script>`;
+  )},mount=${JSON.stringify(pathMount)},base="/",onSubdomain=subs.some(function(s){return h===s||h.endsWith("."+s)});if(!onSubdomain&&(location.pathname===mount||location.pathname.indexOf(mount+"/")===0)){base=mount+"/"}var el=document.createElement("base");el.href=base;document.head.insertBefore(el,document.head.firstChild)})();</script>`;
 
   return {
     name: 'iwiki-dynamic-base',
     transformIndexHtml: {
-      order: 'pre',
-      handler(html) {
-        return html.replace('<head>', `<head>\n    ${snippet}`);
+      order: 'post',
+      handler(html, context) {
+        const assets: Array<[string, Array<[string, string]>]> = [];
+        const rewritten = context.bundle ? html.replace(
+          /<script\b[^>]*\bsrc="\.\/assets\/[^"]+"[^>]*><\/script>|<link\b[^>]*\bhref="\.\/(?:assets\/[^"]+|iwiki-logo\.png|manifest\.webmanifest)"[^>]*>/g,
+          tag => {
+            const name = tag.startsWith('<script') ? 'script' : 'link';
+            const openTag = tag.slice(name.length + 1, tag.indexOf('>'));
+            const attributes = Array.from(openTag.matchAll(/([^\s=/]+)(?:="([^"]*)")?/g), match =>
+              [match[1], match[2] ?? ''] as [string, string]);
+            assets.push([name, attributes]);
+            return '';
+          },
+        ) : html;
+        // The speculative scanner can otherwise start relative assets before <base> is inserted.
+        assets.sort(([left], [right]) => (left === 'script' ? 1 : 0) - (right === 'script' ? 1 : 0));
+        const loader = assets.length ? `<script>
+          for (const [tag, attributes] of ${JSON.stringify(assets).replace(/</g, '\\u003c')}) {
+            const element = document.createElement(tag);
+            for (const [key, value] of attributes) element.setAttribute(key, value);
+            document.head.appendChild(element);
+          }
+        </script>` : '';
+        return rewritten.replace('<head>', `<head>\n    ${snippet}`).replace('</body>', `${loader}\n</body>`);
       },
     },
   };
@@ -51,7 +72,7 @@ export default defineConfig(({ mode }) => {
         // Use the maintained legacy build with its bundled browser polyfills.
         "pdfjs-dist": resolve(__dirname, "../../node_modules/pdfjs-dist/legacy/build/pdf.mjs"),
         '@': resolve(__dirname, 'src'),
-        '@sse/ui': resolve(__dirname, '../../packages/sse-ui/src/index.ts'),
+        '@sse/ui': resolve(__dirname, '../../packages/sse-ui/src'),
       },
     },
     server: {

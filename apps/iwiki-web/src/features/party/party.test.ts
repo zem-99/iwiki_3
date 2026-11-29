@@ -23,8 +23,11 @@ Object.defineProperty(globalThis, 'requestAnimationFrame', {
 });
 Object.defineProperty(globalThis, 'cancelAnimationFrame', { configurable: true, value: () => {} });
 const { createApp, nextTick } = await import('vue');
+const { createPinia } = await import('pinia');
 const { createMemoryHistory, createRouter } = await import('vue-router');
-const { compileScript, parse } = await import('@vue/compiler-sfc');
+const { compileScript, parse, registerTS } = await import('@vue/compiler-sfc');
+const typescript = await import('typescript');
+registerTS(() => typescript.default);
 
 const bundle = await build({
   stdin: {
@@ -47,7 +50,7 @@ const bundle = await build({
   plugins: [{
     name: 'party-components',
     setup(builder) {
-      builder.onResolve({ filter: /^(vue|vue-router)$/ }, args => ({ path: import.meta.resolve(args.path), external: true }));
+      builder.onResolve({ filter: /^(vue|vue-router|pinia)$/ }, args => ({ path: import.meta.resolve(args.path), external: true }));
       builder.onLoad({ filter: /\.css$/ }, () => ({ contents: '', loader: 'js' }));
       // AiChatPanel 间接把 sse-ui 富文本嵌入组件与全局 pinia stores 拉进 bundle；党务测试不覆盖
       // 它们，桩掉以免测试挂载依赖整张 wiki 应用依赖图（tiptap 类型解析、pinia 激活等）。
@@ -115,6 +118,7 @@ async function mountParty(path = '/party/organization', sessionPayload: Record<s
   const host = dom.document.createElement('div');
   dom.document.body.append(host);
   const app = createApp(components.default);
+  app.use(createPinia());
   app.use(router);
   app.mount(host as unknown as Element);
   await nextTick();

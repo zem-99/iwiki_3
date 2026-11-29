@@ -28,6 +28,10 @@ if (existsSync(apiOut)) rmSync(apiOut, { recursive: true, force: true });
 mkdirSync(join(apiOut, 'data'), { recursive: true });
 
 cpSync(join(root, 'apps', 'iwiki-api', 'dist'), join(apiOut, 'dist'), { recursive: true });
+cpSync(join(root, 'apps', 'iwiki-api', 'scripts', 'meeting-photo-worker'), join(apiOut, 'meeting-photo-worker'), {
+  recursive: true,
+  filter: source => !/(?:^|[\\/])(?:__pycache__|test_[^\\/]+\.py|start\.ps1)$/.test(source),
+});
 
 const runtimeBase = JSON.parse(
   readFileSync(join(root, 'deploy', 'package.runtime.json'), 'utf8')

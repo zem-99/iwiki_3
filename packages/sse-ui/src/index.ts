@@ -1,5 +1,3 @@
-import type { App } from 'vue';
-
 import SlAppShell from './components/SlAppShell.vue';
 import SlSidebar from './components/SlSidebar.vue';
 import SlTopBar from './components/SlTopBar.vue';
@@ -15,7 +13,6 @@ import SlEmpty from './components/SlEmpty.vue';
 import SlAlert from './components/SlAlert.vue';
 import SlModal from './components/SlModal.vue';
 import SlActionSheet from './components/SlActionSheet.vue';
-import { longPress } from './directives/long-press';
 import SlAvatar from './components/SlAvatar.vue';
 import SlCopyField from './components/SlCopyField.vue';
 import SlTree from './components/SlTree.vue';
@@ -28,8 +25,6 @@ import SlDocViewer from './components/SlDocViewer.vue';
 import SlImageViewer from './components/SlImageViewer.vue';
 import SlSpinner from './components/SlSpinner.vue';
 import SlPagination from './components/SlPagination.vue';
-
-import './styles/tokens.css';
 
 export {
   SlAppShell,
@@ -82,44 +77,7 @@ export type { BreadcrumbItem } from './components/SlBreadcrumb.vue';
 export type { SidebarItem } from './components/SlSidebar.vue';
 export type { ActionSheetItem } from './components/SlActionSheet.vue';
 
-const components = {
-  SlAppShell,
-  SlSidebar,
-  SlTopBar,
-  SlPageHeader,
-  SlBreadcrumb,
-  SlButton,
-  SlInput,
-  SlTextarea,
-  SlBadge,
-  SlTag,
-  SlCard,
-  SlEmpty,
-  SlAlert,
-  SlModal,
-  SlActionSheet,
-  SlAvatar,
-  SlCopyField,
-  SlTree,
-  SlMarkdownView,
-  SlMarkdownEditor,
-  SlMarkdownSplitEditor,
-  SlBlockEditor,
-  SlVideoInsertDialog,
-  SlDocViewer,
-  SlImageViewer,
-  SlSpinner,
-  SlPagination,
-};
-
-export default {
-  install(app: App) {
-    app.directive('long-press', longPress);
-    for (const [name, component] of Object.entries(components)) {
-      app.component(name, component);
-    }
-  },
-};
+export { default } from './plugin';
 
 // 流程图嵌入块：类型与 Markdown 语法工具（app 里的嵌入 nodeView 需要用到）
 export { parseDiagramConfig, diagramToMarkdown, parseDiagramMarkdown } from './embed/diagram-types';

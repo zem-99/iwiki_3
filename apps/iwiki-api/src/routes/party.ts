@@ -1,4 +1,6 @@
+import { createPartyBulkMaterialsRouter } from './party-bulk-materials.js';
 import express from "express";
+import { createMeetingPhotosRouter, meetingPhotosLocalEnabled } from "./meeting-photos.js";
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import type Database from "better-sqlite3";
 import { join } from "node:path";
@@ -8,6 +10,7 @@ import { PartyError, fail, object, page, text } from "../services/party/contract
 import { PartyExport } from "../services/party/export.js";
 import { MAX_UPLOAD, PartyFiles } from "../services/party/files.js";
 import { PartyMembers } from "../services/party/members.js";
+import { PartyMaterialReleases } from "../services/party/material-releases.js";
 import { PartyMessages } from "../services/party/messages.js";
 import { PartyRecords } from "../services/party/records.js";
 import { initPartySchema } from "../services/party/schema.js";
@@ -26,6 +29,8 @@ export function createPartyRouter(options: {
   const messages = new PartyMessages(access);
   const members = new PartyMembers(access, messages);
   const files = new PartyFiles(access, messages, options.privateRoot, options.forbiddenRoots);
+  const releases = meetingPhotosLocalEnabled()
+    ? new PartyMaterialReleases(access, join(options.privateRoot, "recommendation-archives")) : undefined;
   const records = new PartyRecords(access, messages, (fileId) => files.unlinkForRecord(fileId));
   const activities = new PartyActivities(access, options.db);
   const stats = new PartyStats(access);
@@ -37,6 +42,16 @@ export function createPartyRouter(options: {
     if (!req.user?.id) fail(401, "请先登录");
     access.user(req.user.id);
     return req.user.id;
+  };
+  const materialActor = (req: express.Request) => {
+    const userId = actor(req);
+    access.requireRealName(userId);
+    const role = access.role(userId);
+    if (!req.organizationId || !options.db.prepare("SELECT 1 FROM org_members WHERE org_id=? AND user_id=?")
+      .get(req.organizationId, userId) || (role !== "secretary" && role !== "teacher")) {
+      fail(403, "需要本组织的团支书或指导老师权限。");
+    }
+    return { userId, organizationId: req.organizationId, role };
   };
   const run =
     (fn: (req: express.Request, res: express.Response) => unknown): RequestHandler =>
@@ -75,6 +90,26 @@ export function createPartyRouter(options: {
     next();
   });
   router.use(options.authMiddleware);
+
+  router.use("/material-exports", createPartyBulkMaterialsRouter(
+    req => {
+      if (!req.organizationId) fail(403, "缺少组织授权。");
+      return { userId: actor(req), organizationId: req.organizationId };
+    },
+    ({ userId }) => {
+      access.requireRealName(userId);
+      if (access.role(userId) !== "teacher") fail(403, "多班材料试用仅开放给指导老师。");
+    },
+    releases && (() => releases.published()),
+  ));
+
+  router.use("/meeting-photos", createMeetingPhotosRouter(req => {
+    const user = actor(req);
+    access.requireRealName(user);
+    const role = access.role(user);
+    if (role !== "secretary" && role !== "teacher") fail(403, "会议照片试用限团支书及指导老师。");
+    return JSON.stringify([req.organizationId, user]);
+  }, releases && { releases, actor: materialActor }));
 
   // 附件上传（raw 管道，须在 express.json 之前注册）。
   router.post(
@@ -119,6 +154,7 @@ export function createPartyRouter(options: {
         user: { id: user, name: access.realName(user) },
         requiresRealName: !access.realName(user),
         role,
+        ...(meetingPhotosLocalEnabled() && (role === "secretary" || role === "teacher") ? { localMeetingPhotos: true } : {}),
         isTeacher: access.teacher(user),
         isPlatformAdmin: access.isAdmin(user),
         testAccount: !!access.db

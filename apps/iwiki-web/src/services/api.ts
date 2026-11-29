@@ -6,7 +6,7 @@ import type { PlazaQuery, PlazaResult } from '../types/course-resources';
 import type { Course, Grade, Teacher, CourseDetail, CourseContext, LibraryDto, LibraryConfig, CourseSearchResult, ResourceInput, Resource, RegisterInput, RegisterResult, CoursePatch, ResourcePatch, ModuleError, ResourceReport, HistorySummary, OcrCoverageState } from '../types/course-resources';
 import type { CourseFileResponse, CourseUploadReceipt } from '../types/course-resources';
 import { apiUrl } from '@/config/api-base';
-import { setFileBasePath } from '@sse/ui';
+import { setFileBasePath } from '@sse/ui/embed/embed-types';
 
 /** 让嵌入块的文件直链跟随同一环境前缀（dev=/api，生产=/iwiki-api） */
 setFileBasePath((import.meta.env.VITE_API_BASE as string) || '/api');

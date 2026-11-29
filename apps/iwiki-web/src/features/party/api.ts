@@ -90,7 +90,199 @@ export interface ActivityDraft {
   createDoc: boolean;
 }
 
+export interface MeetingPhoto {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+}
+
+export interface MeetingReport {
+  id: string;
+  photos: Array<{ id: string; ppi: number; level: 'low' | 'review' | 'normal' }>;
+  signatures?: { counts: [number, number]; estimatedInkMm: number } | null;
+}
+
+export interface PersonalSampleBatch {
+  classLabel: string;
+  recommendedOn: string;
+  candidates: Array<{ id: string; studentNo: string; passed: boolean; name: string }>;
+}
+
+export interface PersonalReport {
+  documents: Array<{ id: string; candidateId: string; name: string }>;
+  failures: Array<{ candidateId: string; name: string; message: string }>;
+  skipped: string[];
+}
+
+export interface ClassMaterialsPlan {
+  classId: string;
+  batchId: string;
+  classLabel: string;
+  recommendedOn: string;
+  name: string;
+  entries: Array<{ id: string; name: string; label: string }>;
+  skipped: string[];
+}
+
+export interface ClassMaterialsArchive {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  expiresAt: string;
+}
+
+export interface BulkMaterialsBatch {
+  classId: string;
+  archivedAt?: string;
+  meetingId?: string;
+  id: string;
+  label: string;
+  revision: string;
+  count: number;
+}
+
+export interface BulkMaterialsJob {
+  id: string;
+  status: 'queued' | 'running' | 'ready' | 'failed' | 'cancelled';
+  name: string;
+  message?: string;
+  expiresAt: string;
+}
+
+export type SignatureMode = 'auto' | 'preserve' | 'grid-review' | 'red-review';
+export type SignatureCrop = [number, number, number, number];
+export interface SignatureSplit {
+  axis: 'x' | 'y';
+  fraction: number;
+}
+
+export interface MeetingSignatureSelection {
+  attendance: Array<{ id: string; split?: SignatureSplit }>;
+  secretary: string;
+}
+
+export interface SavedPartySignature {
+  id: string;
+  createdAt: string;
+}
+
+export interface MeetingCandidateInput {
+  userId: string;
+  applicationDate: string;
+  votes: number;
+  passed: boolean;
+  profile?: Record<string, string>;
+}
+
+export interface MeetingMaterialInput {
+  classId: string;
+  meetingId: string;
+  reviewerId: string;
+  meetingDate: string;
+  time: string;
+  location: string;
+  totalMembers: number;
+  attendance: number;
+  news: string;
+  candidates: MeetingCandidateInput[];
+}
+
+export interface MaterialRelease {
+  id: string;
+  state: 'building' | 'failed' | 'draft' | 'archiving' | 'archived' | 'revoked';
+  classLabel: string;
+  meetingId: string;
+  recommendedOn: string;
+  revision?: string;
+  passed: number;
+  message?: string;
+  files: Array<{ id: string; name: string; size: number }>;
+}
+
+export type MaterialEditorDraft = {
+  form: Omit<MeetingMaterialInput, 'classId' | 'candidates'>;
+  candidates: Array<MeetingCandidateInput & { profile: Record<string, string> }>;
+};
+
+export interface SignatureResult {
+  id: string;
+  mode: SignatureMode;
+  width: number;
+  height: number;
+  redPresent: boolean;
+  changedPixels: number;
+  suggestedSplit?: SignatureSplit | null;
+  qualityIssue?: string | null;
+}
+
 export const partyApi = {
+  savedSignature: () => request<SavedPartySignature | null>('/meeting-photos/saved-signature'),
+  saveSignature: (resultId: string) => request<SavedPartySignature>('/meeting-photos/saved-signature', {
+    method: 'POST', body: JSON.stringify({ resultId }),
+  }),
+  revokeSignature: (signatureId: string) => request<void>('/meeting-photos/saved-signature/' + id(signatureId), { method: 'DELETE' }),
+  materialReviewers: () => request<Array<{ id: string; name: string }>>('/meeting-photos/release-reviewers'),
+  materialReleases: () => request<MaterialRelease[]>('/meeting-photos/releases'),
+  materialEditor: (classId: string) =>
+    request<{ version: number; data: MaterialEditorDraft | null }>('/meeting-photos/editor/' + id(classId)),
+  saveMaterialEditor: (classId: string, expectedVersion: number, data: MaterialEditorDraft) =>
+    request<{ version: number }>('/meeting-photos/editor/' + id(classId), {
+      method: 'PUT', body: JSON.stringify({ expectedVersion, data }),
+    }),
+  submitMaterials: (input: { requestId: string; snapshot: MeetingMaterialInput; photos: string[]; attendance: MeetingSignatureSelection['attendance'] }) =>
+    request<MaterialRelease>('/meeting-photos/releases', { method: 'POST', body: JSON.stringify(input) }),
+  approveMaterials: (releaseId: string, revision: string) =>
+    request<MaterialRelease>('/meeting-photos/releases/' + id(releaseId) + '/approve', {
+      method: 'POST', body: JSON.stringify({ revision }),
+    }),
+  revokeMaterials: (releaseId: string) =>
+    request<void>('/meeting-photos/releases/' + id(releaseId) + '/revoke', { method: 'POST' }),
+  releaseFile: (releaseId: string, revision: string, file: { id: string; name: string }) =>
+    partyApi.downloadBinary('/party/meeting-photos/releases/' + [releaseId, revision, file.id].map(id).join('/'), file.name),
+  signatureSource: (photoId: string) =>
+    partyApi.downloadBinary(`/party/meeting-photos/signature-source/${id(photoId)}`, 'signature-source.jpg'),
+  processSignature: (photoId: string, crop: SignatureCrop, mode: SignatureMode) =>
+    request<SignatureResult>('/meeting-photos/signatures', {
+      method: 'POST', body: JSON.stringify({ photoId, crop, mode }),
+    }),
+  signatureFile: (resultId: string, file: 'original.png' | 'processed.png') =>
+    partyApi.downloadBinary(`/party/meeting-photos/signature-result/${id(resultId)}/${file}`, file),
+  signatureExport: (resultId: string) =>
+    partyApi.downloadBinary(`/party/meeting-photos/signature-export/${id(resultId)}`, 'processed.png'),
+  bulkMaterialsBatches: () => request<BulkMaterialsBatch[]>('/material-exports/batches'),
+  startBulkMaterials: (batchIds: string[]) => request<BulkMaterialsJob>('/material-exports/jobs', {
+    method: 'POST', body: JSON.stringify({ batchIds }),
+  }),
+  bulkMaterialsJob: (jobId: string) => request<BulkMaterialsJob>('/material-exports/jobs/' + id(jobId)),
+  cancelBulkMaterials: (jobId: string) => request<BulkMaterialsJob>('/material-exports/jobs/' + id(jobId), { method: 'DELETE' }),
+  bulkMaterialsFile: (job: BulkMaterialsJob) =>
+    partyApi.downloadBinary('/party/material-exports/jobs/' + id(job.id) + '/file', job.name),
+  classMaterialsPlan: () => request<ClassMaterialsPlan>('/meeting-photos/materials'),
+  prepareClassMaterials: (scope: Pick<ClassMaterialsPlan, 'classId' | 'batchId'>) =>
+    request<ClassMaterialsArchive>('/meeting-photos/materials', {
+      method: 'POST', body: JSON.stringify(scope),
+    }),
+  classMaterialsFile: (archive: ClassMaterialsArchive) =>
+    partyApi.downloadBinary(`/party/meeting-photos/materials/${id(archive.id)}`, archive.name),
+  personalFormSamples: () => request<PersonalSampleBatch>('/meeting-photos/personal'),
+  createPersonalForms: (selected: string[]) => request<PersonalReport>('/meeting-photos/personal', {
+    method: 'POST', body: JSON.stringify({ selected }),
+  }),
+  personalFormFile: (reportId: string, file: 'page-1.png' | 'personal.pdf' | 'personal.docx') =>
+    partyApi.downloadBinary(`/party/meeting-photos/personal/${id(reportId)}/${file}`, file),
+  uploadMeetingPhoto: (file: File) => request<MeetingPhoto>('/meeting-photos/photos', {
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name) },
+    body: file,
+  }),
+  meetingPhotoExamples: () => request<MeetingPhoto[]>('/meeting-photos/examples', { method: 'POST' }),
+  renderMeetingPhotos: (photos: string[], signatures?: MeetingSignatureSelection) => request<MeetingReport>('/meeting-photos/render', {
+    method: 'POST', body: JSON.stringify({ photos, signatures }),
+  }),
+  meetingPhotoThumbnail: (photoId: string) =>
+    partyApi.downloadBinary(`/party/meeting-photos/thumb/${id(photoId)}`, 'thumbnail.jpg'),
+  meetingPhotoResult: (reportId: string, file: 'page-1.png' | 'page-2.png' | 'photo-layout.png' | 'meeting.docx' | 'meeting.pdf') =>
+    partyApi.downloadBinary(`/party/meeting-photos/result/${id(reportId)}/${file}`, file),
   session: () => request<PartySession>('/session'),
   testRoles: () => request<PartyTestRolesState>('/test/roles'),
   switchTestRole: (target: string) =>
@@ -247,12 +439,15 @@ export function formatDateTime(iso: string | null): string {
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`.trim();
 }
 
-/** 触发浏览器下载；调用方负责释放 ObjectURL。 */
+/** 触发浏览器下载，并在浏览器开始读取后释放临时 URL。 */
 export function saveBlob(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
+  try {
+    link.click();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }

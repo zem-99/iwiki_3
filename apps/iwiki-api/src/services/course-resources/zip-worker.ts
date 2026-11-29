@@ -1,16 +1,17 @@
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import type { WorkerOptions } from 'node:worker_threads';
-import { fstatSync, readSync, writeFileSync, rmSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, writeFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import AdmZip from 'adm-zip';
 
 const MAX_BYTES = 100 * 1024 * 1024;
-export type ZipFileHandle = { fd: number; name: string; sizeBytes: number; dev: number; ino: number; mtimeMs: number; ctimeMs: number };
+export type ZipFileHandle = { fd: number; name: string; sizeBytes: number; dev: number; ino: number; mtimeMs: number; ctimeMs: number; directory?: string; sha256?: string };
 export type ZipWorkerRequest = { outputPath: string; files: ZipFileHandle[] };
-export type ZipWorkerResult = { sizeBytes: number; peakWorkerExternalBytes: number; peakWorkerHeapBytes: number };
-type WorkerPayload = ZipWorkerRequest & { maxOutputBytes: number };
+export type ZipWorkerResult = { sizeBytes: number; sha256: string; peakWorkerExternalBytes: number; peakWorkerHeapBytes: number };
+type WorkerPayload = ZipWorkerRequest & { maxOutputBytes: number; maxInputBytes: number };
 export type ZipWorkerOptions = {
   // Trusted composition/test controls can only lower the fixed limits.
-  timeoutMs?: number; maxOutputBytes?: number;
+  timeoutMs?: number; maxOutputBytes?: number; maxInputBytes?: number;
   workerFactory?: (entry: URL, options: WorkerOptions) => Worker;
 };
 function failure(code = 'FILE_UNAVAILABLE'): Error { return Object.assign(new Error('文件生成失败'), { code }); }
@@ -31,7 +32,7 @@ export async function runZipWorker(request: ZipWorkerRequest, signal: AbortSigna
   const timeoutMs = Math.min(120000, Math.max(1, options.timeoutMs ?? 120000));
   const maxOutputBytes = Math.min(MAX_BYTES, Math.max(1, options.maxOutputBytes ?? MAX_BYTES));
   let worker: Worker;
-  try { worker = (options.workerFactory ?? startWorker)(zipWorkerEntry(), { workerData: { ...request, maxOutputBytes }, resourceLimits: { maxOldGenerationSizeMb: 256 }, execArgv: [] }); }
+  try { worker = (options.workerFactory ?? startWorker)(zipWorkerEntry(), { workerData: { ...request, maxOutputBytes, maxInputBytes: Math.min(MAX_BYTES, options.maxInputBytes ?? MAX_BYTES) }, resourceLimits: { maxOldGenerationSizeMb: 256 }, execArgv: [] }); }
   catch { throw failure(); }
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort: (() => void) | undefined;
@@ -47,7 +48,7 @@ export async function runZipWorker(request: ZipWorkerRequest, signal: AbortSigna
       worker.once('error', () => finish(failure()));
       worker.once('exit', () => finish(failure())); // Exit without a success message, including exit0, is a failure.
       worker.on('message', (message: { ok?: boolean; code?: string; result?: ZipWorkerResult }) => {
-        if (!message.ok || !message.result || !Number.isSafeInteger(message.result.sizeBytes) || message.result.sizeBytes > maxOutputBytes) finish(failure(message.code === 'LIMIT_EXCEEDED' ? message.code : undefined));
+        if (!message.ok || !message.result || !Number.isSafeInteger(message.result.sizeBytes) || message.result.sizeBytes > maxOutputBytes || !/^[0-9a-f]{64}$/.test(message.result.sha256)) finish(failure(message.code));
         else finish(undefined, message.result);
       });
       timer = setTimeout(() => finish(failure()), timeoutMs);
@@ -68,12 +69,19 @@ function generate(payload: WorkerPayload): ZipWorkerResult {
   if (!Array.isArray(payload.files) || !payload.files.length || payload.files.length > 20) throw failure('LIMIT_EXCEEDED');
   let total = 0;
   const names = new Set<string>();
+  const portableSegment = (value: string) => !!value &&
+    !(/[\\/:*?"<>|\u0000-\u001f\u007f]/.test(value) || /^[ .]|[ .]$/.test(value) ||
+      /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(value));
   for (const file of payload.files) {
     if (!Number.isSafeInteger(file.sizeBytes) || file.sizeBytes < 0 || file.sizeBytes > 50 * 1024 * 1024) throw failure('LIMIT_EXCEEDED');
-    if (!file.name || /[\\/\u0000-\u001f\u007f]/.test(file.name) || names.has(file.name)) throw failure();
-    names.add(file.name); total += file.sizeBytes;
+    if (!file.name || /[\\/\u0000-\u001f\u007f]/.test(file.name)) throw failure();
+    if (file.directory !== undefined && (!portableSegment(file.directory) || !portableSegment(file.name))) throw failure();
+    if (file.sha256 !== undefined && !/^[0-9a-f]{64}$/.test(file.sha256)) throw failure();
+    const entry = file.directory === undefined ? file.name : `${file.directory}/${file.name}`.normalize('NFC').toLowerCase();
+    if (names.has(entry)) throw failure();
+    names.add(entry); total += file.sizeBytes;
   }
-  if (total > MAX_BYTES) throw failure('LIMIT_EXCEEDED');
+  if (total > payload.maxInputBytes) throw failure('LIMIT_EXCEEDED');
   const archive = new AdmZip();
   const unchanged = (file: ZipFileHandle) => {
     const s = fstatSync(file.fd);
@@ -87,19 +95,32 @@ function generate(payload: WorkerPayload): ZipWorkerResult {
       const read = readSync(file.fd, bytes, offset, Math.min(1024 * 1024, bytes.length - offset), offset);
       if (!read) throw failure(); offset += read;
     }
-    unchanged(file); archive.addFile(file.name, bytes); sample();
+    unchanged(file);
+    if (file.sha256 !== undefined && createHash('sha256').update(bytes).digest('hex') !== file.sha256) {
+      throw failure('INTEGRITY');
+    }
+    const name = file.directory === undefined ? file.name : `${file.directory}/${file.name}`;
+    archive.addFile(name, bytes); sample();
   }
   const output = archive.toBuffer(); sample();
   if (output.length > payload.maxOutputBytes || output.length > MAX_BYTES) throw failure('LIMIT_EXCEEDED');
   for (const file of payload.files) unchanged(file);
-  writeFileSync(payload.outputPath, output, { flag: 'wx', mode: 0o600 });
-  return { sizeBytes: output.length, peakWorkerExternalBytes, peakWorkerHeapBytes };
+  const fd = openSync(payload.outputPath, 'wx', 0o600);
+  try {
+    try {
+      writeFileSync(fd, output);
+    } finally {
+      closeSync(fd);
+    }
+  } catch (error) {
+    try { rmSync(payload.outputPath, { force: true }); } catch { /* The parent cleans its work directory. */ }
+    throw error;
+  }
+  return { sizeBytes: output.length, sha256: createHash('sha256').update(output).digest('hex'), peakWorkerExternalBytes, peakWorkerHeapBytes };
 }
 if (!isMainThread && workerData) {
   try { parentPort!.postMessage({ ok: true, result: generate(workerData as WorkerPayload) }); }
   catch (error) {
-    // The path was allocated by the trusted parent, never from HTTP/client input.
-    try { rmSync((workerData as WorkerPayload).outputPath, { force: true }); } catch { /* Parent removes the whole owned directory. */ }
-    parentPort!.postMessage({ ok: false, code: (error as { code?: string }).code === 'LIMIT_EXCEEDED' ? 'LIMIT_EXCEEDED' : 'FILE_UNAVAILABLE' });
+    parentPort!.postMessage({ ok: false, code: ['LIMIT_EXCEEDED', 'INTEGRITY'].includes((error as { code?: string }).code ?? '') ? (error as { code?: string }).code : 'FILE_UNAVAILABLE' });
   }
 }

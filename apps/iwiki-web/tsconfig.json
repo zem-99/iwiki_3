@@ -8,7 +8,8 @@
     "jsx": "preserve",
     "paths": {
       "@/*": ["./src/*"],
-      "@sse/ui": ["../../packages/sse-ui/src/index.ts"]
+      "@sse/ui": ["../../packages/sse-ui/src/index.ts"],
+      "@sse/ui/*": ["../../packages/sse-ui/src/*"]
     },
     "skipLibCheck": true,
     "noEmit": true

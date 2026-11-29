@@ -676,6 +676,7 @@ test("party affairs: roles, approvals, hour re-review, audit, attachments, activ
     await json("/test/roles", "outsider", "POST", { target: "clear" });
   });
 
-  server.close();
-  rmSync(directory, { recursive: true, force: true });
+  await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  db.close();
+  rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
 });

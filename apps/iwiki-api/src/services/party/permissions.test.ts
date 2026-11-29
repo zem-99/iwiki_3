@@ -12,6 +12,7 @@ test('party real names and class-scoped role permissions', async () => {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'party-permissions-')));
   process.env.IWIKI_DATA_DIR = directory;
   const { createPartyRouter } = await import('../../routes/party.js');
+  const { db: appDb } = await import('../../db/init.js');
   const db = new Database(':memory:');
   db.exec('CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT)');
   const names: Record<string, string> = { admin: '王老师', teacher: '李老师', secA: '张支书', secB: '陈支书', member: '赵同学', other: '钱同学', applicant: '孙同学', secApplicant: '周同学' };
@@ -78,6 +79,8 @@ test('party real names and class-scoped role permissions', async () => {
     assert.equal((await ok('teacher','/activities')).length,0);
   } finally {
     await new Promise<void>(resolve => server.close(()=>resolve()));
-    db.close();rmSync(directory,{recursive:true,force:true});
+    db.close();
+    appDb.close();
+    rmSync(directory,{recursive:true,force:true,maxRetries:3});
   }
 });

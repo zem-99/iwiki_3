@@ -37,6 +37,8 @@ import { createCompetitionRouter } from './routes/competition.js';
 import { createCourseResourcesRouter } from './routes/course-resources.js';
 import { createHeritageRouter } from './routes/heritage.js';
 import { createPartyRouter } from './routes/party.js';
+import { meetingPhotosLocalEnabled } from './routes/meeting-photos.js';
+import { startMaterialWorker } from './services/party/material-worker.js';
 import { createOrganizationWorkRouter } from './routes/organization-work.js';
 import { createMilitaryResourcesRouter } from './routes/military-resources.js';
 import { CourseHostAdapter } from './services/course-resources/host-adapter.js';
@@ -86,6 +88,7 @@ import { createAnnouncementsRouter } from './routes/announcements.js';
 
 // 确保 .env 已加载（oauth 也会加载；此处再调一次保证 PORT 等生效）
 loadEnvFile();
+const stopMaterialWorker = meetingPhotosLocalEnabled() ? startMaterialWorker() : undefined;
 
 const PORT = Number(process.env.PORT) || 3001;
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -376,6 +379,7 @@ let shuttingDown = false;
 function shutdownCourseResources(): void {
   if (shuttingDown) return;
   shuttingDown = true;
+  stopMaterialWorker?.();
   courseSync.stop();
   courseOcr.stop();
   // Stop HTTP acceptance; accepted requests may finish. Interrupted projections remain durable.

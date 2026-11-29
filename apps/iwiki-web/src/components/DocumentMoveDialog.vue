@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { SlModal, SlButton } from '@sse/ui';
+import SlModal from '@sse/ui/components/SlModal.vue';
+import SlButton from '@sse/ui/components/SlButton.vue';
 import { useWikiStore } from '@/stores/wiki';
 import { useDocumentMove, wouldCreatePageCycle } from '@/composables/wiki/useDocumentMove';
 

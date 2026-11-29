@@ -224,7 +224,8 @@ export function auditMiddleware(req: Request, res: Response, next: NextFunction)
         targetId: extractTargetId(fullPath),
         status: res.statusCode,
         ip: clientIp(req),
-        detail: [summarizeQuery(req), summarizeBody(req.body)].filter(Boolean).join(' | '),
+        detail: /^\/api\/party\/meeting-photos\/(?:releases|saved-signature)(?:\/|$)/i.test(fullPath)
+          ? '' : [summarizeQuery(req), summarizeBody(req.body)].filter(Boolean).join(' | '),
         durationMs: Date.now() - startedAt,
       });
     } catch (e) {

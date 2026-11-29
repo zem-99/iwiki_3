@@ -1,0 +1,55 @@
+{
+  "assets": "fixtures",
+  "secretary": {
+    "name": "secretary",
+    "width": 440,
+    "height": 120,
+    "grids": []
+  },
+  "cases": [
+    {
+      "page2": [
+        {
+          "name": "segmented-preserve-09-24",
+          "width": 1200,
+          "height": 760,
+          "grids": [
+            {
+              "start": 9,
+              "count": 16,
+              "columns": 4
+            }
+          ]
+        },
+        {
+          "name": "segmented-preserve-25-38",
+          "width": 1200,
+          "height": 760,
+          "grids": [
+            {
+              "start": 25,
+              "count": 14,
+              "columns": 4
+            }
+          ]
+        }
+      ],
+      "attendance": 38,
+      "id": "meeting",
+      "firstPage": {
+        "name": "segmented-preserve-01-08",
+        "width": 2400,
+        "height": 190,
+        "grids": [
+          {
+            "start": 1,
+            "count": 8,
+            "columns": 8
+          }
+        ]
+      },
+      "listRows": 13,
+      "candidateCount": 3
+    }
+  ]
+}

@@ -14,6 +14,9 @@ import './party.css';
 const session = usePartySession();
 const route = useRoute();
 const main = ref<HTMLElement>();
+const rail = ref<HTMLElement>();
+const railOverflows = ref(false);
+const aiPanel = ref<InstanceType<typeof AiChatPanel>>();
 const active = computed(() => String(route.name || ''));
 const identityName = ref('');
 const identityConfirmed = ref(false);
@@ -41,6 +44,11 @@ const links = computed<NavLink[]>(() => {
       all.push({ name: 'party-me', label: '我的足迹', icon: 'trail' });
     }
   }
+  if (session.state.localMeetingPhotos) all.push(
+    { name: 'party-meeting-photos', label: '会议照片', icon: 'file' },
+    { name: 'party-signature-photos', label: '签字照片', icon: 'file' },
+    { name: 'party-personal-recommendations', label: '个人推优表', icon: 'file' },
+  );
   if (session.isReviewer.value) all.push({ name: 'party-review', label: '审批中心', icon: 'check' });
   all.push({ name: 'party-messages', label: '消息', icon: 'mail' });
   if (session.state.role === 'guest') all.push({ name: 'party-apply', label: '申请加入', icon: 'flag' });
@@ -110,6 +118,27 @@ async function pickTestRole(key: string) {
   }
 }
 
+function revealActiveLink() {
+  const nav = rail.value;
+  if (!nav) return;
+  railOverflows.value = nav.scrollWidth > nav.clientWidth + 1;
+  if (!railOverflows.value) return;
+  const link = nav.querySelector('[aria-current="page"]');
+  if (!link) return;
+  const viewport = nav.getBoundingClientRect();
+  const current = link.getBoundingClientRect();
+  if (current.left < viewport.left) nav.scrollLeft += current.left - viewport.left;
+  if (current.right > viewport.right) nav.scrollLeft += current.right - viewport.right;
+}
+
+watch([rail, active, links], revealActiveLink, { flush: 'post' });
+watch(rail, (nav, _, onCleanup) => {
+  if (!nav || typeof ResizeObserver === 'undefined') return;
+  const resize = new ResizeObserver(revealActiveLink);
+  resize.observe(nav);
+  onCleanup(() => resize.disconnect());
+}, { flush: 'post' });
+
 // 路由切换后刷新未读角标与申请状态（轻量 session 调用）。
 watch(() => route.path, async () => {
   await nextTick();
@@ -129,6 +158,7 @@ onMounted(() => {
     <header class="pa-header">
       <span class="pa-module-title">党务板块</span>
       <div class="pa-session">
+        <button type="button" class="pa-button is-small pa-mobile-ai" @click="aiPanel?.open()">AI 助手</button>
         <span class="pa-semester"><i/>{{ new Date().getFullYear() }} 学年</span>
         <template v-if="session.state.testAccount">
           <button class="pa-test-trigger" :aria-expanded="testMenuOpen" aria-haspopup="menu" @click="toggleTestMenu" @keydown.escape="testMenuOpen = false">
@@ -163,12 +193,13 @@ onMounted(() => {
           <span class="topic-navigation__icon"><PartyIcon name="flag" :size="18" /></span>
           <div><strong>党务板块</strong><small>党团事务 · 班级活动</small></div>
         </div>
-        <nav class="pa-rail" aria-label="党务导航">
+        <nav ref="rail" class="pa-rail" aria-label="党务导航" :aria-describedby="railOverflows ? 'pa-rail-hint' : undefined">
           <RouterLink v-for="link in links" :key="link.name" :to="linkTo(link)" :class="{ 'is-active': activeFor(link) }" :aria-current="activeFor(link) ? 'page' : undefined">
             <PartyIcon :name="link.icon" :size="17"/><span>{{ link.label }}</span>
             <span v-if="link.name === 'party-messages' && session.state.unreadMessages > 0" class="pa-badge">{{ session.state.unreadMessages > 99 ? '99+' : session.state.unreadMessages }}</span>
           </RouterLink>
         </nav>
+        <p v-if="railOverflows" id="pa-rail-hint" class="pa-rail-hint">左右滑动查看更多</p>
       </aside>
       <main id="pa-main" ref="main" tabindex="-1" class="pa-main">
         <div v-if="session.state.loading && !session.state.loaded" class="pa-empty" role="status"><h2>正在载入党务板块…</h2><p>正在确认你的组织身份与权限。</p></div>
@@ -186,10 +217,16 @@ onMounted(() => {
         </RouterView>
       </main>
     </div>
-    <AiChatPanel placement="float" />
+    <AiChatPanel ref="aiPanel" placement="float" />
   </div>
 </template>
 
 <style scoped>
 .pa-realname{max-width:560px;margin:24px auto}.pa-realname .pa-field{margin:24px 0 16px}.pa-realname-confirm{display:flex;gap:8px;align-items:center;margin-bottom:24px;font-size:13px}
+.pa-rail-hint { margin: 5px 0 0; color: var(--pa-muted); font-size: 12px; }
+.pa-mobile-ai.pa-button { display: none; }
+@media (max-width: 800px), (hover: none) and (pointer: coarse) {
+  .pa-mobile-ai.pa-button { display: inline-flex; min-block-size: 44px; }
+  .pa-app :deep(.ai-float-trigger) { display: none; }
+}
 </style>

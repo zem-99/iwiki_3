@@ -9,7 +9,7 @@ const SUBDOMAIN_HOSTS = (
   .filter(Boolean);
 
 function normalizeBase(path: string): string {
-  if (!path || path === '/') return '/';
+  if (!path || path === '.' || path === './' || path === '/') return '/';
   return path.endsWith('/') ? path : `${path}/`;
 }
 

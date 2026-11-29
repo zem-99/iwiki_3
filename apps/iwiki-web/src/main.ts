@@ -1,6 +1,6 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import SseUi from '@sse/ui';
+import SseUi from '@sse/ui/plugin';
 
 // 自托管字体：拉丁/数字用 Inter + Plus Jakarta Sans，中文回落到系统字体栈。
 // 不依赖外部 CDN，避免国内访问 Google Fonts 失败导致字体回退。
