@@ -54,14 +54,14 @@ export function renderVideoEmbedNodeHtml(
   ];
 }
 
-export const VideoEmbed = Node.create<{ readonly?: boolean }>({
+export const VideoEmbed = Node.create<VideoEmbedRenderMode & { renderCaption?: boolean }>({
   name: 'videoEmbed',
   group: 'block',
   atom: true,
   selectable: true,
 
   addOptions() {
-    return { readonly: false };
+    return { readonly: false, renderCaption: true };
   },
 
   addAttributes() {
@@ -89,7 +89,7 @@ export const VideoEmbed = Node.create<{ readonly?: boolean }>({
     return (
       renderVideoEmbedNodeHtml(Number(node.attrs.videoID), {
         ...this.options,
-        caption: String(node.attrs.caption ?? ''),
+        caption: this.options.renderCaption ? String(node.attrs.caption ?? '') : '',
       }) ?? [
         'figure',
         { class: 'sl-md-video-card', contenteditable: 'false', 'data-video-id': '' },
