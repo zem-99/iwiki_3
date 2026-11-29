@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { useWikiStore } from '@/stores/wiki';
 import { useAuthStore } from '@/stores/auth';
 import { api, type OrganizationHome } from '@/services/api';
+import { getAppBasePath } from '@/config/app-base';
 import { HOME_SECTIONS, resolveHomeDestination, type HomeSection } from '@/constants/home-sections';
 import { useStartNewDocument } from '@/composables/wiki/useStartNewDocument';
 import { emptyPortalFeed, loadPortalFeeds, portalEntries, type PortalFeed, type PortalRow } from '@/services/home-portal';
@@ -19,6 +20,7 @@ const router = useRouter();
 const wiki = useWikiStore();
 const auth = useAuthStore();
 const { startNewDocument, starting } = useStartNewDocument();
+const medicineDemoHref = `${getAppBasePath()}knowledge/research-medicine/index.html`;
 
 /**
  * 组织首页：非默认组织显示管理员配置的「主页面」。
@@ -384,6 +386,9 @@ function openOrgPage(spaceId: string, pageId: string) {
         <p v-else class="portal-empty">{{ loadingContent ? '正在加载问题…' : questionError || '暂无问题，阅读文档时可以发起提问。' }}</p>
       </section>
     </div>
+    <footer class="portal-footer">
+      <a :href="medicineDemoHref" target="_blank" rel="noopener">中山医科研演示</a>
+    </footer>
   </div>
 </template>
 
@@ -847,6 +852,18 @@ function openOrgPage(spaceId: string, pageId: string) {
 .portal-secondary > section + section {
   padding-left: 28px;
   border-left: 1px solid #e8edf4;
+}
+.portal-footer {
+  margin-top: 24px;
+  text-align: end;
+  font-size: 12px;
+}
+.portal-footer a {
+  color: #63748b;
+  text-decoration: none;
+}
+.portal-footer a:hover {
+  text-decoration: underline;
 }
 .portal-qa-card {
   padding: 16px 0 4px;
